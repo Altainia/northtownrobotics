@@ -96,10 +96,6 @@ namespace admin
 			{
 				return hand_repair_message(result.errors);
 			}
-			if(result.unmigrated_on_disk)
-			{
-				return std::string{media::unmigrated_sentence};
-			}
 			if(result.changed_on_disk)
 			{
 				return "The manifest changed on disk since this screen loaded it — someone edited it by hand, "
@@ -1318,11 +1314,6 @@ namespace admin
 		std::optional<std::string> replaced_path;
 		if(existing != assets.end())
 		{
-			// An unmigrated manifest still holds the image's old alt text
-			// and credit, the only copy the per-place migration copies onto
-			// each place: a re-upload must not blank them out.
-			entry.alt_text = existing->alt_text;
-			entry.credit   = existing->credit;
 			if(existing->path != published_relative && existing->path != staged_relative)
 			{
 				replaced_path = existing->path;
@@ -1338,8 +1329,7 @@ namespace admin
 		// listed but not yet reachable. No rescan: the flip below rescans, and
 		// until then the database keeps the list as it was (a replaced image
 		// still served from its old file, as before this upload).
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
-		                                      media::rescan_after::skip);
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::rescan_after::skip);
 		if(!result.ok)
 		{
 			discard_staged();
@@ -1795,8 +1785,7 @@ namespace admin
 		}
 
 		// A pending/ file's entry is flipped below, and that save rescans.
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, media::save_mode::ordinary,
-		                                      pending ? media::rescan_after::skip : media::rescan_after::rescan);
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, pending ? media::rescan_after::skip : media::rescan_after::rescan);
 		if(!result.ok)
 		{
 			return save_refusal_message(result);

@@ -49,8 +49,6 @@ namespace
 		e.id       = r.id();
 		e.key      = r->key;
 		e.path     = r->path;
-		e.alt_text = r->alt_text;
-		e.credit   = r->credit;
 		e.width    = r->width;
 		e.height   = r->height;
 		e.small_copy = r->small_copy;
@@ -195,8 +193,6 @@ void media_db::upsert_asset(const asset_entry& e)
 		existing = m_dbo.add(std::move(r));
 	}
 	set_if_changed(existing, &asset_record::path, e.path);
-	set_if_changed(existing, &asset_record::alt_text, e.alt_text);
-	set_if_changed(existing, &asset_record::credit, e.credit);
 	set_if_changed(existing, &asset_record::width, e.width);
 	set_if_changed(existing, &asset_record::height, e.height);
 	set_if_changed(existing, &asset_record::small_copy, e.small_copy);

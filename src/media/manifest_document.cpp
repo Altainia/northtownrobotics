@@ -349,8 +349,6 @@ namespace media
 				asset_entry e;
 				e.key      = get_string(*entry, "key");
 				e.path     = get_string(*entry, "file");
-				e.alt_text = get_string(*entry, "alt");
-				e.credit   = get_string(*entry, "credit");
 				e.width    = get_int(*entry, "width");
 				e.height   = get_int(*entry, "height");
 				result.document.assets.push_back(std::move(e));
@@ -421,7 +419,6 @@ namespace media
 
 		if(const Wt::Json::Array* const places = array_field(root, "places", result.errors); places != nullptr)
 		{
-			result.document.has_places_section = true;
 			for(const Wt::Json::Value& value: *places)
 			{
 				const Wt::Json::Object* const entry = object_element(value, "places", result.errors);
@@ -593,7 +590,6 @@ namespace media
 		// draws nothing. A place with no entry at all is undescribed too, and
 		// fine: the site boots, and the worklist names it. A second entry for
 		// one place would leave which words win to the reader; the first wins.
-		accepted.has_places_section = candidate.has_places_section;
 		std::set<place_key> seen_places;
 		for(const auto& e: candidate.places)
 		{
@@ -633,30 +629,16 @@ namespace media
 		// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the
 		// accepted cost of letting the CMS own writes.
 		//
-		// "places" goes last, and only when the document has it: a manifest
-		// the alt-text-per-use migration has not run on is written back
-		// without one, so the migration still finds it unmigrated.
-		const bool  writes_places = document.has_places_section || !document.places.empty();
-		std::string out           = "{\n";
+		// "places" goes last, always, even empty.
+		std::string out = "{\n";
 
 		emit_array(out,
 		           "assets",
 		           document.assets,
-		           [writes_places](std::string& buffer, const asset_entry& e)
+		           [](std::string& buffer, const asset_entry& e)
 		           {
 			           emit(buffer, "key", e.key, false);
 			           emit(buffer, "file", e.path, false);
-			           // An image's own alt and credit, exactly as read, until the
-			           // manifest is migrated: they are the only copy of the words
-			           // the migration puts on each place, so a save before it ran
-			           // (its own save refused, say) must not erase them. Once the
-			           // manifest has "places", each place carries its words and
-			           // an image writes none.
-			           if(!writes_places)
-			           {
-				           emit(buffer, "alt", e.alt_text, false);
-				           emit(buffer, "credit", e.credit, false);
-			           }
 			           emit(buffer, "width", e.width, false);
 			           emit(buffer, "height", e.height, true);
 		           },
@@ -704,21 +686,18 @@ namespace media
 			           emit(buffer, "published", e.published, false);
 			           emit_words(buffer, e.words);
 		           },
-		           !writes_places);
+		           false);
 
-		if(writes_places)
-		{
-			emit_array(out,
-			           "places",
-			           document.places,
-			           [](std::string& buffer, const place_entry& e)
-			           {
-				           emit(buffer, "place", to_string(e.key), false);
-				           emit(buffer, "image", e.image_key, false);
-				           emit_words(buffer, e.words);
-			           },
-			           true);
-		}
+		emit_array(out,
+		           "places",
+		           document.places,
+		           [](std::string& buffer, const place_entry& e)
+		           {
+			           emit(buffer, "place", to_string(e.key), false);
+			           emit(buffer, "image", e.image_key, false);
+			           emit_words(buffer, e.words);
+		           },
+		           true);
 
 		out += "}\n";
 		return out;

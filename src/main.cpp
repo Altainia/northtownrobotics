@@ -22,7 +22,6 @@
 #include "documents/document_resource.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
-#include "media/alt_migration.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_store.hpp"
 #include "media/media_resource.hpp"
@@ -419,24 +418,6 @@ int main(int argc, char** argv)
 			}
 
 			media_db media{db_path};
-			// Alt text per use: an old manifest's image words copied onto every
-			// place that uses it, once, before the scan reads the result. A
-			// refusal leaves the file as it was and tries again next start;
-			// until then no image is shown, which its error line says.
-			{
-				media::manifest_writer migration_writer{media, media_dir};
-				const auto             migrated = media::migrate_alt_to_places(migration_writer, db);
-				for(const auto& error: migrated.errors)
-				{
-					std::cerr << error << "\n";
-				}
-				if(migrated.saved)
-				{
-					std::cout << "media: the image list now holds a description per place: "
-					          << migrated.places_written << " content place(s) and " << migrated.entries_written
-					          << " album, coach or alumni photo(s) took their image's old alt text\n";
-				}
-			}
 			const auto scanned = media::scan(media, media_dir);
 			for(const auto& error: scanned.errors)
 			{
@@ -508,8 +489,7 @@ int main(int argc, char** argv)
 		// Every listed image's width and height, for the <img> that draws it
 		// (no layout shift), and its smaller copy for a gallery's srcset.
 		// Uploads make both; this does what came before them and a
-		// hand-written manifest. After the alt-text migration and
-		// the scan above, and after the unfinished uploads, whose entries name
+		// hand-written manifest. After the scan above, and after the unfinished uploads, whose entries name
 		// img/ only now. One save through the writer, backed up. Counts only.
 		{
 			const auto sized = media::fill_in_image_sizes(manifest, media_dir);

@@ -12,14 +12,8 @@ struct asset_entry
 	long long   id{0};
 	std::string key;
 	std::string path;
-	// Read-only, for the alt-text-per-use migration: an old manifest's image
-	// carried one description for every place it was shown, and the migration
-	// copies it onto each of them. parse_manifest reads them; nothing requires
-	// them, and serialise_manifest writes them back only while the manifest
-	// is unmigrated (no "places"). The words a page draws are the place's
-	// (media::place_words).
-	std::string alt_text;
-	std::string credit;
+	// An image has no words of its own: the words a page draws are the
+	// place's (media::place_words).
 	int         width{0};
 	int         height{0};
 	// The database's alone, never the manifest's: whether the scan found the
@@ -32,10 +26,6 @@ struct asset_record
 {
 	std::string key;
 	std::string path;
-	// Mirrors asset_entry's read-only alt_text until the migration has run;
-	// nothing checks it.
-	std::string alt_text;
-	std::string credit;
 	int         width{0};
 	int         height{0};
 	bool        small_copy{false};
@@ -45,8 +35,6 @@ struct asset_record
 	{
 		Wt::Dbo::field(a, key, "key");
 		Wt::Dbo::field(a, path, "path");
-		Wt::Dbo::field(a, alt_text, "alt_text");
-		Wt::Dbo::field(a, credit, "credit");
 		Wt::Dbo::field(a, width, "width");
 		Wt::Dbo::field(a, height, "height");
 		Wt::Dbo::field(a, small_copy, "small_copy");

@@ -76,8 +76,7 @@ namespace admin
 	// and succeed even over an image list with an error elsewhere.
 	// `previous` receives what each place held before (an empty image_key
 	// where it had no entry), for an undo. "" on success, else the sentence
-	// to show: the manifest unreadable, or not yet migrated to per-place
-	// words (media::unmigrated_sentence), or the save refused.
+	// to show: the manifest unreadable, or the save refused.
 	std::string write_place_words(const render_context&           ctx,
 	                              const std::vector<place_write>& writes,
 	                              std::vector<place_write>*       previous);
@@ -90,8 +89,7 @@ namespace admin
 	// stale place is harmless (its words draw only for the image they were
 	// written for, and a section id is never reused), so a removal that fails
 	// is logged and reported, never undone or blocking. "" when every place
-	// is gone or none was held (an image list not yet migrated holds none),
-	// else places_left_sentence.
+	// is gone or none was held, else places_left_sentence.
 	std::string remove_places(const render_context& ctx, const std::vector<media::place_key>& keys);
 
 	inline constexpr std::string_view places_left_sentence =
@@ -253,8 +251,6 @@ namespace admin
 	//      version the confirmation described), then ops.field_refusal, then
 	//      (from a draft) places_refusal over ops.image_places;
 	//   3. the media step: plan_media over ops.used_keys, then media_step
-	//      (a draft with image places over an image list not yet migrated to
-	//      per-place words is refused first: media::unmigrated_sentence);
 	//   4. History recorded (a failure undoes the media step: content_failed);
 	//   5. ops.write_content (a failure undoes the media step and keeps the
 	//      History entry, a truthful no-op: content_failed);

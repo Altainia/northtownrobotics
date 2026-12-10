@@ -123,11 +123,9 @@ namespace
 		asset_entry              robot;
 		robot.key      = "robot.tim.hero";
 		robot.path     = "img/robot.png";
-		robot.alt_text = "Tim lifting a cone";
 		asset_entry sponsor;
 		sponsor.key      = "sponsor.atlas";
 		sponsor.path     = "img/sponsor.png";
-		sponsor.alt_text = "The Atlas Tube logo";
 		document.assets = {sponsor, robot};
 		return document;
 	}
@@ -270,7 +268,7 @@ TEST_CASE("the search filters by key, by file name and by the words of a place t
 	CHECK(tile_visible(host.root, robot));
 	CHECK_FALSE(tile_visible(host.root, sponsor));
 
-	// Never by the image's own (unmigrated) alt text: an image has none.
+	// Never by the image's own alt text: an image has none.
 	search(host.root, "lifting a cone");
 	CHECK_FALSE(tile_visible(host.root, robot));
 	CHECK(render(host.root).find("Search by key, file name or description") != std::string::npos);
@@ -434,7 +432,6 @@ TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image
 	asset_entry              half;
 	half.key      = "half.done";
 	half.path     = "pending/half.png";
-	half.alt_text = "An upload that has not finished";
 	document.assets.push_back(half);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1116,8 +1113,6 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		                                         [](const asset_entry& a) { return a.key == "robot.waiting"; });
 		REQUIRE(entry != loaded.document.assets.end());
 		// The image has no words; the hero's place has them.
-		CHECK(entry->alt_text.empty());
-		CHECK(entry->credit.empty());
 	}
 
 	SECTION("from a bare picker, the filename's key")
@@ -2230,7 +2225,7 @@ TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no wor
 	CHECK(html.find("<img") != std::string::npos);
 	CHECK(html.find("worklist-thumb") != std::string::npos);
 	CHECK(html.find("img/robot.png") != std::string::npos);
-	// Never the image's own (unmigrated) words: an image has none.
+	// Never the image's own words: an image has none.
 	CHECK(html.find("Tim lifting a cone") == std::string::npos);
 	CHECK(html.find("alt=\"\"") != std::string::npos);
 }
@@ -2261,7 +2256,6 @@ TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview
 	asset_entry              half;
 	half.key      = "half.done";
 	half.path     = "pending/half.png";
-	half.alt_text = "Unfinished";
 	document.assets.push_back(half);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto robot = robot_editor_for(fixture, "half.done");
@@ -2548,13 +2542,14 @@ namespace
 	drafter_world build_drafter_world(editor_fixture& fx)
 	{
 		media::manifest_document doc;
-		const auto add_asset = [&](const std::string& key, const std::string& file, const std::string& alt)
+		// The third argument says what the image is, for a reader of this
+		// test: an image has no words of its own.
+		const auto add_asset = [&](const std::string& key, const std::string& file, const std::string&)
 		{
 			fx.write_media_file("img/" + file);
 			asset_entry a;
-			a.key      = key;
-			a.path     = "img/" + file;
-			a.alt_text = alt;
+			a.key  = key;
+			a.path = "img/" + file;
 			doc.assets.push_back(a);
 		};
 		add_asset("home.hero", "home.png", "Home hero alt");
@@ -2952,7 +2947,7 @@ TEST_CASE("choosing a listed image leaves the place's words empty, never another
 	click(*editor, field + "-choose");
 	press(*editor, tile_for(*editor, "home.hero"));
 	click(*editor, "picker-use");
-	// Not the image's own (unmigrated) words: an image has none.
+	// Not the image's own words: an image has none.
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-alt")->valueText().empty());
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "placement-credit")->valueText().empty());
 	CHECK(text_of(*editor, "placement-also-shown") == "Also shown on: Title home");

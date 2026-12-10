@@ -72,7 +72,6 @@ namespace
 				asset_entry asset;
 				asset.key      = "key." + std::to_string(doc.assets.size());
 				asset.path     = path;
-				asset.alt_text = "Alt";
 				doc.assets.push_back(asset);
 			}
 			write("manifest.json", media::serialise_manifest(doc));

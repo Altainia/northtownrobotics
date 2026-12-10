@@ -64,8 +64,6 @@ TEST_CASE("list_tray_photo moves the tray file into img/ under its key, with no 
 	REQUIRE(entry != nullptr);
 	CHECK(entry->path == "img/2026-12-01-1.jpg");
 	// The words are the place's, written by the publish's place step.
-	CHECK(entry->alt_text.empty());
-	CHECK(entry->credit.empty());
 	CHECK(entry->width == 640);
 	CHECK(entry->height == 480);
 

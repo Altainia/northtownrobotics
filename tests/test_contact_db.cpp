@@ -18,9 +18,8 @@
 namespace
 {
 	// A real file, unique to this process, removed on construction and on
-	// destruction. The migration test needs one: it builds a database, closes
-	// it, and opens it again with the code under test, which :memory: (private
-	// to one connection) cannot do.
+	// destruction, for a test that opens the database again or reads it on a
+	// second connection, which :memory: (private to one connection) cannot do.
 	class temp_db
 	{
 	public:

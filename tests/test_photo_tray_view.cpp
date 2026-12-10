@@ -424,7 +424,6 @@ TEST_CASE("a tray key is never one the image list's places or entries still name
 	// hand its old words to the next tray photo given that neutral key.
 	editor_fixture fx{"tray-taken-places"};
 	media::manifest_document doc;
-	doc.has_places_section = true;
 	doc.places.push_back(media::place_entry{.key       = {.kind = media::place_kind::section, .id = 7},
 	                                        .image_key = "photo.2026-12-08-1",
 	                                        .words     = {.alt_text = "Old words", .credit = {}, .decorative = false}});

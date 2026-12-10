@@ -149,7 +149,7 @@ namespace media
 		entry.height   = photo.height;
 		loaded.document.assets.push_back(entry);
 		// No rescan: the flip below rescans.
-		const auto saved = writer.save(loaded.document, loaded.on_disk_text, save_mode::ordinary, rescan_after::skip);
+		const auto saved = writer.save(loaded.document, loaded.on_disk_text, rescan_after::skip);
 		if(!saved.ok)
 		{
 			put_back();

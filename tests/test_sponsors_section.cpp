@@ -65,8 +65,8 @@ TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honou
 	// Logos resolve to real <img> elements (not placeholders) so the ordered
 	// assertion below reflects only text/link content, not asset-resolution
 	// noise that belongs to asset_image's own tests.
-	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
-	media.upsert_asset({.key = "sponsor.gene", .path = "img/gene.png", .alt_text = "Gene Foundation logo"});
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png"});
+	media.upsert_asset({.key = "sponsor.gene", .path = "img/gene.png"});
 
 	const auto add_sponsor = [&db](const char* name, const char* tier, const char* url, const char* logo_key, int sort_order) {
 		sponsor_entry s;
@@ -170,7 +170,7 @@ TEST_CASE("every sponsor logo sits on its own plaque")
 
 	content_db db{":memory:"};
 	media_db   media{":memory:"};
-	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png"});
 
 	sponsor_entry with_logo;
 	with_logo.name           = "Atlas Co";
@@ -326,8 +326,8 @@ TEST_CASE("sponsors section with an override shows the draft's name and logo")
 	content_db     db{":memory:"};
 	media_db       media{":memory:"};
 	media::tray_db tray{test_support::unique_temp_path("sponsors-tray").string() + ".sqlite3"};
-	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
-	media.upsert_asset({.key = "sponsor.new", .path = "img/new.png", .alt_text = "The listed new logo"});
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png"});
+	media.upsert_asset({.key = "sponsor.new", .path = "img/new.png"});
 
 	const auto add_sponsor = [&db](const char* name, const char* tier, const char* logo_key, int sort_order, bool published)
 	{
@@ -395,7 +395,7 @@ TEST_CASE("two sponsors showing one logo each draw their own place's words", "[s
 	content_db     db{":memory:"};
 	media_db       media{":memory:"};
 	media::tray_db tray{test_support::unique_temp_path("sponsors-shared-tray").string() + ".sqlite3"};
-	media.upsert_asset({.key = "sponsor.shared", .path = "img/shared.png", .alt_text = "The image's old words"});
+	media.upsert_asset({.key = "sponsor.shared", .path = "img/shared.png"});
 
 	const auto add = [&](const char* name, int sort_order)
 	{

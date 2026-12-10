@@ -47,8 +47,6 @@ namespace
 		asset_entry              asset;
 		asset.key      = "logo.site";
 		asset.path     = "img/logo.png";
-		asset.alt_text = "The team logo";
-		asset.credit   = "A photographer";
 		document.assets.push_back(asset);
 		return document;
 	}
@@ -864,8 +862,6 @@ TEST_CASE("an upload asks for no alt text, and lists the image with none", "[med
 	const auto doc   = fixture.manifest.load().document;
 	const auto entry = std::ranges::find(doc.assets, "logo.new", &asset_entry::key);
 	REQUIRE(entry != doc.assets.end());
-	CHECK(entry->alt_text.empty());
-	CHECK(entry->credit.empty());
 }
 
 TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]")
@@ -944,7 +940,6 @@ TEST_CASE("an accepted upload writes a stripped file and then the manifest entry
 	// The filename is generated from the asset key, never taken from the client.
 	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
 	// No words: an image carries none of its own.
-	CHECK(reloaded.document.assets[0].alt_text.empty());
 
 	// The file is on disk and no longer carries what the camera put there.
 	const auto written = fixture.media_root / reloaded.document.assets[0].path;
@@ -1006,7 +1001,6 @@ TEST_CASE("an upload refuses a filename collision with a different asset's key",
 	REQUIRE(reloaded.document.assets.size() == 1);
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
 	// No words: an image carries none of its own.
-	CHECK(reloaded.document.assets[0].alt_text.empty());
 	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
 	std::stringstream buffer;
 	buffer << in.rdbuf();
@@ -1136,7 +1130,7 @@ TEST_CASE("an upload whose publish step fails stays listed as unfinished, and th
 // entirely so a same-key upload always push_back's a duplicate — the exact
 // state the code's own comment says validate_manifest accepts and
 // media_db::upsert_asset then resolves arbitrarily.
-TEST_CASE("re-uploading under the same key replaces the entry rather than duplicating it, and keeps its credit",
+TEST_CASE("re-uploading under the same key replaces the entry rather than duplicating it",
           "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -1150,27 +1144,15 @@ TEST_CASE("re-uploading under the same key replaces the entry rather than duplic
 	const auto first = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
 	CHECK(first.empty());
 
-	// Words an unmigrated manifest still holds on the image (the only copy
-	// the per-place migration copies onto each place).
-	auto with_credit = fixture.manifest.load();
-	REQUIRE(with_credit.errors.empty());
-	REQUIRE(with_credit.document.assets.size() == 1);
-	REQUIRE_FALSE(with_credit.document.has_places_section);
-	with_credit.document.assets[0].alt_text = "Tim on the field";
-	with_credit.document.assets[0].credit   = "A parent photographer";
-	REQUIRE(fixture.manifest.save(with_credit.document, with_credit.on_disk_text).ok);
-
 	// Re-uploading under the SAME key is not a collision — it is the same
-	// asset being replaced — so this must be accepted, leave exactly one
-	// entry, and not silently blank the credit this form never touches.
+	// asset being replaced — so this must be accepted and leave exactly one
+	// entry.
 	const auto second = admin::accept_upload(ctx, "robot.tim.hero", png_with_exif());
 	CHECK(second.empty());
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.assets.size() == 1);
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
-	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
-	CHECK(reloaded.document.assets[0].credit == "A parent photographer");
 }
 
 // Every other [upload] case seeds an empty document, so none of them can
@@ -1191,7 +1173,6 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	asset_entry existing_asset;
 	existing_asset.key      = "logo.site";
 	existing_asset.path     = "img/logo.png";
-	existing_asset.alt_text = "The team logo";
 	seeded.assets.push_back(existing_asset);
 
 	staff_entry coach;
@@ -1394,7 +1375,6 @@ TEST_CASE("deleting an image removes every place whose words were written for it
 	other.key            = "other.image";
 	other.path           = "img/other.png";
 	document.assets.push_back(other);
-	document.has_places_section = true;
 	// A stale place: a robot that shows another image now, whose words were
 	// written for the logo.
 	document.places.push_back({.key = {media::place_kind::robot, 41}, .image_key = "logo.site",
@@ -1609,8 +1589,6 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 		REQUIRE(entry != nullptr);
 		CHECK(entry->path == "img/Found Photo.png");
 		// An adopted image is given no words: each place describes it.
-		CHECK(entry->alt_text.empty());
-		CHECK(entry->credit.empty());
 		const auto bytes = bytes_of(fixture.media_root / "img" / "Found Photo.png");
 		CHECK(bytes.find("eXIf") == std::string::npos);
 		CHECK(bytes.find("GPSLatitude") == std::string::npos);
@@ -1864,7 +1842,7 @@ TEST_CASE("deleting an unlisted file waits for a CMS save in progress, and refus
 
 		auto loaded = fixture.manifest.load();
 		loaded.document.assets.push_back(
-		  asset_entry{.key = "logo.site", .path = "img/logo.png", .alt_text = "The team logo"});
+		  asset_entry{.key = "logo.site", .path = "img/logo.png"});
 		// CHECK, not REQUIRE: a throw here would leave the thread unjoined.
 		CHECK(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok);
 	}
@@ -1915,7 +1893,7 @@ TEST_CASE("removing an unused image is never refused because another CMS save la
 		const auto file = "img/unused-" + std::to_string(i) + ".png";
 		fixture.write_media_file(file);
 		document.assets.push_back(
-		  asset_entry{.key = "unused." + std::to_string(i), .path = file, .alt_text = "An unused image"});
+		  asset_entry{.key = "unused." + std::to_string(i), .path = file});
 	}
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -1938,7 +1916,7 @@ TEST_CASE("removing an unused image is never refused because another CMS save la
 				{
 					if(asset.key == "logo.site")
 					{
-						asset.credit = toggle ? "One photographer" : "Another photographer";
+						asset.width = toggle ? 10 : 20;
 					}
 				}
 				toggle = !toggle;
@@ -2317,7 +2295,6 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 	asset_entry              photo;
 	photo.key      = "person.photo";
 	photo.path     = "img/person.jpg";
-	photo.alt_text = "A person";
 	doc.assets.push_back(photo);
 	asset_entry other = photo;
 	other.key         = "other.key";
@@ -2345,9 +2322,7 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 TEST_CASE("detach_asset drops every place whose image is the detached key", "[media_editor][person_photo]")
 {
 	media::manifest_document doc;
-	doc.assets.push_back(asset_entry{.id = 0, .key = "person.photo", .path = "img/person.jpg", .alt_text = {},
-	                                 .credit = {}, .width = 0, .height = 0});
-	doc.has_places_section = true;
+	doc.assets.push_back(asset_entry{.id = 0, .key = "person.photo", .path = "img/person.jpg", .width = 0, .height = 0});
 	doc.places.push_back({.key = {media::place_kind::section, 3}, .image_key = "person.photo",
 	                      .words = {.alt_text = "Coach Smith with the team", .credit = {}, .decorative = false}});
 	doc.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "other.key",

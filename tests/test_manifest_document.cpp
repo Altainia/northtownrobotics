@@ -56,8 +56,6 @@ TEST_CASE("parsing reads every category out of a manifest", "[manifest]")
 	REQUIRE(parsed.document.assets.size() == 1);
 	CHECK(parsed.document.assets[0].key == "logo.site");
 	CHECK(parsed.document.assets[0].path == "img/logo.png");
-	CHECK(parsed.document.assets[0].alt_text == "The team logo");
-	CHECK(parsed.document.assets[0].credit == "A photographer");
 	CHECK(parsed.document.assets[0].width == 10);
 	CHECK(parsed.document.assets[0].height == 20);
 
@@ -124,19 +122,19 @@ TEST_CASE("a duplicated top-level key is reported as an error naming the key", "
 
 TEST_CASE("a value containing the literal text \"staff\": is not mistaken for a duplicated key", "[manifest]")
 {
-	// The test a naive substring scan would fail. The alt text below embeds
+	// The test a naive substring scan would fail. The caption below embeds
 	// the exact characters a duplicate "staff" key would produce, but as the
-	// VALUE of an asset nested two levels below the top of the document —
+	// VALUE of an album item nested two levels below the top of the document —
 	// never in a position JSON grammar would call a key.
 	const std::string text =
-	  R"({"assets": [{"key": "logo.site", "file": "img/logo.png", )"
-	  R"("alt": "Includes the literal text \"staff\": right here", )"
-	  R"("credit": "", "width": 0, "height": 0}], "staff": []})";
+	  R"({"media_items": [{"album": "2025", "asset_key": "logo.site", )"
+	  R"("caption": "Includes the literal text \"staff\": right here", )"
+	  R"("year": 2025, "ordinal": 1}], "staff": []})";
 
 	const auto parsed = media::parse_manifest(text, "test");
 	CHECK(parsed.errors.empty());
-	REQUIRE(parsed.document.assets.size() == 1);
-	CHECK(parsed.document.assets[0].alt_text == R"(Includes the literal text "staff": right here)");
+	REQUIRE(parsed.document.media_items.size() == 1);
+	CHECK(parsed.document.media_items[0].caption == R"(Includes the literal text "staff": right here)");
 }
 
 TEST_CASE("validation accepts an image with no alt text", "[manifest]")
@@ -168,11 +166,9 @@ TEST_CASE("validation refuses an asset outside img/ and one with no file on disk
 	asset_entry              escaping;
 	escaping.key      = "escaping";
 	escaping.path     = "../manifest.json";
-	escaping.alt_text = "described";
 	asset_entry missing;
 	missing.key      = "missing";
 	missing.path     = "img/absent.png";
-	missing.alt_text = "described";
 	candidate.assets = {escaping, missing};
 
 	media::manifest_document accepted;
@@ -207,7 +203,6 @@ TEST_CASE("validation refuses a dot, empty or backslash segment under img/ and p
 		asset_entry e;
 		e.key      = key;
 		e.path     = path;
-		e.alt_text = "described";
 		return e;
 	};
 
@@ -294,9 +289,6 @@ TEST_CASE("serialising round-trips through the parser", "[manifest]")
 	asset_entry asset;
 	asset.key      = "logo.site";
 	asset.path     = "img/logo.png";
-	asset.alt_text = R"(A logo with "quotes", a backslash \ and a
-newline)";
-	asset.credit   = "A photographer";
 	asset.width    = 800;
 	asset.height   = 600;
 	original.assets.push_back(asset);
@@ -307,6 +299,10 @@ newline)";
 	item.asset_key = "logo.site";
 	item.year      = 2025;
 	item.ordinal   = 3;
+	item.words     = {.alt_text = R"(A logo with "quotes", a backslash \ and a
+newline)",
+	                  .credit     = "A photographer",
+	                  .decorative = false};
 	original.media_items.push_back(item);
 
 	alumni_entry alumnus;
@@ -333,12 +329,6 @@ newline)";
 	REQUIRE(parsed.document.assets.size() == 1);
 	CHECK(parsed.document.assets[0].key == asset.key);
 	CHECK(parsed.document.assets[0].path == asset.path);
-	// The awkward one. An unmigrated manifest's image keeps its alt text and
-	// credit through a save, for the migration to copy; a serialiser that loses
-	// a quote or a newline silently rewrites what someone wrote about a
-	// photograph of their child.
-	CHECK(parsed.document.assets[0].alt_text == asset.alt_text);
-	CHECK(parsed.document.assets[0].credit == asset.credit);
 	CHECK(parsed.document.assets[0].width == 800);
 	CHECK(parsed.document.assets[0].height == 600);
 
@@ -348,6 +338,10 @@ newline)";
 	CHECK(parsed.document.media_items[0].asset_key == item.asset_key);
 	CHECK(parsed.document.media_items[0].year == 2025);
 	CHECK(parsed.document.media_items[0].ordinal == 3);
+	// The awkward one: a serialiser that loses a quote or a newline silently
+	// rewrites what someone wrote about a photograph of their child.
+	CHECK(parsed.document.media_items[0].words.alt_text == item.words.alt_text);
+	CHECK(parsed.document.media_items[0].words.credit == item.words.credit);
 
 	REQUIRE(parsed.document.alumni.size() == 1);
 	CHECK(parsed.document.alumni[0].name == alumnus.name);
@@ -400,7 +394,6 @@ TEST_CASE("serialising is byte-stable and orders keys the same way every time", 
 	asset_entry              asset;
 	asset.key      = "logo.site";
 	asset.path     = "img/logo.png";
-	asset.alt_text = "The team logo";
 	document.assets.push_back(asset);
 
 	const auto once  = media::serialise_manifest(document);
@@ -413,12 +406,12 @@ TEST_CASE("serialising is byte-stable and orders keys the same way every time", 
 	// Declared order, so a hand-diff of a backup against the live file is
 	// readable rather than a reshuffle.
 	CHECK(once.find(R"("key")") < once.find(R"("file")"));
-	CHECK(once.find(R"("file")") < once.find(R"("alt")"));
-	CHECK(once.find(R"("alt")") < once.find(R"("credit")"));
-	CHECK(once.find(R"("credit")") < once.find(R"("width")"));
+	CHECK(once.find(R"("file")") < once.find(R"("width")"));
+	CHECK(once.find(R"("width")") < once.find(R"("height")"));
 	CHECK(once.find(R"("assets")") < once.find(R"("media_items")"));
 	CHECK(once.find(R"("media_items")") < once.find(R"("alumni")"));
 	CHECK(once.find(R"("alumni")") < once.find(R"("staff")"));
+	CHECK(once.find(R"("staff")") < once.find(R"("places")"));
 }
 
 TEST_CASE("an empty manifest serialises to something that parses", "[manifest]")
@@ -543,7 +536,6 @@ TEST_CASE("a manifest with places and words round-trips byte for byte", "[manife
 {
 	const auto parsed = media::parse_manifest(with_places, "places");
 	REQUIRE(parsed.errors.empty());
-	CHECK(parsed.document.has_places_section);
 
 	REQUIRE(parsed.document.places.size() == 3);
 	CHECK(parsed.document.places[0].key == media::place_key{media::place_kind::section, 12});
@@ -583,73 +575,32 @@ TEST_CASE("entries without words parse as undescribed", "[manifest][places]")
 	CHECK_FALSE(parsed.document.staff.at(0).words.described());
 }
 
-TEST_CASE("an unmigrated manifest keeps its image alt and credit through a save", "[manifest][places]")
+TEST_CASE("an image's own alt and credit are neither read nor written", "[manifest][places]")
 {
-	// Until the migration has copied them onto every place, an image's words
-	// are the only copy: a CMS save before it (the migration's own save
-	// refused, say) must not erase them.
-	const std::string unmigrated = R"({
-	"assets": [
-		{
-			"key": "logo.site",
-			"file": "img/logo.png",
-			"alt": "The team logo",
-			"credit": "A designer",
-			"width": 10,
-			"height": 20
-		}
-	],
-	"media_items": [],
-	"alumni": [],
-	"staff": []
-}
-)";
-	const auto parsed = media::parse_manifest(unmigrated, "old manifest");
-	REQUIRE(parsed.errors.empty());
-	CHECK_FALSE(parsed.document.has_places_section);
-	REQUIRE(parsed.document.assets.size() == 1);
-	CHECK(parsed.document.assets[0].alt_text == "The team logo");
-	CHECK(parsed.document.assets[0].credit == "A designer");
-
-	CHECK(media::serialise_manifest(parsed.document) == unmigrated);
-}
-
-TEST_CASE("a migrated manifest writes no image alt or credit", "[manifest][places]")
-{
+	// An image has no words of its own: each place that shows it is
+	// described there. A hand-written "alt" on an image is ignored.
 	const auto parsed = media::parse_manifest(
 	  R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "A designer",
-	  "width": 10, "height": 20}], "places": []})",
-	  "migrated manifest");
+	  "width": 10, "height": 20}]})",
+	  "image words");
 	REQUIRE(parsed.errors.empty());
-	CHECK(parsed.document.has_places_section);
-	// Still read, so a stray hand-written one is visible to a reader of the
-	// document, but never written back: the words belong to each place.
-	CHECK(parsed.document.assets[0].alt_text == "The team logo");
+	REQUIRE(parsed.document.assets.size() == 1);
 
 	const auto text = media::serialise_manifest(parsed.document);
 	CHECK(text.find("The team logo") == std::string::npos);
 	CHECK(text.find("A designer") == std::string::npos);
 	CHECK(text.find(R"("credit")") == std::string::npos);
 	CHECK(text.find(R"("logo.site")") != std::string::npos);
-	CHECK(text.find(R"("places": [])") != std::string::npos);
 }
 
-TEST_CASE("has_places_section says whether the manifest had a places key", "[manifest][places]")
+TEST_CASE("a manifest without places has none, and is written back with an empty places", "[manifest][places]")
 {
 	const auto without = media::parse_manifest(R"({"assets": []})", "without");
 	REQUIRE(without.errors.empty());
-	CHECK_FALSE(without.document.has_places_section);
-	// Written back without one, so the migration still sees an unmigrated file.
-	CHECK(media::serialise_manifest(without.document).find(R"("places")") == std::string::npos);
-
-	const auto empty = media::parse_manifest(R"({"assets": [], "places": []})", "empty");
-	REQUIRE(empty.errors.empty());
-	CHECK(empty.document.has_places_section);
-	CHECK(empty.document.places.empty());
-	// And kept on the way back out, even with nothing in it.
-	const auto text = media::serialise_manifest(empty.document);
+	CHECK(without.document.places.empty());
+	const auto text = media::serialise_manifest(without.document);
 	CHECK(text.find(R"("places": [])") != std::string::npos);
-	CHECK(media::parse_manifest(text, "again").document.has_places_section);
+	CHECK(media::parse_manifest(text, "again").errors.empty());
 }
 
 TEST_CASE("a places key that is not an array is an error", "[manifest][places]")
@@ -704,8 +655,8 @@ TEST_CASE("an unreadable place key and an undescribed place are dropped and name
 TEST_CASE("validation keeps an album item, a coach and an alumnus with no words", "[manifest][places]")
 {
 	// An entry with no words is undescribed: not drawn, listed on the worklist,
-	// and never dropped, or a pre-migration manifest would lose every album
-	// photo, coach and alumnus at once.
+	// and never dropped, or a manifest written before anyone described them
+	// would lose every album photo, coach and alumnus at once.
 	const temp_media_dir media_dir{"manifest-entry-words"};
 
 	media::manifest_document candidate;
@@ -725,14 +676,4 @@ TEST_CASE("validation keeps an album item, a coach and an alumnus with no words"
 	CHECK(accepted.media_items.size() == 1);
 	CHECK(accepted.alumni.size() == 1);
 	CHECK(accepted.staff.size() == 1);
-}
-
-TEST_CASE("validation carries has_places_section into the accepted document", "[manifest][places]")
-{
-	const temp_media_dir     media_dir{"manifest-places-flag"};
-	media::manifest_document candidate;
-	candidate.has_places_section = true;
-	media::manifest_document accepted;
-	CHECK(media::validate_manifest(candidate, media_dir.path, accepted).empty());
-	CHECK(accepted.has_places_section);
 }

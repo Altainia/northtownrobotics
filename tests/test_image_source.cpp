@@ -29,7 +29,7 @@ namespace
 
 		stores()
 		{
-			media.upsert_asset({.key = "logo.site", .path = "img/logo.png", .alt_text = "The listed alt", .credit = "Listed credit", .width = 400, .height = 120});
+			media.upsert_asset({.key = "logo.site", .path = "img/logo.png", .width = 400, .height = 120});
 			media::tray_photo p;
 			p.key           = "photo.2026-12-01-1";
 			p.file          = "2026-12-01-1.jpg";
