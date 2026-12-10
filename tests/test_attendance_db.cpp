@@ -179,7 +179,7 @@ TEST_CASE("a blank display name gives the terminal the username")
 {
 	fixture f{"ntr-test-attendance-username"};
 	// The name rules refuse a blank name at every write, so only a row
-	// edited by hand (or from before auth migration 7) holds one.
+	// edited by hand holds one.
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.file.path()));
