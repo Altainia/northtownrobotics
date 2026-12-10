@@ -858,13 +858,18 @@ namespace admin
 
 	std::set<std::string> drafter_visible_keys(const render_context& ctx)
 	{
+		return drafter_visible_keys(ctx, ctx.tray.list());
+	}
+
+	std::set<std::string> drafter_visible_keys(const render_context& ctx, const std::vector<media::tray_photo>& tray)
+	{
 		std::set<std::string> keys;
 		const auto            loaded = ctx.manifest.load();
 		for(const auto& ref: collect_published_image_references(ctx.content, loaded.document))
 		{
 			keys.insert(ref.key);
 		}
-		for(const auto& photo: ctx.tray.list())
+		for(const auto& photo: tray)
 		{
 			keys.insert(photo.key);
 		}

@@ -219,11 +219,11 @@ namespace admin
 			return std::nullopt;
 		case draft_save::photo_gone:
 		{
-			const draft_refusal gone{.sentence     = std::string{photo_just_deleted},
+			const draft_refusal gone{.sentence     = std::string{photo_left_tray},
 			                         .stands_alone = true,
 			                         .marks        = {draft_field_mark{.field        = draft_field::image,
-			                                                           .message      = std::string{photo_just_deleted},
-			                                                           .sentence     = std::string{photo_just_deleted},
+			                                                           .message      = std::string{photo_left_tray},
+			                                                           .sentence     = std::string{photo_left_tray},
 			                                                           .stands_alone = true}}};
 			mark_image(*state, gone.marks.front());
 			report(gone.led(refused));

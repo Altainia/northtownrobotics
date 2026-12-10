@@ -68,7 +68,7 @@ namespace admin
 		// for (keys they may see because they are in the tray). The editor
 		// hands them to draft_db::save, which refuses the write when one has
 		// left the tray since (a coach's Delete between this check and the
-		// save) with photo_just_deleted on the field holding it.
+		// save) with photo_left_tray on the field holding it.
 		std::set<std::string>         tray_keys;
 
 		explicit operator bool() const { return !sentence.empty(); }
@@ -101,9 +101,10 @@ namespace admin
 		std::string      label{};
 	};
 
-	// A Submit whose tray photo was deleted between its checks and its save
-	// (draft_save::photo_gone): on the image field, standing alone.
-	inline constexpr std::string_view photo_just_deleted = "That photo was just deleted. Choose another.";
+	// A Submit whose tray photo left the tray between its checks and its save
+	// (draft_save::photo_gone: deleted, or published by another draft): on
+	// the image field, standing alone.
+	inline constexpr std::string_view photo_left_tray = "That photo is no longer in the tray. Choose it again.";
 	// The tray keys of `checked` (a passed check's draft_refusal::tray_keys)
 	// no longer in the tray: what a photo_gone save names.
 	std::set<std::string> tray_keys_gone(const render_context& ctx, const std::set<std::string>& checked);

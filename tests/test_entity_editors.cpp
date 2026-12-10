@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
+#include <filesystem>
+#include <set>
 #include <string>
 
 #include <Wt/WAnchor.h>
@@ -1983,6 +1985,40 @@ TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft 
 	CHECK(draft->payload.placements.front().from_tray);
 }
 
+TEST_CASE("the robot editor's Submit hands its tray photo to the save, which refuses one gone from the tray")
+{
+	// The checks read a tray that holds the photo (fixture.tray_override);
+	// the save, under its lock, finds it gone from photo_tray: the Delete
+	// that lands between the two. Refused on the hero, nothing written.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	sign_in_drafter(fx);
+	media::tray_db    elsewhere{fx.db_path.string() + "-elsewhere.sqlite3"};
+	media::tray_photo photo;
+	photo.key         = "photo.2026-12-02-1";
+	photo.file        = "2026-12-02-1.jpg";
+	photo.uploaded_by = 1;
+	REQUIRE(elsewhere.add(photo) > 0);
+	fx.tray_override = &elsewhere;
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-hero-asset-key", photo.key);
+	// The first press asks for the photo's words, and shows where to write them.
+	click(*ed, "save-draft");
+	type_into(*ed, "robot-hero-alt", "Sparky at the pit");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+	CHECK(text_of(*ed, "robot-hero-asset-key-error") == "That photo is no longer in the tray. Choose it again.");
+	CHECK(text_of(*ed, "robot-editor-summary") ==
+	      "The draft was not saved. That photo is no longer in the tray. Choose it again.");
+	std::filesystem::remove(fx.db_path.string() + "-elsewhere.sqlite3");
+}
+
 TEST_CASE("a drafter's album add is stored with the typing, and Submit refuses a hero key they may not use")
 {
 	// Without JavaScript: the album's own fields. An album change is a store
@@ -2601,7 +2637,10 @@ TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and
 	const auto base      = admin::item_draft_base<robot_entry>{.live = *fx.content.find_robot_by_id(robot)};
 	const std::vector<admin::placement> placed{
 	  {.where = "robot-hero", .key = photo.key, .alt_text = "Sparky at the pit", .from_tray = true}};
-	CHECK_FALSE(admin::item_draft_refusal(ctx, state, placed, base));
+	const auto passed = admin::item_draft_refusal(ctx, state, placed, base);
+	CHECK_FALSE(passed);
+	// Accepted as a tray photo: the save looks for it again.
+	CHECK(passed.tray_keys == std::set<std::string>{photo.key});
 
 	// A key the readable saved draft holds (a coach put it there) is kept,
 	// though the drafter may not see it.

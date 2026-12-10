@@ -106,6 +106,12 @@ namespace admin
 	// one only an unpublished page shows, or a listed image only a draft
 	// places (a coach's draft may place a staff photo).
 	std::set<std::string> drafter_visible_keys(const render_context& ctx);
+	// The same, over `tray` as the caller read it (ctx.tray.list()), never a
+	// read of its own: Submit's checks read the tray once and judge both
+	// what is visible and which keys are tray photos from that one list, so
+	// a Delete between two reads cannot make a key visible yet not a tray
+	// photo to re-check at the save.
+	std::set<std::string> drafter_visible_keys(const render_context& ctx, const std::vector<media::tray_photo>& tray);
 
 	struct picker_options
 	{

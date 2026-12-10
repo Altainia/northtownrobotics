@@ -154,6 +154,11 @@ namespace
 		contact::rate_limiter  email_limiter{5};
 		contact::rate_limiter  reset_limiter{5};
 		auth::session_data     session;
+		// When set, context() hands this tray to the screens instead of
+		// `tray`: a tray on another database, so what a screen's checks read
+		// (this one) and what draft_db::save finds under its lock (`tray`'s
+		// database) can differ, as they do when a Delete lands between them.
+		media::tray_db*        tray_override{nullptr};
 
 		explicit editor_fixture(const std::string& stem = "admin-test"):
 		  db_path{test_support::unique_temp_path(stem).string() + ".sqlite3"},
@@ -221,7 +226,7 @@ namespace
 			                      .users = users,
 			                      .session = session,
 			                      .revisions = revisions,
-			                      .tray = tray,
+			                      .tray = tray_override != nullptr ? *tray_override : tray,
 			                      .drafts = drafts,
 			                      .login_ip_limiter = login_ip_limiter,
 			                      .login_username_limiter = login_username_limiter,

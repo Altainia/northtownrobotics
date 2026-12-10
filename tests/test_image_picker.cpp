@@ -2706,6 +2706,27 @@ TEST_CASE("drafter_visible_keys is what published content shows and the tray, ne
 	CHECK_FALSE(keys.contains("hidden.page"));
 }
 
+TEST_CASE("drafter_visible_keys over a tray list reads the tray from that list alone", "[picker][drafter]")
+{
+	// Submit's checks read the tray once and judge from that one list both
+	// what a drafter may see and which keys the save re-checks: a second read
+	// of the tray in here could see a Delete the first did not, and make a key
+	// visible that the save never looks for again.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	build_drafter_world(fixture);
+	auto ctx = fixture.context();
+	REQUIRE(admin::drafter_visible_keys(ctx).contains(tray_key));
+
+	media::tray_photo only_listed;
+	only_listed.key = "photo.only-in-the-list";
+	const auto keys = admin::drafter_visible_keys(ctx, {only_listed});
+	CHECK(keys.contains("photo.only-in-the-list"));
+	CHECK_FALSE(keys.contains(tray_key));
+	CHECK(keys.contains("home.hero"));
+}
+
 TEST_CASE("a staff photo a coach placed in a draft is not shown to a drafter", "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;

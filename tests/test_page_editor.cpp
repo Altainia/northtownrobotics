@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
+#include <filesystem>
 #include <set>
 #include <string>
 
@@ -1728,6 +1729,38 @@ TEST_CASE("a tray photo deleted between Submit's checks and its save is refused 
 		auto coach = fx.context();
 		CHECK(admin::page_draft_refusal(coach, state, placed, base).tray_keys.empty());
 	}
+}
+
+TEST_CASE("the page editor's Submit hands its tray photos to the save, which refuses one gone from the tray")
+{
+	// The checks read a tray that holds the photo (fixture.tray_override);
+	// the save, under its lock, finds it gone from photo_tray: the Delete
+	// that lands between the two. Refused, nothing written.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto     page    = fx.add_page("frc", true);
+	const auto     section = add_image_section(fx, page, 1, "frc.hero");
+	media::tray_db elsewhere{fx.db_path.string() + "-elsewhere.sqlite3"};
+	const auto     photo = tray_photo_for_check();
+	REQUIRE(elsewhere.add(photo) != 0);
+	fx.tray_override = &elsewhere;
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	type_into(*ed, prefix + "-asset-key", photo.key);
+	// The first press asks for the photo's words, and shows where to write them.
+	click(*ed, "save-draft");
+	type_into(*ed, prefix + "-alt", "Students at the library");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(text_of(*ed, "page-editor-summary") ==
+	      "The draft was not saved. That photo is no longer in the tray. Choose it again.");
+	std::filesystem::remove(fx.db_path.string() + "-elsewhere.sqlite3");
 }
 
 // ── Working copies (working-copy spec): Preview shows the typing ──────────

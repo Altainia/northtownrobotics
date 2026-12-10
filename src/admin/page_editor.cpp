@@ -656,8 +656,8 @@ namespace admin
 					{
 						refusal.marks.push_back(draft_field_mark{.field        = draft_field::image,
 						                                         .section_id   = section.id,
-						                                         .message      = std::string{photo_just_deleted},
-						                                         .sentence     = std::string{photo_just_deleted},
+						                                         .message      = std::string{photo_left_tray},
+						                                         .sentence     = std::string{photo_left_tray},
 						                                         .stands_alone = true});
 					}
 				}
@@ -666,7 +666,7 @@ namespace admin
 				// sentence alone.
 				if(refusal.marks.empty())
 				{
-					report(draft_refusal{.sentence = std::string{photo_just_deleted}, .stands_alone = true}.led(refused));
+					report(draft_refusal{.sentence = std::string{photo_left_tray}, .stands_alone = true}.led(refused));
 				}
 				else
 				{

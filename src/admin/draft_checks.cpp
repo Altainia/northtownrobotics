@@ -41,8 +41,11 @@ namespace admin
 			{
 				if(drafter)
 				{
-					visible = drafter_visible_keys(ctx);
-					for(const auto& photo: ctx.tray.list())
+					// One read of the tray for both sets: a key visible as a
+					// tray photo is always one the save re-checks.
+					const auto listed = ctx.tray.list();
+					visible           = drafter_visible_keys(ctx, listed);
+					for(const auto& photo: listed)
 					{
 						tray.insert(photo.key);
 					}

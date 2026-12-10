@@ -562,6 +562,9 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: save failed: " << e.what() << "\n";
+			// Nothing a failed write queued may reach the session's next
+			// transaction (db/immediate_transaction.hpp).
+			guard->rollback();
 			return draft_save::failed;
 		}
 	}
