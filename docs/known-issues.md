@@ -4954,6 +4954,15 @@ every cookie the resources write by hand goes through `set_cookie_header`, which
 outside RFC 6265, and the press handle is checked as exactly 16 lowercase hex characters
 (`is_press_handle`) before anything uses it.
 
+Not Google's, but to re-check on the same Wt upgrade: **a `WLabel` is drawn with an inline
+`white-space: nowrap`** unless `setWordWrap(true)` is called on it. `admin::add_decorative_box`
+(`placed_image_field.cpp`) calls it on its "Decorative only" label, which otherwise runs past a phone's
+width beside its box, as `add_form_field` and the labels in `members_section.cpp`,
+`notifications_view.cpp` and `confirm_popup.cpp` do. A Wt that stops inlining it makes the calls
+harmless; one that inlines it some other way (another property, or on the `<input>`) brings the overflow
+back, and `admin.spec.ts`'s "checkboxes beside their labels" and `no-sideways-scroll.spec.ts` are what
+notice.
+
 ### A Google answer is bound to the browser that pressed
 
 The state Google hands back decodes to the pressing session's own process address, with its `?wtd=`
