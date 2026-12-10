@@ -31,6 +31,8 @@ const members = freshMembers({
 });
 
 let coach: { username: string; password: string } | undefined;
+// A second coach: the first signs in ten times an hour at most, and is spent by the tests above.
+let formCoach: { username: string; password: string } | undefined;
 let drafter: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
@@ -83,6 +85,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
     await context.close();
   }
   coach = await members.create(browser, 'coach', 'Coach');
+  formCoach = await members.create(browser, 'formcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -484,6 +487,86 @@ test('with scripts, an add refused for its roles after the upload saves once a r
     await clickSettled(page, `#documents-heading-delete-${headingId}`);
     await clickSettled(page, '#documents-delete-heading-action');
     await expect(page.locator(`#documents-heading-${headingId}`)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+const ROLES = ['student', 'mentor', 'parent', 'coach', 'admin'];
+
+test('with scripts, the Title follows the chosen file until one is typed, and Everyone ticks the five', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, formCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, `#documents-add-${full!.headingId}`);
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    const file = page.locator('#documents-file-group input[type="file"]');
+    const bytes = pdfBytes('title from file');
+
+    await file.setInputFiles({ name: 'Permission slip.pdf', mimeType: 'application/pdf', buffer: bytes });
+    await expect(page.locator('#documents-title')).toHaveValue('Permission slip');
+
+    // Only the last extension goes, and a Title already there is left alone.
+    await file.setInputFiles({ name: 'archive.tar.gz', mimeType: 'application/pdf', buffer: bytes });
+    await expect(page.locator('#documents-title')).toHaveValue('Permission slip');
+    await page.locator('#documents-title').fill('');
+    await file.setInputFiles({ name: 'archive.tar.gz', mimeType: 'application/pdf', buffer: bytes });
+    await expect(page.locator('#documents-title')).toHaveValue('archive.tar');
+    await page.locator('#documents-title').fill('Typed first');
+    await file.setInputFiles({ name: 'Other.pdf', mimeType: 'application/pdf', buffer: bytes });
+    await expect(page.locator('#documents-title')).toHaveValue('Typed first');
+
+    // Everyone and the five.
+    const everyone = page.locator('#documents-role-everyone');
+    await expect(everyone).not.toBeChecked();
+    await everyone.check();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
+    }
+    await page.locator('#documents-role-parent').uncheck();
+    await expect(everyone).not.toBeChecked();
+    await expect(page.locator('#documents-role-student')).toBeChecked();
+    await page.locator('#documents-role-parent').check();
+    await expect(everyone).toBeChecked();
+  } finally {
+    await context.close();
+  }
+});
+
+test('without scripts, Everyone saves all five and unticked with none ticked is refused', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const title = `E2E tab everyone ${stamp}`;
+  const { context, page } = await signedIn(browser, formCoach!, false);
+  try {
+    await gotoSettled(page, `/admin/documents/new/${full!.headingId}`);
+    await page
+      .locator('#documents-file-group input[type="file"]')
+      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+    await submitForm(page, [['#documents-title', title]], '#documents-save');
+    await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
+
+    // A page posted without scripts comes back with an empty file control.
+    await page
+      .locator('#documents-file-group input[type="file"]')
+      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+    await submitForm(
+      page,
+      [
+        ['#documents-role-everyone', { checked: true }],
+        ['#documents-role-parent', { checked: true }],
+      ],
+      '#documents-save',
+    );
+    await expect(page).toHaveURL(/\/admin\/documents$/);
+    const id = await documentIdUnder(page, full!.headingId, title);
+    await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
+
+    await page.locator(`#documents-delete-${id}`).click();
+    await submitForm(page, [], '#documents-delete-document-action');
+    await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
   } finally {
     await context.close();
   }

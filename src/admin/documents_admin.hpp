@@ -136,6 +136,7 @@ namespace admin
 		Wt::WContainerWidget*                              m_roles{nullptr};
 		Wt::WText*                                         m_roles_error{nullptr};
 		std::vector<std::pair<auth::role, Wt::WCheckBox*>> m_role_boxes;
+		Wt::WCheckBox*                                     m_everyone = nullptr;
 	};
 
 	// /admin/documents (spec 2026-12-07-team-documents-design.md, "The Site

@@ -434,6 +434,8 @@ namespace admin
 			group->setStyleClass("field");
 			// Named first: the scripts below capture its id.
 			group->setId("documents-file-group");
+			// document_form.js fills the Title from the chosen file's name.
+			group->setAttributeValue("data-fills-title", "documents-title");
 			auto* const caption = group->addNew<Wt::WText>("File");
 			caption->setStyleClass("field-caption");
 			m_file = group->addNew<Wt::WFileUpload>();
@@ -494,6 +496,24 @@ namespace admin
 		m_roles->setStyleClass("field documents-roles");
 		m_roles->setAttributeValue("aria-describedby", "documents-roles-error");
 		ui::add_tagged(m_roles, "legend", "Who can open it");
+		{
+			// Everyone: document_form.js ticks the five with it and follows
+			// them; without scripts the server reads it as all five.
+			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("documents-role-option");
+			m_everyone = row->addWidget(std::make_unique<ui::form_checkbox>());
+			m_everyone->setId("documents-role-everyone");
+			m_everyone->setAttributeValue("data-roles-everyone", "true");
+			bool all = editing.has_value();
+			for(const auto r: auth::all_roles)
+			{
+				all = all && (editing->roles & documents::role_bit(r)) != 0;
+			}
+			m_everyone->setChecked(all);
+			auto* const label = row->addNew<Wt::WLabel>();
+			ui::set_plain_text(label, "Everyone");
+			label->setBuddy(m_everyone);
+		}
 		for(const auto r: auth::all_roles)
 		{
 			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
@@ -662,10 +682,11 @@ namespace admin
 			set_field_error(m_title, sentence);
 			refusals.push_back(sentence);
 		}
-		documents::role_set roles = 0;
+		documents::role_set roles    = 0;
+		const bool          everyone = m_everyone != nullptr && m_everyone->isChecked();
 		for(const auto& [r, box]: m_role_boxes)
 		{
-			if(box->isChecked())
+			if(everyone || box->isChecked())
 			{
 				roles |= documents::role_bit(r);
 			}
