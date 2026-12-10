@@ -261,12 +261,14 @@ for (const javaScriptEnabled of [true, false]) {
 
       // Upload and save, one press: Parents only.
       if (javaScriptEnabled) {
-        await clickSettled(page, '#documents-add');
+        await clickSettled(page, `#documents-add-${headingId}`);
         await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
       } else {
-        await page.locator('#documents-add').click();
-        await expect(page).toHaveURL(/\/admin\/documents\/new$/);
+        await page.locator(`#documents-add-${headingId}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/new/${headingId}$`));
       }
+      await expect(page.locator('#documents-heading-select')).toHaveValue(/.*/);
+      await expect(page.locator('#documents-heading-select option:checked')).toHaveText(headingTitle);
       await expect(page.locator('#documents-upload-note')).toHaveText(
         'Files are shared exactly as uploaded, including any location a camera saved in a photo.',
       );
@@ -369,12 +371,54 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
+test('each heading has its own Add document, the one at the top is gone, and the form fills its width', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, coach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await expect(page.locator('#documents-add')).toHaveCount(0);
+    await expect(page.locator(`#documents-heading-${full!.headingId} #documents-add-${full!.headingId}`)).toHaveText(
+      /\+ Add document/,
+    );
+    await clickSettled(page, `#documents-add-${full!.headingId}`);
+    await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+    await expect(page.locator('#documents-heading-select option:checked')).toHaveText(/E2E tab full/);
+
+    // The note and the chosen file's name take the form's width.
+    await page
+      .locator('#documents-file-group input[type="file"]')
+      .setInputFiles({ name: 'A-rather-long-file-name.pdf', mimeType: 'application/pdf', buffer: pdfBytes('width') });
+    await expect(page.locator('#documents-file-preview .upload-preview-name')).toBeVisible();
+    const form = (await page.locator('#documents-form').boundingBox())!;
+    for (const selector of ['#documents-upload-note', '#documents-file-preview .upload-preview-name']) {
+      const box = (await page.locator(selector).boundingBox())!;
+      expect(Math.abs(box.width - form.width), selector).toBeLessThanOrEqual(4);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('/admin/documents/new/<id> is the ordinary 404 for a heading that is not there', async ({ browser }) => {
+  const { context, page } = await signedIn(browser, coach!, false);
+  try {
+    for (const address of ['/admin/documents/new/99999999', '/admin/documents/new/x']) {
+      const response = await page.goto(address);
+      expect(response?.status(), address).toBe(404);
+      await expect(page.locator('main h1')).toHaveText('Page not found');
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test('with scripts, a refused add says each sentence on its field and keeps the typing', async ({ browser }) => {
   test.setTimeout(90_000);
   const { context, page } = await signedIn(browser, coach!);
   try {
     await gotoSettled(page, '/admin/documents');
-    await clickSettled(page, '#documents-add');
+    await clickSettled(page, `#documents-add-${full!.headingId}`);
     await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
     await submitForm(page, [['#documents-title', 'E2E tab refused']], '#documents-save');
     await expect(page.locator('#documents-file-error')).toHaveText('Choose a file to upload.');
@@ -408,7 +452,7 @@ test('with scripts, an add refused for its roles after the upload saves once a r
     await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
     headingId = await headingIdNamed(page, headingTitle);
 
-    await clickSettled(page, '#documents-add');
+    await clickSettled(page, `#documents-add-${headingId}`);
     await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
     await page
       .locator('#documents-file-group input[type="file"]')
@@ -456,6 +500,7 @@ test('the tab and every page under it is the ordinary 404 for a drafter, and not
       '/admin/documents',
       '/admin/documents/headings/new',
       '/admin/documents/new',
+      `/admin/documents/new/${full!.headingId}`,
       `/admin/documents/${full!.id}`,
       `/admin/documents/headings/${full!.headingId}`,
       `/admin/documents/${full!.id}/delete`,

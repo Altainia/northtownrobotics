@@ -112,3 +112,23 @@
   gap: v.$space-sm;
   padding: v.$space-xs 0;
 }
+
+// One file is chosen, so its preview, its name and the note about what is
+// checked take the form's whole width rather than the gallery thumbnails'
+// 10rem.
+.documents-form {
+  .upload-preview-item {
+    max-width: none;
+    width: 100%;
+  }
+
+  .upload-preview-name,
+  #documents-upload-note {
+    max-width: none;
+    width: 100%;
+  }
+}
+
+.documents-admin-add {
+  margin-top: v.$space-sm;
+}

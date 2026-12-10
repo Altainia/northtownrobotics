@@ -5939,9 +5939,9 @@ const states: PageState[] = [
     name: 'documents admin, add dialog open',
     session: 'coach',
     reach: async (page, scheme) => {
-      seedAdminDocument('add', scheme);
+      const doc = seedAdminDocument('add', scheme);
       await gotoSettled(page, '/admin/documents');
-      await clickSettled(page, '#documents-add');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
       await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
     },
     present: [
@@ -5962,9 +5962,9 @@ const states: PageState[] = [
     name: 'documents admin, add dialog open with a refusal',
     session: 'coach',
     reach: async (page, scheme) => {
-      seedAdminDocument('refusal', scheme);
+      const doc = seedAdminDocument('refusal', scheme);
       await gotoSettled(page, '/admin/documents');
-      await clickSettled(page, '#documents-add');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
       await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
       await submitForm(page, [['#documents-title', 'E2E a11y refused']], '#documents-save');
       await expect(page.locator('#documents-file-error')).toHaveText('Choose a file to upload.');
@@ -6001,8 +6001,8 @@ const states: PageState[] = [
     session: 'coach',
     scripted: false,
     reach: async (page, scheme) => {
-      seedAdminDocument('page', scheme);
-      await gotoSettled(page, '/admin/documents/new');
+      const doc = seedAdminDocument('page', scheme);
+      await gotoSettled(page, `/admin/documents/new/${doc.headingId}`);
       await expect(page.locator('#documents-file')).toBeVisible();
     },
     present: [

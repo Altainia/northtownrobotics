@@ -74,6 +74,9 @@ namespace admin
 		{
 			// The document edited; none to add one.
 			std::optional<long long> editing;
+			// The heading a new document starts under; the first when unset
+			// or no longer there. Ignored when editing.
+			std::optional<long long> heading;
 			// In a popup (Cancel a close request) or on a page ("Back to
 			// documents").
 			bool popup{false};
@@ -142,7 +145,7 @@ namespace admin
 	// captioned table of its documents (#documents-row-<id>: title, type and
 	// size, the roles as labels, Move up, Move down, Edit…, Delete…, ids
 	// documents-up-/-down-/-edit-/-delete-<id>), then "+ Add heading"
-	// (#documents-add-heading) and "+ Add document" (#documents-add).
+	// (#documents-add-heading) and, under each heading, "+ Add document" (#documents-add-<heading id>).
 	//
 	// Add and Rename heading are the popup #documents-heading-dialog (field
 	// #documents-heading-title), or /admin/documents/headings/new and
@@ -176,9 +179,9 @@ namespace admin
 		void delete_document(long long id, const std::string& title);
 
 		// The add and edit form for a document in #documents-dialog: `id` is
-		// the document being edited, none for a new one. With no heading yet,
-		// "Add a heading first." and nothing opens.
-		void open_document_form(std::optional<long long> id);
+		// the document being edited, none for a new one, which starts under
+		// `heading` (its own "+ Add document", #documents-add-<heading id>).
+		void open_document_form(std::optional<long long> id, std::optional<long long> heading = std::nullopt);
 
 		void add_heading_section(const documents::heading_entry&               heading,
 		                         const std::vector<documents::document_entry>& docs, std::size_t index,
@@ -195,7 +198,6 @@ namespace admin
 		status_region         m_status;
 		Wt::WContainerWidget* m_list{nullptr};
 		Wt::WWidget*          m_add_heading{nullptr};
-		Wt::WWidget*          m_add_document{nullptr};
 
 		// The order reload() drew, for refocusing after a move.
 		std::vector<long long>                      m_heading_order;
