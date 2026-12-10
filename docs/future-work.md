@@ -4,15 +4,6 @@ Things the partner has agreed should be built, deliberately left out of the work
 Each says where it came from and what it involves. Remove an entry when it ships; anything still
 here is not done.
 
-## Format the tree, then format automatically
-
-**From:** the audit of known-issues' debt list (2026-11-30), which took option (b) for
-`clang-format`: the config describes a style this repository has never followed, and nothing runs it.
-When the repository gets its own remote: choose a real `ColumnLimit`, reflow the whole tree in one
-commit on a quiet branch (no other change in it), correct the alignment and brace options the
-known-issues entry lists, and format automatically from then on (a hook or a CI check). Then remove
-the warning at the top of `.clang-format` and the "By design" entry.
-
 ## Replying to a contact message from the site
 
 Today (spec `2026-12-02-admin-polish-design.md`) "Reply by email" opens the coach's own mail app. The

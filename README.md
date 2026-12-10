@@ -911,6 +911,28 @@ Manage, delete — through the no-JavaScript pages, so there is no popup to wait
 `tasks.spec.ts` also creates `e2e-task-mentioned`, never claimed, as the one person its mention
 tests name, so no other test's bell counts those mentions.
 
+## Formatting
+
+The C++ under `src/` and `tests/` is formatted by clang-format **21** with the repository's
+`.clang-format` (tabs, Allman braces, 115 columns):
+
+```bash
+scripts/format.sh            # format every C++ file in place
+scripts/format.sh FILE...    # format only these
+scripts/format.sh --check    # change nothing; list unformatted files and exit 1
+```
+
+`ctest` runs the check as `clang_format_check`, so unformatted code fails the same run as a failing
+test. It is skipped, not failed, when `clang-format` is not installed or is another major version
+(another major formats differently; `CLANG_FORMAT=clang-format-21` names a specific binary).
+Turn on the pre-commit hook once per clone, which checks the staged copy of each staged C++ file:
+run `git config core.hooksPath .githooks`.
+
+The tree was reformatted in one commit, listed in `.git-blame-ignore-revs`; `git blame` skips it
+with `git config blame.ignoreRevsFile .git-blame-ignore-revs` (GitHub reads the file by itself).
+Format only the lines a change touches; a commit that reformats other code is a formatting commit of
+its own.
+
 ## Accessibility is enforced, not reviewed
 
 Three independent gates, each closing a gap the others can't see:
