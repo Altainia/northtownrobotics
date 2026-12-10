@@ -682,3 +682,33 @@ TEST_CASE("a first save with no manifest writes one with places", "[manifest_wri
 	                             .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
 	CHECK(fixture.writer.save(with_place, reloaded.on_disk_text).ok);
 }
+
+TEST_CASE("a save of a loaded document keeps every place and its words", "[manifest_writer][places]")
+{
+	// Every CMS save is load, change, save: a change elsewhere in the list
+	// (here an image's size) must carry the places through untouched.
+	writer_fixture fixture{"writer-keeps-places"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [{"key": "logo.site", "file": "img/logo.png", "width": 0, "height": 0}],
+	  "places": [{"place": "section:4", "image": "logo.site", "alt": "Our logo", "credit": "A designer",
+	  "decorative": false}, {"place": "sponsor:2", "image": "logo.site", "alt": "", "credit": "",
+	  "decorative": true}]})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(loaded.errors.empty());
+	auto candidate            = loaded.document;
+	candidate.assets[0].width = 400;
+	REQUIRE(fixture.writer.save(candidate, loaded.on_disk_text).ok);
+
+	const auto reloaded = fixture.writer.load();
+	REQUIRE(reloaded.errors.empty());
+	CHECK(reloaded.document.assets[0].width == 400);
+	REQUIRE(reloaded.document.places.size() == 2);
+	CHECK(reloaded.document.places[0].key == media::place_key{media::place_kind::section, 4});
+	CHECK(reloaded.document.places[0].words.alt_text == "Our logo");
+	CHECK(reloaded.document.places[0].words.credit == "A designer");
+	CHECK(reloaded.document.places[1].key == media::place_key{media::place_kind::sponsor, 2});
+	CHECK(reloaded.document.places[1].words.decorative);
+	REQUIRE(fixture.db.find_place({media::place_kind::section, 4}).has_value());
+	CHECK(fixture.db.find_place({media::place_kind::section, 4})->words.alt_text == "Our logo");
+}
