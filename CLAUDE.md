@@ -685,6 +685,17 @@ named by the section heading (else `content-page-title`, the content page's `h1`
 (`data-count`, `.gallery-some` above 3, `.gallery-many` above 6) and chosen by the stylesheet by width. The
 e2e fixture `/e2e-galleries` is a published page left out of the nav.
 
+**Students have no email address** (spec `2026-12-09-students-no-email-design.md`; district policy: the
+site never mails a student). `user_db::set_email` and `mint_verification_token` refuse a Student
+(`email_error::student_account`, said as `auth::student_email_sentence`), after the permission check;
+`verified_email` and the sign-in notice answer nothing for one, and every sender reads an address through
+them (the change-password notice included); a role change to Student clears the address and its
+confirmation, spends its verification tokens and drops its unsent outbox rows unless another account holds
+the address. My account shows a Student no email panel and no daily-summary time, and says "Ask a coach if
+you need a new link to sign in." (`#signin-student-note`); the Forgot form says "Students: ask a coach for a
+new link." (`#reset-student-note`); Manage's line names no email state for a Student. A coach's new claim
+link is a Student's reset. An e2e or unit-test member that adds an address is a Mentor.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
