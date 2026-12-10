@@ -395,7 +395,7 @@ namespace auth
 		// user_db.cpp's constructor for the safety argument: it is sound
 		// only because a request can never carry a PLAUSIBLE session
 		// cookie unless some account already exists, and an account can
-		// only exist because some earlier, full user_db already migrated
+		// only exist because some earlier, full user_db already created
 		// this same file's auth schema -- so by the time this constructor
 		// could ever be asked to verify a real token, the tables it reads
 		// are already guaranteed to be there.
@@ -1075,12 +1075,6 @@ namespace auth
 		// manage_users, the target's role may hold the grant, and a change is
 		// recorded. Each grant's rule is a row in user_db.cpp's table.
 		bool set_person_grant(const actor& by, long long user_id, bool granted, person_grant which);
-
-		// After a correct sign-in, replaces a hash stored under the old
-		// shared salt (auth::has_shared_salt) with a fresh one, if it is
-		// still the hash that was checked. Outside any transaction; never
-		// throws, and a failure only waits for the next sign-in.
-		void rehash_shared_salt(long long user_id, const std::string& old_hash, const std::string& password);
 
 		// Assumes the caller holds a transaction.
 		std::optional<user_entry> entry_from_id_locked(long long user_id);

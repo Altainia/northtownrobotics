@@ -3,6 +3,9 @@
 #include <Wt/Dbo/Dbo.h>
 #include <Wt/Dbo/Transaction.h>
 
+#include <stdexcept>
+#include <string>
+
 namespace db::migrator
 {
 	namespace
@@ -75,6 +78,20 @@ namespace db::migrator
 				// rewind it. Either way, whatever is stored now is the truth.
 				current = adopt_untracked_schema(session, domain);
 			}
+		}
+
+		// A version above every migration this build knows: the database was
+		// stamped by another build (an older development build, whose
+		// migration ladders were removed when the site was reset to its
+		// baseline). Run under this numbering it would skip the next real
+		// migrations for good, so it is refused, loudly, at the first open.
+		if(current > latest)
+		{
+			throw std::runtime_error{"database: the '" + domain + "' schema is at version " +
+			                         std::to_string(current) + ", but this build knows only up to version " +
+			                         std::to_string(latest) +
+			                         ". This database is from an older development build and must be "
+			                         "recreated: move northtown.db aside and start again."};
 		}
 
 		for(const migration& m: migrations)

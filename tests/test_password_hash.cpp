@@ -67,11 +67,3 @@ TEST_CASE("hash_password_with_salt: a zero byte does not end the salt", "[passwo
 	CHECK(bcrypt.verify("pw-for-salt-test", "", with_a));
 	CHECK(bcrypt.verify("pw-for-salt-test", "", with_b));
 }
-
-TEST_CASE("a hash Wt's compute made still verifies", "[password_hash]")
-{
-	// Every hash already stored was made this way; changing how new ones are
-	// made must not lock anyone out.
-	const auto old_hash = bcrypt.compute("an existing password", "");
-	CHECK(bcrypt.verify("an existing password", "", old_hash));
-}

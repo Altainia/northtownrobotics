@@ -150,28 +150,6 @@ namespace tasks
 		return id;
 	}
 
-	// Where an old notifications address has moved: "/tasks/notifications"
-	// to "/notifications", and anything under "/tasks/notifications/" to the
-	// same under "/notifications/", or nullopt for any other path. Whatever
-	// follows is carried as it is, so the new address alone decides between
-	// a page and the 404. northtown_app answers it, in its own routing and
-	// never through a resource mounted under /tasks/ (which would stop Wt's
-	// httpd handing a bare /tasks to the app: the /attendance trap).
-	inline std::optional<std::string> moved_notifications_path(std::string_view path)
-	{
-		constexpr std::string_view old_root = "/tasks/notifications";
-		if(!path.starts_with(old_root))
-		{
-			return std::nullopt;
-		}
-		const auto rest = path.substr(old_root.size());
-		if(!rest.empty() && rest.front() != '/')
-		{
-			return std::nullopt;
-		}
-		return std::string{notifications_root} + std::string{rest};
-	}
-
 	// What the board shows: whose tasks, and of which type. Filters are path
 	// segments, not query parameters or session state, so a filtered board
 	// is a URL — bookmarkable, shareable, and reachable without JavaScript

@@ -188,28 +188,6 @@ TEST_CASE("an event's three flags round-trip")
 	CHECK(parsed->has_end_date);
 }
 
-TEST_CASE("a draft JSON without the keys, with a later-day ends_at, keeps both flags true")
-{
-	// A draft, working copy or History snapshot written before the flags
-	// existed. Defaulted to false, its end date and end time would both be
-	// dropped by the next publish or revert.
-	const auto parsed = admin::event_from_json(
-	  R"({"entity_kind":"event","title":"Regional","starts_at":"2026-04-03T16:00","ends_at":"2026-04-05T14:00",)"
-	  R"("location":"","description":"","season":2026,"kind":"","published":true})");
-	REQUIRE(parsed.has_value());
-	CHECK_FALSE(parsed->all_day);
-	CHECK(parsed->has_end_time);
-	CHECK(parsed->has_end_date);
-	CHECK(parsed->ends_at == Wt::WDateTime{Wt::WDate{2026, 4, 5}, Wt::WTime{14, 0}});
-
-	// The same text with no end at all: nothing set.
-	const auto open_ended = admin::event_from_json(
-	  R"({"entity_kind":"event","title":"Build","starts_at":"2026-04-03T16:00","ends_at":"","season":2026})");
-	REQUIRE(open_ended.has_value());
-	CHECK_FALSE(open_ended->has_end_time);
-	CHECK_FALSE(open_ended->has_end_date);
-}
-
 TEST_CASE("malformed JSON yields nothing rather than a default entity")
 {
 	// A corrupted snapshot must not restore as an empty page — that would

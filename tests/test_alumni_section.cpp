@@ -125,7 +125,7 @@ TEST_CASE("an alumnus's photo is drawn with the alumnus's own words, and not at 
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "alumni.group", .path = "img/group.jpg", .alt_text = "The image's old words"});
+	db.upsert_asset({.key = "alumni.group", .path = "img/group.jpg"});
 	db.upsert_alumni({.name      = "Ann Grad",
 	                  .grad_year = 2020,
 	                  .asset_key = "alumni.group",

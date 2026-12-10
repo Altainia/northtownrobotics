@@ -511,7 +511,7 @@ namespace
 		const auto key  = "robot.photo." + album + "." + std::to_string(n);
 		const auto file = "img/photo-" + album + "-" + std::to_string(n) + ".png";
 		fx.write_media_file(file);
-		doc.assets.push_back(asset_entry{.key = key, .path = file, .alt_text = "Photo " + std::to_string(n)});
+		doc.assets.push_back(asset_entry{.key = key, .path = file});
 		doc.media_items.push_back(media_item_entry{.year = 2024, .album = album, .caption = "", .asset_key = key, .ordinal = n});
 	}
 

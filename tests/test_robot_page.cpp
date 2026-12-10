@@ -40,7 +40,7 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 
 	media_db       media{":memory:"};
 	media::tray_db tray{test_support::unique_temp_path("robot-page-tray").string() + ".sqlite3"};
-	media.upsert_asset({.key = "robot.gallery", .path = "img/gallery.jpg", .alt_text = "Listed gallery alt"});
+	media.upsert_asset({.key = "robot.gallery", .path = "img/gallery.jpg"});
 
 	media::tray_photo photo;
 	photo.key           = "photo.2026-12-01-1";
@@ -99,7 +99,7 @@ TEST_CASE("a robot's hero is drawn with the words of its place, robot:<id>", "[r
 	Wt::WApplication           app{env};
 
 	media_db media{":memory:"};
-	media.upsert_asset({.key = "robot.hero", .path = "img/hero.jpg", .alt_text = "The image's old words"});
+	media.upsert_asset({.key = "robot.hero", .path = "img/hero.jpg"});
 	media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
 	media.upsert_media_item({.year      = 2017,
 	                         .album     = "dennis-copperbottom-2017",

@@ -418,12 +418,9 @@ test.describe('notifications without JavaScript', () => {
 
 // ── The page's own address ──────────────────────────────────────────────
 
-// Notifications moved out of the task board to /notifications (spec
-// 2026-12-05-navigation-notifications-design.md). The old addresses lead to
-// the new ones in the app's routing, never through a resource mounted under
-// /tasks/ (which would stop Wt's httpd handing a bare /tasks to the app, the
-// /attendance trap). Wt's own redirect status is 302, fixed in
-// WebRenderer.C, so that is what a document request gets.
+// Notifications are a page of their own at /notifications (spec
+// 2026-12-05-navigation-notifications-design.md), outside the task board:
+// nothing under /tasks/ answers for them.
 test.describe('notifications at /notifications', () => {
   let student: Student | undefined;
 
@@ -432,79 +429,19 @@ test.describe('notifications at /notifications', () => {
     student = undefined;
   });
 
-  test('the old addresses redirect without JavaScript, and an Ajax tab follows', async ({ browser }) => {
+  test('the /tasks/notifications addresses are the ordinary 404', async ({ browser }) => {
     test.setTimeout(90_000);
-    const title = unique('Moved address fixture');
     await asAdmin(browser, async (admin) => {
-      student = await newStudent(browser, admin, 'moved');
-      await assignedTask(admin, title, student.username);
+      student = await newStudent(browser, admin, 'oldpath');
     });
     const page = student!.page;
 
-    // A document request, as a bookmark or a browser without scripts makes.
-    const bare = await page.request.get('/tasks/notifications', { maxRedirects: 0 });
-    expect(bare.status()).toBe(302);
-    expect(new URL(bare.headers()['location'] ?? '', 'http://x').pathname).toBe('/notifications');
-
-    const older = await page.request.get('/tasks/notifications/before/42', { maxRedirects: 0 });
-    expect(older.status()).toBe(302);
-    expect(new URL(older.headers()['location'] ?? '', 'http://x').pathname).toBe('/notifications/before/42');
-
-    // Followed, the page itself: its own h1 and no task board frame.
-    await gotoSettled(page, '/tasks/notifications');
-    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
-    await expect(page.locator('main h1')).toHaveText('Notifications');
-    await expect(page.locator('.tasks-nav')).toHaveCount(0);
-    await rowId(page, 'assigned you to this task');
-
-    // An Ajax tab whose internal path becomes the old one lands on the new.
-    await gotoSettled(page, '/tasks');
-    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
-    await page.evaluate(() =>
-      (window as unknown as { ntrInSession: (p: string, f: string, b: string) => void }).ntrInSession(
-        '/tasks/notifications',
-        '',
-        '',
-      ),
-    );
-    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
-    await expect(page.locator('main h1')).toHaveText('Notifications');
-    await expect(page.locator('.tasks-nav')).toHaveCount(0);
-    // Moved here from /tasks, not from the old address: the move was a push,
-    // so Back returns to the board.
-    await waitForDomQuiet(page);
-    await page.goBack();
-    await expect(page).toHaveURL(/\/tasks$/);
-  });
-
-  test('Back from /notifications, reached by the old internal path, leaves the page', async ({ browser }) => {
-    test.setTimeout(90_000);
-    await asAdmin(browser, async (admin) => {
-      student = await newStudent(browser, admin, 'back');
-    });
-    const page = student!.page;
-
-    // A tab whose history still holds the old address, as one open across the
-    // move would: /tasks, then a stale /tasks/notifications entry, then /tasks
-    // again. Pushed without telling Wt, which still thinks it is on /tasks.
-    await gotoSettled(page, '/tasks');
-    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
-    await page.evaluate(() => {
-      window.history.pushState({ state: '/tasks/notifications' }, '', '/tasks/notifications');
-      window.history.pushState({ state: '/tasks' }, '', '/tasks');
-    });
-
-    // Back to the stale entry: Wt sees the old internal path and moves on.
-    await page.goBack();
-    await expect(page).toHaveURL(/^(?!.*\/tasks\/).*\/notifications$/);
-    await expect(page.locator('main h1')).toHaveText('Notifications');
-    await waitForDomQuiet(page);
-
-    // Back again leaves /notifications for the page before it, rather than
-    // landing on the old address and being sent forward again.
-    await page.goBack();
-    await expect(page).toHaveURL(/\/tasks$/);
-    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+    for (const path of ['/tasks/notifications', '/tasks/notifications/before/42']) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(404);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.locator('main h1')).toHaveText('Page not found');
+    }
   });
 
   test("the bell's View all notifications goes to /notifications", async ({ browser }) => {

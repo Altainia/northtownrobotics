@@ -42,7 +42,7 @@ namespace
 		fx.write_media_file("img/robot-hero.png");
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
-		                                 .alt_text = "The robot", .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		REQUIRE(fx.seed_manifest(doc).ok);
 	}
 
@@ -197,20 +197,18 @@ TEST_CASE("media_step undo unlists the tray photo, and touches no other image")
 	{
 		const auto loaded = fx.manifest.load();
 		REQUIRE(listed(loaded, photo.key) != nullptr);
-		CHECK(listed(loaded, "robot.hero")->alt_text == "The robot");
 	}
 
 	step->undo();
 	const auto loaded = fx.manifest.load();
 	CHECK(listed(loaded, photo.key) == nullptr);
 	REQUIRE(listed(loaded, "robot.hero") != nullptr);
-	CHECK(listed(loaded, "robot.hero")->alt_text == "The robot");
 	// Back in the tray: its row and its file.
 	CHECK(fx.tray.find_by_key(photo.key).has_value());
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
 }
 
-TEST_CASE("write_place_words writes only the places it is given, and refuses an unmigrated image list")
+TEST_CASE("write_place_words writes only the places it is given")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -220,16 +218,6 @@ TEST_CASE("write_place_words writes only the places it is given, and refuses an 
 	const media::place_key     gone{.kind = media::place_kind::section, .id = 9};
 	auto                       ctx = fx.context();
 
-	SECTION("unmigrated: refused with the sentence, nothing written")
-	{
-		seed_listed_image(fx);
-		const auto before = fx.manifest.load().on_disk_text;
-		const auto error  = admin::write_place_words(
-		  ctx, {{mine, "robot.hero", {.alt_text = "Mine", .credit = {}, .decorative = false}}}, nullptr);
-		CHECK(error == media::unmigrated_sentence);
-		CHECK(fx.manifest.load().on_disk_text == before);
-	}
-	SECTION("migrated: its own places, a removal, and what each held before")
 	{
 		REQUIRE(fx.seed_described(
 		            {"robot.hero"},
@@ -257,8 +245,7 @@ TEST_CASE("places_after_revert gives a removed place's words only to the one res
 	// image moves to the restored section showing that image, unless two
 	// restored sections show it, when which one it described cannot be told.
 	media::manifest_document doc;
-	doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .alt_text = {},
-	                                 .credit = {}, .width = 0, .height = 0});
+	doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .width = 0, .height = 0});
 	const media::place_key old_place{.kind = media::place_kind::section, .id = 7};
 	doc.places.push_back({.key = old_place, .image_key = "robot.hero",
 	                      .words = {.alt_text = "The pit", .credit = {}, .decorative = false}});

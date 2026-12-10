@@ -147,13 +147,12 @@ browser; the Photos tab uses it for several at once and, after an upload, replac
 with an empty one (`clear_upload_preview`), so Upload cannot add the same files twice.
 Sub-project 11 (admin navigation and the inbox) is complete: the Inbox tab at the end of the bar,
 listing unhandled messages by default (labelled "Inbox (N unhandled)" then; "Inbox" and a badge
-since the layout overhaul, below); per-person read marks
-(contact migration version 2) driving each person's "New" and a "Contact messages" group in the
+since the layout overhaul, below); per-person read marks driving each person's "New" and a "Contact messages" group in the
 bell (the mail icon's since group 3, below); and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
 change, with "Nothing needs attention right now." when none has any (tiles since the layout
 overhaul, below).
 Sub-project 12 (person photos) is complete: a coach's photo on `/admin/media/people` and their
-staff card (`staff.asset_key`, media migration version 2); "Also delete their photo", ticked, on
+staff card (`staff.asset_key`); "Also delete their photo", ticked, on
 each person row whose photo nothing else uses, so a takedown removes the photo's entry with the
 person in one save, then its file, then the backups; and "Also delete their previous photo if you
 change it", ticked, which does the same for a Save that changes or clears the photo, without a
@@ -244,9 +243,7 @@ Notifications one at a time (spec `2026-11-29-notifications-design.md`) are comp
 to the task's watchers less the actor, with `assigned` / `unassigned` ("assigned you to this task",
 "removed you from this task") for whoever a save adds or removes, watching or not. `comment_edited`
 ("edited your comment") goes the same way to a comment's author when someone else edits it, and
-`comment_deleted` ("deleted your comment", never the text) when someone else deletes it. **The
-per-task
-watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding: tasks versions 5 and 6).
+`comment_deleted` ("deleted your comment", never the text) when someone else deletes it. **The per-task watermark is gone** (`task_read_mark`, `mark_read`, the watch seeding).
 The bell's panel always ends with "View all notifications" (`#notifications-view-all`), a page link
 to `/notifications`. **Notifications are a page of their own** (since the navigation spec,
 `2026-12-05-navigation-notifications-design.md`): `/notifications`, rendered by
@@ -257,13 +254,7 @@ view's "Notifications" (`#notifications-heading`) and each task's group an `h2`,
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
 saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show
-older notifications" (appended in place, or `/notifications/before/<id>`). **The old addresses,
-`/tasks/notifications` and `/tasks/notifications/before/<id>`, redirect** to the new ones
-(`tasks::moved_notifications_path`) in `try_tasks_path` after its `use_task_board` check, through
-`navigate_now`: a document request gets a **302** (Wt writes the status itself in `WebRenderer.C`;
-the spec's 301 is not available to the app) and an Ajax tab's address follows. **Never a resource
-mounted under `/tasks/`**: that would stop Wt's httpd handing a bare `/tasks` to the app, the
-`/attendance` trap (`docs/known-issues.md`). **The Tasks sub-nav is Board · Timeline · Archive ·
+older notifications" (appended in place, or `/notifications/before/<id>`). `/tasks/notifications` and anything under it are the ordinary 404. **Never a resource mounted under `/tasks/`**: that would stop Wt's httpd handing a bare `/tasks` to the app, the `/attendance` trap (`docs/known-issues.md`). **The Tasks sub-nav is Board · Timeline · Archive ·
 Settings** (Settings for `manage_tasks` only), with no Notifications link and no "(N unread)": the
 bell holds the one unread count. **Viewing a task reads every row of the viewer's on it**
 (`mark_task_viewed`: the task page, with or without JavaScript, and the board's quick look), and the
@@ -372,8 +363,7 @@ shrunk** (`src/media/image_shrink.cpp`, libvips): up to 40 MB received,
 over 2400 px on the long side scaled down, oriented, converted to sRGB, re-encoded (JPEG and WebP at
 85), refused over 100 megapixels before decoding, and the stored result held to 8 MB.
 
-**Part B: robots, sponsors and events** (spec `2026-12-02-content-drafts-part-b-design.md`). Each has
-a `published` column (content migration version 2, existing rows set to 1); every public read filters
+**Part B: robots, sponsors and events** (spec `2026-12-02-content-drafts-part-b-design.md`). Each has a `published` column; every public read filters
 on it (`find_robot`, `load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season` take
 `published_only`, default true, as their one unfiltered form): a Not-on-site robot's page is the
 ordinary 404, and a Not-on-site sponsor or event is left out of Sponsors, the schedule and Upcoming
@@ -454,7 +444,7 @@ Unhandled; a handled message is never New (as the mail icon counts it), so its r
 it (it publishes `/contact`), so `glance-empty.spec.ts`'s own server scans it.
 
 Display names and the task grant (group 4, spec `2026-12-05-accounts-names-and-task-grant-design.md`)
-is complete (auth migration version 7). **What a display name is** is
+is complete. **What a display name is** is
 `src/auth/display_name_rules.{hpp,cpp}`: `normalize_display_name` (ends trimmed, every whitespace run,
 the Unicode spaces included, one space), `display_name_refusal` (empty, `@`, over 40 code points, a Cc
 character or one that draws nothing, of any category, from our own table `draws_nothing`: invisible Cf
@@ -544,12 +534,11 @@ name field. `e2e/claim-flow.ts`'s `claimAccount` takes a `name`.
 
 
 Editors (group 5, spec `2026-12-06-editors-design.md`) is complete. **Events** have native date and
-time pickers with All day, Has an end time and Ends on a later day (content migration version 3; see
-the content migrations and `date_format.hpp` below), the public schedule prints times through
+time pickers with All day, Has an end time and Ends on a later day (see `date_format.hpp` below), the public schedule prints times through
 `display::event_when`, and Upcoming Events draws a started event under "Happening now". **Every
 Markdown field** has `ui::md_editor`'s toolbar, link popup and Write / Preview (Shared utilities).
 **Task attachments** take whatever the site's images take, through `media::prepare_upload`, and other
-files up to Board settings' "Largest task attachment (MB)" (tasks migration version 7). **A comment edit
+files up to Board settings' "Largest task attachment (MB)". **A comment edit
 notifies the names it adds** (above). **@mention suggestions**: the comment box, a comment's edit form
 and the archive reason carry `data-mention-roster`, a JSON array of the board's display names less the
 viewer's (`tasks::mention_names_json`, `src/tasks/mentions.hpp`, over the same roster a post is parsed
@@ -610,8 +599,7 @@ the file, so a failed commit keeps both, and a file that will not go is logged a
 row names, while the delete answers success.
 
 Alt text per use (spec `2026-12-07-alt-text-per-use-design.md`) is complete. **Words belong to the place,
-never the image** (the hazard paragraph on descriptions below has the manifest's `places`, the startup gate
-and the migration): every editor of an image place (a page section, a robot's hero, a sponsor's logo, an
+never the image** (the hazard paragraph on descriptions below has the manifest's `places` and the startup gate): every editor of an image place (a page section, a robot's hero, a sponsor's logo, an
 album photo, a coach, an alumnus) has "Alt text", "Credit" and "Decorative only"
 (`admin::place_fields`), Submit for review and Publish refuse an undescribed place ("Describe this image, or tick
 Decorative."), a publish writes only its own places' words, and Media, People and the picker edit places
@@ -622,8 +610,7 @@ sections it drops, each through `admin::remove_places` (`draft_publish_steps.hpp
 with an empty image key, **after** the content delete commits; a removal that fails (the image list
 unreadable or holding an error elsewhere) is logged with its place keys (never the words) and said beside
 the delete (`places_left_sentence`), never undone or blocking: a stale place draws nothing, because words
-count only for the image they were written for and section ids are never reused. Over an image list not yet
-migrated there are no places to remove. **Deleting an image takes every place written for it**
+count only for the image they were written for and section ids are never reused. **Deleting an image takes every place written for it**
 (`admin::detach_asset` erases each place whose `image_key` is the key, in the same save as the image, for
 the Media Delete and a person-photo takedown alike), so a stale place's words never outlive the photo. **A
 page's History revert** gives every section a new id: `admin::move_places_after_revert`
@@ -647,7 +634,7 @@ and the seed loader reads none. The Unused list's row shows the key and the file
 words of its own, and a missing key resolved by an upload or adoption says "The places that refer to it
 show it once each is described" when any of them has no words.
 
-Signing in with Google (spec `2026-12-08-google-sign-in-design.md`) is complete (auth migration version 8).
+Signing in with Google (spec `2026-12-08-google-sign-in-design.md`) is complete.
 **Google is optional, like mail**: `auth::google_sign_in::from_config()` reads `wt_config.xml`'s
 `google-oauth2-client-id`, `-client-secret` and `-redirect-endpoint`, and is null (said once on stderr) when
 any is unset, the redirect path is empty or `/`, `log-config` would log Google's answer, or
@@ -688,7 +675,7 @@ named by `contact::subject_or_placeholder(subject)` ("(no subject)" for a blank 
 (`e2e/contact-fixtures.ts`). **"Decorative only" comes first** in every place's fields (below), and a checkbox
 in a `.field` sits beside its words. **Uploads** shrink in the browser, show their progress, state the true
 limit and record each raster's size (`upload_send.hpp`, the `media/pending/` hazard). **A gallery section has
-Display: Automatic (default), Grid or Strip** (content migration version 4; `gallery.hpp`, a select in the
+Display: Automatic (default), Grid or Strip** (`gallery.hpp`, a select in the
 page editor after Album, part of the working copy, the draft, History and `--export-content`, written only for
 a gallery section; a robot's gallery is Automatic): Grid is one 4:3 frame, `cover`, or `contain` on the
 surface fill when the recorded ratio is wider than 2:1 or taller than 1:2; Strip is a `ui::add_scroll_region`
@@ -742,38 +729,7 @@ alumnus carry `"alt"`, `"credit"` and `"decorative"` on their own manifest entri
 place (a page section's own image, a robot's main photo, a sponsor's logo) is an entry in the
 manifest's top-level **`"places"` array**, `{"place": "section:12", "image": "<key>", "alt", "credit",
 "decorative"}`, keyed `section:<id>`, `robot:<id>` or `sponsor:<id>` (`media::to_string` /
-`parse_place_key`; `media_db::find_place`, the `place` table). An image entry needs no alt text:
-`asset_entry::alt_text` and `credit` are read from an old manifest for the one-time migration.
-`manifest_document::has_places_section` (the JSON had `"places"`, even empty) marks a migrated manifest, and `serialise_manifest` writes `"places"` only then. **The startup gate refuses only
-a malformed place**: a `"places"` entry with blank alt text and Decorative unticked, a key that does not
-read, or a second entry for one place, each dropped with an error line (the site boots; reconciliation
-is skipped as for any error), and **the CMS then refuses every image-list save** (an unreadable key at
-`manifest_writer::save`'s "cannot be read", a blank-alt or duplicate place at its validation) until the
-file is fixed by hand. Until the manifest is migrated (no `"places"`), `serialise_manifest` writes each
-image's `alt` and `credit` back exactly as read, the only copy of the words the migration puts on each
-place; once it has `"places"`, no image writes either. A place with no entry, and an album item, coach
-or alumnus with no words, is undescribed and accepted. **The migration** is
-`media::migrate_alt_to_places` (`src/media/alt_migration.{hpp,cpp}`), run in `main`'s front-loaded
-startup block after `content_db` and `media_db` are open and before the scan, only on an existing
-manifest with no `"places"`: each image section (`content::section_asset_key_is_image`, never a
-gallery's album name), robot hero and sponsor logo gets a `"places"` entry with its image's old alt and
-credit, every album item, coach and alumnus with a photo gets them on its entry, an image with blank old
-alt gives nothing (undescribed, never a blank entry), and it saves with `"places"` present (empty when
-nothing uses an image) through `manifest_writer::save`, which takes a backup. **A validation error the
-file on disk already has does not refuse it** (an image's file gone by hand, a duplicated row: in
-`save_mode::alt_migration` the save accepts errors the on-disk document has, and refuses only one the
-migration would add), and the scan then reports and drops that entry as it always has. A refused save
-(changed on disk, unreadable, or an error of its own) leaves the file as it was, prints why to stderr,
-saying images are not shown on the site until it succeeds, and runs again at the next start; until then
-the manifest stays unmigrated and no image is drawn. **Only the migration may
-write the first `"places"`**: while the file on disk has none, `manifest_writer::save` refuses any other
-candidate that would write it (`places` non-empty or `has_places_section`) as
-`save_result::unmigrated_on_disk`, saying `media::unmigrated_sentence` ("The image list has not been
-updated to per-place descriptions yet. Restart the site to update it, then try again."), because that save
-would drop every other image's words and mark the file migrated so the migration never ran; the migration
-passes `media::save_mode::alt_migration`. A screen that maps the writer's refusals maps that one too. The
-reverse is refused in every mode: a candidate without `"places"` over a file that has it would drop every
-place's words (`media::drops_places_sentence`).
+`parse_place_key`; `media_db::find_place`, the `place` table). An image entry has no words of its own (an `"alt"` written on one by hand is ignored), and `serialise_manifest` always writes `"places"`, empty or not; a manifest without the key simply has no places. **The startup gate refuses only a malformed place**: a `"places"` entry with blank alt text and Decorative unticked, a key that does not read, or a second entry for one place, each dropped with an error line (the site boots; reconciliation is skipped as for any error), and **the CMS then refuses every image-list save** (an unreadable key at `manifest_writer::save`'s "cannot be read", a blank-alt or duplicate place at its validation) until the file is fixed by hand. A place with no entry, and an album item, coach or alumnus with no words, is undescribed and accepted.
 
 **The dev run command needs its docroot allow-list**, or deep paths 404 before reaching the
 app:
@@ -927,11 +883,7 @@ any Wt upgrade, re-check both**: `gentleURIEncode`'s exact output and the `{stat
 either changes the wrapper silently stops matching and the bug is back (pages still work);
 `accounts.spec.ts`'s search test, which reloads and opens a copied link, is what notices.
 `theme::safe_return` encodes a returned path's segments the same way for the no-JavaScript theme
-switch. The wrapper also turns one push into a `replaceState` when the server asked for it
-(`window.ntrReplacePush = {from, to}`, set by `try_tasks_path`'s redirect from `/tasks/notifications`
-and sent ahead of Wt's push in the same response) and the address bar is still at `from`, so Back
-from `/notifications` leaves rather than looping; `notifications.spec.ts`'s Back test notices if it
-stops.
+switch.
 
 **A handler that re-checks the actor returns at once on "signed out".** `admin::refresh_actor` and
 `ui::actor_check` (`src/widgets/actor_check.hpp`) answer nullopt when the sign-in has ended or the
@@ -960,8 +912,7 @@ entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes
 deletes its file too, unless another entry names it. See `docs/known-issues.md`. The pending save is
 `manifest_writer::save(..., rescan_after::skip)`: the flip rescans, so an upload is one scan; a scan is one
 transaction (`media_db::in_one_write`) and writes only rows that changed. Every listed raster's width and
-height are on its manifest entry: uploads and adoptions record them, and `media::fill_in_image_sizes` (main,
-after the migration, the scan and the unfinished uploads) sizes any entry without, in one backed-up save.
+height are on its manifest entry: uploads and adoptions record them, and `media::fill_in_image_sizes` (main, after the scan and the unfinished uploads) sizes any entry without, in one backed-up save.
 
 **`img/<name>.800.<ext>` is an image's smaller copy** (`src/media/small_copy.hpp`), for a raster larger than
 800 px on its long side, offered in the `<img>`'s `srcset`: made when the image reaches `img/`
@@ -1148,88 +1099,32 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Seven domains carry real migrations; `tasks` is at version 7 and `auth` at version 8.** Two newer
-domains, `draft` (`content_draft`, `unsaved_copy`, `admin::draft_db`) and `tray` (`photo_tray`,
-`media::tray_db`), come from `createTables()` at their baseline. `tray` has no migration yet; the first
-column added to it needs the `pragma_table_info` guard. An eighth domain, `documents`
-(`document_heading`, `document`, `documents::document_db`, a document's roles one integer bit set),
-also comes from `createTables()` at its baseline with no migration yet; the first column added to it
-needs the `pragma_table_info` guard. **`draft` is at version 6**: version 2 is the
-`unsaved_copy` table (guarded on `sqlite_master`), version 3 `unsaved_copy.photo_removed` (the
-takedown note), version 4 `unsaved_copy.has_base_revision` and `base_revision` (each column guarded on
-`pragma_table_info`, because version 2 creates the table from today's `persist()`), version 5 the
-working copy (the `item_revision` and `copy_counter` tables, guarded on `sqlite_master`, and
-`unsaved_copy.copy_version`, `base_item_revision` and `raw_fields_json`, guarded on
-`pragma_table_info`), and version 6 retires the copy's old base columns (`has_base_version`,
-`base_draft_version`, `has_base_revision`, `base_revision`) by rebuilding `unsaved_copy` from today's
-`persist()` and copying every row's remaining columns across (SQLite before 3.35 cannot drop a column),
-guarded on `pragma_table_info` finding any of them; the uniqueness index is rebuilt by `draft_db`'s
-constructor. The fifth is
-`attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
-`createTables()` at the baseline, and it has two migrations (version 2,
-`attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
-`pragma_table_info`; version 3, dropping the per-terminal resend indexes so a resend is matched on
-its UUID across terminals, guarded on `sqlite_master` per index). A fresh database gets every table
-from `createTables()`; an existing one is upgraded in place by `db::migrator::run`, which is the
-only path that matters for a database you must not delete. `tasks` has version 2 (Part B's
-tables, six since `task_read_mark` left `part_b_creation_sql`), version 3
-(`task_user_prefs.digest_at_minutes`), version 4 (`task_blocker`), version 5 (`task_notification`,
-one stored notification per recipient, guarded on `sqlite_master`, and
-`task_user_prefs.show_read_notifications`, guarded on `pragma_table_info`) and version 6 (each
-member's unread set under the old per-task watermark backfilled into `task_notification`, then
-`task_read_mark` dropped, guarded on that table existing) and version 7
-(`task_settings.max_attachment_mb`, Board settings' "Largest task attachment (MB)", default 40,
-guarded on `pragma_table_info`); `auth` has
-seven (version 2, the account email columns and the verification-token table; version 3,
-`auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
-`pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
-Dates and times setting, each guarded on `pragma_table_info`; version 5,
-`auth_session_token.browser_id`, the browser id cookie (`__Host-northtown_browser` over HTTPS)
-that groups one browser's sign-ins, guarded on `pragma_table_info`; version 6,
-`auth_user.photo_uploader` and `auth_user.content_drafter`, the two drafting grants, each guarded on
-`pragma_table_info`, default 0; version 7, `auth_user.display_name_key`, `name_self_service` (default
-1) and `task_creator` (default 0), each guarded on `pragma_table_info`, and the
-`auth_display_name_change` table, guarded on `sqlite_master`, then every stored name normalized in place
-with its key and the unique key index built: **a name still refused after normalizing, or two names
-with one key, fails the migration loudly, naming the accounts**, and leaves the database at 6 for the
-names to be fixed by hand; `main` opens `auth::user_db` in its front-loaded startup block so that
-refusal stops the boot rather than every request; version 8, `auth_user.google_sub` (text, NULL when unlinked, never '') and `google_email` (not null, default
-''), each guarded on `pragma_table_info`, the unique index `idx_auth_user_google_sub` over non-null
-`google_sub`, guarded on `sqlite_master`, and `auth_claim_token.purpose` (`claim` or `reset`, default
-`claim`, guarded on `pragma_table_info`), so a reset replaces an existing password (never adds one) and keeps the
-Google link while a claim resets the ways in); `contact` has one (version 2,
-`contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
-4 is); `media` has three (version 2, `staff.asset_key`, a coach's photo, guarded on
-`pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
-never rebuilt; version 3, alt text per use: `alt_text`, `credit` and `decorative` on `media_item`,
-`alumni` and `staff`, each guarded on `pragma_table_info`, and the `place` table, guarded on
-`sqlite_master`; it copies no words, which the next scan mirrors from the manifest; version 4,
-`asset.small_copy`, whether the scan found the image's `.800` copy, guarded on `pragma_table_info`); `content` has three (version 2, "Robots, sponsors and events: published": a
-`published` column on `robot`, `sponsor` and `event`, default 1 so every existing row stays on the
-site, guarded on `pragma_table_info` per table, `content_migrations()` in `content_db.cpp`; version 3,
-an event's `all_day`, `has_end_time` and `has_end_date`, each guarded on `pragma_table_info`, the
-existing rows' flags worked out from their times by `content::derive_event_flags` (`event.hpp`) when a
-column was added; version 4, `section.gallery_display`, default `automatic`, guarded on
-`pragma_table_info`). **Event JSON without the three keys** (a draft, working copy or History snapshot from
-before, an old export or fixture) **gets its flags from `derive_event_flags` too**, never false, so an
-end on a later day keeps its date and time through a publish or a revert: `entity_snapshot.cpp` and
-`seed_loader.cpp` each read them through `content::read_event_flags` (`content/event_json.hpp`), and a new
-reader of event JSON must. `content::event_end` is when an
-event ends (its end time; else the end of its last day). The
-`published` flag is Live / Not on site: every public read filters on it (`find_robot`,
-`load_sponsors_by_tier`, `load_upcoming_events`, `load_events_by_season`, each with
-`published_only = true` as the one form; an admin or preview read passes false), a new item starts
-false, a fixture or snapshot without the key reads as true, and a History revert keeps the row's
-current value (a restored deleted item comes back false). **Every `tasks` migration must be
-idempotent** — version 2 generates its SQL from
-today's `persist()` definitions, so it already emits columns that later migrations add, and
-version 3 needs a `pragma_table_info` guard because of it.
-Version 4 creates a table rather than adding a column, so it cannot collide with what version 2's
-generated SQL already produced, and its guard is on `sqlite_master`
-(`select count(*) from sqlite_master where type='table' and name='task_blocker'`) rather than
-`pragma_table_info`. See
-`docs/known-issues.md`; the next field added to a Part B record will need the `pragma_table_info`
-guard, and the next new table will need the `sqlite_master` one.
+**Every domain is at its baseline, because the site has never been deployed.** A fresh database gets
+every table from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is
+stamped at `db::migrator::baseline_version`; each domain passes an empty migration list. **A database
+stamped above what the build knows is refused**: `migrator::run` throws, naming the domain and both
+versions ("from an older development build and must be recreated"), and `main` opens every domain in
+its front-loaded startup block, so the start fails with `fatal: …` and exit 1 rather than a visitor's
+session. A database from an older development build is recreated, never upgraded. Indexes are made in
+each store's constructor, since `createTables()` makes none: `auth::user_db` builds the unique
+`idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
+`idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
+`idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
+`idx_place_place`, and `task_db`, `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
+`adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) stays for the first change
+after the site goes live: that migration will meet a populated `northtown.db`, so a new column then
+needs a `pragma_table_info` guard and a new table a `sqlite_master` one, and the database must be backed
+up first (`docs/known-issues.md`). Event JSON without the three flag keys (`content/events.json`, a
+hand-written fixture) gets its flags from `content::derive_event_flags` through
+`content::read_event_flags` (`content/event_json.hpp`), never false; snapshots, drafts and working
+copies always carry them and `entity_snapshot.cpp` reads them directly. `content::event_end` is when an
+event ends (its end time; else the end of its last day). The `published` flag is Live / Not on site:
+every public read filters on it (`find_robot`, `load_sponsors_by_tier`, `load_upcoming_events`,
+`load_events_by_season`, each with `published_only = true` as the one form; an admin or preview read
+passes false), a new item starts false, a hand-written fixture without the key reads as true, and a
+History revert keeps the row's current value (a restored deleted item comes back false). **The e2e
+fixture's image places are keyed by the ids a fresh seed assigns** (`e2e/global-setup.ts`), and
+`e2e/global-setup-hook.ts` fails the run, listing each mismatch, when seeding no longer gives those ids.
 
 **`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
 error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC
@@ -1909,8 +1804,7 @@ expected_version, hooks, ops)` and `run_unpublish(ctx, kind, id, ops)`; a kind s
 its own through `publish_kind_ops` (`read`, `field_refusal`, `used_keys`, `history`, `write_content`,
 `live_json`, optional `image_places`, `places` and `after_content`, and `publish_words`) and
 `unpublish_kind_ops`. The media step (`plan_media`, `media_step`), the place step (`place_write`,
-`write_place_words`: only the places given, an empty `image_key` removing one, refusing an unmigrated
-image list with `media::unmigrated_sentence`, which `run_publish` also asks before any step) and the
+`write_place_words`: only the places given, an empty `image_key` removing one) and the
 album step (`apply_album_changes`) live here and depend on no kind. `after_content` runs once the content is live and **before** the album step,
 and never throws past: a failure is a sentence in the message. A new kind is a new set of ops, never
 a second copy of the sequence.

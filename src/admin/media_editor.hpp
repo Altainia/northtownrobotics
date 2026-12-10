@@ -43,9 +43,7 @@ namespace admin
 	// has its own words (media::place_words).
 	//
 	// A key already in the image list is a re-upload (existing_key::replace,
-	// /admin/media's own form): the entry keeps what an unmigrated manifest
-	// still holds on it (its old alt text and credit) and takes the new
-	// file. When the new file's name differs from the old one's (a JPEG
+	// /admin/media's own form): the entry takes the new file. When the new file's name differs from the old one's (a JPEG
 	// re-uploaded as a PNG, or an image adopted under its original name), the
 	// old file is deleted once the new entry is finished — unless another
 	// entry still names it — so it is never left in img/, unlisted and public.

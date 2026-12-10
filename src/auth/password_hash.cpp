@@ -44,14 +44,6 @@ namespace auth
 		return result;
 	}
 
-	bool has_shared_salt(const std::string& hash)
-	{
-		// "$2y$12$" (or another cost), then the 22-character salt that an
-		// empty salt encodes to.
-		constexpr std::string_view shared = "OSD/OSD/OSD/OSD/OSD/OO";
-		return hash.size() == 60 && hash.starts_with("$2y$") && hash.substr(7, 22) == shared;
-	}
-
 	std::string hash_password(const std::string& password)
 	{
 		return hash_password_with_salt(password, random_salt());

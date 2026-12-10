@@ -179,7 +179,7 @@ TEST_CASE("a blank display name gives the terminal the username")
 {
 	fixture f{"ntr-test-attendance-username"};
 	// The name rules refuse a blank name at every write, so only a row
-	// edited by hand (or from before auth migration 7) holds one.
+	// edited by hand holds one.
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.file.path()));
@@ -521,9 +521,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	{
 		auth::user_db             users{file.path()};
 		attendance::attendance_db store{file.path(), attendance::people_from(users)};
-		// Baseline 1, then migrations 2 (the refusals' client id) and 3
-		// (resends matched across terminals) on top.
-		CHECK(store.schema_version() == 3);
+		CHECK(store.schema_version() == db::migrator::baseline_version);
 		sam = users.find_user("sam")->id;
 		REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
 	}
@@ -538,7 +536,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 
 	auth::user_db             users{file.path()};
 	attendance::attendance_db again{file.path(), attendance::people_from(users)};
-	CHECK(again.schema_version() == 3);
+	CHECK(again.schema_version() == db::migrator::baseline_version);
 	CHECK(again.number_of(sam) == "1234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The indexes are there (six unique, and one for the bell's and the

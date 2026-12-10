@@ -249,8 +249,8 @@ TEST_CASE("pruning removes one album's appearance and leaves the other")
 namespace
 {
 	// A real file, unique to this process, removed on construction and on
-	// destruction: the migration test builds a database, closes it, and opens
-	// it again with the code under test, which :memory: cannot do.
+	// destruction, for a test that opens the database again or reads it on a
+	// second connection, which :memory: cannot do.
 	class temp_db
 	{
 	public:
@@ -270,55 +270,6 @@ namespace
 	private:
 		std::filesystem::path m_path;
 	};
-
-	// staff_record exactly as main left it, before coaches had photos: no
-	// asset_key. The other three records are unchanged, so they map as they
-	// are.
-	struct staff_record_v1
-	{
-		std::string name;
-		std::string role;
-		std::string email;
-		int         ordinal{0};
-		bool        published{false};
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, name, "name");
-			Wt::Dbo::field(a, role, "role");
-			Wt::Dbo::field(a, email, "email");
-			Wt::Dbo::field(a, ordinal, "ordinal");
-			Wt::Dbo::field(a, published, "published");
-		}
-	};
-
-	// The media domain as every deployed northtown.db holds it: four tables
-	// created by an empty migration list, stamped at the baseline, with two
-	// coaches in it.
-	void build_version_1_database(const std::string& path)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<asset_record>("asset");
-		s.mapClass<media_item_record>("media_item");
-		s.mapClass<alumni_record>("alumni");
-		s.mapClass<staff_record_v1>("staff");
-		db::migrator::run(s, "media", {});
-
-		Wt::Dbo::Transaction t{s};
-		for(const auto* name: {"First Coach", "Second Coach"})
-		{
-			auto r       = std::make_unique<staff_record_v1>();
-			r->name      = name;
-			r->role      = "Coach";
-			r->email     = "coach@example.org";
-			r->ordinal   = 1;
-			r->published = true;
-			s.add(std::move(r));
-		}
-		t.commit();
-	}
 
 	int raw_int(const std::string& path, const std::string& sql)
 	{
@@ -344,80 +295,13 @@ namespace
 	  "select count(*) from pragma_table_info('staff') where name = 'asset_key'";
 } // namespace
 
-TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
+TEST_CASE("a fresh media database is created at the baseline with staff.asset_key", "[media_db]")
 {
-	// Review focus 5: an existing database with staff rows. They are upserted
-	// and pruned on each scan, never rebuilt, so the column has to be added
-	// where they already are.
-	temp_db file{"media-migrate-1-2"};
-	build_version_1_database(file.path());
-	REQUIRE(media_version(file.path()) == 1);
-	REQUIRE(raw_int(file.path(), asset_key_column) == 0);
-
-	{
-		media_db store{file.path()};
-		const auto staff = store.load_staff(false);
-		REQUIRE(staff.size() == 2);
-		CHECK(staff[0].name == "First Coach");
-		CHECK(staff[1].name == "Second Coach");
-		CHECK(staff[0].asset_key.empty());
-		CHECK(staff[1].asset_key.empty());
-
-		// And the new column takes a value on the upgraded database.
-		auto with_photo      = staff[0];
-		with_photo.asset_key = "staff.first";
-		store.upsert_staff(with_photo);
-	}
-	CHECK(media_version(file.path()) == 4);
-	CHECK(raw_int(file.path(), asset_key_column) == 1);
-
-	// A second open does nothing and throws nothing.
-	{
-		media_db store{file.path()};
-		const auto staff = store.load_staff(false);
-		REQUIRE(staff.size() == 2);
-		CHECK(staff[0].asset_key == "staff.first");
-		CHECK(staff[1].asset_key.empty());
-	}
-	CHECK(media_version(file.path()) == 4);
-	CHECK(raw_int(file.path(), "select count(*) from staff") == 2);
-}
-
-TEST_CASE("the media version 2 migration is a no-op on a staff table that already has asset_key",
-          "[media_db][migration]")
-{
-	// A database stamped at version 1 whose staff table already carries the
-	// column: today's staff_record created by an empty migration list. The
-	// migration must find the column and leave it, not fail on a second ADD
-	// COLUMN and so fail every visitor's session.
-	temp_db file{"media-migrate-has-column"};
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
-		s.mapClass<asset_record>("asset");
-		s.mapClass<media_item_record>("media_item");
-		s.mapClass<alumni_record>("alumni");
-		s.mapClass<staff_record>("staff");
-		db::migrator::run(s, "media", {});
-	}
-	REQUIRE(media_version(file.path()) == 1);
-	REQUIRE(raw_int(file.path(), asset_key_column) == 1);
-
-	{
-		media_db store{file.path()};
-		CHECK(store.load_staff(false).empty());
-	}
-	CHECK(media_version(file.path()) == 4);
-	CHECK(raw_int(file.path(), asset_key_column) == 1);
-}
-
-TEST_CASE("a fresh media database is created at version 4 with staff.asset_key", "[media_db][migration]")
-{
-	temp_db file{"media-fresh-v3"};
+	temp_db file{"media-fresh"};
 	{
 		media_db store{file.path()};
 	}
-	CHECK(media_version(file.path()) == 4);
+	CHECK(media_version(file.path()) == db::migrator::baseline_version);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
@@ -540,136 +424,10 @@ TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transactio
 	std::filesystem::remove(path);
 }
 
-// ── The media domain's version 3: words for each place ───────────────────
+// ── Words for each place ─────────────────────────────────────────────────
 
 namespace
 {
-	// The three records as version 2 left them: no alt_text, credit or
-	// decorative. There is no place table, and the asset has no small_copy
-	// (version 4).
-	struct asset_record_v3
-	{
-		std::string key;
-		std::string path;
-		std::string alt_text;
-		std::string credit;
-		int         width{0};
-		int         height{0};
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, key, "key");
-			Wt::Dbo::field(a, path, "path");
-			Wt::Dbo::field(a, alt_text, "alt_text");
-			Wt::Dbo::field(a, credit, "credit");
-			Wt::Dbo::field(a, width, "width");
-			Wt::Dbo::field(a, height, "height");
-		}
-	};
-
-	struct media_item_record_v2
-	{
-		int         year{0};
-		std::string album;
-		std::string caption;
-		std::string asset_key;
-		int         ordinal{0};
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, year, "year");
-			Wt::Dbo::field(a, album, "album");
-			Wt::Dbo::field(a, caption, "caption");
-			Wt::Dbo::field(a, asset_key, "asset_key");
-			Wt::Dbo::field(a, ordinal, "ordinal");
-		}
-	};
-
-	struct alumni_record_v2
-	{
-		std::string name;
-		int         grad_year{0};
-		std::string team_role;
-		std::string note;
-		std::string asset_key;
-		bool        published{false};
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, name, "name");
-			Wt::Dbo::field(a, grad_year, "grad_year");
-			Wt::Dbo::field(a, team_role, "team_role");
-			Wt::Dbo::field(a, note, "note");
-			Wt::Dbo::field(a, asset_key, "asset_key");
-			Wt::Dbo::field(a, published, "published");
-		}
-	};
-
-	struct staff_record_v2
-	{
-		std::string name;
-		std::string role;
-		std::string email;
-		int         ordinal{0};
-		bool        published{false};
-		std::string asset_key;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, name, "name");
-			Wt::Dbo::field(a, role, "role");
-			Wt::Dbo::field(a, email, "email");
-			Wt::Dbo::field(a, ordinal, "ordinal");
-			Wt::Dbo::field(a, published, "published");
-			Wt::Dbo::field(a, asset_key, "asset_key");
-		}
-	};
-
-	// A database at media version 2, holding one row in each table.
-	void build_version_2_database(const std::string& path)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<asset_record_v3>("asset");
-		s.mapClass<media_item_record_v2>("media_item");
-		s.mapClass<alumni_record_v2>("alumni");
-		s.mapClass<staff_record_v2>("staff");
-		db::migrator::run(s, "media", {});
-		{
-			Wt::Dbo::Transaction t{s};
-			// Stamped at 2 by hand: what every deployed database says today.
-			s.execute("update \"schema_version\" set \"version\" = 2 where \"domain\" = 'media'");
-			t.commit();
-		}
-
-		Wt::Dbo::Transaction t{s};
-		auto                 asset = std::make_unique<asset_record_v3>();
-		asset->key                 = "photo.team";
-		asset->path                = "img/team.jpg";
-		asset->alt_text            = "The team";
-		s.add(std::move(asset));
-		auto item       = std::make_unique<media_item_record_v2>();
-		item->album     = "2025";
-		item->year      = 2025;
-		item->asset_key = "photo.team";
-		s.add(std::move(item));
-		auto alumnus       = std::make_unique<alumni_record_v2>();
-		alumnus->name      = "A Person";
-		alumnus->grad_year = 2020;
-		alumnus->asset_key = "photo.team";
-		s.add(std::move(alumnus));
-		auto coach       = std::make_unique<staff_record_v2>();
-		coach->name      = "A Coach";
-		coach->role      = "Coach";
-		coach->asset_key = "photo.team";
-		s.add(std::move(coach));
-		t.commit();
-	}
-
 	int column_count(const std::string& path, const std::string& table)
 	{
 		return raw_int(path, "select count(*) from pragma_table_info('" + table +
@@ -704,59 +462,13 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("the media domain migrates 2 -> 3 in place, keeping its rows", "[media_db][migration]")
+TEST_CASE("a fresh media database has the place table and the words columns", "[media_db]")
 {
-	const auto file = test_support::unique_temp_path("media-migrate-2-3").string();
-	build_version_2_database(file);
-	REQUIRE(media_version(file) == 2);
-	REQUIRE(column_count(file, "media_item") == 0);
-	REQUIRE(column_count(file, "staff") == 0);
-	REQUIRE(column_count(file, "alumni") == 0);
-	REQUIRE(raw_int(file, place_table) == 0);
-
-	{
-		media_db store{file};
-		const auto album = store.load_album("2025");
-		REQUIRE(album.size() == 1);
-		CHECK(album[0].asset_key == "photo.team");
-		CHECK_FALSE(album[0].words.described());
-		REQUIRE(store.load_alumni(false).size() == 1);
-		CHECK(store.load_alumni(false)[0].name == "A Person");
-		REQUIRE(store.load_staff(false).size() == 1);
-		CHECK(store.load_staff(false)[0].asset_key == "photo.team");
-		REQUIRE(store.find_asset("photo.team").has_value());
-		CHECK_FALSE(store.find_place({media::place_kind::section, 1}).has_value());
-
-		// The new columns and table take values on the upgraded database.
-		auto item  = album[0];
-		item.words = {.alt_text = "The team lifting a crate", .credit = "A parent"};
-		store.upsert_media_item(item);
-		store.upsert_place({{media::place_kind::section, 1}, "photo.team", {.alt_text = "Our team"}});
-	}
-	CHECK(media_version(file) == 4);
-	CHECK(column_count(file, "media_item") == 3);
-	CHECK(column_count(file, "staff") == 3);
-	CHECK(column_count(file, "alumni") == 3);
-	CHECK(raw_int(file, place_table) == 1);
-	CHECK(raw_int(file, place_index) == 1);
-	CHECK(second_row_for_one_place_refused(file));
-
-	// A second open does nothing and throws nothing.
-	{
-		media_db store{file};
-		CHECK(store.load_album("2025").at(0).words.alt_text == "The team lifting a crate");
-		CHECK(store.find_place({media::place_kind::section, 1})->words.alt_text == "Our team");
-	}
-	CHECK(media_version(file) == 4);
-}
-
-TEST_CASE("a fresh media database has the place table and the words columns", "[media_db][migration]")
-{
-	const auto file = test_support::unique_temp_path("media-fresh-v3-words").string();
+	const auto file = test_support::unique_temp_path("media-fresh-words").string();
 	{
 		media_db store{file};
 	}
-	CHECK(media_version(file) == 4);
+	CHECK(media_version(file) == db::migrator::baseline_version);
 	CHECK(column_count(file, "media_item") == 3);
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
@@ -827,30 +539,16 @@ TEST_CASE("an album item, a coach and an alumnus keep their words", "[media_db][
 	CHECK(db.load_staff(false).at(0).words.credit.empty());
 }
 
-TEST_CASE("version 4 gives every image a small_copy flag, false until a scan finds the copy",
-          "[media_db][migration]")
+TEST_CASE("an image's small_copy flag is false until set, and is stored", "[media_db]")
 {
-	const auto file = test_support::unique_temp_path("media-migrate-small-copy").string();
-	build_version_2_database(file);
-	const auto small_copy_column = "select count(*) from pragma_table_info('asset') where name = 'small_copy'";
-	REQUIRE(raw_int(file, small_copy_column) == 0);
-	{
-		media_db store{file};
-		const auto asset = store.find_asset("photo.team");
-		REQUIRE(asset.has_value());
-		CHECK_FALSE(asset->small_copy);
+	media_db store{":memory:"};
+	store.upsert_asset(asset_entry{.key = "photo.team", .path = "img/team.jpg"});
+	const auto asset = store.find_asset("photo.team");
+	REQUIRE(asset.has_value());
+	CHECK_FALSE(asset->small_copy);
 
-		auto copied       = *asset;
-		copied.small_copy = true;
-		store.upsert_asset(copied);
-		CHECK(store.find_asset("photo.team")->small_copy);
-	}
-	CHECK(media_version(file) == 4);
-	CHECK(raw_int(file, small_copy_column) == 1);
-	// Again: nothing added twice.
-	{
-		media_db store{file};
-		CHECK(store.find_asset("photo.team")->small_copy);
-	}
-	CHECK(raw_int(file, small_copy_column) == 1);
+	auto copied       = *asset;
+	copied.small_copy = true;
+	store.upsert_asset(copied);
+	CHECK(store.find_asset("photo.team")->small_copy);
 }

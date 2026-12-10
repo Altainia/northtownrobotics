@@ -59,7 +59,6 @@ struct section_record
 	std::string heading;
 	std::string body;
 	std::string asset_key;
-	// Added by the content domain's version 4 migration (content_db.cpp).
 	std::string gallery_display{"automatic"};
 
 	template<class Action>

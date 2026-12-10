@@ -385,7 +385,7 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	editor_fixture fixture;
 	// A split needs an image that resolves: a key naming nothing renders no
 	// image, so there would be nothing to set beside the words.
-	fixture.media.upsert_asset({.key = "frc.about.photo", .path = "img/about.jpg", .alt_text = "The team at work"});
+	fixture.media.upsert_asset({.key = "frc.about.photo", .path = "img/about.jpg"});
 
 	section_entry split;
 	split.type      = "text";
@@ -548,7 +548,7 @@ TEST_CASE("a section with nothing under its heading is not rendered", "[content_
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
-	fixture.media.upsert_asset({.key = "gap.photo", .path = "img/gap.jpg", .alt_text = "A photo"});
+	fixture.media.upsert_asset({.key = "gap.photo", .path = "img/gap.jpg"});
 
 	section_entry marker;
 	marker.type    = "text";
@@ -633,7 +633,7 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
-	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg", .alt_text = "A robot"});
+	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg"});
 	fixture.media.upsert_media_item({.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
 	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown", .words = {.alt_text = "A robot"}});
 	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
@@ -816,7 +816,6 @@ TEST_CASE("the dashboard reports image files that no manifest entry names")
 	asset_entry               asset;
 	asset.key      = "logo.site";
 	asset.path     = "img/logo.png";
-	asset.alt_text = "The team logo";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -922,7 +921,6 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	asset_entry               asset;
 	asset.key      = "nobody.uses.this";
 	asset.path     = "img/unused.png";
-	asset.alt_text = "An image nothing refers to";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1011,7 +1009,6 @@ TEST_CASE("the dashboard finishes an unfinished upload before listing")
 	asset_entry               asset;
 	asset.key      = "half.done";
 	asset.path     = "pending/upload.png";
-	asset.alt_text = "An upload interrupted after its entry was saved";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1077,7 +1074,6 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 	asset_entry               present;
 	present.key      = "present.unused";
 	present.path     = "img/present.png";
-	present.alt_text = "An image nothing uses";
 	document.assets.push_back(present);
 	asset_entry removed = present;
 	removed.key         = "removed.by.hand";
@@ -1813,7 +1809,6 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	asset_entry              unused;
 	unused.key      = "nobody.uses";
 	unused.path     = "img/unused.png";
-	unused.alt_text = "An image nothing uses";
 	document.assets.push_back(unused);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
@@ -1877,7 +1872,6 @@ TEST_CASE("the unused review names the image's key and file and where it is used
 	asset_entry              unused;
 	unused.key      = "nobody.uses";
 	unused.path     = "img/unused.png";
-	unused.alt_text = "Old words of the image itself";
 	document.assets.push_back(unused);
 	REQUIRE(fixture.seed_manifest(document).ok);
 

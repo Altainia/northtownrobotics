@@ -21,7 +21,7 @@ struct event_entry
 	std::string   kind;
 	// As robot_entry::published.
 	bool          published{true};
-	// Which parts of the event are set (content migration version 3).
+	// Which parts of the event are set.
 	// starts_at holds the date, and the start time unless all_day (then
 	// midnight). ends_at holds whichever end parts are set: the end date at
 	// midnight with has_end_date alone, the start's date at the end time
@@ -64,12 +64,11 @@ struct event_record
 
 namespace content
 {
-	// The flags of an event stored before they existed (a row before content
-	// migration version 3, or event JSON with none of the keys: a draft, an
-	// working copy, a History snapshot, an old export), worked out from its
-	// times and never defaulted to false, which would drop an end date and
-	// an end time on the next publish or revert. The migration and every
-	// JSON reader call this; nothing else may guess.
+	// The flags of an event written without them (hand-written event JSON
+	// with none of the keys, such as content/events.json), worked out from
+	// its times and never defaulted to false, which would drop an end date
+	// and an end time. content::read_event_flags calls this; nothing else
+	// may guess.
 	inline void derive_event_flags(event_entry& e)
 	{
 		e.all_day      = false;

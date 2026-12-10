@@ -11,6 +11,12 @@
 #include <vector>
 
 #include "admin/content_export.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/revision_db.hpp"
+#include "attendance/attendance_db.hpp"
+#include "contact/contact_db.hpp"
+#include "mail/mail_queue.hpp"
+#include "media/tray_db.hpp"
 #include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
@@ -22,7 +28,6 @@
 #include "documents/document_resource.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
-#include "media/alt_migration.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_store.hpp"
 #include "media/media_resource.hpp"
@@ -371,19 +376,32 @@ int main(int argc, char** argv)
 		// loudly rather than surfacing on a user's first request.
 		{
 			// The auth domain first: user_db is otherwise opened per session,
-			// so a migration that refuses (auth migration 7 over display
-			// names that break the rules, naming the accounts) would throw on
-			// every request instead of stopping the start. Opened and closed
-			// here, it aborts boot with that message as "fatal: ...".
+			// so a database it cannot open would throw on every request
+			// instead of stopping the start. Opened and closed here, it
+			// aborts boot with that message as "fatal: ...", and its tables
+			// exist before any read-only session lookup runs.
 			{
 				auth::user_db users{db_path};
 			}
-			// The documents domain too, migrated here before the server takes
+			// The documents domain too, created here before the server takes
 			// a request: /document/<id> opens it per request through
 			// documents::read_only_lookup, which never migrates, so its
 			// tables must already be there.
 			{
 				documents::document_db documents_store{db_path};
+			}
+			// Every other domain opened once here as well, so a database stamped
+			// by another build (db::migrator::run refuses a version above what
+			// this build knows) stops the start with "fatal: ..." rather than
+			// failing a visitor's session later.
+			{
+				tasks::task_db              tasks_store{db_path};
+				contact_db                  contact_store{db_path};
+				admin::draft_db             drafts{db_path};
+				admin::revision_db          revisions{db_path};
+				media::tray_db              tray{db_path};
+				mail::queue                 outbox{db_path};
+				attendance::attendance_db   attendance_store{db_path};
 			}
 			content_db db{db_path};
 			// seed_from_directory silently no-ops on a non-empty database (see its
@@ -419,24 +437,6 @@ int main(int argc, char** argv)
 			}
 
 			media_db media{db_path};
-			// Alt text per use: an old manifest's image words copied onto every
-			// place that uses it, once, before the scan reads the result. A
-			// refusal leaves the file as it was and tries again next start;
-			// until then no image is shown, which its error line says.
-			{
-				media::manifest_writer migration_writer{media, media_dir};
-				const auto             migrated = media::migrate_alt_to_places(migration_writer, db);
-				for(const auto& error: migrated.errors)
-				{
-					std::cerr << error << "\n";
-				}
-				if(migrated.saved)
-				{
-					std::cout << "media: the image list now holds a description per place: "
-					          << migrated.places_written << " content place(s) and " << migrated.entries_written
-					          << " album, coach or alumni photo(s) took their image's old alt text\n";
-				}
-			}
 			const auto scanned = media::scan(media, media_dir);
 			for(const auto& error: scanned.errors)
 			{
@@ -508,8 +508,7 @@ int main(int argc, char** argv)
 		// Every listed image's width and height, for the <img> that draws it
 		// (no layout shift), and its smaller copy for a gallery's srcset.
 		// Uploads make both; this does what came before them and a
-		// hand-written manifest. After the alt-text migration and
-		// the scan above, and after the unfinished uploads, whose entries name
+		// hand-written manifest. After the scan above, and after the unfinished uploads, whose entries name
 		// img/ only now. One save through the writer, backed up. Counts only.
 		{
 			const auto sized = media::fill_in_image_sizes(manifest, media_dir);

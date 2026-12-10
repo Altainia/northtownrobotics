@@ -302,8 +302,7 @@ private:
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
 	// /notifications and its older pages, for use_task_board; anyone else
-	// gets the ordinary 404. The old /tasks/notifications addresses are
-	// try_tasks_path's redirect here.
+	// gets the ordinary 404.
 	bool try_notifications_path(const std::string& path);
 	// /documents: the documents a signed-in member's role may open. Signed
 	// out, and anything under /documents/, the ordinary 404.

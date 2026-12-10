@@ -1493,7 +1493,7 @@ TEST_CASE("the publish confirmation shows each new photo's alt text and credit, 
 	{
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "frc.hero", .path = "img/frc-hero.png",
-		                                 .alt_text = "The old hero", .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		REQUIRE(fx.seed_manifest(doc).ok);
 	}
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");

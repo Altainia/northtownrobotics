@@ -17,9 +17,8 @@ struct robot_entry
 	std::string awards;
 	std::string hero_asset_key;
 	// Live (true) or Not on site (false). Every public read filters on it;
-	// a new item starts false (its create flow), and a fixture or snapshot
-	// without the key reads as true, which is what every row was before the
-	// column existed (content migration version 2).
+	// a new item starts false (its create flow), and a hand-written fixture
+	// without the key reads as true.
 	bool        published{true};
 };
 

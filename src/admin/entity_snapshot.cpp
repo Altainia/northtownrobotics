@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <ranges>
 
-#include "content/event_json.hpp"
 #include "content/gallery_display.hpp"
 
 namespace
@@ -40,9 +39,8 @@ namespace
 		return obj.contains(name) ? obj.get(name).toBool().orIfNull(false) : false;
 	}
 
-	// A robot's, sponsor's or event's `published`. Absent reads as true:
-	// every snapshot written before the column existed describes a row that
-	// was on the site, and a missing key must not take one off it.
+	// A robot's, sponsor's or event's `published`, which every snapshot
+	// this file writes carries.
 	bool get_published(const Wt::Json::Object& obj)
 	{
 		return obj.contains("published") ? obj.get("published").toBool().orIfNull(true) : true;
@@ -295,7 +293,7 @@ namespace admin
 				section.heading   = get_string(section_obj, "heading");
 				section.body      = get_string(section_obj, "body");
 				section.asset_key = get_string(section_obj, "asset_key");
-				// A snapshot from before the setting: automatic.
+				// Written only for a gallery section; absent reads as automatic.
 				section.gallery_display =
 				  content::normalize_gallery_display(get_string(section_obj, "gallery_display"));
 				snap.sections.push_back(std::move(section));
@@ -358,7 +356,10 @@ namespace admin
 		e.season      = get_int(*root, "season");
 		e.kind        = get_string(*root, "kind");
 		e.published   = get_published(*root);
-		content::read_event_flags(*root, e);
+		// event_to_json writes all three, always.
+		e.all_day      = get_bool(*root, "all_day");
+		e.has_end_time = get_bool(*root, "has_end_time");
+		e.has_end_date = get_bool(*root, "has_end_date");
 		return e;
 	}
 } // namespace admin

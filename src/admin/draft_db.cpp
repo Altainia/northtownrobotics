@@ -14,7 +14,7 @@
 
 namespace admin
 {
-	// One row per item ever raised (draft migration version 5). Mapped so a
+	// One row per item ever raised. Mapped so a
 	// fresh database gets it from createTables(); read and written only by
 	// raw SQL (item_revision, raise_item_revision_locked), so no session
 	// caches a row another session's raise has changed.
@@ -32,8 +32,8 @@ namespace admin
 			Wt::Dbo::field(a, revision, "revision");
 		}
 	};
-	// The last working-copy version issued for one owner's copy of one item
-	// (draft migration version 5), kept after the copy ends, so a copy begun
+	// The last working-copy version issued for one owner's copy of one item,
+	// kept after the copy ends, so a copy begun
 	// again never takes a version a tab still holds. Raw SQL only, as
 	// item_revision's.
 	struct copy_counter_record
@@ -141,31 +141,6 @@ namespace admin
 			}
 		}
 
-		// The unsaved_copy table's CREATE statement, from the same generator
-		// createTables() uses, so a fresh database and an upgraded one cannot
-		// disagree. The in-memory connection only tells Dbo the dialect.
-		std::string unsaved_copy_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<unsaved_copy_record>("unsaved_copy");
-			return scratch.tableCreationSql();
-		}
-
-		// Adds `column` to unsaved_copy unless it is there: version 2 creates
-		// the table from today's persist(), which already has every column.
-		void add_copy_column(Wt::Dbo::Session& session, const std::string& column, const std::string& definition)
-		{
-			const auto has = session
-			                   .query<int>("select count(*) from pragma_table_info('unsaved_copy') where name = ?")
-			                   .bind(column)
-			                   .resultValue();
-			if(has == 0)
-			{
-				session.execute("alter table unsaved_copy add column " + column + " " + definition);
-			}
-		}
-
 		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
 		{
 			return session.query<int>("select count(*) from sqlite_master where type = 'table' and name = ?")
@@ -178,28 +153,11 @@ namespace admin
 			return table_exists(session, "unsaved_copy");
 		}
 
-		// item_revision's CREATE statement, generated as unsaved_copy's is.
-		std::string item_revision_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<item_revision_record>("item_revision");
-			return scratch.tableCreationSql();
-		}
-
-		std::string copy_counter_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<copy_counter_record>("copy_counter");
-			return scratch.tableCreationSql();
-		}
-
 		// The next working-copy version for the owner's copy of the item,
 		// recorded as issued, inside the caller's write transaction: one more
 		// than every version issued for it before (and than `current`, a
-		// stored row's, which a copy written before the counter existed may
-		// hold), so it never repeats across the copy's ends and beginnings.
+		// stored row's, which the counter already covers), so it never
+		// repeats across the copy's ends and beginnings.
 		int next_copy_version(Wt::Dbo::Session& session, long long owner, entity_kind kind, long long entity_id,
 		                      int current)
 		{
@@ -233,128 +191,6 @@ namespace admin
 			  .bind(std::string{to_string(kind)})
 			  .bind(entity_id)
 			  .resultValue();
-		}
-
-		// Draft migration version 6 (see draft_migrations).
-		void retire_copy_base_columns(Wt::Dbo::Session& session)
-		{
-			const auto old_columns =
-			  session
-			    .query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
-			                "('has_base_version', 'base_draft_version', 'has_base_revision', 'base_revision')")
-			    .resultValue();
-			if(old_columns == 0)
-			{
-				return;
-			}
-			// Renamed first, so today's CREATE statement makes the new table
-			// under its own name; the old table's uniqueness index goes with
-			// it, and draft_db's constructor builds it again on the new one.
-			session.execute("alter table unsaved_copy rename to unsaved_copy_retired");
-			session.execute(unsaved_copy_creation_sql());
-			std::string columns;
-			for(const auto& name:
-			    session.query<std::string>("select name from pragma_table_info('unsaved_copy')").resultList())
-			{
-				columns += (columns.empty() ? "\"" : ", \"") + name + "\"";
-			}
-			session.execute("insert into unsaved_copy (" + columns + ") select " + columns + " from unsaved_copy_retired");
-			session.execute("drop table unsaved_copy_retired");
-		}
-
-		// Draft migration version 6's second half: a copy version 5 added
-		// copy_version to (default 0) is given one more than every version
-		// issued for its owner and item, and the counter is raised to every
-		// copy's version, so versions still only rise per owner and item and
-		// an ended copy's is never issued again. Idempotent: a second run
-		// finds no copy at 0 and no counter below its copy.
-		void number_old_copies(Wt::Dbo::Session& session)
-		{
-			// Correlated on the outer table's own name: an alias on UPDATE's
-			// table needs a newer SQLite than every host may have.
-			session.execute("update unsaved_copy set copy_version = 1 + coalesce((select max(c.last_version) from "
-			                "copy_counter c where c.owner_id = unsaved_copy.owner_id and c.entity_kind = "
-			                "unsaved_copy.entity_kind and c.entity_id = unsaved_copy.entity_id), 0) where "
-			                "copy_version = 0");
-			session.execute("update copy_counter set last_version = (select max(u.copy_version) from unsaved_copy u "
-			                "where u.owner_id = copy_counter.owner_id and u.entity_kind = copy_counter.entity_kind and "
-			                "u.entity_id = copy_counter.entity_id) where last_version < (select max(u.copy_version) "
-			                "from unsaved_copy u where u.owner_id = copy_counter.owner_id and u.entity_kind = "
-			                "copy_counter.entity_kind and u.entity_id = copy_counter.entity_id)");
-			session.execute("insert into copy_counter (owner_id, entity_kind, entity_id, last_version) select "
-			                "u.owner_id, u.entity_kind, u.entity_id, u.copy_version from unsaved_copy u where not "
-			                "exists (select 1 from copy_counter c where c.owner_id = u.owner_id and c.entity_kind = "
-			                "u.entity_kind and c.entity_id = u.entity_id)");
-		}
-
-		// The draft domain's first migration. Every deployed northtown.db that
-		// has drafts is stamped "draft" = 1 and holds only content_draft.
-		std::vector<db::migrator::migration> draft_migrations()
-		{
-			return {db::migrator::migration{2, "Unsaved copies", [](Wt::Dbo::Session& session) {
-				                                // Guarded on sqlite_master: a new table, so the only
-				                                // collision is meeting one this migration already made.
-				                                if(!unsaved_table_exists(session))
-				                                {
-					                                session.execute(unsaved_copy_creation_sql());
-				                                }
-			                                }},
-			        // A copy a takedown took a photo out of. Guarded on
-			        // pragma_table_info: version 2 creates the table from
-			        // today's persist(), which already has the column.
-			        db::migrator::migration{3, "Unsaved copies: a photo removed",
-			                                    [](Wt::Dbo::Session& session) {
-				                                    add_copy_column(session, "photo_removed",
-				                                                    "boolean not null default 0");
-			                                    }},
-			        // The live revision a copy with no draft base was made from,
-			        // so a publish since makes it stale. Its own version, not
-			        // version 3's: a development database may already be at 3.
-			        // A copy stored before it has none recorded, and is not
-			        // checked.
-			        db::migrator::migration{4, "Unsaved copies: the live revision", [](Wt::Dbo::Session& session) {
-				                                add_copy_column(session, "has_base_revision",
-				                                                "boolean not null default 0");
-				                                add_copy_column(session, "base_revision", "bigint not null default 0");
-			                                }},
-			        // The working copy: one revision per item (a new table,
-			        // guarded on sqlite_master) and the copy's version, the
-			        // revision it started from and its raw fields (each
-			        // guarded on pragma_table_info, because version 2 creates
-			        // unsaved_copy from today's persist()). Version 6 retires
-			        // the old base columns.
-			        db::migrator::migration{5, "The working copy and the item revision",
-			                                [](Wt::Dbo::Session& session) {
-				                                if(!table_exists(session, "item_revision"))
-				                                {
-					                                session.execute(item_revision_creation_sql());
-				                                }
-				                                if(!table_exists(session, "copy_counter"))
-				                                {
-					                                session.execute(copy_counter_creation_sql());
-				                                }
-				                                add_copy_column(session, "copy_version", "integer not null default 0");
-				                                add_copy_column(session, "base_item_revision",
-				                                                "bigint not null default 0");
-				                                add_copy_column(session, "raw_fields_json", "text not null default ''");
-			                                }},
-			        // The unsaved-copy API's base columns, unread since the
-			        // working copy (whose one staleness check is
-			        // base_item_revision): the table is rebuilt from today's
-			        // persist(), keeping every row and every column it still
-			        // has, because SQLite before 3.35 cannot drop a column.
-			        // Guarded on pragma_table_info: a table version 2 created
-			        // from today's persist() never had them (version 4 adds
-			        // two of them back, which this then takes out again).
-			        // Also gives each copy written before version 5 (copy_version
-			        // 0, which reads as no copy, so it could not be submitted or
-			        // discarded until edited) a version past every one issued for
-			        // it, recorded in copy_counter (number_old_copies).
-			        db::migrator::migration{6, "The working copy: the old base columns retired",
-			                                [](Wt::Dbo::Session& session) {
-				                                retire_copy_base_columns(session);
-				                                number_old_copies(session);
-			                                }}};
 		}
 
 		// The image keys a payload of `kind` uses: the rule image_keys_of
@@ -433,8 +269,7 @@ namespace admin
 			  session.mapClass<unsaved_copy_record>("unsaved_copy");
 			  session.mapClass<item_revision_record>("item_revision");
 			  session.mapClass<copy_counter_record>("copy_counter");
-		  },
-		  draft_migrations());
+		  });
 
 		// One revision row per item, which raise_item_revision_locked's
 		// upsert relies on. Nothing can have written a duplicate (the upsert
@@ -448,9 +283,8 @@ namespace admin
 			t.commit();
 		}
 
-		// Outside the migration, as contact_read's is, so a fresh database and
-		// an upgraded one both gain it: one copy per owner per item, which
-		// store_working relies on. Guarded rather than left to throw,
+		// createTables() makes no index of its own: one copy per owner per
+		// item, which store_working relies on. Guarded rather than left to throw,
 		// because draft_db is constructed once per session; it can fail only
 		// on duplicate rows already present.
 		try

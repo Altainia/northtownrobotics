@@ -78,8 +78,6 @@ namespace
 		asset_entry asset;
 		asset.key      = "team.photo";
 		asset.path     = "img/team.jpg";
-		asset.alt_text = "The team, posed in the shop";
-		asset.credit   = "A parent volunteer";
 		document.assets.push_back(asset);
 
 		media_item_entry item;
@@ -1146,12 +1144,10 @@ namespace
 		asset_entry coach_photo;
 		coach_photo.key      = "coach.photo";
 		coach_photo.path     = "img/coach.jpg";
-		coach_photo.alt_text = "The head coach";
 		document.assets.push_back(coach_photo);
 		asset_entry grad_photo;
 		grad_photo.key      = "grad.photo";
 		grad_photo.path     = "img/grad.jpg";
-		grad_photo.alt_text = "A graduate";
 		document.assets.push_back(grad_photo);
 		return document;
 	}
@@ -1240,7 +1236,6 @@ TEST_CASE("a takedown that deletes the photo removes every place's words written
 	editor_fixture fixture{"people-photo-places"};
 	fixture.sign_in_as(auth::role::admin);
 	auto document               = with_photos(fixture);
-	document.has_places_section = true;
 	// A stale place naming the coach's photo (a section that shows another
 	// image now): its words name the person, so they leave with the photo.
 	document.places.push_back({.key = {media::place_kind::section, 91}, .image_key = "coach.photo",
@@ -1512,7 +1507,6 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			asset_entry twin;
 			twin.key      = "twin.key";
 			twin.path     = "img/" + row.filename;
-			twin.alt_text = "The same file under another key";
 			document.assets.push_back(twin);
 			REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1565,7 +1559,6 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			asset_entry fresh;
 			fresh.key      = "new.photo";
 			fresh.path     = "img/new.jpg";
-			fresh.alt_text = "A newer photo";
 			changed.assets.push_back(fresh);
 			if(row.prefix == "staff")
 			{
@@ -1610,7 +1603,6 @@ TEST_CASE("each row's Also delete their photo box has its own accessible name", 
 	asset_entry second_photo;
 	second_photo.key      = "second.photo";
 	second_photo.path     = "img/second.jpg";
-	second_photo.alt_text = "A second coach";
 	document.assets.push_back(second_photo);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1643,7 +1635,6 @@ namespace
 		asset_entry spare;
 		spare.key      = "spare.photo";
 		spare.path     = "img/spare.jpg";
-		spare.alt_text = "A newer photograph";
 		document.assets.push_back(spare);
 		return document;
 	}
@@ -1975,7 +1966,6 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			asset_entry third;
 			third.key      = "third.photo";
 			third.path     = "img/third.jpg";
-			third.alt_text = "A third photograph";
 			changed.assets.push_back(third);
 			(row.prefix == "staff" ? changed.staff[0].asset_key : changed.alumni[0].asset_key) = "third.photo";
 			REQUIRE(fixture.seed_manifest(changed).ok);
@@ -2052,7 +2042,6 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			asset_entry twin;
 			twin.key      = "twin.key";
 			twin.path     = "img/" + row.filename;
-			twin.alt_text = "The same file under another key";
 			document.assets.push_back(twin);
 			REQUIRE(fixture.seed_manifest(document).ok);
 

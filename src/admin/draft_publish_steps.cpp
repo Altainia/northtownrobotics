@@ -246,10 +246,6 @@ namespace admin
 			return "The image list has errors, so the images' descriptions were not saved.";
 		}
 		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
-		if(saved.unmigrated_on_disk)
-		{
-			return std::string{media::unmigrated_sentence};
-		}
 		if(!saved.ok)
 		{
 			return "The image list was not updated, so the images' descriptions were not saved.";
@@ -537,14 +533,6 @@ namespace admin
 		{
 			return refused("The image list (media/manifest.json) could not be read, so nothing was published.",
 			               publish_outcome::media_failed);
-		}
-		// The words go to each place, which an image list from before
-		// per-place words cannot hold until the site has restarted and
-		// migrated it: refused now, before anything is written, rather than
-		// after the content is live.
-		if(!image_places.empty() && loaded.exists && !loaded.document.has_places_section)
-		{
-			return refused(std::string{media::unmigrated_sentence}, publish_outcome::media_failed);
 		}
 		// An image list with an error anywhere (a file gone) refuses every
 		// save. Words this publish would change cannot be written once the

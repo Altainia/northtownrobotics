@@ -49,8 +49,6 @@ namespace
 		e.id       = r.id();
 		e.key      = r->key;
 		e.path     = r->path;
-		e.alt_text = r->alt_text;
-		e.credit   = r->credit;
 		e.width    = r->width;
 		e.height   = r->height;
 		e.small_copy = r->small_copy;
@@ -98,100 +96,11 @@ namespace
 		return e;
 	}
 
-	// Version 3's table, generated rather than written, as contact's
-	// read_mark_creation_sql() is: a fresh database gets it from
-	// createTables() and an upgraded one from this, from the same generator.
-	std::string place_creation_sql()
-	{
-		Wt::Dbo::Session scratch;
-		scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-		scratch.mapClass<place_record>("place");
-		return scratch.tableCreationSql();
-	}
-
 	// One row per place: upsert_place serialises its find-then-insert, and
 	// the index is what makes a second row impossible (find_place's
-	// resultValue() throws on two). Built by version 3 on an upgraded
-	// database and by the constructor on a fresh one.
+	// resultValue() throws on two). Built by the constructor, since
+	// createTables() makes no index.
 	constexpr const char* place_index_sql = "create unique index if not exists idx_place_place on place (place)";
-
-	bool has_column(Wt::Dbo::Session& session, const std::string& table, const std::string& column)
-	{
-		return session.query<int>("select count(*) from pragma_table_info(?) where name = ?")
-		         .bind(table)
-		         .bind(column)
-		         .resultValue() != 0;
-	}
-
-	// The three word columns, each added only if missing: a database whose
-	// tables came from today's records already has them.
-	void add_words_columns(Wt::Dbo::Session& session, const std::string& table)
-	{
-		if(!has_column(session, table, "alt_text"))
-		{
-			session.execute("alter table \"" + table + "\" add column \"alt_text\" text not null default ''");
-		}
-		if(!has_column(session, table, "credit"))
-		{
-			session.execute("alter table \"" + table + "\" add column \"credit\" text not null default ''");
-		}
-		if(!has_column(session, table, "decorative"))
-		{
-			session.execute("alter table \"" + table + "\" add column \"decorative\" boolean not null default 0");
-		}
-	}
-
-	// Version 3 gives every place its own words (alt text per use): the
-	// three word columns on media_item, alumni and staff, each guarded on
-	// pragma_table_info for the same reason, and the place table, guarded on
-	// sqlite_master as contact version 2's table is. It copies no words: the
-	// manifest is the source of truth, and the next scan fills them in.
-	void words_for_each_place(Wt::Dbo::Session& session)
-	{
-		for(const auto* const table: {"media_item", "alumni", "staff"})
-		{
-			add_words_columns(session, table);
-		}
-		const auto already =
-		  session.query<int>("select count(*) from sqlite_master where type = 'table' and name = 'place'")
-		    .resultValue();
-		if(already == 0)
-		{
-			session.execute(place_creation_sql());
-		}
-		session.execute(place_index_sql);
-	}
-
-	// The media domain's first real migration. Every deployed northtown.db is
-	// stamped "media" = 1, and its staff rows are upserted and pruned on each
-	// scan rather than rebuilt, so the column is added where they already
-	// are. Guarded on pragma_table_info, as tasks version 3 is: a new column
-	// on an existing table, and SQLite answers a second ADD COLUMN with an
-	// error rather than a no-op.
-	std::vector<db::migrator::migration> media_migrations()
-	{
-		return {db::migrator::migration{
-		          2, "Staff photos: staff.asset_key", [](Wt::Dbo::Session& session) {
-			          const auto already =
-			            session.query<int>("select count(*) from pragma_table_info('staff') where name = 'asset_key'")
-			              .resultValue();
-			          if(already == 0)
-			          {
-				          session.execute("alter table \"staff\" add column \"asset_key\" text not null default ''");
-			          }
-		          }},
-		        db::migrator::migration{3, "Alt text per use: words on each place, and the place table",
-		                                words_for_each_place},
-		        // Whether an image's smaller copy is on disk (media/small_copy.hpp),
-		        // which the next scan fills in. Guarded on pragma_table_info as
-		        // version 2 is.
-		        db::migrator::migration{4, "Images: whether a smaller copy is on disk", [](Wt::Dbo::Session& session) {
-			        if(!has_column(session, "asset", "small_copy"))
-			        {
-				        session.execute("alter table \"asset\" add column \"small_copy\" boolean not null default 0");
-			        }
-		        }}};
-	}
 
 	alumni_entry to_entry(const Wt::Dbo::ptr<alumni_record>& r)
 	{
@@ -246,10 +155,8 @@ media_db::media_db(const std::string& db_path)
 		  session.mapClass<alumni_record>("alumni");
 		  session.mapClass<staff_record>("staff");
 		  session.mapClass<place_record>("place");
-	  },
-	  media_migrations());
-	// createTables() builds no index: a fresh database gets the place key's
-	// here (an upgraded one from version 3; "if not exists" either way).
+	  });
+	// createTables() builds no index: the place key's is made here.
 	Wt::Dbo::Transaction t{m_dbo};
 	m_dbo.execute(place_index_sql);
 	t.commit();
@@ -286,8 +193,6 @@ void media_db::upsert_asset(const asset_entry& e)
 		existing = m_dbo.add(std::move(r));
 	}
 	set_if_changed(existing, &asset_record::path, e.path);
-	set_if_changed(existing, &asset_record::alt_text, e.alt_text);
-	set_if_changed(existing, &asset_record::credit, e.credit);
 	set_if_changed(existing, &asset_record::width, e.width);
 	set_if_changed(existing, &asset_record::height, e.height);
 	set_if_changed(existing, &asset_record::small_copy, e.small_copy);

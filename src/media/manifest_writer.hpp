@@ -58,17 +58,6 @@ namespace media
 		// also different — there is nothing to reload to, the file itself
 		// needs a hand fix first.
 		bool                     unreadable_on_disk{false};
-		// True when the refusal was specifically "this would write the first
-		// \"places\" over an unmigrated manifest" (see save_mode). errors
-		// holds the sentence for a person, unmigrated_sentence. The remedy is
-		// a restart, which runs the migration.
-		bool                     unmigrated_on_disk{false};
-		// True when the refusal was specifically "this would write no
-		// \"places\" over a manifest that has them" (save step 1c's reverse),
-		// dropping every place's words. errors holds drops_places_sentence.
-		// The remedy is a reload: the candidate was built from something
-		// other than the file as loaded.
-		bool                     drops_places{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
 		// True when the write itself succeeded (ok is ALSO true when this is
@@ -91,25 +80,6 @@ namespace media
 		std::filesystem::path backup;
 	};
 
-	// Who is saving. Writing "places" (even an empty one) marks a manifest
-	// migrated to alt text per use, and from then on serialise_manifest
-	// writes no image's own alt or credit. So while the manifest on disk has
-	// no "places", only the migration (media::migrate_alt_to_places, which
-	// first copies those words onto every place) may write the first one;
-	// any other save that would is refused (save_result::unmigrated_on_disk),
-	// or every other image's words would be dropped and the migration, seeing
-	// "places", would never run to copy them.
-	//
-	// The migration's save also accepts a validation error the file on disk
-	// already has (an image's file gone, a duplicated row), refusing only one
-	// it would add: otherwise one bad entry keeps the manifest unmigrated, and
-	// so every image undrawn, at every start. An ordinary save refuses any.
-	enum class save_mode
-	{
-		ordinary,
-		alt_migration,
-	};
-
 	// Whether a save mirrors the file into the database at once (step 6
 	// below). `skip` is only for a save another follows straight away: an
 	// upload's or a listing's entry naming pending/ (media_store.hpp's step
@@ -120,17 +90,6 @@ namespace media
 		rescan,
 		skip,
 	};
-
-	// The sentence for an unmigrated_on_disk refusal.
-	inline constexpr std::string_view unmigrated_sentence =
-	  "The image list has not been updated to per-place descriptions yet. Restart the site to update it, then "
-	  "try again.";
-
-	// The sentence for a save refused because it would write no "places" over
-	// a manifest that has them, dropping every place's words (save step 1c).
-	inline constexpr std::string_view drops_places_sentence =
-	  "This change would remove every image's per-place descriptions from the image list, so nothing was "
-	  "written. Reload this screen and try again.";
 
 	// The ONLY thing that writes media/manifest.json.
 	//
@@ -187,13 +146,8 @@ namespace media
 		//      treat that as "written, not yet reflected on the site" rather
 		//      than as an ordinary success.
 		//   Step 6 is left out when `rescan` is rescan_after::skip.
-		//   (1c, between 1b and 2: a candidate that would write "places" over
-		//   an unmigrated manifest is refused unless `mode` is alt_migration;
-		//   see save_mode. One that would write no "places" over a migrated
-		//   manifest is refused in every mode: drops_places_sentence.)
 		save_result save(const manifest_document& candidate,
 		                 const std::string&       expected_on_disk_text,
-		                 save_mode                mode   = save_mode::ordinary,
 		                 rescan_after             rescan = rescan_after::rescan);
 
 		// The rescan alone (save's step 6), under the write lock: for a

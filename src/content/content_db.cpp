@@ -114,97 +114,6 @@ namespace
 		}
 		return to_entry(r);
 	}
-
-	// The content domain's first migration. Every deployed northtown.db is
-	// stamped "content" = 1 with robot, sponsor and event tables that have no
-	// published column, and every row in them is on the public site today, so
-	// each gains the column defaulting to 1: nothing visible changes on the
-	// day this ships. Guarded per table on pragma_table_info, as media
-	// version 2 is: a new column on an existing table, and SQLite answers a
-	// second ADD COLUMN with an error rather than a no-op. Wt::Dbo maps a
-	// bool to "boolean", which SQLite stores as an integer.
-	std::vector<db::migrator::migration> content_migrations()
-	{
-		return {db::migrator::migration{
-		  2, "Robots, sponsors and events: published", [](Wt::Dbo::Session& session) {
-			  for(const char* table: {"robot", "sponsor", "event"})
-			  {
-				  const auto already =
-				    session
-				      .query<int>(std::string{"select count(*) from pragma_table_info('"} + table +
-				                  "') where name = 'published'")
-				      .resultValue();
-				  if(already == 0)
-				  {
-					  session.execute(std::string{"alter table \""} + table +
-					                  "\" add column \"published\" boolean not null default 1");
-				  }
-			  }
-		  }},
-		  // An event's three flags (event.hpp). Each column guarded on
-		  // pragma_table_info as version 2's are. The flags of the rows already
-		  // there are worked out from their times by derive_event_flags, never
-		  // left false, which would drop an end on a later day; only when a
-		  // column was added here, so a table that already had them keeps
-		  // what it holds.
-		  db::migrator::migration{3, "Events: all day, end time and end date", [](Wt::Dbo::Session& session) {
-			  bool added = false;
-			  for(const char* column: {"all_day", "has_end_time", "has_end_date"})
-			  {
-				  const auto already =
-				    session
-				      .query<int>(std::string{"select count(*) from pragma_table_info('event') where name = '"} +
-				                  column + "'")
-				      .resultValue();
-				  if(already == 0)
-				  {
-					  session.execute(std::string{"alter table \"event\" add column \""} + column +
-					                  "\" boolean not null default 0");
-					  added = true;
-				  }
-			  }
-			  if(!added)
-			  {
-				  return;
-			  }
-			  using row = std::tuple<long long, Wt::WDateTime, Wt::WDateTime>;
-			  const auto rows =
-			    session.query<row>("select id, starts_at, ends_at from event").resultList();
-			  std::vector<std::pair<long long, event_entry>> derived;
-			  for(const auto& [id, starts_at, ends_at]: rows)
-			  {
-				  event_entry e;
-				  e.starts_at = starts_at;
-				  e.ends_at   = ends_at;
-				  content::derive_event_flags(e);
-				  derived.emplace_back(id, e);
-			  }
-			  // An UPDATE, not a Dbo modify: the rows' versions stay as they
-			  // are, so no open editor's next save is refused by the upgrade.
-			  for(const auto& [id, e]: derived)
-			  {
-				  session.execute("update event set all_day = ?, has_end_time = ?, has_end_date = ? where id = ?")
-				    .bind(e.all_day)
-				    .bind(e.has_end_time)
-				    .bind(e.has_end_date)
-				    .bind(id);
-			  }
-		  }},
-		  // A gallery's Display (content/gallery_display.hpp): a column on every
-		  // section, "automatic" for the rows already there, which is how every
-		  // gallery drew before. Guarded on pragma_table_info as versions 2 and
-		  // 3 are.
-		  db::migrator::migration{4, "Sections: a gallery's display", [](Wt::Dbo::Session& session) {
-			  const auto already =
-			    session.query<int>("select count(*) from pragma_table_info('section') where name = 'gallery_display'")
-			      .resultValue();
-			  if(already == 0)
-			  {
-				  session.execute(
-				    "alter table \"section\" add column \"gallery_display\" text not null default 'automatic'");
-			  }
-		  }}};
-	}
 } // namespace
 
 content_db::content_db(const std::string& db_path)
@@ -217,7 +126,7 @@ content_db::content_db(const std::string& db_path)
 		session.mapClass<robot_record>("robot");
 		session.mapClass<sponsor_record>("sponsor");
 		session.mapClass<event_record>("event");
-	}, content_migrations());
+	});
 }
 
 long long content_db::add_page(const page_entry& e)

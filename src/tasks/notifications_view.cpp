@@ -46,8 +46,7 @@ namespace tasks
 	// "mentioned", "comment_edited", "comment_deleted", "assigned", "unassigned", or a task_event type:
 	// "created", "edited", "moved", "archived", "unarchived",
 	// "assignee_purged", "blocked", "unblocked", "blocker_added",
-	// "blocker_removed", "attachment_removed" — the version-5 backfill can
-	// write any of the event types) — never person-typed — but the raw
+	// "blocker_removed", "attachment_removed") — never person-typed — but the raw
 	// token is not fit to show a member, so every one of them is spelled out
 	// as a verb phrase here rather than printed as-is.
 	std::string verb_phrase(const std::string& kind)

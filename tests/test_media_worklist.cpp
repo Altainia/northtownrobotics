@@ -55,7 +55,6 @@ namespace
 		asset_entry a;
 		a.key      = key;
 		a.path     = path;
-		a.alt_text = "Alt for " + key;
 		return a;
 	}
 
@@ -1349,7 +1348,6 @@ TEST_CASE("find_undescribed_places lists every place whose image resolves and ha
 
 	media::manifest_document doc;
 	doc.assets.push_back(asset("img.shared", "img/shared.png"));
-	doc.has_places_section = true;
 	const auto place = [](long long id, const std::string& image, media::place_words words)
 	{ return media::place_entry{.key = {.kind = media::place_kind::section, .id = id}, .image_key = image, .words = words}; };
 	doc.places.push_back(place(decorative, "img.shared", {.alt_text = {}, .credit = {}, .decorative = true}));

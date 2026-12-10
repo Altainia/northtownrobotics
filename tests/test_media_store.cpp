@@ -121,7 +121,6 @@ namespace
 		asset_entry asset;
 		asset.key      = key;
 		asset.path     = "pending/" + file;
-		asset.alt_text = "Described";
 		return asset;
 	}
 } // namespace
@@ -453,7 +452,6 @@ TEST_CASE("a manifest that only fails validation is not reported as unreadable",
 	asset_entry gone;
 	gone.key      = "gone";
 	gone.path     = "img/gone.png";
-	gone.alt_text = "Removed by hand";
 
 	SECTION("with no upload pending, there is nothing to report")
 	{
@@ -540,7 +538,6 @@ TEST_CASE("entry_naming finds the entry for a path by its spelling or by the fil
 	asset_entry              asset;
 	asset.key      = "the.key";
 	asset.path     = "img/listed.png";
-	asset.alt_text = "Alt";
 	doc.assets.push_back(asset);
 
 	CHECK(media::entry_naming(doc, root, "img/listed.png") == std::optional<std::string>{"the.key"});
@@ -573,7 +570,6 @@ namespace
 		asset_entry asset;
 		asset.key      = key;
 		asset.path     = path;
-		asset.alt_text = "Described";
 		return asset;
 	}
 
@@ -865,7 +861,6 @@ TEST_CASE("the startup fill-in sizes every listed image without one, in one save
 	write_bytes(fixture.media_root / "img" / "c.svg",
 	            R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)");
 	media::manifest_document doc;
-	doc.has_places_section = true;
 	asset_entry a;
 	a.key  = "photo.a";
 	a.path = "img/a.jpg";
@@ -892,7 +887,6 @@ TEST_CASE("the startup fill-in sizes every listed image without one, in one save
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.errors.empty());
-	CHECK(reloaded.document.has_places_section);
 	CHECK(reloaded.document.assets[0].width == 800);
 	CHECK(reloaded.document.assets[0].height == 600);
 	CHECK(reloaded.document.assets[1].width == 300);
@@ -1020,7 +1014,6 @@ TEST_CASE("the startup fill-in makes every listed image's missing copy, and the 
 	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
 	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
 	media::manifest_document doc;
-	doc.has_places_section = true;
 	asset_entry a;
 	a.key    = "photo.a";
 	a.path   = "img/a.jpg";
@@ -1061,7 +1054,6 @@ TEST_CASE("the startup fill-in removes a stale copy beside an image no larger th
 	const auto kept = vips_fixtures::make_jpeg(1000, 700);
 	write_bytes(fixture.media_root / "img" / "y.800.jpg", kept);
 	media::manifest_document doc;
-	doc.has_places_section = true;
 	asset_entry b;
 	b.key    = "photo.b";
 	b.path   = "img/b.png";
@@ -1098,7 +1090,6 @@ TEST_CASE("the startup fill-in records the copies it made even when the save of 
 	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
 	write_bytes(fixture.media_root / "img" / "c.jpg", vips_fixtures::make_jpeg(300, 200));
 	media::manifest_document doc;
-	doc.has_places_section = true;
 	asset_entry a;
 	a.key    = "photo.a";
 	a.path   = "img/a.jpg";
@@ -1156,7 +1147,6 @@ TEST_CASE("a listed image named like another's copy is never overwritten, delete
 	const auto     kept = vips_fixtures::make_jpeg(1000, 700);
 	write_bytes(fixture.media_root / "img" / "x.800.jpg", kept);
 	media::manifest_document document;
-	document.has_places_section = true;
 	auto listed                 = listed_asset("photo.k", "img/x.800.jpg");
 	listed.width                = 1000;
 	listed.height               = 700;

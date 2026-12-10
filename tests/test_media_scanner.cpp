@@ -60,7 +60,6 @@ TEST_CASE("scan loads assets, media items, and alumni from the manifest")
 
 	const auto logo = db.find_asset("logo.site");
 	REQUIRE(logo.has_value());
-	REQUIRE(logo->alt_text == "Northtown Robotics logo");
 	REQUIRE(logo->width == 400);
 
 	REQUIRE(db.load_album("2025").size() == 1);
@@ -277,20 +276,20 @@ TEST_CASE("scan is idempotent — re-running updates rather than duplicates")
 	const auto dir = make_media_dir("idempotent");
 	write_file(dir / "img" / "logo.png", "fake-png");
 	write_file(dir / "manifest.json", R"({
-	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"First alt"}]
+	  "assets": [{"key":"logo.site","file":"img/logo.png","width":100}]
 	})");
 
 	media_db db{":memory:"};
 	REQUIRE(media::scan(db, dir).assets_upserted == 1);
 
 	write_file(dir / "manifest.json", R"({
-	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"Second alt"}]
+	  "assets": [{"key":"logo.site","file":"img/logo.png","width":200}]
 	})");
 	REQUIRE(media::scan(db, dir).assets_upserted == 1);
 
 	const auto logo = db.find_asset("logo.site");
 	REQUIRE(logo.has_value());
-	REQUIRE(logo->alt_text == "Second alt");
+	REQUIRE(logo->width == 200);
 }
 
 TEST_CASE("a staff entry removed from the manifest is gone after the next scan")

@@ -301,14 +301,13 @@ test('At a glance with the image list unreadable has no accessibility violations
 });
 
 // The tile an image list that PARSES but fails validation gets, under its own
-// name. Here the one entry has empty alt text, the accessibility gate's own
-// refusal. Last, after the unreadable test, since it rewrites the manifest
-// again.
+// name. Here the one entry names a file that is not there. Last, after the
+// unreadable test, since it rewrites the manifest again.
 test('At a glance with the image list failing validation has no accessibility violations', async ({ page }) => {
   test.setTimeout(120_000);
   writeFileSync(
     joinPath(ROOT, 'media', 'manifest.json'),
-    JSON.stringify({ assets: [{ key: 'glance.no-alt', file: 'img/glance-no-alt.png', alt: '' }] }),
+    JSON.stringify({ assets: [{ key: 'glance.no-file', file: 'img/glance-no-file.png' }] }),
   );
   await signInAdmin(page);
 

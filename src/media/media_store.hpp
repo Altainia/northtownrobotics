@@ -98,7 +98,7 @@ namespace media
 		std::vector<std::string> errors;
 	};
 
-	// Startup, once the alt-text migration, the scan and the unfinished
+	// Startup, once the scan and the unfinished
 	// uploads are done (main): every listed raster image whose width or
 	// height is 0 gets both, read from its file's header (image_size), in one
 	// save through `writer` (so backed up, and mirrored into the database).

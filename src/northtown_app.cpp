@@ -1251,36 +1251,6 @@ bool northtown_app::try_tasks_path(const std::string& path)
 		return true;
 	}
 
-	// Notifications moved to /notifications: an old address (a bookmark, an
-	// open tab, a history entry) is sent on to the new one. navigate_now, so
-	// a document request is answered with a redirect (Wt's, which is always
-	// a 302: WebRenderer.C writes the status itself) and an Ajax tab's
-	// address follows; handle_path renders the new path in this response
-	// either way. Here, in the app's routing, and never as a resource mounted
-	// under /tasks/: that would stop Wt's httpd handing a bare /tasks to the
-	// application, the /attendance trap. After the capability check, so
-	// anyone else still gets the 404 at the old address.
-	//
-	// A running tab that is AT the old address (Back to an entry from before
-	// the move) has its entry replaced rather than a new one pushed, or Back
-	// from /notifications would land on the old entry and be sent forward
-	// again. Wt pushes every internal path it sets, so history_path.js turns
-	// that one push into a replaceState: the request below is sent before
-	// Wt's push in the same response (WebRenderer streams doJavaScript ahead
-	// of setHash), and the script acts only when the address bar holds the
-	// old path, so a tab moved here from another page (an in-session link)
-	// still gets its push. Without scripts there is no history to keep.
-	if(const auto moved = tasks::moved_notifications_path(path); moved.has_value())
-	{
-		if(environment().ajax())
-		{
-			doJavaScript("window.ntrReplacePush={from:" + Wt::WWebWidget::jsStringLiteral(path) +
-			             ",to:" + Wt::WWebWidget::jsStringLiteral(*moved) + "};");
-		}
-		navigate_now(*moved);
-		return true;
-	}
-
 	auto ctx = make_render_context();
 	if(auto screen = tasks::render_tasks_screen(path, ctx); screen)
 	{

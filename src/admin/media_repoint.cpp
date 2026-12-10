@@ -171,9 +171,7 @@ namespace admin
 			{
 				// Not "skipped": nobody is known to have changed them, and
 				// they still name the missing key.
-				out.error = saved.unmigrated_on_disk
-				              ? "The " + what + " were not changed. " + std::string{media::unmigrated_sentence}
-				              : saved.changed_on_disk
+				out.error = saved.changed_on_disk
 				              ? "The " + what + " were not changed: the image list was changed by someone else "
 				                "meanwhile. Try again."
 				              : "The " + what + " were not changed: the image list (media/manifest.json) has "

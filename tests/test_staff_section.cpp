@@ -246,7 +246,6 @@ TEST_CASE("a staff card shows the coach's photo before the name", "[staff_sectio
 	asset_entry photo;
 	photo.key      = "staff.coach";
 	photo.path     = "img/coach.jpg";
-	photo.alt_text = "The image's old words";
 	photo.width    = 400;
 	photo.height   = 300;
 	db.upsert_asset(photo);
@@ -280,7 +279,7 @@ TEST_CASE("every staff photo carries the frame class, whatever its shape", "[sta
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "staff.square", .path = "img/square.jpg", .alt_text = "A square photo", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.square", .path = "img/square.jpg", .width = 300, .height = 300});
 	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.square", .words = {.alt_text = "A square photo"}});
 
 	const auto  widget = make_staff_section(heading_section(), db);
@@ -375,8 +374,8 @@ TEST_CASE("when every coach has a photo, no card holds an empty frame", "[staff_
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
-	db.upsert_asset({.key = "staff.b", .path = "img/b.jpg", .alt_text = "Coach B", .width = 200, .height = 500});
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.b", .path = "img/b.jpg", .width = 200, .height = 500});
 	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
 	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.b", .words = {.alt_text = "Coach B"}});
 
@@ -397,7 +396,7 @@ TEST_CASE("when some coaches have a photo, a coach without one holds an empty fr
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
 	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
 	db.upsert_staff({.name = "B. Coach", .role = "Mentor", .email = "", .ordinal = 2, .published = true});
 
@@ -427,7 +426,7 @@ TEST_CASE("a coach whose photo does not resolve beside one whose does holds the 
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
 	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
 	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone"});
 
@@ -489,7 +488,7 @@ TEST_CASE("a coach's photo is drawn with the coach's own words: Decorative is al
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "The image's old words", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
 	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.decorative = true}});
 	// The same image, undescribed for this coach: no photo, and the frame
 	// that keeps the row level, as for a key naming nothing.

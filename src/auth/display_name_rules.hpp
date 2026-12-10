@@ -9,8 +9,7 @@
 // rules"). Every path that sets one goes through these: My account, a coach's
 // override in Manage, the claim page, account creation and --create-admin
 // (user_db::create_user and user_db::set_display_name call them, so a caller
-// cannot skip them), and auth migration version 7 over the names already
-// stored.
+// cannot skip them).
 //
 // Pure, no Wt. No ICU either: the refused characters are our own small table
 // (Unicode Cc, and the Cf characters that are invisible), and composition is

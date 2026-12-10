@@ -267,7 +267,7 @@ TEST_CASE("reverting a robot's slug takes its gallery back with it")
 	fx.content.update_robot(renamed);
 	fx.write_media_file("img/hydra-1.png");
 	media::manifest_document doc;
-	doc.assets.push_back(asset_entry{.key = "robot.hydra.1", .path = "img/hydra-1.png", .alt_text = "Hydra"});
+	doc.assets.push_back(asset_entry{.key = "robot.hydra.1", .path = "img/hydra-1.png"});
 	doc.media_items.push_back(media_item_entry{.year = 2024, .album = "hydra-2", .caption = "", .asset_key = "robot.hydra.1", .ordinal = 1});
 	REQUIRE(fx.seed_manifest(doc).ok);
 

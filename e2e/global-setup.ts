@@ -159,6 +159,43 @@ function framedPng(width: number, height: number, from: number[], to: number[]):
   ]);
 }
 
+// The "places" entries for the content fixtures' images: a page section's
+// image (`section:<id>`), a robot's main photo (`robot:<id>`) and a sponsor's
+// logo (`sponsor:<id>`), each with its image's fixture description. The ids
+// are the ones the seed loader gives a fresh database, which inserts every
+// page's sections, then the robots, then the sponsors, in file order, each
+// table numbered from 1 (src/content/seed_loader.cpp). The suite's own
+// pages are appended after content/pages.json's and hold no image section,
+// so the committed files alone decide the ids. A gallery's asset_key is an
+// album name, never an image. global-setup-hook.ts checks every id against
+// the seeded database before any test runs, and fails the run on a mismatch.
+function contentPlaces(contentDir: string, altOf: Map<string, string>) {
+  const places: { place: string; image: string; alt: string; credit: string; decorative: boolean }[] = [];
+  const add = (place: string, image: string | undefined) => {
+    const alt = image ? altOf.get(image) : undefined;
+    if (image && alt) places.push({ place, image, alt, credit: '', decorative: false });
+  };
+  const read = <T>(file: string): T | undefined => {
+    const path = join(contentDir, file);
+    return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : undefined;
+  };
+  let section = 0;
+  for (const page of read<{ pages: { sections?: { type?: string; asset_key?: string }[] }[] }>('pages.json')?.pages ??
+    []) {
+    for (const s of page.sections ?? []) {
+      section += 1;
+      if (s.type !== 'gallery') add(`section:${section}`, s.asset_key);
+    }
+  }
+  (read<{ robots: { hero_asset_key?: string }[] }>('robots.json')?.robots ?? []).forEach((r, i) =>
+    add(`robot:${i + 1}`, r.hero_asset_key),
+  );
+  (read<{ sponsors: { logo_asset_key?: string }[] }>('sponsors.json')?.sponsors ?? []).forEach((sp, i) =>
+    add(`sponsor:${i + 1}`, sp.logo_asset_key),
+  );
+  return places;
+}
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -376,10 +413,24 @@ export default function globalSetup() {
   writeFileSync(join(mediaScratch, UNLISTED_PHOTO), pixel);
   writeFileSync(join(mediaScratch, UNLISTED_NOT_IMAGE), Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]));
 
-  writeFileSync(
-    join(mediaScratch, 'manifest.json'),
-    JSON.stringify({ assets, media_items: mediaItems, alumni, staff }, null, 2),
-  );
+  // An image has no words of its own: each place that shows one is
+  // described there (alt text per use). Every fixture image's `alt` above is
+  // the description each place showing it gets: an album photo, a coach and
+  // an alumnus carry it on their own entry, and a page section's image, a
+  // robot's main photo and a sponsor's logo a "places" entry.
+  const altOf = new Map(assets.map((a) => [a.key, a.alt]));
+  const described = <T extends { asset_key?: string }>(entry: T) => {
+    const alt = entry.asset_key ? altOf.get(entry.asset_key) : undefined;
+    return alt ? { ...entry, alt, credit: '', decorative: false } : entry;
+  };
+  const manifest = {
+    assets: assets.map(({ alt: _alt, ...image }) => image),
+    media_items: mediaItems.map(described),
+    alumni: alumni.map(described),
+    staff: staff.map(described),
+    places: contentPlaces(contentDir, altOf),
+  };
+  writeFileSync(join(mediaScratch, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
   publishDirectory(mediaScratch, mediaDir);
 

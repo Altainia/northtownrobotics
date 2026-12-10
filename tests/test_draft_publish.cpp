@@ -109,9 +109,8 @@ namespace
 		fx.write_media_file("img/robot-hero.png");
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
-		                                 .alt_text = {}, .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		// Migrated: a publish writes each place's words.
-		doc.has_places_section = true;
 		REQUIRE(fx.seed_manifest(doc).ok);
 	}
 
@@ -197,7 +196,6 @@ TEST_CASE("publish lists the tray photo before the content names it")
 	const auto* const entry    = listed(manifest, t.photo.key);
 	REQUIRE(entry != nullptr);
 	// Listed with no words of its own: they are its place's.
-	CHECK(entry->alt_text.empty());
 	const auto place = fx.media.find_place({.kind = media::place_kind::section, .id = t.section});
 	REQUIRE(place.has_value());
 	CHECK(place->image_key == t.photo.key);
@@ -691,8 +689,7 @@ TEST_CASE("a draft saved again while a publish runs is kept, and the result says
 		fx.write_media_file("img/robot-hero.png");
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
-		                                 .alt_text = {}, .credit = {}, .width = 0, .height = 0});
-		doc.has_places_section = true;
+		                                 .width = 0, .height = 0});
 		REQUIRE(fx.seed_manifest(doc).ok);
 		save_draft(fx, page, snap, me,
 		           {admin::placement{.where = "album:2025", .key = "robot.hero", .alt_text = "The robot"}},
@@ -755,7 +752,6 @@ TEST_CASE("a section's words are written to its place on publish, and not when t
 		REQUIRE(written.has_value());
 		CHECK(written->image_key == "robot.hero");
 		CHECK(written->words.alt_text == "The robot lifting a cone");
-		CHECK(listed(fx.manifest.load(), "robot.hero")->alt_text.empty());
 	}
 }
 
@@ -769,8 +765,7 @@ TEST_CASE("a tray photo an earlier publish already listed is skipped, with only 
 	fx.write_media_file("img/2026-12-01-1.jpg");
 	media::manifest_document doc;
 	doc.assets.push_back(asset_entry{.id = 0, .key = "photo.2026-12-01-1", .path = "img/2026-12-01-1.jpg",
-	                                 .alt_text = {}, .credit = {}, .width = 0, .height = 0});
-	doc.has_places_section = true;
+	                                 .width = 0, .height = 0});
 	REQUIRE(fx.seed_manifest(doc).ok);
 	const auto page    = fx.add_page("frc", true);
 	const auto section = add_text_section(fx, page, 1, "Robot");
@@ -989,7 +984,7 @@ namespace
 		fx.write_media_file("img/robot-hero.png");
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
-		                                 .alt_text = "The robot", .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		int ordinal = 0;
 		for(const auto& album: albums)
 		{
@@ -1694,36 +1689,6 @@ TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before
 	CHECK(fx.drafts.find(admin::entity_kind::event, event).has_value());
 }
 
-TEST_CASE("publishing an event draft written before the end flags keeps its ends_at")
-{
-	// Review Focus 1: a draft saved before content migration version 3 has
-	// no flags, and its end is on a later day with a time. Publishing it
-	// keeps both the end date and the end time.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-publish-old-draft"};
-	const auto                 event = add_event(fx);
-	const auto coach = fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
-	sign_in(fx, coach);
-	auto ctx = fx.context();
-
-	admin::draft_payload payload;
-	payload.snapshot_json =
-	  R"({"entity_kind":"event","title":"Kickoff","starts_at":"2099-01-10T09:00","ends_at":"2099-01-12T17:00",)"
-	  R"("location":"The gym","description":"","season":2099,"kind":"","published":true})";
-	REQUIRE(fx.drafts.save(admin::entity_kind::event, event, payload, std::nullopt, coach, 0) ==
-	        admin::draft_save::saved);
-
-	const auto result = admin::publish_event_draft(ctx, event);
-	REQUIRE(result.outcome == admin::publish_outcome::published);
-	const auto live = fx.content.find_event_by_id(event);
-	REQUIRE(live.has_value());
-	CHECK(live->ends_at == Wt::WDateTime{Wt::WDate{2099, 1, 12}, Wt::WTime{17, 0}});
-	CHECK(live->has_end_time);
-	CHECK(live->has_end_date);
-	CHECK_FALSE(live->all_day);
-}
-
 TEST_CASE("publish_event_draft refuses a stale expected_version and keeps the newer draft")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2184,7 +2149,6 @@ TEST_CASE("publishing one sponsor's logo words leaves another sponsor's words fo
 	REQUIRE(admin::publish_sponsor_draft(ctx, acme).outcome == admin::publish_outcome::published);
 	CHECK(place_in_manifest(fx, acme_place)->words.alt_text == "Acme, in blue");
 	CHECK(place_in_manifest(fx, other_place)->words.alt_text == "The Beta logo");
-	CHECK(fx.manifest.load().document.assets.front().alt_text.empty());
 }
 
 // ── Fix round 1: an image list with an error elsewhere ─────────────────────
@@ -2198,8 +2162,7 @@ namespace
 	{
 		REQUIRE(fx.seed_described({"robot.hero"}, {described(place, "robot.hero", alt)}).ok);
 		auto doc = fx.manifest.load().document;
-		doc.assets.push_back(asset_entry{.id = 0, .key = "gone.photo", .path = "img/gone.png", .alt_text = {},
-		                                 .credit = {}, .width = 0, .height = 0});
+		doc.assets.push_back(asset_entry{.id = 0, .key = "gone.photo", .path = "img/gone.png", .width = 0, .height = 0});
 		std::ofstream out{fx.manifest.manifest_path(), std::ios::trunc};
 		out << media::serialise_manifest(doc);
 		out.close();
@@ -2581,25 +2544,6 @@ TEST_CASE("deleting a page or robot with no image over an unreadable image list 
 		CHECK(render(*ed).find("could not be removed") == std::string::npos);
 		CHECK(app.internalPath() == admin::path_for(admin::screen::robots));
 	}
-}
-
-TEST_CASE("deleting over an image list not yet migrated deletes the content and writes nothing")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"delete-item-places-unmigrated"};
-	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto doomed = add_robot(fx, "rex");
-	seed_albums(fx, {});
-	const auto before = fx.manifest.load().on_disk_text;
-
-	auto ctx = fx.context();
-	auto ed  = admin::make_robot_editor(doomed, ctx);
-	REQUIRE(ed != nullptr);
-	click(*ed, "delete-robot");
-	click(*ed, "delete-robot-confirm");
-	CHECK_FALSE(fx.content.find_robot_by_id(doomed).has_value());
-	CHECK(fx.manifest.load().on_disk_text == before);
 }
 
 TEST_CASE("a History revert gives a page's sections new ids: an unchanged image keeps its words under the new id")

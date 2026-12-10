@@ -353,7 +353,7 @@ TEST_CASE("one image in two sections of the public page draws each section's own
 	Wt::WApplication           app{env};
 
 	preview_fixture fixture;
-	fixture.media.upsert_asset({.key = "shared.photo", .path = "img/shared.jpg", .alt_text = "The image's old words"});
+	fixture.media.upsert_asset({.key = "shared.photo", .path = "img/shared.jpg"});
 	fixture.media.upsert_asset({.key = "album.photo", .path = "img/album.jpg"});
 	fixture.media.upsert_media_item({.year      = 2025,
 	                                 .album     = "2025",
@@ -452,9 +452,9 @@ namespace
 		fx.write_media_file("img/staff.png");
 		media::manifest_document doc;
 		doc.assets.push_back(asset_entry{.id = 0, .key = "shown.key", .path = "img/shown.png",
-		                                 .alt_text = "The team on the field", .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		doc.assets.push_back(asset_entry{.id = 0, .key = "staff.rivera", .path = "img/staff.png",
-		                                 .alt_text = "Coach Rivera smiling", .credit = {}, .width = 0, .height = 0});
+		                                 .width = 0, .height = 0});
 		staff_entry rivera;
 		rivera.name      = "Coach Rivera";
 		rivera.published = true;
@@ -645,7 +645,7 @@ TEST_CASE("a robot's preview draws the gallery the robot has now, under a drafte
 
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
-	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
+	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
 	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
@@ -664,7 +664,7 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
-	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg", .alt_text = "In the pits"});
+	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
 	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
@@ -698,7 +698,7 @@ TEST_CASE("a robot's preview under a drafted slug whose album already has photos
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	// The live album (live-robot) is empty; the drafted slug's album holds a
 	// photo, which publishing keeps (nothing moves into it).
-	fixture.media.upsert_asset({.key = "robot.waiting", .path = "img/waiting.jpg", .alt_text = "Already filed"});
+	fixture.media.upsert_asset({.key = "robot.waiting", .path = "img/waiting.jpg"});
 	fixture.media.upsert_media_item(
 	  {.year = 2026, .album = "drafted-slug", .caption = "", .asset_key = "robot.waiting", .ordinal = 1, .words = {.alt_text = "Already filed"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
@@ -765,7 +765,7 @@ TEST_CASE("a drafter's robot preview draws a hero they may not see as words", "[
 	Wt::WApplication           app{env};
 
 	item_fixture fixture;
-	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png"});
 	fixture.media.upsert_place({.key       = {.kind = media::place_kind::robot, .id = fixture.robot_id},
 	                            .image_key = "staff.rivera",
 	                            .words     = {.alt_text = "Coach Rivera smiling"}});
@@ -790,7 +790,7 @@ TEST_CASE("a drafter's sponsor preview draws a logo they may not see as words", 
 	Wt::WApplication           app{env};
 
 	item_fixture fixture;
-	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png"});
 	fixture.media.upsert_place({.key       = {.kind = media::place_kind::sponsor, .id = fixture.sponsor_id},
 	                            .image_key = "staff.rivera",
 	                            .words     = {.alt_text = "Coach Rivera smiling"}});
@@ -1217,7 +1217,7 @@ TEST_CASE("a drafter's copy and draft previews withhold an image they may not se
 	Wt::WApplication           app{env};
 
 	item_fixture fixture;
-	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png", .alt_text = "Coach Rivera smiling"});
+	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png"});
 	const auto me = sign_in_drafter(fixture);
 	auto robot           = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.hero_asset_key = "staff.rivera";
