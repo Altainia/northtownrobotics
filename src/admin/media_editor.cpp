@@ -145,8 +145,8 @@ namespace admin
 			const bool copies     = copies_use(draft_refs, key);
 			if(const auto drafts = drafts_using(draft_refs, key); !drafts.empty())
 			{
-				outcome.error = "That image is used by " + std::string{drafts.size() == 1 ? "a draft" : "drafts"} +
-				                " (" + text::join(drafts, "; ") +
+				outcome.error = "That image is used by " + std::string{drafts.size() == 1 ? "a draft" : "drafts"} + " (" +
+				                text::join(drafts, "; ") +
 				                "), so it was not deleted. Take it out of the draft, or publish or discard the draft, "
 				                "first." +
 				                (copies ? " " + std::string{copies_use_sentence} : std::string{});
@@ -161,7 +161,7 @@ namespace admin
 			// Counted before detach_asset removes them, for the confirmation.
 			outcome.gallery_entries = static_cast<int>(std::ranges::count_if(
 			  loaded.document.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
-			const auto named_path = detach_asset(loaded.document, key);
+			const auto named_path   = detach_asset(loaded.document, key);
 
 			// A delete is idempotent even if the asset was already gone by the
 			// time this reload ran: detach_asset above is a no-op, and the save
@@ -194,7 +194,7 @@ namespace admin
 				const auto failure = std::string{"The image was removed from the image list, but its file could "
 				                                 "not be deleted. It is listed on the dashboard as an image file "
 				                                 "that is not in the image list, and can be deleted from there."};
-				outcome.error = outcome.error.empty() ? failure : outcome.error + " " + failure;
+				outcome.error      = outcome.error.empty() ? failure : outcome.error + " " + failure;
 			}
 			return outcome;
 		}
@@ -204,14 +204,14 @@ namespace admin
 		// two cannot drift. Every check runs before anything is written.
 		struct checked_upload
 		{
-			std::string        error; // empty when the bytes may be listed
-			std::string        key;   // trimmed
-			media::image_kind  kind{};
+			std::string         error; // empty when the bytes may be listed
+			std::string         key;   // trimmed
+			media::image_kind   kind{};
 			media::strip_result stripped;
 			// The stored image's pixel size (0 for an SVG): recorded on the
 			// entry, for the <img> that draws it.
-			int                width{0};
-			int                height{0};
+			int width{0};
+			int height{0};
 		};
 
 		// The size and type rules alone: what decides whether a file could
@@ -275,7 +275,7 @@ namespace admin
 			void build_assets();
 			// One image's row, in m_asset_list: at `index`, or last.
 			Wt::WContainerWidget* add_asset_row(const asset_entry& asset, int index = -1);
-			void build_items();
+			void                  build_items();
 
 			// Fires when WFileUpload finishes spooling the file — whether or
 			// not the Upload button's own click called upload(), since with
@@ -291,7 +291,7 @@ namespace admin
 			// m_confirm, with the same ids): a delete takes the entry, its
 			// gallery entries and the file, with no undo, so one press never
 			// does it (the dashboard's Remove asks too).
-			void show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
+			void             show_asset_actions(Wt::WContainerWidget* actions, std::string key, bool confirming);
 			ui::confirmation delete_question(const std::string& key);
 			// A gallery entry's row: its words in this album are the place's
 			// (alt text per use), asked for on the row itself.
@@ -314,7 +314,7 @@ namespace admin
 				Wt::WFormWidget* ordinal_control{nullptr};
 				place_fields     place{};
 			};
-			void show_item_actions(Wt::WContainerWidget* actions, item_row row, bool confirming);
+			void             show_item_actions(Wt::WContainerWidget* actions, item_row row, bool confirming);
 			ui::confirmation remove_item_question(const std::string& asset_key, const std::string& album,
 			                                      const std::string& suffix);
 
@@ -369,10 +369,10 @@ namespace admin
 			Wt::WContainerWidget* m_host{nullptr};
 			// Every Delete…'s question, outside m_host: a <dialog> is built on
 			// the full render, never in an Ajax update.
-			ui::confirm_popup*    m_confirm{nullptr};
+			ui::confirm_popup* m_confirm{nullptr};
 			// The "Assets" heading, rebuilt with m_host: where focus goes once
 			// a deleted image's row has gone with its opener.
-			Wt::WWidget*          m_assets_heading{nullptr};
+			Wt::WWidget* m_assets_heading{nullptr};
 			// The images' rows, rebuilt with m_host; an upload adds or replaces
 			// its own row here and touches no other.
 			Wt::WContainerWidget* m_asset_list{nullptr};
@@ -384,7 +384,7 @@ namespace admin
 			Wt::WContainerWidget*        m_upload_box{nullptr};
 			std::unique_ptr<Wt::WWidget> m_retired_upload;
 			// "Gallery entries", the same for a removed gallery entry.
-			Wt::WWidget*          m_items_heading{nullptr};
+			Wt::WWidget* m_items_heading{nullptr};
 
 			// The document the controls were built from, so a save sends back
 			// every field including the ones this screen does not edit.
@@ -403,8 +403,8 @@ namespace admin
 			// goes through apply(), which reloads fresh rather than trusting
 			// this snapshot — see apply()'s own comment.
 			const auto loaded = ctx.manifest.load();
-			m_document         = loaded.document;
-			m_load_errors      = loaded.errors;
+			m_document        = loaded.document;
+			m_load_errors     = loaded.errors;
 
 			// Outside m_host, which build() clears: a message about what just
 			// happened must survive the rebuild it triggered.
@@ -442,15 +442,15 @@ namespace admin
 				// empty", and a takedown processed in that state did not
 				// apply — so this renders the error and NOTHING else. No
 				// editing controls, no link onward.
-				const auto joined = text::join(m_load_errors, " ");
+				const auto  joined = text::join(m_load_errors, " ");
 				auto* const message =
 				  add_paragraph(m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("media-load-error");
 				return;
 			}
 
-			auto* const people_link = m_host->addNew<Wt::WAnchor>(
-			  ui::page_link(std::string{paths::admin_path} + "/media/people"));
+			auto* const people_link =
+			  m_host->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path} + "/media/people"));
 			people_link->setId("media-people-link");
 			set_plain_text(people_link, "Staff and alumni — the people on the site");
 
@@ -462,8 +462,8 @@ namespace admin
 			auto* const attachments_line = m_host->addNew<Wt::WContainerWidget>();
 			attachments_line->setHtmlTagName("p");
 
-			auto* const attachments_link = attachments_line->addNew<Wt::WAnchor>(
-			  ui::page_link(std::string{paths::admin_path} + "/media/tasks"));
+			auto* const attachments_link =
+			  attachments_line->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path} + "/media/tasks"));
 			attachments_link->setId("media-attachments-link");
 			set_plain_text(attachments_link, "Task attachments — every file attached to the board");
 
@@ -485,8 +485,7 @@ namespace admin
 			// and never the form to a browser that cannot use it.
 			m_host->addNew<ui::scripted_slot>(
 			  [this](Wt::WContainerWidget* const parent) { build_upload_form(parent); },
-			  [](Wt::WContainerWidget* const parent)
-			  {
+			  [](Wt::WContainerWidget* const parent) {
 				  add_paragraph(parent,
 				                "Adding an image needs JavaScript, which is off in this browser. Everything else on "
 				                "this screen works without it. Without JavaScript, add the image to media/img/ on the "
@@ -536,8 +535,8 @@ namespace admin
 			// the list below without a page refresh.
 			const auto key    = trim(form.key.control->valueText().toUTF8());
 			const auto loaded = m_ctx.manifest.load();
-			m_document         = loaded.document;
-			m_load_errors      = loaded.errors;
+			m_document        = loaded.document;
+			m_load_errors     = loaded.errors;
 
 			const auto removed = notes_sentence(notes);
 			announce("Uploaded the image for " + key + "." + (removed.empty() ? "" : " " + removed));
@@ -629,25 +628,22 @@ namespace admin
 			{
 				auto* const delete_button =
 				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "asset-delete-" + form_id_part(key));
-				delete_button->clicked().connect(
-				  [this, actions, delete_button, key]
-				  {
-					  auto* const self = this;
-					  if(Wt::WApplication::instance()->environment().ajax())
-					  {
-						  self->m_confirm->ask(self->delete_question(key), *delete_button);
-						  return;
-					  }
-					  self->show_asset_actions(actions, key, true);
-				  });
+				delete_button->clicked().connect([this, actions, delete_button, key] {
+					auto* const self = this;
+					if(Wt::WApplication::instance()->environment().ajax())
+					{
+						self->m_confirm->ask(self->delete_question(key), *delete_button);
+						return;
+					}
+					self->show_asset_actions(actions, key, true);
+				});
 				return;
 			}
 
 			// Without JavaScript: the question in place of the buttons, as
 			// the popup asks it, with the same ids.
 			auto c      = delete_question(key);
-			c.on_cancel = [this, actions, key]
-			{
+			c.on_cancel = [this, actions, key] {
 				auto* const self = this;
 				self->show_asset_actions(actions, key, false);
 			};
@@ -664,15 +660,15 @@ namespace admin
 			  .action_kind  = ui::button_kind::destructive,
 			  .id           = "asset-delete-confirm-" + form_id_part(key),
 			  .must_type    = std::nullopt,
-			  .on_confirm   = [this, key](const std::string&)
-			  {
-				  auto* const self = this;
-				  const auto  k    = key;
-				  self->delete_asset(k);
-				  // The row is gone with its opener, or a refusal says why:
-				  // focus goes there (a no-op without the popup open).
-				  self->m_confirm->focus_after(self->status(), self->m_assets_heading);
-			  },
+			  .on_confirm =
+			    [this, key](const std::string&) {
+				    auto* const self = this;
+				    const auto  k    = key;
+				    self->delete_asset(k);
+				    // The row is gone with its opener, or a refusal says why:
+				    // focus goes there (a no-op without the popup open).
+				    self->m_confirm->focus_after(self->status(), self->m_assets_heading);
+			    },
 			  .on_cancel = {},
 			  .details   = {},
 			};
@@ -764,36 +760,31 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "item-save-" + row.suffix);
 				ui::follow_dirty(save_button, row.form_id, "Save", "media-editor-summary", m_saved_form == row.form_id);
-				save_button->clicked().connect(
-				  [this, row]
-				  {
-					  auto* const self = this;
-					  const auto  r    = row;
-					  self->save_item(r);
-				  });
+				save_button->clicked().connect([this, row] {
+					auto* const self = this;
+					const auto  r    = row;
+					self->save_item(r);
+				});
 
 				auto* const delete_button =
 				  ui::add_button(actions, "Delete…", ui::button_kind::destructive, "item-delete-" + row.suffix);
-				delete_button->clicked().connect(
-				  [this, actions, delete_button, row]
-				  {
-					  auto* const self = this;
-					  const auto  r    = row;
-					  if(Wt::WApplication::instance()->environment().ajax())
-					  {
-						  self->m_confirm->ask(self->remove_item_question(r.asset_key, r.album, r.suffix), *delete_button);
-						  return;
-					  }
-					  self->show_item_actions(actions, r, true);
-				  });
+				delete_button->clicked().connect([this, actions, delete_button, row] {
+					auto* const self = this;
+					const auto  r    = row;
+					if(Wt::WApplication::instance()->environment().ajax())
+					{
+						self->m_confirm->ask(self->remove_item_question(r.asset_key, r.album, r.suffix), *delete_button);
+						return;
+					}
+					self->show_item_actions(actions, r, true);
+				});
 				return;
 			}
 
 			// Without JavaScript: the question in place of the buttons, as
 			// the popup asks it, with the same ids.
 			auto c      = remove_item_question(row.asset_key, row.album, row.suffix);
-			c.on_cancel = [this, actions, row]
-			{
+			c.on_cancel = [this, actions, row] {
 				auto* const self = this;
 				const auto  r    = row;
 				self->show_item_actions(actions, r, false);
@@ -801,8 +792,8 @@ namespace admin
 			ui::add_inline_confirmation(actions, std::move(c), ui::inline_focus::safe);
 		}
 
-		ui::confirmation media_editor_screen::remove_item_question(const std::string& asset_key, const std::string& album,
-		                                                           const std::string& suffix)
+		ui::confirmation media_editor_screen::remove_item_question(const std::string& asset_key,
+		                                                           const std::string& album, const std::string& suffix)
 		{
 			return ui::confirmation{
 			  .question     = "Remove \"" + asset_key + "\" from the album \"" + album + "\"?",
@@ -813,16 +804,16 @@ namespace admin
 			  .action_kind  = ui::button_kind::destructive,
 			  .id           = "item-delete-confirm-" + suffix,
 			  .must_type    = std::nullopt,
-			  .on_confirm   = [this, asset_key, album](const std::string&)
-			  {
-				  auto* const self = this;
-				  const auto  k    = asset_key;
-				  const auto  a    = album;
-				  self->delete_item(k, a);
-				  // The row is gone with its opener, or a refusal says why:
-				  // focus goes there (a no-op without the popup open).
-				  self->m_confirm->focus_after(self->status(), self->m_items_heading);
-			  },
+			  .on_confirm =
+			    [this, asset_key, album](const std::string&) {
+				    auto* const self = this;
+				    const auto  k    = asset_key;
+				    const auto  a    = album;
+				    self->delete_item(k, a);
+				    // The row is gone with its opener, or a refusal says why:
+				    // focus goes there (a no-op without the popup open).
+				    self->m_confirm->focus_after(self->status(), self->m_items_heading);
+			    },
 			  .on_cancel = {},
 			  .details   = {},
 			};
@@ -911,8 +902,8 @@ namespace admin
 				return;
 			}
 
-			const auto caption      = trim(caption_it->second.control->valueText().toUTF8());
-			const auto album        = trim(row.album_control->valueText().toUTF8());
+			const auto caption = trim(caption_it->second.control->valueText().toUTF8());
+			const auto album   = trim(row.album_control->valueText().toUTF8());
 			// Read as raw text here, not parsed yet: parse_int's fallback has
 			// to be the value actually on disk at save time, not the one
 			// this screen rendered with, so parsing waits until the freshly
@@ -922,9 +913,8 @@ namespace admin
 
 			m_saving_form = row.form_id;
 			apply(
-			  [this, asset_key, original_album, caption, album, year_text, ordinal_text, words](
-			    media::manifest_document& document) -> bool
-			  {
+			  [this, asset_key, original_album, caption, album, year_text, ordinal_text,
+			   words](media::manifest_document& document) -> bool {
 				  for(auto& item: document.media_items)
 				  {
 					  if(item.asset_key == asset_key && item.album == original_album)
@@ -979,11 +969,11 @@ namespace admin
 				return;
 			}
 			apply(
-			  [asset_key, album](media::manifest_document& document) -> bool
-			  {
+			  [asset_key, album](media::manifest_document& document) -> bool {
 				  auto& items = document.media_items;
-				  std::erase_if(items,
-				                [&asset_key, &album](const media_item_entry& item) { return item.asset_key == asset_key && item.album == album; });
+				  std::erase_if(items, [&asset_key, &album](const media_item_entry& item) {
+					  return item.asset_key == asset_key && item.album == album;
+				  });
 				  // Idempotent, same as delete_asset: an entry already gone by
 				  // the time this reload ran is not a dishonest "delete", it
 				  // is simply already done.
@@ -1065,16 +1055,13 @@ namespace admin
 		// (drafts spec §3-4). Listed under it by someone else, the publish
 		// would take the drafter's placement for a re-description of that
 		// image, and drafters would see an image that is not theirs.
-		constexpr std::string_view tray_key_message =
-		  "That key belongs to a photo in the tray. Choose another key.";
+		constexpr std::string_view tray_key_message = "That key belongs to a photo in the tray. Choose another key.";
 	} // namespace
 
 	// accept_upload, with the strip's notes handed back through `notes`
 	// whatever the outcome; accept_upload passes them on only on success.
-	static std::string store_upload(const render_context&     ctx,
-	                                const std::string&        asset_key,
-	                                const std::string&        file_bytes,
-	                                existing_key              on_existing,
+	static std::string store_upload(const render_context& ctx, const std::string& asset_key,
+	                                const std::string& file_bytes, existing_key on_existing,
 	                                std::vector<std::string>& notes)
 	{
 		auto checked = check_upload(asset_key, file_bytes);
@@ -1103,17 +1090,16 @@ namespace admin
 		// upload owns its pending/ name exactly as a finished one owns img/.
 		const auto staged_relative    = std::string{media::pending_dirname} + "/" + *filename;
 		const auto published_relative = std::string{"img/"} + *filename;
-		const auto collision          = [&](const media::manifest_document& document) -> std::string
-		{
-			for(const auto& asset: document.assets)
-			{
-				if(asset.key != key && (asset.path == published_relative || asset.path == staged_relative))
-				{
-					return "The filename generated for \"" + key + "\" (" + published_relative +
-					       ") is already used by \"" + asset.key + "\". Choose a different key.";
-				}
-			}
-			return {};
+		const auto collision          = [&](const media::manifest_document& document) -> std::string {
+      for(const auto& asset: document.assets)
+      {
+        if(asset.key != key && (asset.path == published_relative || asset.path == staged_relative))
+        {
+          return "The filename generated for \"" + key + "\" (" + published_relative + ") is already used by \"" +
+                 asset.key + "\". Choose a different key.";
+        }
+      }
+      return {};
 		};
 		// A file already on disk under either name that NO entry names: an
 		// unlisted file (provisioned by hand, or waiting under Unlisted to be
@@ -1124,8 +1110,7 @@ namespace admin
 		// collision()'s business (another key) or this key's own to replace.
 		// `include_staged` is false once this upload has staged its own file.
 		const auto unlisted_in_the_way = [&](const media::manifest_document& document,
-		                                     bool                            include_staged) -> std::string
-		{
+		                                     bool                            include_staged) -> std::string {
 			std::vector<std::string> names{published_relative};
 			if(include_staged)
 			{
@@ -1134,7 +1119,8 @@ namespace admin
 			for(const auto& relative: names)
 			{
 				std::error_code ec;
-				const bool      on_disk = std::filesystem::exists(std::filesystem::symlink_status(ctx.media_dir / relative, ec));
+				const bool      on_disk =
+				  std::filesystem::exists(std::filesystem::symlink_status(ctx.media_dir / relative, ec));
 				if(on_disk && !media::entry_naming(document, ctx.media_dir, relative).has_value())
 				{
 					return "A file called " + relative +
@@ -1145,8 +1131,7 @@ namespace admin
 			return {};
 		};
 		// The picker's Add tab adds; it never replaces (existing_key above).
-		const auto key_refused = [&](const media::manifest_document& document)
-		{
+		const auto key_refused = [&](const media::manifest_document& document) {
 			return on_existing == existing_key::refuse &&
 			       std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
 		};
@@ -1187,10 +1172,10 @@ namespace admin
 		// A failure before the entry is saved removes the staged file — unless
 		// an entry names it after all, which only a concurrent upload of the
 		// same key can have done, and whose entry would then name nothing.
-		const auto discard_staged = [&]
-		{
+		const auto discard_staged = [&] {
 			const auto now = ctx.manifest.load();
-			if(!now.errors.empty() || media::path_named_by_other_entry(now.document, ctx.media_dir, staged_relative, std::string{}))
+			if(!now.errors.empty() ||
+			   media::path_named_by_other_entry(now.document, ctx.media_dir, staged_relative, std::string{}))
 			{
 				return;
 			}
@@ -1232,8 +1217,7 @@ namespace admin
 			// inode alone.
 			auto temporary = staged;
 			temporary += ".uploading";
-			const auto write_failed = [&]
-			{
+			const auto write_failed = [&] {
 				std::error_code ignored;
 				std::filesystem::remove(temporary, ignored);
 				return std::string{"Could not write the image file. Nothing was uploaded."};
@@ -1300,14 +1284,13 @@ namespace admin
 		// Replace an existing entry with the same key rather than adding a
 		// second: two assets with one key is a state validate_manifest
 		// accepts and media_db::upsert_asset then resolves arbitrarily.
-		const auto existing =
-		  std::ranges::find_if(assets, [&key](const asset_entry& e) { return e.key == key; });
+		const auto existing = std::ranges::find_if(assets, [&key](const asset_entry& e) { return e.key == key; });
 
 		asset_entry entry;
-		entry.key      = key;
-		entry.path     = staged_relative;
-		entry.width    = checked.width;
-		entry.height   = checked.height;
+		entry.key    = key;
+		entry.path   = staged_relative;
+		entry.width  = checked.width;
+		entry.height = checked.height;
 		// The file a re-upload replaces. When its name is the new one's, the
 		// publish step renames over it; when it is not, it is deleted below,
 		// once the new entry is finished.
@@ -1357,7 +1340,8 @@ namespace admin
 			// exists and names the staged file, which is a valid manifest, and
 			// the upload is finished at the next start. The replaced file is
 			// kept until then, because the new one is not on the site yet.
-			const auto it = std::ranges::find_if(now.document.assets, [&key](const asset_entry& e) { return e.key == key; });
+			const auto it =
+			  std::ranges::find_if(now.document.assets, [&key](const asset_entry& e) { return e.key == key; });
 			if(!now.errors.empty() || it == now.document.assets.end() || media::is_pending_path(it->path))
 			{
 				return "The image was added to the image list, but is not on the site yet. " + unfinished +
@@ -1391,11 +1375,8 @@ namespace admin
 		return unfinished;
 	}
 
-	std::string accept_upload(const render_context&     ctx,
-	                          const std::string&        asset_key,
-	                          const std::string&        file_bytes,
-	                          existing_key              on_existing,
-	                          std::vector<std::string>* notes_out)
+	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& file_bytes,
+	                          existing_key on_existing, std::vector<std::string>* notes_out)
 	{
 		std::vector<std::string> notes;
 		auto                     error = store_upload(ctx, asset_key, file_bytes, on_existing, notes);
@@ -1413,8 +1394,8 @@ namespace admin
 
 	std::optional<std::string> detach_asset(media::manifest_document& doc, const std::string& key)
 	{
-		auto&                      assets = doc.assets;
-		const auto                 entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+		auto&      assets = doc.assets;
+		const auto entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
 		std::optional<std::string> named_path;
 		if(entry != assets.end())
 		{
@@ -1434,10 +1415,8 @@ namespace admin
 		return named_path;
 	}
 
-	file_fate remove_unnamed_file(const render_context&           ctx,
-	                              const media::manifest_document& doc,
-	                              const std::string&              relative_path,
-	                              const std::string&              except_key)
+	file_fate remove_unnamed_file(const render_context& ctx, const media::manifest_document& doc,
+	                              const std::string& relative_path, const std::string& except_key)
 	{
 		if(media::path_named_by_other_entry(doc, ctx.media_dir, relative_path, except_key))
 		{
@@ -1486,7 +1465,7 @@ namespace admin
 			bool gone{false};
 			// The NAME the row shows, under media_dir — never its canonical
 			// target — so a delete removes a symlink, not what it points at.
-			std::filesystem::path   file;
+			std::filesystem::path  file;
 			media::loaded_manifest loaded;
 		};
 
@@ -1509,8 +1488,8 @@ namespace admin
 				            "changed.";
 				return out;
 			}
-			const std::string_view top = relative_path.starts_with("img/") ? "img" : media::pending_dirname;
-			const auto             lexical = ctx.media_dir / relative_path;
+			const std::string_view top      = relative_path.starts_with("img/") ? "img" : media::pending_dirname;
+			const auto             lexical  = ctx.media_dir / relative_path;
 			const auto             resolved = media::resolve_within(ctx.media_dir, top, relative_path);
 			std::error_code        ec;
 			if(!resolved.has_value())
@@ -1643,17 +1622,15 @@ namespace admin
 		{
 			return {.refusal = target.error, .only_delete = false, .gone = target.gone};
 		}
-		auto refusal = content_refusal_of(relative_path, target.file);
+		auto       refusal     = content_refusal_of(relative_path, target.file);
 		const bool only_delete = !refusal.empty();
 		return {.refusal = std::move(refusal), .only_delete = only_delete, .gone = false};
 	}
 
 	// adopt_unlisted_file, with the strip's notes handed back through
 	// `notes` whatever the outcome, as store_upload does.
-	static std::string adopt_file(const render_context&     ctx,
-	                              const std::string&        relative_path,
-	                              const std::string&        key,
-	                              std::vector<std::string>& notes)
+	static std::string adopt_file(const render_context& ctx, const std::string& relative_path,
+	                              const std::string& key, std::vector<std::string>& notes)
 	{
 		const auto target = locate_unlisted(ctx, relative_path);
 		if(!target.error.empty())
@@ -1723,8 +1700,7 @@ namespace admin
 			std::filesystem::create_directories(staging, ec);
 			auto temporary = staging / target.file.filename();
 			temporary += ".adopting";
-			const auto failed = [&]
-			{
+			const auto failed = [&] {
 				std::error_code ignored;
 				std::filesystem::remove(temporary, ignored);
 				return std::string{"Could not rewrite the file without its metadata. Nothing was changed."};
@@ -1785,7 +1761,8 @@ namespace admin
 		}
 
 		// A pending/ file's entry is flipped below, and that save rescans.
-		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text, pending ? media::rescan_after::skip : media::rescan_after::rescan);
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text,
+		                                      pending ? media::rescan_after::skip : media::rescan_after::rescan);
 		if(!result.ok)
 		{
 			return save_refusal_message(result);
@@ -1810,10 +1787,8 @@ namespace admin
 		return {};
 	}
 
-	std::string adopt_unlisted_file(const render_context&     ctx,
-	                                const std::string&        relative_path,
-	                                const std::string&        key,
-	                                std::vector<std::string>* notes_out)
+	std::string adopt_unlisted_file(const render_context& ctx, const std::string& relative_path,
+	                                const std::string& key, std::vector<std::string>* notes_out)
 	{
 		std::vector<std::string> notes;
 		auto                     error = adopt_file(ctx, relative_path, key, notes);

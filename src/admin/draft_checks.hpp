@@ -40,7 +40,7 @@ namespace admin
 	{
 		draft_field field{draft_field::name};
 		// A page's image key: the section it is in.
-		long long   section_id{0};
+		long long section_id{0};
 		// The words under the field.
 		std::string message;
 		// What the refusal says when this is the field it reports: a page
@@ -50,16 +50,16 @@ namespace admin
 		// An image with no description (neither alt text nor Decorative):
 		// the message belongs on the placement's Alt text, whose fields are
 		// shown for it.
-		bool        needs_alt_text{false};
+		bool needs_alt_text{false};
 		// The sentence is one of its own (draft_refusal::stands_alone).
-		bool        stands_alone{false};
+		bool stands_alone{false};
 	};
 
 	// Nothing refused (`sentence` empty), or why not and the fields at fault.
 	struct draft_refusal
 	{
 		// Without the caller's lead: "the robot needs a name."
-		std::string                   sentence;
+		std::string sentence;
 		// True when the sentence is one of its own ("<lead>. <sentence>"),
 		// a robot gallery's refusal to move; otherwise "<lead>: <sentence>".
 		bool                          stands_alone{false};
@@ -69,15 +69,12 @@ namespace admin
 		// hands them to draft_db::save, which refuses the write when one has
 		// left the tray since (a coach's Delete between this check and the
 		// save) with photo_left_tray on the field holding it.
-		std::set<std::string>         tray_keys;
+		std::set<std::string> tray_keys;
 
 		explicit operator bool() const { return !sentence.empty(); }
 		// The sentence after `lead` ("The draft was not saved", "Nothing was
 		// published"), punctuated as the editors have always said it.
-		std::string led(const std::string& lead) const
-		{
-			return lead + (stands_alone ? ". " : ": ") + sentence;
-		}
+		std::string led(const std::string& lead) const { return lead + (stands_alone ? ". " : ": ") + sentence; }
 	};
 
 	// A page section's placement `where`: "section:<id>", or
@@ -98,7 +95,7 @@ namespace admin
 		media::place_key place;
 		// What a sentence calls the place ("Section 2"), or empty for an
 		// item's one image.
-		std::string      label{};
+		std::string label{};
 	};
 
 	// A Submit whose tray photo left the tray between its checks and its save
@@ -150,7 +147,7 @@ namespace admin
 	struct page_draft_base
 	{
 		// The page's row id: no other page may hold the slug.
-		long long                                 page_id{0};
+		long long page_id{0};
 		// The live page's sections, and the readable saved draft's (none
 		// without one, or when it cannot be read): a drafter keeps a key
 		// either already holds in that section, even one they may not see.
@@ -173,7 +170,7 @@ namespace admin
 		// The live row: its id (no other robot may hold the slug), its slug
 		// (the gallery moves from there), its website (kept as it is) and
 		// its image key (kept for a drafter).
-		Entry                      live;
+		Entry live;
 		// The readable saved draft's image key: kept for a drafter too.
 		std::optional<std::string> draft_image_key;
 	};
@@ -209,16 +206,16 @@ namespace admin
 	extern template std::vector<image_place> item_image_places(const robot_entry&);
 	extern template std::vector<image_place> item_image_places(const sponsor_entry&);
 	extern template std::vector<image_place> item_image_places(const event_entry&);
-	extern template draft_refusal item_draft_refusal(const render_context&, const robot_entry&,
-	                                                 const std::vector<placement>&,
-	                                                 const item_draft_base<robot_entry>&);
-	extern template draft_refusal item_draft_refusal(const render_context&, const sponsor_entry&,
-	                                                 const std::vector<placement>&,
-	                                                 const item_draft_base<sponsor_entry>&);
-	extern template draft_refusal item_draft_refusal(const render_context&, const event_entry&,
-	                                                 const std::vector<placement>&,
-	                                                 const item_draft_base<event_entry>&);
-	extern template void complete_item_draft(robot_entry&, const item_draft_base<robot_entry>&);
+	extern template draft_refusal            item_draft_refusal(const render_context&, const robot_entry&,
+	                                                            const std::vector<placement>&,
+	                                                            const item_draft_base<robot_entry>&);
+	extern template draft_refusal            item_draft_refusal(const render_context&, const sponsor_entry&,
+	                                                            const std::vector<placement>&,
+	                                                            const item_draft_base<sponsor_entry>&);
+	extern template draft_refusal            item_draft_refusal(const render_context&, const event_entry&,
+	                                                            const std::vector<placement>&,
+	                                                            const item_draft_base<event_entry>&);
+	extern template void                     complete_item_draft(robot_entry&, const item_draft_base<robot_entry>&);
 	extern template void complete_item_draft(sponsor_entry&, const item_draft_base<sponsor_entry>&);
 	extern template void complete_item_draft(event_entry&, const item_draft_base<event_entry>&);
 } // namespace admin

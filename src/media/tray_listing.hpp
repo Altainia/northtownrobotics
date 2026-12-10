@@ -26,17 +26,14 @@ namespace media
 	// manifest cannot be read or saved, or a file already
 	// sits at img/<file> or pending/<file> (it would be overwritten). A
 	// failure after the file moved puts it back in the tray first.
-	std::string list_tray_photo(manifest_writer&             writer,
-	                            const std::filesystem::path& media_dir,
-	                            tray_db&                     tray,
-	                            const tray_photo&            photo);
+	std::string list_tray_photo(manifest_writer& writer, const std::filesystem::path& media_dir, tray_db& tray,
+	                            const tray_photo& photo);
 
 	// The exact inverse, for a publish whose content step failed: the file
 	// goes back to media/tray/<file> (copied there before the entry goes, so
 	// the entry never names a missing file), the entry is removed, then the
 	// img/ copy is deleted. The tray row was never removed, so the photo is
 	// back where it was. "" on success, including when the key is not listed.
-	std::string unlist_tray_photo(manifest_writer&             writer,
-	                              const std::filesystem::path& media_dir,
-	                              const tray_photo&            photo);
+	std::string unlist_tray_photo(manifest_writer& writer, const std::filesystem::path& media_dir,
+	                              const tray_photo& photo);
 } // namespace media

@@ -39,7 +39,10 @@ namespace qr
 		};
 		static_assert(std::size(specs) == max_version);
 
-		const version_spec& spec_for(int version) { return specs[version - 1]; }
+		const version_spec& spec_for(int version)
+		{
+			return specs[version - 1];
+		}
 
 		// Total data codewords (both groups) for a version — derived from the
 		// spec rather than typed in separately, so a capacity figure can
@@ -53,7 +56,10 @@ namespace qr
 		// Character-count field width: 8 bits for versions 1-9, 16 bits from
 		// version 10 up. A real discontinuity in the standard, not a
 		// rounding convenience.
-		int count_bits_for(int version) { return version <= 9 ? 8 : 16; }
+		int count_bits_for(int version)
+		{
+			return version <= 9 ? 8 : 16;
+		}
 
 		// How many bits of the symbol's data capacity are left for the byte
 		// payload once the 4-bit mode indicator and the character-count
@@ -122,11 +128,9 @@ namespace qr
 
 			// Terminator: up to four 0 bits, but never past the data
 			// capacity.
-			const int total_capacity_bits = data_codewords(version) * 8;
-			const int used_bits_before_terminator =
-			  4 + count_bits_for(version) + static_cast<int>(text.size()) * 8;
-			const int terminator_bits =
-			  std::min(4, total_capacity_bits - used_bits_before_terminator);
+			const int total_capacity_bits         = data_codewords(version) * 8;
+			const int used_bits_before_terminator = 4 + count_bits_for(version) + static_cast<int>(text.size()) * 8;
+			const int terminator_bits             = std::min(4, total_capacity_bits - used_bits_before_terminator);
 			if(terminator_bits > 0)
 			{
 				writer.append(0, terminator_bits);
@@ -142,7 +146,7 @@ namespace qr
 
 			// Pad codewords, alternating 0xEC / 0x11, until the data
 			// capacity is full.
-			const int target = data_codewords(version);
+			const int target    = data_codewords(version);
 			bool      first_pad = true;
 			while(static_cast<int>(data.size()) < target)
 			{
@@ -156,8 +160,7 @@ namespace qr
 		// each, and interleave both into the final symbol order: data
 		// codewords by index across all blocks (shorter blocks drop out
 		// early), then EC codewords the same way.
-		std::vector<std::uint8_t> split_and_interleave(const std::vector<std::uint8_t>& data,
-		                                                const version_spec& s)
+		std::vector<std::uint8_t> split_and_interleave(const std::vector<std::uint8_t>& data, const version_spec& s)
 		{
 			std::vector<std::vector<std::uint8_t>> blocks;
 			blocks.reserve(s.group1_blocks + s.group2_blocks);
@@ -166,13 +169,13 @@ namespace qr
 			for(int i = 0; i < s.group1_blocks; ++i)
 			{
 				blocks.emplace_back(data.begin() + static_cast<long>(offset),
-				                     data.begin() + static_cast<long>(offset + s.group1_data_cw));
+				                    data.begin() + static_cast<long>(offset + s.group1_data_cw));
 				offset += static_cast<std::size_t>(s.group1_data_cw);
 			}
 			for(int i = 0; i < s.group2_blocks; ++i)
 			{
 				blocks.emplace_back(data.begin() + static_cast<long>(offset),
-				                     data.begin() + static_cast<long>(offset + s.group2_data_cw));
+				                    data.begin() + static_cast<long>(offset + s.group2_data_cw));
 				offset += static_cast<std::size_t>(s.group2_data_cw);
 			}
 
@@ -221,9 +224,9 @@ namespace qr
 			return std::unexpected{encode_error::too_long};
 		}
 
-		const version_spec&       s    = spec_for(*version);
-		const std::vector<std::uint8_t> data = build_data_codewords(text, *version);
-		std::vector<std::uint8_t> interleaved = split_and_interleave(data, s);
+		const version_spec&             s           = spec_for(*version);
+		const std::vector<std::uint8_t> data        = build_data_codewords(text, *version);
+		std::vector<std::uint8_t>       interleaved = split_and_interleave(data, s);
 
 		// This is an invariant of this function, not something a caller can
 		// trigger: the interleave must exactly fill the version's total
@@ -234,8 +237,8 @@ namespace qr
 		if(interleaved.size() != static_cast<std::size_t>(s.total_codewords))
 		{
 			throw std::logic_error{"qr::encode: interleaved codeword count did not match "
-			                        "the version's total — a bug in split_and_interleave "
-			                        "or build_data_codewords, not a caller error"};
+			                       "the version's total — a bug in split_and_interleave "
+			                       "or build_data_codewords, not a caller error"};
 		}
 
 		return symbol_data{*version, std::move(interleaved)};
@@ -248,7 +251,10 @@ namespace qr
 			return build_data_codewords(text, version);
 		}
 
-		int data_codewords_for_testing(int version) { return data_codewords(version); }
+		int data_codewords_for_testing(int version)
+		{
+			return data_codewords(version);
+		}
 
 		std::vector<std::uint8_t> interleave_for_testing(int version, const std::vector<std::uint8_t>& data)
 		{

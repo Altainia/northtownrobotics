@@ -25,7 +25,10 @@ namespace
 	using namespace std::chrono;
 	using namespace std::chrono_literals;
 
-	const time_zone* chicago() { return locate_zone("America/Chicago"); }
+	const time_zone* chicago()
+	{
+		return locate_zone("America/Chicago");
+	}
 
 	// A local wall-clock time in Chicago, as an instant.
 	sys_seconds local(year_month_day day, hours h, minutes m = 0min)
@@ -62,11 +65,12 @@ namespace
 			store.set_editors(attendance::editors_from(fixture.users));
 			root  = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(root))->user_id;
-			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
-			ria   = fixture.users.create_user("ria", "ria", auth::role::student, auth::actor::user(root))->user_id;
+			sam = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
+			ria = fixture.users.create_user("ria", "ria", auth::role::student, auth::actor::user(root))->user_id;
 			// A graduate, now a mentor, with entries from when they were a
 			// student: still listed, by their current name.
-			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::user(root))->user_id;
+			mona =
+			  fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::user(root))->user_id;
 			fixture.session = signed_in(coach, auth::role::coach);
 			// A real sign-in behind it: the in-place sort re-checks it.
 			fixture.users.create_session_token(fixture.session);
@@ -75,14 +79,14 @@ namespace
 		void press(long long who, sys_seconds at)
 		{
 			static int serial = 0;
-			store.add_entry(attendance::new_entry{.user_id         = who,
-			                                      .occurred_at     = at,
-			                                      .received_at     = at + 1s,
-			                                      .terminal_id     = 1,
-			                                      .client_entry_id = "00000000-0000-4000-8000-" +
-			                                                         std::string(12 - std::to_string(++serial).size(), '0') +
-			                                                         std::to_string(serial),
-			                                      .source = attendance::entry_source::terminal});
+			store.add_entry(attendance::new_entry{
+			  .user_id         = who,
+			  .occurred_at     = at,
+			  .received_at     = at + 1s,
+			  .terminal_id     = 1,
+			  .client_entry_id = "00000000-0000-4000-8000-" + std::string(12 - std::to_string(++serial).size(), '0') +
+			                     std::to_string(serial),
+			  .source = attendance::entry_source::terminal});
 		}
 
 		// Sam: Mon 16 Nov 15:00–18:25, Tue 17 Nov 15:00–16:00, Wed 18 Nov
@@ -107,7 +111,7 @@ namespace
 		{
 			auto ctx       = fixture.context();
 			ctx.attendance = &store;
-			auto widget    = attendance::make_attendance_view(ctx, attendance::parse_route(path), [this] { return now; });
+			auto widget = attendance::make_attendance_view(ctx, attendance::parse_route(path), [this] { return now; });
 			REQUIRE(widget != nullptr);
 			return widget;
 		}
@@ -167,9 +171,9 @@ TEST_CASE("parse_route names each attendance screen by its path, and nothing els
 	CHECK(sorted.range == attendance::range_text{"a", "b"});
 	CHECK(sorted.sort == attendance::sort_order{attendance::sort_column::hours, true});
 
-	for(const auto* bad: {"/attendance/student/0", "/attendance/student/x", "/attendance/student/", "/attendance/nope",
-	                      "/attendance/me/extra", "/attendance/sort/bogus", "/attendance/range/a",
-	                      "/attendance/by-day/sort/hours", "/attendance/student/4/sort/name",
+	for(const auto* bad: {"/attendance/student/0", "/attendance/student/x", "/attendance/student/",
+	                      "/attendance/nope", "/attendance/me/extra", "/attendance/sort/bogus",
+	                      "/attendance/range/a", "/attendance/by-day/sort/hours", "/attendance/student/4/sort/name",
 	                      "/attendance/sort/name/range/a/b", "/attendance/terminal", "/attendancex"})
 	{
 		INFO(bad);
@@ -250,15 +254,17 @@ TEST_CASE("a record's /days form opens its day list, and parses back from record
 	}
 
 	// /attendance/me/days takes a student to their own record, open.
-	using kind     = attendance::decision::kind;
-	const auto to  = attendance::decide(own, signed_in(5, auth::role::student));
+	using kind    = attendance::decision::kind;
+	const auto to = attendance::decide(own, signed_in(5, auth::role::student));
 	CHECK(to.what == kind::redirect);
 	CHECK(to.redirect_to == "/attendance/student/5/days");
 	// Who may see it is the record's own rule.
-	CHECK(attendance::decide(attendance::parse_route("/attendance/student/5/days"), signed_in(5, auth::role::student))
-	        .what == kind::render);
-	CHECK(attendance::decide(attendance::parse_route("/attendance/student/6/days"), signed_in(5, auth::role::student))
-	        .what == kind::not_found);
+	CHECK(
+	  attendance::decide(attendance::parse_route("/attendance/student/5/days"), signed_in(5, auth::role::student))
+	    .what == kind::render);
+	CHECK(
+	  attendance::decide(attendance::parse_route("/attendance/student/6/days"), signed_in(5, auth::role::student))
+	    .what == kind::not_found);
 	// Their member link is marked current there too.
 	CHECK(attendance::member_link_path("/attendance/student/5/days", signed_in(5, auth::role::student)) ==
 	      "/attendance/me/days");
@@ -284,11 +290,11 @@ TEST_CASE("the day page parses with a date and without one, and builds back from
 	CHECK(attendance::parse_route("/attendance/student/7/day/").kind == screen_kind::correct_day);
 	CHECK(attendance::parse_route("/attendance/student/7/day/2026-11-19/").day.has_value());
 
-	for(const auto* bad: {"/attendance/student/7/day/2026-13-01", "/attendance/student/7/day/x",
-	                      "/attendance/student/7/day/2026-11-19/extra", "/attendance/student/7/range/a/b/day",
-	                      "/attendance/student/7/range/2026-09-01/2026-09-30/day/2026-09-02",
-	                      "/attendance/student/7/days/day", "/attendance/student/0/day", "/attendance/day",
-	                      "/attendance/me/day", "/attendance/by-day/day"})
+	for(const auto* bad:
+	    {"/attendance/student/7/day/2026-13-01", "/attendance/student/7/day/x",
+	     "/attendance/student/7/day/2026-11-19/extra", "/attendance/student/7/range/a/b/day",
+	     "/attendance/student/7/range/2026-09-01/2026-09-30/day/2026-09-02", "/attendance/student/7/days/day",
+	     "/attendance/student/0/day", "/attendance/day", "/attendance/me/day", "/attendance/by-day/day"})
 	{
 		INFO(bad);
 		CHECK(attendance::parse_route(bad).kind == screen_kind::not_found);
@@ -298,7 +304,7 @@ TEST_CASE("the day page parses with a date and without one, and builds back from
 TEST_CASE("only a holder of edit_attendance may open the day page, and never for their own record",
           "[attendance_routes]")
 {
-	using kind = attendance::decision::kind;
+	using kind            = attendance::decision::kind;
 	const auto with_grant = [](long long id, auth::role role) {
 		auto session = signed_in(id, role);
 		session.capabilities |= auth::to_set(auth::capability::edit_attendance);
@@ -335,7 +341,8 @@ TEST_CASE("a student can open their own record and gets 404 for another's", "[at
 TEST_CASE("a mentor, a parent and a signed-out visitor get 404, their own id included", "[attendance_routes]")
 {
 	using kind = attendance::decision::kind;
-	for(const auto& session: {signed_in(5, auth::role::mentor), signed_in(5, auth::role::parent), auth::session_data{}})
+	for(const auto& session:
+	    {signed_in(5, auth::role::mentor), signed_in(5, auth::role::parent), auth::session_data{}})
 	{
 		for(const auto* path: {"/attendance", "/attendance/by-day", "/attendance/student/5", "/attendance/me"})
 		{
@@ -387,11 +394,13 @@ TEST_CASE("a student's own record is marked against their Attendance link's path
 
 TEST_CASE("the terminals screen is not decided here", "[attendance_routes]")
 {
-	CHECK(attendance::decide(attendance::parse_route("/attendance/terminals"), signed_in(1, auth::role::admin)).what ==
-	      attendance::decision::kind::not_found);
+	CHECK(
+	  attendance::decide(attendance::parse_route("/attendance/terminals"), signed_in(1, auth::role::admin)).what ==
+	  attendance::decision::kind::not_found);
 }
 
-TEST_CASE("resolve_range: the school year by default, a range when it is two real dates in order", "[attendance_routes]")
+TEST_CASE("resolve_range: the school year by default, a range when it is two real dates in order",
+          "[attendance_routes]")
 {
 	const auto                 now = local(2026y / November / 26, 12h);
 	const display::date_format month_first{};
@@ -407,7 +416,8 @@ TEST_CASE("resolve_range: the school year by default, a range when it is two rea
 	CHECK_FALSE(season.problem.has_value());
 	CHECK_FALSE(season.carried.has_value());
 
-	const auto chosen = attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-30"}, now, chicago(), month_first);
+	const auto chosen =
+	  attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-30"}, now, chicago(), month_first);
 	CHECK_FALSE(chosen.season);
 	CHECK(chosen.first == 2026y / September / 1);
 	CHECK(chosen.last == 2026y / September / 30);
@@ -416,12 +426,13 @@ TEST_CASE("resolve_range: the school year by default, a range when it is two rea
 	CHECK(chosen.label == "September 1, 2026 to September 30, 2026");
 
 	// One day is a range.
-	CHECK_FALSE(attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-01"}, now, chicago(), month_first)
-	              .problem.has_value());
+	CHECK_FALSE(
+	  attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-01"}, now, chicago(), month_first)
+	    .problem.has_value());
 
-	for(const auto& bad: {attendance::range_text{"2026-09-30", "2026-09-01"},
-	                      attendance::range_text{"2026-02-30", "2026-03-01"},
-	                      attendance::range_text{"yesterday", "2026-09-01"}})
+	for(const auto& bad:
+	    {attendance::range_text{"2026-09-30", "2026-09-01"}, attendance::range_text{"2026-02-30", "2026-03-01"},
+	     attendance::range_text{"yesterday", "2026-09-01"}})
 	{
 		const auto got = attendance::resolve_range(bad, now, chicago(), month_first);
 		CHECK(got.season);
@@ -441,14 +452,14 @@ TEST_CASE("resolve_range: four whole school years is the longest range; a longer
 	const auto                 now = local(2026y / November / 26, 12h);
 	const display::date_format month_first{};
 
-	const auto four_years = attendance::resolve_range(attendance::range_text{"2026-08-01", "2030-07-31"}, now, chicago(),
-	                                                  month_first);
+	const auto four_years =
+	  attendance::resolve_range(attendance::range_text{"2026-08-01", "2030-07-31"}, now, chicago(), month_first);
 	CHECK_FALSE(four_years.problem.has_value());
 	CHECK_FALSE(four_years.season);
 	CHECK(four_years.last == 2030y / July / 31);
 
-	for(const auto& too_long: {attendance::range_text{"2026-08-01", "2030-08-01"},
-	                           attendance::range_text{"0001-01-01", "9999-12-31"}})
+	for(const auto& too_long:
+	    {attendance::range_text{"2026-08-01", "2030-08-01"}, attendance::range_text{"0001-01-01", "9999-12-31"}})
 	{
 		const auto got = attendance::resolve_range(too_long, now, chicago(), month_first);
 		CHECK(got.season);
@@ -487,7 +498,8 @@ TEST_CASE("the coach table lists each student with entries in range: total hours
 
 	// Each name links to that student's record; a blank display name shows
 	// the username.
-	CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) == "/attendance/student/" + std::to_string(f.sam));
+	CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) ==
+	      "/attendance/student/" + std::to_string(f.sam));
 	auto* const ria_link = find_by_id<Wt::WAnchor>(*widget, "attendance-name-" + std::to_string(f.ria));
 	REQUIRE(ria_link != nullptr);
 	CHECK(ria_link->text() == "ria");
@@ -555,7 +567,8 @@ TEST_CASE("the coach table sorts by each column through links", "[attendance_vie
 	{
 		// A chosen range is carried into every sort link and every name.
 		auto widget = f.open("/attendance/range/2026-11-01/2026-11-30/sort/name");
-		CHECK(href_of(*widget, "sort-hours") == "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc#students-table");
+		CHECK(href_of(*widget, "sort-hours") ==
+		      "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc#students-table");
 		CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) ==
 		      "/attendance/student/" + std::to_string(f.sam) + "/range/2026-11-01/2026-11-30");
 	}
@@ -613,8 +626,7 @@ TEST_CASE("with JavaScript a sort reorders the rows in place and moves the URL w
 	CHECK(html.find("aria-sort=\"ascending\"") == std::string::npos);
 	// Its links now say what the next press does, still landing on the
 	// table; "Show this school year" carries the new order.
-	CHECK(href_of(*widget, "sort-hours") ==
-	      "/attendance/range/2026-11-01/2026-11-30/sort/hours#students-table");
+	CHECK(href_of(*widget, "sort-hours") == "/attendance/range/2026-11-01/2026-11-30/sort/hours#students-table");
 	// Names A to Z is the default order, which the path leaves out.
 	CHECK(href_of(*widget, "sort-name") == "/attendance/range/2026-11-01/2026-11-30#students-table");
 	CHECK(href_of(*widget, "range-season") == "/attendance/sort/hours-desc");
@@ -784,7 +796,7 @@ TEST_CASE("Team by day lists students per day and the average by weekday, Monday
 
 	// The reader's own order: day first.
 	f.fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
-	auto day_first = f.open("/attendance/by-day");
+	auto day_first    = f.open("/attendance/by-day");
 	CHECK(render(*day_first).find("Monday 16 November 2026") != std::string::npos);
 }
 
@@ -813,7 +825,7 @@ TEST_CASE("Team by day leads with a chart, its table collapsed below it and open
 	CHECK(find_by_id<Wt::WWidget>(*widget, "day-2026-11-16")->attributeValue("tabindex") == "-1");
 	CHECK(position(html, "by-day-chart") < position(html, "by-day-table"));
 
-	auto       open = f.open("/attendance/by-day/days");
+	auto       open   = f.open("/attendance/by-day/days");
 	const auto opened = render(*open);
 	CHECK(opened.find(R"(<details class="by-day-days" open="open">)") != std::string::npos);
 
@@ -823,7 +835,8 @@ TEST_CASE("Team by day leads with a chart, its table collapsed below it and open
 	      std::string::npos);
 }
 
-TEST_CASE("the coach table says None known for a student whose only days are forgotten sign-outs", "[attendance_view]")
+TEST_CASE("the coach table says None known for a student whose only days are forgotten sign-outs",
+          "[attendance_view]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -856,7 +869,7 @@ TEST_CASE("the tabs, Show this school year and the sort headers change the table
 	view_fixture               f;
 	f.seed();
 
-	auto widget = f.open("/attendance/range/2026-11-01/2026-11-30");
+	auto       widget    = f.open("/attendance/range/2026-11-01/2026-11-30");
 	const auto attribute = [&](const std::string& id, const std::string& name) {
 		auto* const anchor = find_by_id<Wt::WAnchor>(*widget, id);
 		REQUIRE(anchor != nullptr);
@@ -892,7 +905,7 @@ TEST_CASE("Team by day's tabs and season link go in place too", "[attendance_vie
 	view_fixture               f;
 	f.seed();
 
-	auto widget = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
+	auto        widget = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
 	auto* const season = find_by_id<Wt::WAnchor>(*widget, "range-season");
 	REQUIRE(season != nullptr);
 	CHECK(season->attributeValue("data-in-session").toUTF8() == "/attendance/by-day");

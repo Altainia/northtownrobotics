@@ -23,8 +23,8 @@ namespace auth
 
 	// Every enumerator, for table-driven tests and for the admin UI's role
 	// picker. A role missing here is a role nothing iterates over.
-	inline constexpr std::array<role, 5> all_roles{
-	  role::student, role::parent, role::mentor, role::coach, role::admin};
+	inline constexpr std::array<role, 5> all_roles{role::student, role::parent, role::mentor, role::coach,
+	                                               role::admin};
 
 	constexpr std::string_view to_string(role r)
 	{
@@ -134,5 +134,8 @@ namespace auth
 	// use_task_board without manage_tasks. change_role clears the grant when
 	// the role becomes anything else, and a stored grant on another role
 	// reads false. (change_own_name may be held by every role.)
-	constexpr bool may_hold_task_grant(role r) { return r == role::student || r == role::mentor; }
+	constexpr bool may_hold_task_grant(role r)
+	{
+		return r == role::student || r == role::mentor;
+	}
 } // namespace auth

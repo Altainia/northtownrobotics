@@ -140,7 +140,7 @@ TEST_CASE("an alumnus's photo is drawn with the alumnus's own words, and not at 
 	REQUIRE(grid != nullptr);
 	REQUIRE(grid->count() == 2);
 
-	auto* const ann   = dynamic_cast<Wt::WContainerWidget*>(grid->widget(0));
+	auto* const ann = dynamic_cast<Wt::WContainerWidget*>(grid->widget(0));
 	REQUIRE(ann != nullptr);
 	auto* const image = dynamic_cast<Wt::WImage*>(ann->widget(0));
 	REQUIRE(image != nullptr);

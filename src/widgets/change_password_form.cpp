@@ -82,10 +82,10 @@ namespace ui
 		m_status.attach(this, "change-password-summary");
 
 		m_current = add_password_field(this, "change-password-current", "Current password", "current-password", true);
-		auto* const guidance = add_paragraph(
-		  this, "At least 8 characters. A short phrase you can remember works well.", "field-help");
+		auto* const guidance =
+		  add_paragraph(this, "At least 8 characters. A short phrase you can remember works well.", "field-help");
 		guidance->setId("change-password-guidance");
-		m_new   = add_password_field(this, "change-password-new", "New password", "new-password", true);
+		m_new = add_password_field(this, "change-password-new", "New password", "new-password", true);
 		m_new.control->setAttributeValue("aria-describedby", "change-password-guidance change-password-new-error");
 		m_again = add_password_field(this, "change-password-again", "New password again", "new-password", true);
 
@@ -175,9 +175,8 @@ namespace ui
 			return;
 		}
 
-		const auto result =
-		  m_deps.users.change_password(m_deps.session.user_id, m_deps.session.token_hash, m_deps.session.browser_id,
-		                               current, replacement);
+		const auto result = m_deps.users.change_password(m_deps.session.user_id, m_deps.session.token_hash,
+		                                                 m_deps.session.browser_id, current, replacement);
 		switch(result.error)
 		{
 		case auth::change_password_error::none:
@@ -229,26 +228,24 @@ namespace ui
 
 	std::unique_ptr<Wt::WContainerWidget> make_change_password_page(const render_context& ctx)
 	{
-		auto        page    = std::make_unique<Wt::WContainerWidget>();
-		auto* const host    = page.get();
+		auto        page = std::make_unique<Wt::WContainerWidget>();
+		auto* const host = page.get();
 		host->setStyleClass("change-password-page");
 		add_heading(host, "h1", "Change password", "page-title");
-		add_paragraph(host,
-		              "Changing it signs you out on every other device. Tabs in this browser stay signed in.",
+		add_paragraph(host, "Changing it signs you out on every other device. Tabs in this browser stay signed in.",
 		              "prose");
 		// The link back appears once the change is made, after the form.
 		auto* const after = host->addNew<Wt::WContainerWidget>();
-		host->insertNew<change_password_form>(host->indexOf(after), change_password_deps_from(ctx),
-		                                      change_password_mode::page, [after] {
-			                                      if(after->count() > 0)
-			                                      {
-				                                      return;
-			                                      }
-			                                      auto* const back = after->addNew<Wt::WAnchor>(
-			                                        page_link(std::string{paths::members_path}));
-			                                      set_plain_text(back, "Back to My account");
-			                                      back->setId("change-password-done-back");
-		                                      });
+		host->insertNew<change_password_form>(
+		  host->indexOf(after), change_password_deps_from(ctx), change_password_mode::page, [after] {
+			  if(after->count() > 0)
+			  {
+				  return;
+			  }
+			  auto* const back = after->addNew<Wt::WAnchor>(page_link(std::string{paths::members_path}));
+			  set_plain_text(back, "Back to My account");
+			  back->setId("change-password-done-back");
+		  });
 		return page;
 	}
 } // namespace ui

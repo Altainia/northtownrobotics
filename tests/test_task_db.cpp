@@ -126,7 +126,7 @@ TEST_CASE("history records creation, edits and moves, oldest first")
 	const auto loaded = db.find_task(id).value();
 
 	tasks::update_fields edit;
-	edit.title = "Renamed";
+	edit.title        = "Renamed";
 	const auto edited = db.update_task(id, edit, loaded.version, /*actor_id=*/6);
 	REQUIRE(edited.has_value());
 
@@ -182,8 +182,8 @@ TEST_CASE("a purge removes the assignment but leaves the actor id in history")
 
 	const long long user_id = 42;
 
-	auto fields          = minimal_task("Assigned to the purged user");
-	fields.assignee_ids  = {user_id};
+	auto fields         = minimal_task("Assigned to the purged user");
+	fields.assignee_ids = {user_id};
 	// This user is also the actor on the creation event, so purging them
 	// exercises both task_assignee (current state) and task_event
 	// (history) rows for the same id in one call.
@@ -266,9 +266,9 @@ TEST_CASE("list_archived_tasks returns the archived rows and only those")
 	temp_db        file{"tasks-archive-list"};
 	tasks::task_db db{file.path()};
 
-	const auto live      = db.create_task(minimal_task("Live"), 1);
-	const auto first     = db.create_task(minimal_task("First archived"), 1);
-	const auto second    = db.create_task(minimal_task("Second archived"), 1);
+	const auto live   = db.create_task(minimal_task("Live"), 1);
+	const auto first  = db.create_task(minimal_task("First archived"), 1);
+	const auto second = db.create_task(minimal_task("Second archived"), 1);
 	REQUIRE(db.archive_task(first, db.find_task(first).value().version, 1).has_value());
 	REQUIRE(db.archive_task(second, db.find_task(second).value().version, 1).has_value());
 

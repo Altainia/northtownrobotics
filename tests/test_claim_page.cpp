@@ -127,7 +127,7 @@ TEST_CASE("the claim password field is a password input, not a text input")
 	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
-	claim_page page{created->claim_token, db, [] {}};
+	claim_page  page{created->claim_token, db, [] {}};
 	auto* const password = dynamic_cast<Wt::WPasswordEdit*>(find_by_id(&page, "claim-password"));
 	REQUIRE(password != nullptr);
 	CHECK(password->attributeValue("autocomplete").toUTF8() == "new-password");
@@ -387,7 +387,8 @@ TEST_CASE("a claim with a changed name stores it and records the account as acto
 	CHECK(history.front().new_name == "Ally Moss");
 }
 
-TEST_CASE("a refused name refuses the claim, keeps the token unspent, keeps the typed name and clears the passwords")
+TEST_CASE(
+  "a refused name refuses the claim, keeps the token unspent, keeps the typed name and clears the passwords")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -591,7 +592,7 @@ TEST_CASE("the claim page offers Google only when Google is on")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	auth::user_db              db{":memory:"};
-	const auto                 created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}, nullptr};
@@ -611,7 +612,7 @@ TEST_CASE("the claim page puts the password first and \"or set up with Google\" 
 	auto* const button = google_button(page.get());
 	REQUIRE(button != nullptr);
 	CHECK(button->text().toUTF8() == "or set up with Google");
-	const auto html = rendered(*page);
+	const auto html        = rendered(*page);
 	const auto at_heading  = html.find("Set up with a password");
 	const auto at_password = html.find(R"(id="claim-password")");
 	const auto at_submit   = html.find("claim-submit");
@@ -629,12 +630,13 @@ TEST_CASE("the claim page puts the password first and \"or set up with Google\" 
 TEST_CASE("a password reset link offers no Google")
 {
 	google_claim_fixture f;
-	const auto created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
+	const auto           created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(f.db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 	REQUIRE(f.db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
 	        auth::email_error::none);
-	const auto verify = f.db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	const auto verify =
+	  f.db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
 	REQUIRE(verify.has_value());
 	REQUIRE(f.db.redeem_verification(*verify));
 	const auto reset = f.db.begin_password_reset("ada");
@@ -648,7 +650,7 @@ TEST_CASE("a password reset link offers no Google")
 TEST_CASE("a reset link for an account whose password was removed is no longer valid at once")
 {
 	google_claim_fixture f;
-	const auto created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
+	const auto           created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 	const auto id = created->user_id;
 	REQUIRE(f.db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
@@ -718,7 +720,7 @@ TEST_CASE("setting up with Google spends the token, applies the typed name and s
 TEST_CASE("a Google account linked elsewhere refuses the claim, spends nothing and keeps the typed name")
 {
 	google_claim_fixture f;
-	const auto other = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
+	const auto           other = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
 	REQUIRE(other.has_value());
 	REQUIRE(f.db.redeem_claim_with_google(other->claim_token, {"sub-taken", "bob@school.example"}).error ==
 	        auth::claim_error::none);

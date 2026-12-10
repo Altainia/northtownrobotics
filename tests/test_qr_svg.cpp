@@ -54,7 +54,7 @@ TEST_CASE("the rendered module count matches the matrix")
 	// scanner.
 	const auto encoded = qr::encode("hi");
 	REQUIRE(encoded.has_value());
-	const auto m = qr::finalize(*encoded);
+	const auto m    = qr::finalize(*encoded);
 	int        dark = 0;
 	for(int r = 0; r < m.size(); ++r)
 	{

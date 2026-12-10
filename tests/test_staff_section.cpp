@@ -100,9 +100,13 @@ TEST_CASE("a staff entry with published:false is omitted")
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_staff({.name = "Shown Coach", .role = "Head Coach", .email = "shown@example.org", .ordinal = 1, .published = true});
 	db.upsert_staff(
-	  {.name = "Hidden Coach", .role = "Assistant Coach", .email = "hidden@example.org", .ordinal = 2, .published = false});
+	  {.name = "Shown Coach", .role = "Head Coach", .email = "shown@example.org", .ordinal = 1, .published = true});
+	db.upsert_staff({.name      = "Hidden Coach",
+	                 .role      = "Assistant Coach",
+	                 .email     = "hidden@example.org",
+	                 .ordinal   = 2,
+	                 .published = false});
 
 	const auto widget = make_staff_section(heading_section(), db);
 
@@ -119,7 +123,8 @@ TEST_CASE("a staff entry's email renders as a mailto: link")
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "coach@example.org", .ordinal = 1, .published = true});
+	db.upsert_staff(
+	  {.name = "A. Coach", .role = "Head Coach", .email = "coach@example.org", .ordinal = 1, .published = true});
 
 	const auto widget = make_staff_section(heading_section(), db);
 
@@ -209,12 +214,8 @@ TEST_CASE("staff render in ordinal order, with role and a mailto link, honouring
 	// This single assertion pins four things at once: the role text renders, the
 	// ordinal sort is applied, the email becomes a mailto link, and the
 	// unpublished person is absent.
-	REQUIRE(got == std::vector<std::string>{"h2:Coaches",
-	                                        "h3:First Person",
-	                                        "div:Head Coach",
-	                                        "href=mailto:a@example.org",
-	                                        "h3:Second Person",
-	                                        "div:Assistant Coach",
+	REQUIRE(got == std::vector<std::string>{"h2:Coaches", "h3:First Person", "div:Head Coach",
+	                                        "href=mailto:a@example.org", "h3:Second Person", "div:Assistant Coach",
 	                                        "href=mailto:b@example.org"});
 }
 
@@ -244,10 +245,10 @@ TEST_CASE("a staff card shows the coach's photo before the name", "[staff_sectio
 
 	media_db    db{":memory:"};
 	asset_entry photo;
-	photo.key      = "staff.coach";
-	photo.path     = "img/coach.jpg";
-	photo.width    = 400;
-	photo.height   = 300;
+	photo.key    = "staff.coach";
+	photo.path   = "img/coach.jpg";
+	photo.width  = 400;
+	photo.height = 300;
 	db.upsert_asset(photo);
 	db.upsert_staff({.name      = "A. Coach",
 	                 .role      = "Head Coach",
@@ -280,7 +281,13 @@ TEST_CASE("every staff photo carries the frame class, whatever its shape", "[sta
 
 	media_db db{":memory:"};
 	db.upsert_asset({.key = "staff.square", .path = "img/square.jpg", .width = 300, .height = 300});
-	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.square", .words = {.alt_text = "A square photo"}});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "Head Coach",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.square",
+	                 .words     = {.alt_text = "A square photo"}});
 
 	const auto  widget = make_staff_section(heading_section(), db);
 	auto* const card   = first_card(widget.get());
@@ -297,7 +304,12 @@ TEST_CASE("a staff photo key naming nothing is treated as no key", "[staff_secti
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.gone"});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "Head Coach",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.gone"});
 
 	const auto  widget = make_staff_section(heading_section(), db);
 	auto* const card   = first_card(widget.get());
@@ -376,8 +388,20 @@ TEST_CASE("when every coach has a photo, no card holds an empty frame", "[staff_
 	media_db db{":memory:"};
 	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
 	db.upsert_asset({.key = "staff.b", .path = "img/b.jpg", .width = 200, .height = 500});
-	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
-	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.b", .words = {.alt_text = "Coach B"}});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.a",
+	                 .words     = {.alt_text = "Coach A"}});
+	db.upsert_staff({.name      = "B. Coach",
+	                 .role      = "",
+	                 .email     = "",
+	                 .ordinal   = 2,
+	                 .published = true,
+	                 .asset_key = "staff.b",
+	                 .words     = {.alt_text = "Coach B"}});
 
 	const auto widget = make_staff_section(heading_section(), db);
 	for(int n = 0; n < 2; ++n)
@@ -397,7 +421,13 @@ TEST_CASE("when some coaches have a photo, a coach without one holds an empty fr
 
 	media_db db{":memory:"};
 	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
-	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.a",
+	                 .words     = {.alt_text = "Coach A"}});
 	db.upsert_staff({.name = "B. Coach", .role = "Mentor", .email = "", .ordinal = 2, .published = true});
 
 	const auto  widget = make_staff_section(heading_section(), db);
@@ -427,8 +457,15 @@ TEST_CASE("a coach whose photo does not resolve beside one whose does holds the 
 
 	media_db db{":memory:"};
 	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
-	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.alt_text = "Coach A"}});
-	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone"});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.a",
+	                 .words     = {.alt_text = "Coach A"}});
+	db.upsert_staff(
+	  {.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone"});
 
 	const auto  widget = make_staff_section(heading_section(), db);
 	auto* const card   = nth_card(widget.get(), 1);
@@ -444,8 +481,10 @@ TEST_CASE("when every coach's photo key names nothing, no card holds a frame", "
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
-	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.gone-a"});
-	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone-b"});
+	db.upsert_staff(
+	  {.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.gone-a"});
+	db.upsert_staff(
+	  {.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.gone-b"});
 
 	const auto widget = make_staff_section(heading_section(), db);
 	for(int n = 0; n < 2; ++n)
@@ -482,20 +521,28 @@ TEST_CASE("with no section heading, coaches' names are h2, and a marker role is 
 	CHECK(nth_card(widget.get(), 1) == nullptr);
 }
 
-TEST_CASE("a coach's photo is drawn with the coach's own words: Decorative is alt=\"\", none is no photo", "[staff_section]")
+TEST_CASE("a coach's photo is drawn with the coach's own words: Decorative is alt=\"\", none is no photo",
+          "[staff_section]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
 	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .width = 300, .height = 300});
-	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a", .words = {.decorative = true}});
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "",
+	                 .email     = "",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.a",
+	                 .words     = {.decorative = true}});
 	// The same image, undescribed for this coach: no photo, and the frame
 	// that keeps the row level, as for a key naming nothing.
-	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.a"});
+	db.upsert_staff(
+	  {.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.a"});
 
-	const auto widget = make_staff_section(heading_section(), db);
-	auto* const first = nth_card(widget.get(), 0);
+	const auto  widget = make_staff_section(heading_section(), db);
+	auto* const first  = nth_card(widget.get(), 0);
 	REQUIRE(first != nullptr);
 	auto* const image = dynamic_cast<Wt::WImage*>(first->widget(0));
 	REQUIRE(image != nullptr);

@@ -23,9 +23,8 @@ namespace
 	class temp_db
 	{
 	public:
-		explicit temp_db(const std::string& stem)
-		: m_path{std::filesystem::temp_directory_path() /
-		         (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		explicit temp_db(const std::string& stem):
+		  m_path{std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
 		{
 			std::filesystem::remove(m_path);
 		}
@@ -133,19 +132,19 @@ TEST_CASE("the inbox lists submissions newest first", "[contact_db]")
 	contact_db store{":memory:"};
 
 	contact_submission_entry older;
-	older.name        = "Older";
-	older.email       = "a@example.com";
-	older.subject     = "First";
-	older.body        = "one";
-	older.received_at = Wt::WDateTime{Wt::WDate{2026, 1, 1}, Wt::WTime{9, 0}};
+	older.name          = "Older";
+	older.email         = "a@example.com";
+	older.subject       = "First";
+	older.body          = "one";
+	older.received_at   = Wt::WDateTime{Wt::WDate{2026, 1, 1}, Wt::WTime{9, 0}};
 	const auto older_id = store.record(older);
 
 	contact_submission_entry newer;
-	newer.name        = "Newer";
-	newer.email       = "b@example.com";
-	newer.subject     = "Second";
-	newer.body        = "two";
-	newer.received_at = Wt::WDateTime{Wt::WDate{2026, 2, 1}, Wt::WTime{9, 0}};
+	newer.name          = "Newer";
+	newer.email         = "b@example.com";
+	newer.subject       = "Second";
+	newer.body          = "two";
+	newer.received_at   = Wt::WDateTime{Wt::WDate{2026, 2, 1}, Wt::WTime{9, 0}};
 	const auto newer_id = store.record(newer);
 
 	const auto all = store.list_submissions(false);
@@ -303,8 +302,8 @@ TEST_CASE("deleting a submission deletes its read marks", "[contact_db][read]")
 	store.mark_read(kept, 1);
 
 	REQUIRE(store.remove_submission(id));
-	CHECK(count_of(file.path(),
-	               "select count(*) from contact_read where submission_id = " + std::to_string(id)) == 0);
+	CHECK(count_of(file.path(), "select count(*) from contact_read where submission_id = " + std::to_string(id)) ==
+	      0);
 	// Only that submission's marks: another message's stay.
 	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
 }
@@ -346,11 +345,11 @@ TEST_CASE("a fresh contact database is created at the baseline with contact_read
 // SQLITE_BUSY at once (tests/held_write.hpp); they take the lock first.
 TEST_CASE("handling or deleting a message waits for another session's write", "[contact_db]")
 {
-	temp_db file{"ntr-test-contact-held-write"};
+	temp_db   file{"ntr-test-contact-held-write"};
 	long long handled_id = 0;
 	long long removed_id = 0;
 	{
-		contact_db seed{file.path()};
+		contact_db               seed{file.path()};
 		contact_submission_entry entry;
 		entry.name        = "Waiting";
 		entry.email       = "w@example.com";

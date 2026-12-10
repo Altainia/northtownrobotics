@@ -254,9 +254,8 @@ namespace
 	class temp_db
 	{
 	public:
-		explicit temp_db(const std::string& stem)
-		: m_path{std::filesystem::temp_directory_path() /
-		         (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		explicit temp_db(const std::string& stem):
+		  m_path{std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
 		{
 			std::filesystem::remove(m_path);
 		}
@@ -308,7 +307,7 @@ TEST_CASE("a fresh media database is created at the baseline with staff.asset_ke
 TEST_CASE("a staff photo key is stored and loaded", "[media_db]")
 {
 	media_db db{":memory:"};
-	auto     coach = make_staff("A. Person", "Head Coach", true);
+	auto     coach  = make_staff("A. Person", "Head Coach", true);
 	coach.asset_key = "staff.person";
 	db.upsert_staff(coach);
 	REQUIRE(db.load_staff(false).size() == 1);
@@ -336,12 +335,13 @@ TEST_CASE("an upsert and a prune wait for another session's write")
 	}
 
 	media_db   db{path};
-	const auto upsert = run_under_held_write(path, [&] { db.upsert_staff(make_staff("A. Person", "Head Coach", false)); });
+	const auto upsert =
+	  run_under_held_write(path, [&] { db.upsert_staff(make_staff("A. Person", "Head Coach", false)); });
 	INFO("upsert_staff: " << upsert.what);
 	CHECK_FALSE(upsert.threw);
 
 	int        removed = 0;
-	const auto prune   = run_under_held_write(path, [&] { removed = db.prune_staff({{"A. Person", "Head Coach"}}); });
+	const auto prune = run_under_held_write(path, [&] { removed = db.prune_staff({{"A. Person", "Head Coach"}}); });
 	INFO("prune_staff: " << prune.what);
 	CHECK_FALSE(prune.threw);
 	CHECK(removed == 1);
@@ -379,8 +379,8 @@ TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transactio
 	                    .string();
 	std::filesystem::remove(path);
 
-	auto conn = std::make_unique<db::immediate_sqlite3>(path);
-	auto* const raw = conn.get();
+	auto             conn = std::make_unique<db::immediate_sqlite3>(path);
+	auto* const      raw  = conn.get();
 	Wt::Dbo::Session session;
 	session.setConnection(std::move(conn));
 	{
@@ -390,7 +390,7 @@ TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transactio
 	}
 	const auto count = [&] {
 		Wt::Dbo::Transaction t{session};
-		const auto n = session.query<int>("select count(1) from probe").resultValue();
+		const auto           n = session.query<int>("select count(1) from probe").resultValue();
 		t.commit();
 		return n;
 	};
@@ -479,7 +479,7 @@ TEST_CASE("a fresh media database has the place table and the words columns", "[
 
 TEST_CASE("a place's words are stored, found, replaced and pruned", "[media_db][places]")
 {
-	media_db db{":memory:"};
+	media_db               db{":memory:"};
 	const media::place_key section{media::place_kind::section, 12};
 	const media::place_key robot{media::place_kind::robot, 12};
 

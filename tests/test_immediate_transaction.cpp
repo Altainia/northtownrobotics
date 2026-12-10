@@ -45,7 +45,7 @@ namespace
 			Wt::Dbo::Transaction t{session};
 			auto                 row = std::make_unique<probe>();
 			row->value               = 1;
-			const auto           added = session.add(std::move(row));
+			const auto added         = session.add(std::move(row));
 			session.flush();
 			id = added.id();
 			t.commit();
@@ -56,8 +56,7 @@ namespace
 		{
 			Wt::Dbo::Transaction t{session};
 			const int            count = session.query<int>("select count(*) from probe").resultValue();
-			const int            value =
-			  session.query<int>("select value from probe").where("id = ?").bind(id).resultValue();
+			const int value = session.query<int>("select value from probe").where("id = ?").bind(id).resultValue();
 			t.commit();
 			return {count, value};
 		}
@@ -93,7 +92,8 @@ TEST_CASE("read_then_write::rollback undoes an unflushed modify and an unflushed
 	CHECK(f.stored() == std::pair{1, 1});
 }
 
-TEST_CASE("immediate_transaction::rollback undoes a modify, for the next transaction too", "[immediate_transaction]")
+TEST_CASE("immediate_transaction::rollback undoes a modify, for the next transaction too",
+          "[immediate_transaction]")
 {
 	fixture f;
 	{

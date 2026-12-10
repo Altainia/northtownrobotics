@@ -74,13 +74,13 @@ namespace
 
 	// The table's order: the top row's screens with the content group, in its
 	// row's order, where the Content tab stands.
-	const std::vector<std::string> every_tab{"Overview", "Pages",    "Robots",    "Sponsors", "Events",
-	                                         "Photos",   "Media",    "People",    "Documents", "Accounts",
+	const std::vector<std::string> every_tab{"Overview",  "Pages",   "Robots", "Sponsors",  "Events",
+	                                         "Photos",    "Media",   "People", "Documents", "Accounts",
 	                                         "Terminals", "History", "Inbox"};
 	// The top row an admin sees, and the content row under it.
 	const std::vector<std::string> top_row{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"};
-	const std::vector<std::string> content_tabs{"Pages", "Robots", "Sponsors", "Events",
-	                                            "Photos", "Media", "People", "Documents"};
+	const std::vector<std::string> content_tabs{"Pages",  "Robots", "Sponsors", "Events",
+	                                            "Photos", "Media",  "People",   "Documents"};
 
 	std::vector<std::string> both_rows()
 	{
@@ -148,9 +148,9 @@ TEST_CASE("every admin screen marks its own tab, and only that one", "[admin_rou
 	const auto     page_id  = fixture.add_page("frc", true);
 	(void)page_id;
 	robot_entry robot;
-	robot.year       = 2020;
-	robot.name       = "Tim";
-	robot.slug       = "tim-2020";
+	robot.year          = 2020;
+	robot.name          = "Tim";
+	robot.slug          = "tim-2020";
 	const auto robot_id = fixture.content.add_robot(robot);
 
 	attendance::attendance_db store{fixture.db_path.string()};
@@ -287,18 +287,19 @@ TEST_CASE("may_open lets a drafter open the shared draft's preview of what they 
 	}
 	// The preview of unsaved changes is gone: /preview shows a person's own
 	// working copy.
-	for(const auto* path: {"/admin/pages/frc/preview/draft/x", "/admin/robots/3/preview/saved",
-	                       "/admin/pages/frc/preview/unsaved", "/admin/robots/3/preview/unsaved",
-	                       "/admin/sponsors/4/preview/unsaved", "/admin/events/5/preview/unsaved",
-	                       "/admin/robots/3/draft", "/admin/pages//preview/draft", "/admin/inbox/3/preview/draft",
-	                       "/admin/media/preview/draft"})
+	for(const auto* path:
+	    {"/admin/pages/frc/preview/draft/x", "/admin/robots/3/preview/saved", "/admin/pages/frc/preview/unsaved",
+	     "/admin/robots/3/preview/unsaved", "/admin/sponsors/4/preview/unsaved", "/admin/events/5/preview/unsaved",
+	     "/admin/robots/3/draft", "/admin/pages//preview/draft", "/admin/inbox/3/preview/draft",
+	     "/admin/media/preview/draft"})
 	{
 		INFO(path);
 		CHECK_FALSE(may_open(admin_access::drafter, path));
 	}
 }
 
-TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previews, and nothing else new", "[admin_routes]")
+TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previews, and nothing else new",
+          "[admin_routes]")
 {
 	using admin::admin_access;
 	using admin::may_open;
@@ -311,13 +312,29 @@ TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previ
 		INFO(path);
 		CHECK(may_open(admin_access::drafter, path));
 	}
-	for(const auto* path: {"/admin/inbox", "/admin/inbox/all", "/admin/history", "/admin/media",
-	                       "/admin/media/people", "/admin/media/tasks", "/admin/accounts",
-	                       "/admin/worklists/missing", "/admin/pages/frc/publish", "/admin/pages/frc/unpublish",
-	                       "/admin/pages/frc/delete", "/admin/pages/", "/admin/robots/", "/admin/robots/3/publish",
-	                       "/admin/robots/3/delete", "/admin/robots//preview", "/admin/robots/3/preview/x",
-	                       "/admin/sponsors/", "/admin/sponsors/4/unpublish", "/admin/events/",
-	                       "/admin/events/5/delete", "/admin/robotsx", "/admin/pagesx/frc"})
+	for(const auto* path: {"/admin/inbox",
+	                       "/admin/inbox/all",
+	                       "/admin/history",
+	                       "/admin/media",
+	                       "/admin/media/people",
+	                       "/admin/media/tasks",
+	                       "/admin/accounts",
+	                       "/admin/worklists/missing",
+	                       "/admin/pages/frc/publish",
+	                       "/admin/pages/frc/unpublish",
+	                       "/admin/pages/frc/delete",
+	                       "/admin/pages/",
+	                       "/admin/robots/",
+	                       "/admin/robots/3/publish",
+	                       "/admin/robots/3/delete",
+	                       "/admin/robots//preview",
+	                       "/admin/robots/3/preview/x",
+	                       "/admin/sponsors/",
+	                       "/admin/sponsors/4/unpublish",
+	                       "/admin/events/",
+	                       "/admin/events/5/delete",
+	                       "/admin/robotsx",
+	                       "/admin/pagesx/frc"})
 	{
 		INFO(path);
 		CHECK_FALSE(may_open(admin_access::drafter, path));
@@ -365,8 +382,7 @@ TEST_CASE("the write refusals follow the grants", "[admin_routes]")
 	CHECK(admin::draft_write_refusal(s, "saved").empty());
 	CHECK(admin::upload_refusal(s, "uploaded").empty());
 	CHECK_FALSE(admin::publish_refusal(s, "published").empty());
-	CHECK(admin::publish_refusal(s, "published").find("Nothing was published: you are no longer permitted to")
-	      == 0);
+	CHECK(admin::publish_refusal(s, "published").find("Nothing was published: you are no longer permitted to") == 0);
 
 	s.capabilities = auth::to_set(auth::capability::administer_site);
 	CHECK(admin::draft_write_refusal(s, "saved").empty());
@@ -374,16 +390,17 @@ TEST_CASE("the write refusals follow the grants", "[admin_routes]")
 	CHECK(admin::upload_refusal(s, "uploaded").empty());
 }
 
-TEST_CASE("a drafter's tab bar shows Overview and Content, and Pages, Robots, Sponsors, Events and Photos inside it",
-          "[admin_routes]")
+TEST_CASE(
+  "a drafter's tab bar shows Overview and Content, and Pages, Robots, Sponsors, Events and Photos inside it",
+  "[admin_routes]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture{"admin-routes-drafter"};
 	fixture.sign_in_as(auth::role::student, "drafter", "Drafter");
-	fixture.session.capabilities = auth::to_set(auth::capability::draft_content)
-	                             | auth::to_set(auth::capability::upload_photos);
+	fixture.session.capabilities =
+	  auth::to_set(auth::capability::draft_content) | auth::to_set(auth::capability::upload_photos);
 	// A contact store that cannot be read would throw if it were asked.
 	auto ctx = fixture.context();
 
@@ -393,12 +410,12 @@ TEST_CASE("a drafter's tab bar shows Overview and Content, and Pages, Robots, Sp
 		INFO(path);
 		const auto screen = admin::render_admin_screen(path, ctx);
 		REQUIRE(screen != nullptr);
-		const auto html          = render(*screen);
-		const bool content_shown = std::string_view{path} != "/admin" && std::string_view{path} != "/admin/worklists/drafts";
-		CHECK(tab_labels(html)
-		      == (content_shown ? std::vector<std::string>{"Overview", "Content", "Pages", "Robots", "Sponsors", "Events",
-		                                                   "Photos"}
-		                        : std::vector<std::string>{"Overview", "Content"}));
+		const auto html = render(*screen);
+		const bool content_shown =
+		  std::string_view{path} != "/admin" && std::string_view{path} != "/admin/worklists/drafts";
+		CHECK(tab_labels(html) == (content_shown ? std::vector<std::string>{"Overview", "Content", "Pages", "Robots",
+		                                                                    "Sponsors", "Events", "Photos"}
+		                                         : std::vector<std::string>{"Overview", "Content"}));
 		CHECK(html.find("admin-nav-count") == std::string::npos);
 	}
 	const auto overview = admin::render_admin_screen("/admin", ctx);

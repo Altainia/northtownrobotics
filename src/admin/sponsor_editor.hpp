@@ -37,5 +37,5 @@ namespace admin
 	// `also`: what changed besides the fields (a publish's "gallery"),
 	// named after them.
 	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after,
-	                             const std::vector<std::string>& also = {});
+	                                    const std::vector<std::string>& also = {});
 } // namespace admin

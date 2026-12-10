@@ -19,7 +19,10 @@ namespace tasks
 
 	quick_look::~quick_look() = default;
 
-	void quick_look::release_retired() { m_retired.reset(); }
+	void quick_look::release_retired()
+	{
+		m_retired.reset();
+	}
 
 	void quick_look::open(long long task_id)
 	{
@@ -89,20 +92,20 @@ namespace tasks
 		// One new div, so everything below it is written as HTML (the editor
 		// holds disclosures and its own archive <dialog>).
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		popup_host hooks{
-		  .title_changed =
-		    [this](const std::string& title) {
-			    m_title = title;
-			    m_dialog.set_title(title);
-		    },
-		  // Called from inside the editor's own archive handler: closing runs
-		  // closed(), which retires the editor rather than destroying it.
-		  .archived =
-		    [this] {
-			    m_archived_title = m_title;
-			    m_dialog.close();
-		    },
-		};
+		popup_host  hooks{
+		   .title_changed =
+        [this](const std::string& title) {
+          m_title = title;
+          m_dialog.set_title(title);
+        },
+      // Called from inside the editor's own archive handler: closing runs
+      // closed(), which retires the editor rather than destroying it.
+		   .archived =
+        [this] {
+          m_archived_title = m_title;
+          m_dialog.close();
+        },
+    };
 		auto* const editor = holder->addNew<task_editor>(
 		  m_deps.db, task_id, fresh, *held, m_deps.check, m_deps.viewer_id, m_deps.users, m_deps.media_dir,
 		  m_deps.site_url, m_deps.formats, m_deps.zone, editor_host::popup, std::move(hooks), m_deps.confirm);

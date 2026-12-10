@@ -97,7 +97,7 @@ namespace admin
 		std::function<draft_payload()> payload;
 		// Reload and rebuild from what is stored (after a takedown found by
 		// a store).
-		std::function<void()>                   rebuilt;
+		std::function<void()> rebuilt;
 		// A failure from a press (focused), and from a store nobody pressed
 		// for (status_region::alert: announced, the focus left in the field).
 		std::function<void(const std::string&)> report;
@@ -127,7 +127,7 @@ namespace admin
 		std::function<void()> action;
 		// Destructive for a delete, discard or unpublish; primary for
 		// Publish, the one action the screen is for.
-		ui::button_kind       confirm_kind{ui::button_kind::destructive};
+		ui::button_kind confirm_kind{ui::button_kind::destructive};
 		// What else the question shows, between it and its buttons
 		// (Publish's summary and lists).
 		std::function<void(Wt::WContainerWidget*)> details{};
@@ -155,30 +155,30 @@ namespace admin
 		bool                       live{false};
 		std::optional<draft_entry> draft;
 		// A draft exists but its snapshot could not be read.
-		bool                       draft_unreadable{false};
+		bool draft_unreadable{false};
 		// The live row has a recorded change since the draft's
 		// based_on_revision (read only with a readable draft).
-		bool                       draft_older{false};
+		bool draft_older{false};
 		// publish_refusal(session, {}) is empty: Publish, Unpublish and
 		// Delete are offered.
-		bool                       publisher{false};
+		bool publisher{false};
 		// Delete is offered (to a publisher).
-		bool                       may_delete{false};
+		bool may_delete{false};
 		// The item's preview (<editor>/preview): where the bar's Preview
 		// goes (this person's copy, else the draft, else live); the
 		// banner links the shared draft's, at <preview_path>/draft.
-		std::string                preview_path;
+		std::string preview_path;
 		// When the fields were loaded from this person's working copy: when
 		// it was stored (the note under the banner).
 		std::optional<Wt::WDateTime> unsaved_from;
 		// That copy could not be read: the note says the form shows what is
 		// saved.
-		bool                         unsaved_unreadable{false};
+		bool unsaved_unreadable{false};
 		// A person-photo takedown took a photo out of that copy.
-		bool                         unsaved_photo_removed{false};
+		bool unsaved_photo_removed{false};
 		// A working copy of this person's is stored (readable or not):
 		// Discard my changes… is shown.
-		bool                         has_copy{false};
+		bool has_copy{false};
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,
@@ -202,12 +202,8 @@ namespace admin
 		// every store goes through store_now; `confirm_dialog` is the
 		// screen's one confirmation popup, built in its constructor, never
 		// in an Ajax update.
-		draft_editor_frame(working_form*         form,
-		                   std::string           form_id,
-		                   frame_words           words,
-		                   ui::modal_dialog&     confirm_dialog,
-		                   const render_context& ctx,
-		                   working_hooks         hooks);
+		draft_editor_frame(working_form* form, std::string form_id, frame_words words,
+		                   ui::modal_dialog& confirm_dialog, const render_context& ctx, working_hooks hooks);
 
 		// The draft banner (#draft-banner), nothing without a draft.
 		void add_banner(Wt::WContainerWidget* parent, const frame_state& state);
@@ -229,22 +225,15 @@ namespace admin
 		// Preview (#preview-draft), Submit for review (#save-draft) and, for a
 		// publisher, Publish…. Every one is a button, a submit without
 		// JavaScript, whose handler stores the form first.
-		void add_bar(Wt::WContainerWidget*     parent,
-		             const frame_state&        state,
-		             std::function<void()>     on_save,
-		             std::function<void()>     on_publish,
-		             std::function<void(int)>  on_discard,
-		             std::function<void()>     on_preview,
-		             std::function<void()>     on_discard_mine = {});
+		void add_bar(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_save,
+		             std::function<void()> on_publish, std::function<void(int)> on_discard,
+		             std::function<void()> on_preview, std::function<void()> on_discard_mine = {});
 		// The "This <kind>" block (#<this_id>): the state, and for a
 		// publisher Unpublish… (when live) and Delete <kind>… (may_delete),
 		// each asking first with the question given.
-		void add_this_block(Wt::WContainerWidget* parent,
-		                    const frame_state&    state,
-		                    std::function<void()> on_unpublish,
-		                    std::function<void()> on_delete,
-		                    std::string           unpublish_question,
-		                    std::string           delete_question);
+		void add_this_block(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_unpublish,
+		                    std::function<void()> on_delete, std::string unpublish_question,
+		                    std::string delete_question);
 
 		// Asks `question`: in the popup with JavaScript, in #editor-confirm
 		// inside the confirm host without. Decided at the press, because a
@@ -318,23 +307,23 @@ namespace admin
 		// working_hooks::withdraw for the failure a store says.
 		void withdraw_failure();
 
-		std::string                 m_form_id;
-		frame_words                 m_words;
+		std::string m_form_id;
+		frame_words m_words;
 		// The drafts store and the editor's hooks.
-		draft_db*                   m_drafts{nullptr};
-		working_hooks               m_hooks;
-		draft_payload               m_store_base;
+		draft_db*     m_drafts{nullptr};
+		working_hooks m_hooks;
+		draft_payload m_store_base;
 		// What this tab last stored (or loaded from the copy): a takedown's
 		// keys are those it held that the stripped copy no longer does.
-		draft_payload               m_last_stored;
-		int                         m_copy_version{0};
-		long long                   m_loaded_revision{0};
+		draft_payload m_last_stored;
+		int           m_copy_version{0};
+		long long     m_loaded_revision{0};
 		// Another tab's copy was found: nothing more is stored from here.
-		bool                        m_stopped{false};
+		bool m_stopped{false};
 		// The store request being answered (0: a press's own store).
-		int                         m_store_seq{0};
+		int                                      m_store_seq{0};
 		Wt::Core::observing_ptr<Wt::WPushButton> m_discard_mine;
-		ui::modal_dialog&           m_dialog;
+		ui::modal_dialog&                        m_dialog;
 		// References to what outlives the render, never the render_context
 		// itself, which is a stack temporary.
 		auth::user_db&              m_users;

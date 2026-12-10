@@ -42,5 +42,6 @@ struct section_numbering
 // Its images through `images`: the live image list above (live_images), a
 // draft's overlay for a preview (draft_images). `numbering`, when given, is
 // the page's (content_page); without it the section is numbered alone.
-std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images,
-                                            render_mode mode = render_mode::live, section_numbering* numbering = nullptr);
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx,
+                                            image_source& images, render_mode mode = render_mode::live,
+                                            section_numbering* numbering = nullptr);

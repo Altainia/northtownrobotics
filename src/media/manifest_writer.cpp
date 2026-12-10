@@ -20,7 +20,7 @@ namespace
 	// the rollback it exists to be.
 	std::filesystem::path unused_backup_path(const std::filesystem::path& directory)
 	{
-		const auto now  = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+		const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
 		std::tm    local{};
 		::localtime_r(&now, &local);
 
@@ -34,7 +34,8 @@ namespace
 		}
 		for(int suffix = 2; suffix < 1000; ++suffix)
 		{
-			const auto candidate = directory / (std::string{"manifest-"} + stamp + "-" + std::to_string(suffix) + ".json");
+			const auto candidate =
+			  directory / (std::string{"manifest-"} + stamp + "-" + std::to_string(suffix) + ".json");
 			if(!std::filesystem::exists(candidate))
 			{
 				return candidate;
@@ -62,7 +63,7 @@ namespace
 		// after the next CMS edit. No existing target (first save into a
 		// fresh checkout) gets 0600 rather than a world-readable default:
 		// this file is the site's privacy boundary from the moment it exists.
-		mode_t     mode = S_IRUSR | S_IWUSR;
+		mode_t      mode = S_IRUSR | S_IWUSR;
 		struct stat existing{};
 		if(::stat(target.c_str(), &existing) == 0)
 		{
@@ -166,13 +167,13 @@ namespace media
 			return loaded;
 		}
 
-		loaded.exists       = true;
+		loaded.exists = true;
 		// value_or(""): the exists() check above has already separated "no
 		// manifest yet" from "a manifest that will not open", and both of the
 		// remaining failure shapes are reported by parse_manifest below.
 		loaded.on_disk_text = text::read_file(manifest_path()).value_or(std::string{});
 
-		auto parsed      = parse_manifest(loaded.on_disk_text, manifest_path().string());
+		auto parsed         = parse_manifest(loaded.on_disk_text, manifest_path().string());
 		loaded.parse_failed = !parsed.errors.empty();
 		loaded.errors       = std::move(parsed.errors);
 
@@ -201,17 +202,16 @@ namespace media
 		return scan(m_db, m_media_dir);
 	}
 
-	save_result manifest_writer::save(const manifest_document& candidate,
-	                                  const std::string&       expected_on_disk_text,
-	                                  rescan_after             rescan)
+	save_result manifest_writer::save(const manifest_document& candidate, const std::string& expected_on_disk_text,
+	                                  rescan_after rescan)
 	{
 		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
 		save_result result;
 
 		// 1. Re-read what is on disk now.
-		std::error_code ec;
-		const bool      exists = std::filesystem::exists(manifest_path(), ec) && !ec;
+		std::error_code   ec;
+		const bool        exists  = std::filesystem::exists(manifest_path(), ec) && !ec;
 		const std::string current = exists ? text::read_file(manifest_path()).value_or(std::string{}) : std::string{};
 
 		// 1a. It must parse. parse_manifest DROPS what it cannot parse: a
@@ -318,8 +318,8 @@ namespace media
 				                             std::filesystem::perm_options::replace, ec);
 				if(ec)
 				{
-					result.errors.push_back("Could not set permissions on " + backups_dir().string() + ": " +
-					                        ec.message() + ". Nothing was written.");
+					result.errors.push_back("Could not set permissions on " + backups_dir().string() + ": " + ec.message() +
+					                        ". Nothing was written.");
 					return result;
 				}
 			}

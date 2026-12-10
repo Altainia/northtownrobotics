@@ -48,7 +48,7 @@ namespace admin
 		                                       long long id, const std::string& image_key)
 		{
 			const media::place_key key{.kind = kind, .id = id};
-			const auto found = std::ranges::find(doc.places, key, &media::place_entry::key);
+			const auto             found = std::ranges::find(doc.places, key, &media::place_entry::key);
 			if(found == doc.places.end() || found->image_key != image_key)
 			{
 				return {};
@@ -92,9 +92,10 @@ namespace admin
 					continue;
 				}
 				refs.push_back({
-				  .kind      = reference_kind::section,
-				  .key       = section.asset_key,
-				  .label     = std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title, section.ordinal),
+				  .kind = reference_kind::section,
+				  .key  = section.asset_key,
+				  .label =
+				    std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title, section.ordinal),
 				  .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug),
 				  .edit_path = page_editor_path(page.slug),
 				  .owner_id  = section.id,
@@ -200,8 +201,9 @@ namespace admin
 			});
 		}
 
-		std::ranges::stable_sort(refs,
-		                         [](const image_reference& a, const image_reference& b) { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
+		std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b) {
+			return std::tie(a.key, a.label) < std::tie(b.key, b.label);
+		});
 		return refs;
 	}
 
@@ -211,8 +213,8 @@ namespace admin
 		std::vector<image_reference> refs;
 		// The places that show each album, by the place's name.
 		std::vector<std::pair<std::string, std::string>> album_places;
-		std::optional<std::string>                         sponsors_place;
-		std::optional<std::string>                         sponsors_path;
+		std::optional<std::string>                       sponsors_place;
+		std::optional<std::string>                       sponsors_path;
 
 		for(const auto& page: content.load_pages(true))
 		{
@@ -236,12 +238,13 @@ namespace admin
 				{
 					continue;
 				}
-				refs.push_back({.kind      = reference_kind::section,
-				                .key       = section.asset_key,
-				                .label     = place,
-				                .view_path = public_page_path(page.slug),
-				                .owner_id  = section.id,
-				                .words = content_place_words(doc, media::place_kind::section, section.id, section.asset_key)});
+				refs.push_back(
+				  {.kind      = reference_kind::section,
+				   .key       = section.asset_key,
+				   .label     = place,
+				   .view_path = public_page_path(page.slug),
+				   .owner_id  = section.id,
+				   .words     = content_place_words(doc, media::place_kind::section, section.id, section.asset_key)});
 			}
 		}
 
@@ -255,12 +258,13 @@ namespace admin
 			album_places.emplace_back(robot.slug, place);
 			if(!robot.hero_asset_key.empty())
 			{
-				refs.push_back({.kind      = reference_kind::robot,
-				                .key       = robot.hero_asset_key,
-				                .label     = place,
-				                .view_path = std::string{paths::robot_prefix} + robot.slug,
-				                .owner_id  = robot.id,
-				                .words = content_place_words(doc, media::place_kind::robot, robot.id, robot.hero_asset_key)});
+				refs.push_back(
+				  {.kind      = reference_kind::robot,
+				   .key       = robot.hero_asset_key,
+				   .label     = place,
+				   .view_path = std::string{paths::robot_prefix} + robot.slug,
+				   .owner_id  = robot.id,
+				   .words     = content_place_words(doc, media::place_kind::robot, robot.id, robot.hero_asset_key)});
 			}
 		}
 
@@ -285,13 +289,13 @@ namespace admin
 				{
 					continue;
 				}
-				refs.push_back({.kind      = reference_kind::sponsor,
-				                .key       = sponsor.logo_asset_key,
-				                .label     = *sponsors_place,
-				                .view_path = *sponsors_path,
-				                .owner_id  = sponsor.id,
-				                .words = content_place_words(doc, media::place_kind::sponsor, sponsor.id,
-				                                             sponsor.logo_asset_key)});
+				refs.push_back(
+				  {.kind      = reference_kind::sponsor,
+				   .key       = sponsor.logo_asset_key,
+				   .label     = *sponsors_place,
+				   .view_path = *sponsors_path,
+				   .owner_id  = sponsor.id,
+				   .words     = content_place_words(doc, media::place_kind::sponsor, sponsor.id, sponsor.logo_asset_key)});
 			}
 		}
 
@@ -315,9 +319,9 @@ namespace admin
 			}
 		}
 
-		std::ranges::stable_sort(refs,
-		                         [](const image_reference& a, const image_reference& b)
-		                         { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
+		std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b) {
+			return std::tie(a.key, a.label) < std::tie(b.key, b.label);
+		});
 		return refs;
 	}
 
@@ -338,8 +342,7 @@ namespace admin
 			{
 				continue;
 			}
-			const auto row =
-			  std::ranges::find_if(missing, [&ref](const missing_image& m) { return m.key == ref.key; });
+			const auto row = std::ranges::find_if(missing, [&ref](const missing_image& m) { return m.key == ref.key; });
 			if(row == missing.end())
 			{
 				missing.push_back({.key = ref.key, .uses = {ref}});
@@ -440,7 +443,7 @@ namespace admin
 			return "date unknown";
 		}
 		const auto system = std::chrono::clock_cast<std::chrono::system_clock>(modified);
-		const auto at = std::chrono::floor<std::chrono::seconds>(system);
+		const auto at     = std::chrono::floor<std::chrono::seconds>(system);
 		return display::short_date_time(at, formats, zone, display::current_year(zone));
 	}
 } // namespace admin

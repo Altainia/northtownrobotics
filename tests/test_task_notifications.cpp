@@ -92,8 +92,8 @@ TEST_CASE("you are never notified about your own actions", "[notifications]")
 
 TEST_CASE("a mention is labelled as one", "[notifications]")
 {
-	temp_db        file{"tasks-notify-mention"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notify-mention"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alice Nguyen"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -266,8 +266,8 @@ TEST_CASE("a re-watch after an unwatch brings no backlog", "[notifications]")
 {
 	// The flood the watermark caused: a watch flipped back on had no mark,
 	// so the task's whole history came back unread.
-	temp_db        file{"tasks-notify-rewatch"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notify-rewatch"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alice Nguyen"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -503,12 +503,11 @@ TEST_CASE("members with no digest time are not candidates", "[task_digest_candid
 	CHECK(db.digest_candidates().empty());
 }
 
-TEST_CASE("a member who set a digest time is a candidate, with that time",
-          "[task_digest_candidates]")
+TEST_CASE("a member who set a digest time is a candidate, with that time", "[task_digest_candidates]")
 {
-	temp_db          file{"tasks-digest-candidate"};
-	tasks::task_db   db{file.path()};
-	const long long  ada = 7;
+	temp_db         file{"tasks-digest-candidate"};
+	tasks::task_db  db{file.path()};
+	const long long ada = 7;
 
 	tasks::user_prefs_entry next;
 	next.digest_at_minutes = 8 * 60;
@@ -520,33 +519,31 @@ TEST_CASE("a member who set a digest time is a candidate, with that time",
 	CHECK(candidates[0].digest_at_minutes == 480);
 }
 
-TEST_CASE("a member who turned the digest back off stops being a candidate",
-          "[task_digest_candidates]")
+TEST_CASE("a member who turned the digest back off stops being a candidate", "[task_digest_candidates]")
 {
-	temp_db          file{"tasks-digest-off-again"};
-	tasks::task_db   db{file.path()};
-	const long long  ada = 7;
+	temp_db         file{"tasks-digest-off-again"};
+	tasks::task_db  db{file.path()};
+	const long long ada = 7;
 
 	tasks::user_prefs_entry on;
 	on.digest_at_minutes = 8 * 60;
 	db.set_prefs(ada, on);
 	REQUIRE(db.digest_candidates().size() == 1);
 
-	auto off = db.prefs_for(ada);
+	auto off              = db.prefs_for(ada);
 	off.digest_at_minutes = -1;
 	db.set_prefs(ada, off);
 	CHECK(db.digest_candidates().empty());
 }
 
-TEST_CASE("candidates are independent of whether anything is unread",
-          "[task_digest_candidates]")
+TEST_CASE("candidates are independent of whether anything is unread", "[task_digest_candidates]")
 {
 	// Deliberate: this query answers "who opted in", and the tick asks
 	// unread_for separately. Folding the two together would mean one query
 	// that has to be re-reasoned about every time either rule changes.
-	temp_db          file{"tasks-digest-independent"};
-	tasks::task_db   db{file.path()};
-	const long long  ada = 7;
+	temp_db         file{"tasks-digest-independent"};
+	tasks::task_db  db{file.path()};
+	const long long ada = 7;
 
 	tasks::user_prefs_entry next;
 	next.digest_at_minutes = 8 * 60;
@@ -555,8 +552,7 @@ TEST_CASE("candidates are independent of whether anything is unread",
 	CHECK(db.digest_candidates().size() == 1);
 }
 
-TEST_CASE("an unblocked task notifies its watcher and not the actor",
-          "[task_notifications]")
+TEST_CASE("an unblocked task notifies its watcher and not the actor", "[task_notifications]")
 {
 	temp_db        db{"task-notifications-unblocked"};
 	tasks::task_db store{db.path()};

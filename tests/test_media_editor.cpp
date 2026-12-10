@@ -45,8 +45,8 @@ namespace
 	{
 		media::manifest_document document;
 		asset_entry              asset;
-		asset.key      = "logo.site";
-		asset.path     = "img/logo.png";
+		asset.key  = "logo.site";
+		asset.path = "img/logo.png";
 		document.assets.push_back(asset);
 		return document;
 	}
@@ -166,11 +166,11 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 	// renders as a gap, so the item has to go with the asset, not be left
 	// dangling.
 	media_item_entry item;
-	item.album     = "2025";
-	item.asset_key = "logo.site";
-	item.caption   = "At the regional";
-	item.year      = 2025;
-	item.ordinal   = 1;
+	item.album          = "2025";
+	item.asset_key      = "logo.site";
+	item.caption        = "At the regional";
+	item.year           = 2025;
+	item.ordinal        = 1;
 	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -203,13 +203,13 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
-	auto document = with_one_asset();
+	auto             document = with_one_asset();
 	media_item_entry item;
-	item.album     = "2025";
-	item.asset_key = "logo.site";
-	item.caption   = "At the regional";
-	item.year      = 2025;
-	item.ordinal   = 1;
+	item.album          = "2025";
+	item.asset_key      = "logo.site";
+	item.caption        = "At the regional";
+	item.year           = 2025;
+	item.ordinal        = 1;
 	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -307,11 +307,11 @@ TEST_CASE("two gallery entries whose names slugify alike get their own ids and t
 	for(const auto* album: {"Outreach", "outreach"})
 	{
 		media_item_entry item;
-		item.album     = album;
-		item.asset_key = "logo.site";
-		item.caption   = std::string{"In "} + album;
-		item.year      = 2025;
-		item.ordinal   = 1;
+		item.album          = album;
+		item.asset_key      = "logo.site";
+		item.caption        = std::string{"In "} + album;
+		item.year           = 2025;
+		item.ordinal        = 1;
 		item.words.alt_text = "A described photo";
 		document.media_items.push_back(item);
 	}
@@ -483,17 +483,17 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
 
-	auto document = with_one_asset();
+	auto             document = with_one_asset();
 	media_item_entry item_a;
-	item_a.album     = "2025";
-	item_a.asset_key = "logo.site";
-	item_a.caption   = "At the regional";
-	item_a.year      = 2025;
-	item_a.ordinal   = 1;
+	item_a.album            = "2025";
+	item_a.asset_key        = "logo.site";
+	item_a.caption          = "At the regional";
+	item_a.year             = 2025;
+	item_a.ordinal          = 1;
 	media_item_entry item_b = item_a;
-	item_b.album             = "2024";
-	item_b.caption           = "At the state championship";
-	item_b.ordinal           = 2;
+	item_b.album            = "2024";
+	item_b.caption          = "At the state championship";
+	item_b.ordinal          = 2;
 	document.media_items.push_back(item_a);
 	document.media_items.push_back(item_b);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -531,13 +531,13 @@ TEST_CASE("a malformed gallery number falls back to what is on disk now, not wha
 
 	editor_fixture fixture{"media-item-fallback"};
 	fixture.write_media_file("img/logo.png");
-	auto document = with_one_asset();
+	auto             document = with_one_asset();
 	media_item_entry item;
-	item.album     = "2025";
-	item.asset_key = "logo.site";
-	item.caption   = "At the regional";
-	item.year      = 2025;
-	item.ordinal   = 1;
+	item.album          = "2025";
+	item.asset_key      = "logo.site";
+	item.caption        = "At the regional";
+	item.year           = 2025;
+	item.ordinal        = 1;
 	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -572,13 +572,13 @@ TEST_CASE("saving a gallery entry that was deleted by someone else is reported h
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
-	auto document = with_one_asset();
+	auto             document = with_one_asset();
 	media_item_entry item;
-	item.album     = "2025";
-	item.asset_key = "logo.site";
-	item.caption   = "At the regional";
-	item.year      = 2025;
-	item.ordinal   = 1;
+	item.album          = "2025";
+	item.asset_key      = "logo.site";
+	item.caption        = "At the regional";
+	item.year           = 2025;
+	item.ordinal        = 1;
 	item.words.alt_text = "A described photo";
 	document.media_items.push_back(item);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -667,8 +667,7 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/logo.png");
-	const auto with_item = []
-	{
+	const auto with_item = [] {
 		auto document = with_one_asset();
 		{
 			media_item_entry item;
@@ -700,26 +699,25 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	auto variant_b                   = with_item();
 	variant_b.media_items[0].caption = "Changed by someone else";
 	const auto text_a                = media::serialise_manifest(with_item());
-	const auto text_b          = media::serialise_manifest(variant_b);
-	const auto manifest_path   = fixture.media_root / "manifest.json";
+	const auto text_b                = media::serialise_manifest(variant_b);
+	const auto manifest_path         = fixture.media_root / "manifest.json";
 
 	std::atomic<bool> stop{false};
-	std::thread        hammer{[&]
-	{
-		bool        toggle  = false;
-		long long   counter = 0;
-		while(!stop.load())
-		{
-			const auto temp = fixture.media_root / ("manifest.json.hammer-" + std::to_string(counter++));
-			{
-				std::ofstream out{temp, std::ios::binary | std::ios::trunc};
-				out << (toggle ? text_b : text_a);
-			}
-			std::error_code ec;
-			std::filesystem::rename(temp, manifest_path, ec);
-			toggle = !toggle;
-		}
-	}};
+	std::thread       hammer{[&] {
+    bool      toggle  = false;
+    long long counter = 0;
+    while(!stop.load())
+    {
+      const auto temp = fixture.media_root / ("manifest.json.hammer-" + std::to_string(counter++));
+      {
+        std::ofstream out{temp, std::ios::binary | std::ios::trunc};
+        out << (toggle ? text_b : text_a);
+      }
+      std::error_code ec;
+      std::filesystem::rename(temp, manifest_path, ec);
+      toggle = !toggle;
+    }
+  }};
 
 	// The window apply() opens between its own reload and its save() call is
 	// a handful of file reads wide, so a single click is not guaranteed to
@@ -805,7 +803,8 @@ TEST_CASE("one press of an image's Delete asks first, and Cancel keeps it", "[me
 	REQUIRE(action != nullptr);
 	CHECK(action->text().toUTF8() == "Delete permanently");
 	CHECK(action->hasStyleClass("button-destructive"));
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-safe")->text().toUTF8() == "Cancel");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-safe")->text().toUTF8() ==
+	      "Cancel");
 
 	click(*widget, "asset-delete-confirm-logo_2esite-safe");
 	CHECK_FALSE(dialog->is_open());
@@ -855,7 +854,7 @@ TEST_CASE("an upload asks for no alt text, and lists the image with none", "[med
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"upload-alt"};
-	auto ctx = fixture.context();
+	auto           ctx = fixture.context();
 	// Alt text per use: an image carries none; each place that shows it is
 	// described there.
 	CHECK(admin::accept_upload(ctx, "logo.new", valid_png()).empty());
@@ -1034,8 +1033,8 @@ TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor]
 		blocker << "not a directory";
 	}
 
-	auto       ctx      = fixture.context();
-	const auto refused  = admin::accept_upload(ctx, "logo.new", valid_png());
+	auto       ctx     = fixture.context();
+	const auto refused = admin::accept_upload(ctx, "logo.new", valid_png());
 	CHECK_FALSE(refused.empty());
 	// The file is written BEFORE the manifest entry precisely so this holds: an
 	// entry naming a file that does not exist fails validation for the whole
@@ -1075,12 +1074,14 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 	// so a read-only target alone no longer stops it. A read-only pending/
 	// DIRECTORY does: the temporary cannot be created.
 	const auto pending_dir = fixture.media_root / "pending";
-	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+	std::filesystem::permissions(pending_dir,
+	                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
 	                             std::filesystem::perm_options::replace);
 
-	auto       ctx      = fixture.context();
-	const auto refused  = admin::accept_upload(ctx, "logo.new", valid_png());
-	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+	auto       ctx     = fixture.context();
+	const auto refused = admin::accept_upload(ctx, "logo.new", valid_png());
+	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_all,
+	                             std::filesystem::perm_options::replace);
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 
@@ -1171,8 +1172,8 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	media::manifest_document seeded;
 
 	asset_entry existing_asset;
-	existing_asset.key      = "logo.site";
-	existing_asset.path     = "img/logo.png";
+	existing_asset.key  = "logo.site";
+	existing_asset.path = "img/logo.png";
 	seeded.assets.push_back(existing_asset);
 
 	staff_entry coach;
@@ -1191,11 +1192,11 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	seeded.alumni.push_back(grad);
 
 	media_item_entry item;
-	item.album     = "2025";
-	item.asset_key = "logo.site";
-	item.caption   = "At the regional";
-	item.year      = 2025;
-	item.ordinal   = 1;
+	item.album          = "2025";
+	item.asset_key      = "logo.site";
+	item.caption        = "At the regional";
+	item.year           = 2025;
+	item.ordinal        = 1;
 	item.words.alt_text = "A described photo";
 	seeded.media_items.push_back(item);
 
@@ -1263,9 +1264,9 @@ TEST_CASE("the upload file control is nested inside its own label, not pointed a
 		pos = end + 8;
 	}
 
-	const auto file_label =
-	  std::find_if(label_blocks.begin(), label_blocks.end(),
-	               [](const std::string& block) { return block.find("upload-file") != std::string::npos; });
+	const auto file_label = std::find_if(label_blocks.begin(), label_blocks.end(), [](const std::string& block) {
+		return block.find("upload-file") != std::string::npos;
+	});
 	REQUIRE(file_label != label_blocks.end());
 
 	CHECK(file_label->find("Image file") != std::string::npos);
@@ -1287,8 +1288,8 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 
 	auto        document = with_one_asset();
 	asset_entry second;
-	second.key      = "banner.site";
-	second.path     = "img/banner.png";
+	second.key  = "banner.site";
+	second.path = "img/banner.png";
 	document.assets.push_back(second);
 	media_item_entry banner_item;
 	banner_item.album          = "2025";
@@ -1377,10 +1378,12 @@ TEST_CASE("deleting an image removes every place whose words were written for it
 	document.assets.push_back(other);
 	// A stale place: a robot that shows another image now, whose words were
 	// written for the logo.
-	document.places.push_back({.key = {media::place_kind::robot, 41}, .image_key = "logo.site",
+	document.places.push_back({.key       = {media::place_kind::robot, 41},
+	                           .image_key = "logo.site",
 	                           .words = {.alt_text = "Old words for the logo", .credit = {}, .decorative = false}});
-	document.places.push_back({.key = {media::place_kind::sponsor, 7}, .image_key = "other.image",
-	                           .words = {.alt_text = "Kept words", .credit = {}, .decorative = false}});
+	document.places.push_back({.key       = {media::place_kind::sponsor, 7},
+	                           .image_key = "other.image",
+	                           .words     = {.alt_text = "Kept words", .credit = {}, .decorative = false}});
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx    = fixture.context();
@@ -1473,8 +1476,8 @@ TEST_CASE("deleting an unfinished upload deletes its published copy too", "[medi
 	std::filesystem::create_directories(fixture.media_root / "pending");
 	fixture.write_media_file("pending/logo.png");
 	fixture.write_media_file("img/logo.png");
-	auto document              = with_one_asset();
-	document.assets[0].path    = "pending/logo.png";
+	auto document           = with_one_asset();
+	document.assets[0].path = "pending/logo.png";
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx = fixture.context();
@@ -1553,7 +1556,8 @@ TEST_CASE("deleting a file that became listed meanwhile is refused and deletes n
 
 	SECTION("a symlink to a listed file is the listed file")
 	{
-		std::filesystem::create_symlink(fixture.media_root / "img" / "logo.png", fixture.media_root / "img" / "alias.png");
+		std::filesystem::create_symlink(fixture.media_root / "img" / "logo.png",
+		                                fixture.media_root / "img" / "alias.png");
 		CHECK_FALSE(admin::delete_unlisted_file(ctx, "img/alias.png").empty());
 		CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 	}
@@ -1581,8 +1585,7 @@ TEST_CASE("adopting strips metadata and lists the file under its key", "[media_e
 	SECTION("a file in img/ keeps its name")
 	{
 		write_bytes_to(fixture.media_root / "img" / "Found Photo.png", png_with_exif());
-		CHECK(admin::adopt_unlisted_file(ctx, "img/Found Photo.png", " found.photo ")
-		        .empty());
+		CHECK(admin::adopt_unlisted_file(ctx, "img/Found Photo.png", " found.photo ").empty());
 
 		const auto  doc   = fixture.manifest.load().document;
 		const auto* entry = find_asset(doc, "found.photo");
@@ -1689,8 +1692,7 @@ TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_ed
 	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"#x\" width=\"1\" height=\"1\"/>"
 	                        "<rect width=\"2\" height=\"2\"/><image/></svg>";
 	std::vector<std::string> notes;
-	REQUIRE(admin::accept_upload(ctx, "sponsor.acme.logo", svg, admin::existing_key::replace, &notes)
-	          .empty());
+	REQUIRE(admin::accept_upload(ctx, "sponsor.acme.logo", svg, admin::existing_key::replace, &notes).empty());
 	CHECK(notes == std::vector<std::string>{"an embedded picture"});
 	CHECK(admin::notes_sentence(notes) == "Removed from the SVG: an embedded picture.");
 
@@ -1711,10 +1713,12 @@ TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_ed
 TEST_CASE("notes_sentence joins the notes, and says nothing for none", "[media_editor][svg]")
 {
 	CHECK(admin::notes_sentence({}).empty());
-	CHECK(admin::notes_sentence({"an embedded picture", "a font"}) == "Removed from the SVG: an embedded picture; a font.");
+	CHECK(admin::notes_sentence({"an embedded picture", "a font"}) ==
+	      "Removed from the SVG: an embedded picture; a font.");
 }
 
-TEST_CASE("adopting an unlisted SVG with script is refused with the script sentence", "[media_editor][review][svg]")
+TEST_CASE("adopting an unlisted SVG with script is refused with the script sentence",
+          "[media_editor][review][svg]")
 {
 	editor_fixture fixture{"review-adopt-svg-script"};
 	auto           ctx = fixture.context();
@@ -1771,7 +1775,7 @@ TEST_CASE("adopting an unlisted WebP strips its EXIF", "[media_editor][review][w
 	REQUIRE(vips_black(&picture, 64, 48, "bands", 3, nullptr) == 0);
 	vips_image_set_int(picture, VIPS_META_ORIENTATION, 1);
 	vips_image_set_string(picture, "exif-ifd0-Make", "GPSLatitude 41.8781");
-	void*       encoded = nullptr;
+	void*       encoded      = nullptr;
 	std::size_t encoded_size = 0;
 	REQUIRE(vips_webpsave_buffer(picture, &encoded, &encoded_size, nullptr) == 0);
 	g_object_unref(picture);
@@ -1830,19 +1834,17 @@ TEST_CASE("deleting an unlisted file waits for a CMS save in progress, and refus
 	{
 		// Another coach's adopt, from its load to its save.
 		const auto held = fixture.manifest.hold_writes();
-		remover         = std::thread{[&]
-		{
-			refusal = admin::delete_unlisted_file(ctx, "img/logo.png");
-			finished.store(true);
-		}};
+		remover         = std::thread{[&] {
+      refusal = admin::delete_unlisted_file(ctx, "img/logo.png");
+      finished.store(true);
+    }};
 		// Long enough for an unguarded delete to check and remove.
 		std::this_thread::sleep_for(std::chrono::milliseconds{200});
 		CHECK_FALSE(finished.load());
 		CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 
 		auto loaded = fixture.manifest.load();
-		loaded.document.assets.push_back(
-		  asset_entry{.key = "logo.site", .path = "img/logo.png"});
+		loaded.document.assets.push_back(asset_entry{.key = "logo.site", .path = "img/logo.png"});
 		// CHECK, not REQUIRE: a throw here would leave the thread unjoined.
 		CHECK(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok);
 	}
@@ -1868,11 +1870,10 @@ TEST_CASE("an upload stages its file only once it holds the manifest's writes", 
 	std::thread       uploader;
 	{
 		const auto held = fixture.manifest.hold_writes();
-		uploader        = std::thread{[&]
-		{
-			refusal = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
-			finished.store(true);
-		}};
+		uploader        = std::thread{[&] {
+      refusal = admin::accept_upload(ctx, "robot.tim.hero", valid_png());
+      finished.store(true);
+    }};
 		std::this_thread::sleep_for(std::chrono::milliseconds{200});
 		CHECK_FALSE(finished.load());
 		CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending"));
@@ -1886,14 +1887,13 @@ TEST_CASE("removing an unused image is never refused because another CMS save la
           "[media_editor][review]")
 {
 	editor_fixture fixture{"review-remove-concurrent"};
-	constexpr int  images = 60;
+	constexpr int  images   = 60;
 	auto           document = with_one_asset();
 	for(int i = 0; i < images; ++i)
 	{
 		const auto file = "img/unused-" + std::to_string(i) + ".png";
 		fixture.write_media_file(file);
-		document.assets.push_back(
-		  asset_entry{.key = "unused." + std::to_string(i), .path = file});
+		document.assets.push_back(asset_entry{.key = "unused." + std::to_string(i), .path = file});
 	}
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -1902,39 +1902,38 @@ TEST_CASE("removing an unused image is never refused because another CMS save la
 	std::atomic<bool> stop{false};
 	std::atomic<int>  other_saves{0};
 	std::atomic<int>  other_refusals{0};
-	std::thread       other_coach{[&]
-	{
-		bool toggle = false;
-		while(!stop.load())
-		{
-			{
-				// As every CMS change does (media_editor_screen::apply and the
-				// rest), so this coach is not refused either.
-				const auto held   = fixture.manifest.hold_writes();
-				auto       loaded = fixture.manifest.load();
-				for(auto& asset: loaded.document.assets)
-				{
-					if(asset.key == "logo.site")
-					{
-						asset.width = toggle ? 10 : 20;
-					}
-				}
-				toggle = !toggle;
-				if(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok)
-				{
-					++other_saves;
-				}
-				else
-				{
-					++other_refusals;
-				}
-			}
-			// A breath between changes, as a person's clicks have: a thread
-			// that re-takes the lock the instant it lets go can starve the
-			// remover's wait for it outright.
-			std::this_thread::sleep_for(std::chrono::microseconds{200});
-		}
-	}};
+	std::thread       other_coach{[&] {
+    bool toggle = false;
+    while(!stop.load())
+    {
+      {
+        // As every CMS change does (media_editor_screen::apply and the
+        // rest), so this coach is not refused either.
+        const auto held   = fixture.manifest.hold_writes();
+        auto       loaded = fixture.manifest.load();
+        for(auto& asset: loaded.document.assets)
+        {
+          if(asset.key == "logo.site")
+          {
+            asset.width = toggle ? 10 : 20;
+          }
+        }
+        toggle = !toggle;
+        if(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok)
+        {
+          ++other_saves;
+        }
+        else
+        {
+          ++other_refusals;
+        }
+      }
+      // A breath between changes, as a person's clicks have: a thread
+      // that re-takes the lock the instant it lets go can starve the
+      // remover's wait for it outright.
+      std::this_thread::sleep_for(std::chrono::microseconds{200});
+    }
+  }};
 
 	std::vector<std::string> refusals;
 	for(int i = 0; i < images; ++i)
@@ -2075,11 +2074,11 @@ namespace
 		for(const auto& [album, caption, year]: {std::tuple{"2025", "Caption A", 2025}, {"2024", "Caption B", 2024}})
 		{
 			media_item_entry item;
-			item.album     = album;
-			item.asset_key = "logo.site";
-			item.caption   = caption;
-			item.year      = year;
-			item.ordinal   = 1;
+			item.album          = album;
+			item.asset_key      = "logo.site";
+			item.caption        = caption;
+			item.year           = year;
+			item.ordinal        = 1;
 			item.words.alt_text = "A described photo";
 			document.media_items.push_back(item);
 		}
@@ -2229,7 +2228,8 @@ TEST_CASE("a gallery entry's Delete asks in the screen's popup, and only its act
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
 
-TEST_CASE("without JavaScript a gallery entry's Delete asks in its row, with the same ids", "[media_editor][gallery]")
+TEST_CASE("without JavaScript a gallery entry's Delete asks in its row, with the same ids",
+          "[media_editor][gallery]")
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
@@ -2293,8 +2293,8 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 {
 	media::manifest_document doc;
 	asset_entry              photo;
-	photo.key      = "person.photo";
-	photo.path     = "img/person.jpg";
+	photo.key  = "person.photo";
+	photo.path = "img/person.jpg";
 	doc.assets.push_back(photo);
 	asset_entry other = photo;
 	other.key         = "other.key";
@@ -2322,11 +2322,14 @@ TEST_CASE("detach_asset removes the entry and its gallery entries in memory and 
 TEST_CASE("detach_asset drops every place whose image is the detached key", "[media_editor][person_photo]")
 {
 	media::manifest_document doc;
-	doc.assets.push_back(asset_entry{.id = 0, .key = "person.photo", .path = "img/person.jpg", .width = 0, .height = 0});
-	doc.places.push_back({.key = {media::place_kind::section, 3}, .image_key = "person.photo",
+	doc.assets.push_back(
+	  asset_entry{.id = 0, .key = "person.photo", .path = "img/person.jpg", .width = 0, .height = 0});
+	doc.places.push_back({.key       = {media::place_kind::section, 3},
+	                      .image_key = "person.photo",
 	                      .words = {.alt_text = "Coach Smith with the team", .credit = {}, .decorative = false}});
-	doc.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "other.key",
-	                      .words = {.alt_text = "Other", .credit = {}, .decorative = false}});
+	doc.places.push_back({.key       = {media::place_kind::section, 4},
+	                      .image_key = "other.key",
+	                      .words     = {.alt_text = "Other", .credit = {}, .decorative = false}});
 
 	REQUIRE(admin::detach_asset(doc, "person.photo").has_value());
 	REQUIRE(doc.places.size() == 1);
@@ -2349,8 +2352,7 @@ TEST_CASE("an upload or an adoption refuses a key that belongs to a photo in the
 
 	const std::string sentence = "That key belongs to a photo in the tray. Choose another key.";
 	CHECK(admin::accept_upload(ctx, " photo.2026-12-01-1 ", valid_png()) == sentence);
-	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", valid_png(),
-	                           admin::existing_key::refuse) == sentence);
+	CHECK(admin::accept_upload(ctx, "photo.2026-12-01-1", valid_png(), admin::existing_key::refuse) == sentence);
 
 	write_bytes_to(fixture.media_root / "img" / "found.png", valid_png());
 	CHECK(admin::adopt_unlisted_file(ctx, "img/found.png", "photo.2026-12-01-1") == sentence);
@@ -2388,7 +2390,8 @@ TEST_CASE("a file named like an image's smaller copy cannot be adopted", "[media
 	auto           ctx = fixture.context();
 	write_bytes_to(fixture.media_root / "img" / "x.800.jpg", valid_png());
 
-	const std::string sentence = "This file is a smaller copy the site makes itself and cannot be added as an image.";
+	const std::string sentence =
+	  "This file is a smaller copy the site makes itself and cannot be added as an image.";
 	CHECK(admin::check_adoption(ctx, "img/x.800.jpg").refusal == sentence);
 	CHECK(admin::check_adoption(ctx, "img/x.800.jpg").only_delete);
 	CHECK(admin::adopt_unlisted_file(ctx, "img/x.800.jpg", "photo.x") == sentence);

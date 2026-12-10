@@ -26,7 +26,7 @@ namespace admin
 		std::string caption; // album placements only
 		bool        from_tray{false};
 		// Drawn with alt="" and asked for no alt text.
-		bool        decorative{false};
+		bool decorative{false};
 
 		media::place_words words() const
 		{
@@ -48,9 +48,9 @@ namespace admin
 
 	struct draft_payload
 	{
-		std::string                snapshot_json;
-		std::vector<placement>     placements;
-		std::vector<album_change>  album_changes;
+		std::string               snapshot_json;
+		std::vector<placement>    placements;
+		std::vector<album_change> album_changes;
 		// A working copy's typing that its entry cannot hold (an event's date
 		// or time picker that does not read), by field id: kept so nothing
 		// typed lives only in the browser, and put back into the fields on
@@ -62,13 +62,13 @@ namespace admin
 		bool operator==(const draft_payload&) const = default;
 	};
 
-	std::string                placements_to_json(const std::vector<placement>&);
+	std::string placements_to_json(const std::vector<placement>&);
 	// Empty for anything malformed; never throws.
-	std::vector<placement>     placements_from_json(const std::string&);
-	std::string                album_changes_to_json(const std::vector<album_change>&);
-	std::vector<album_change>  album_changes_from_json(const std::string&);
+	std::vector<placement>    placements_from_json(const std::string&);
+	std::string               album_changes_to_json(const std::vector<album_change>&);
+	std::vector<album_change> album_changes_from_json(const std::string&);
 	// A JSON object of field id to text; empty (no JSON at all) for none.
-	std::string                raw_fields_to_json(const std::map<std::string, std::string>&);
+	std::string raw_fields_to_json(const std::map<std::string, std::string>&);
 	// Empty for anything malformed, and a member whose value is not text is
 	// left out; never throws.
 	std::map<std::string, std::string> raw_fields_from_json(const std::string&);

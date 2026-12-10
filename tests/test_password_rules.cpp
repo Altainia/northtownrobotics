@@ -55,8 +55,7 @@ TEST_CASE("every problem has a non-empty message except none")
 {
 	CHECK(auth::password_message(auth::password_problem::none).empty());
 
-	for(const auto p: {auth::password_problem::too_short,
-	                   auth::password_problem::too_common,
+	for(const auto p: {auth::password_problem::too_short, auth::password_problem::too_common,
 	                   auth::password_problem::contains_username})
 	{
 		CHECK_FALSE(auth::password_message(p).empty());

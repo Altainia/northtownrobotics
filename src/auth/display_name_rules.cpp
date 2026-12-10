@@ -20,7 +20,10 @@ namespace auth
 		}
 
 		// Unicode Cc: C0, DEL and C1.
-		constexpr bool is_control(char32_t c) { return c <= 0x1F || (c >= 0x7F && c <= 0x9F); }
+		constexpr bool is_control(char32_t c)
+		{
+			return c <= 0x1F || (c >= 0x7F && c <= 0x9F);
+		}
 
 		// Every character that draws nothing, whatever its category, so that two
 		// names cannot differ only by one of them, and no name is made of them
@@ -115,5 +118,8 @@ namespace auth
 		return std::nullopt;
 	}
 
-	std::string display_name_key(std::string_view normalized) { return text::to_lower(normalized); }
+	std::string display_name_key(std::string_view normalized)
+	{
+		return text::to_lower(normalized);
+	}
 } // namespace auth

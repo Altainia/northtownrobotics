@@ -119,8 +119,8 @@ namespace
 	asset_entry pending_asset(const std::string& key, const std::string& file)
 	{
 		asset_entry asset;
-		asset.key      = key;
-		asset.path     = "pending/" + file;
+		asset.key  = key;
+		asset.path = "pending/" + file;
 		return asset;
 	}
 } // namespace
@@ -133,7 +133,8 @@ TEST_CASE("an upload's file is never in img/ before its entry exists", "[media_s
 	editor_fixture fixture{"store-upload-order"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
-	first_write_recorder recorder{fixture.media, fixture.media_root, fixture.media_root / "img" / "robot-tim-hero.png"};
+	first_write_recorder recorder{fixture.media, fixture.media_root,
+	                              fixture.media_root / "img" / "robot-tim-hero.png"};
 	auto                 ctx = context_with(fixture, recorder);
 
 	CHECK(admin::accept_upload(ctx, "robot.tim.hero", valid_png()).empty());
@@ -282,10 +283,10 @@ TEST_CASE("path_named_by_other_entry ignores only the excepted key", "[media_sto
 {
 	media::manifest_document document;
 	asset_entry              a;
-	a.key  = "a";
-	a.path = "img/shared.png";
-	asset_entry b = a;
-	b.key         = "b";
+	a.key           = "a";
+	a.path          = "img/shared.png";
+	asset_entry b   = a;
+	b.key           = "b";
 	document.assets = {a, b};
 
 	CHECK(media::path_named_by_other_entry(document, "/srv/media", "img/shared.png", "a"));
@@ -344,7 +345,8 @@ TEST_CASE("an unfinished upload's pending/ name is a collision too", "[media_sto
 	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
 }
 
-TEST_CASE("an upload whose filename is taken by an unlisted file is refused, and the file is kept", "[media_store]")
+TEST_CASE("an upload whose filename is taken by an unlisted file is refused, and the file is kept",
+          "[media_store]")
 {
 	// Publishing renames over whatever is at img/<file>, and an unlisted file
 	// (provisioned by hand, or waiting under Unlisted to be adopted) is in no
@@ -397,8 +399,8 @@ TEST_CASE("store_file names only a plain file under img/ or pending/", "[media_s
 
 	// Everything a delete must never be pointed at.
 	for(const auto* const path: {"../manifest.json", "img/../manifest.json", "img/../../northtown.db", "pending/..",
-	                              "img/./a.png", "img/", "img//a.png", "tasks/a.png", "manifest.json", "/etc/passwd",
-	                              "img\\..\\manifest.json", "img/..\\manifest.json"})
+	                             "img/./a.png", "img/", "img//a.png", "tasks/a.png", "manifest.json", "/etc/passwd",
+	                             "img\\..\\manifest.json", "img/..\\manifest.json"})
 	{
 		INFO(path);
 		CHECK_FALSE(media::store_file(root, path).has_value());
@@ -450,8 +452,8 @@ TEST_CASE("a manifest that only fails validation is not reported as unreadable",
 	write_bytes(fixture.media_root / "pending" / "x.png", "the staged image");
 
 	asset_entry gone;
-	gone.key      = "gone";
-	gone.path     = "img/gone.png";
+	gone.key  = "gone";
+	gone.path = "img/gone.png";
 
 	SECTION("with no upload pending, there is nothing to report")
 	{
@@ -483,7 +485,8 @@ TEST_CASE("a manifest that only fails validation is not reported as unreadable",
 	}
 }
 
-TEST_CASE("resolve_within keeps a path inside its directory, after canonicalisation", "[media_store][resolve_within]")
+TEST_CASE("resolve_within keeps a path inside its directory, after canonicalisation",
+          "[media_store][resolve_within]")
 {
 	editor_fixture fixture{"resolve-within"};
 	const auto&    root = fixture.media_root;
@@ -492,8 +495,9 @@ TEST_CASE("resolve_within keeps a path inside its directory, after canonicalisat
 	write_bytes(root / "img-private" / "c.png", "x");
 	write_bytes(root / "pending" / "d.png", "x");
 
-	const auto canonical = [&](const std::string& relative)
-	{ return std::filesystem::weakly_canonical(root / relative); };
+	const auto canonical = [&](const std::string& relative) {
+		return std::filesystem::weakly_canonical(root / relative);
+	};
 
 	SECTION("a file inside, nested or not, resolves to its canonical path")
 	{
@@ -536,8 +540,8 @@ TEST_CASE("entry_naming finds the entry for a path by its spelling or by the fil
 
 	media::manifest_document doc;
 	asset_entry              asset;
-	asset.key      = "the.key";
-	asset.path     = "img/listed.png";
+	asset.key  = "the.key";
+	asset.path = "img/listed.png";
 	doc.assets.push_back(asset);
 
 	CHECK(media::entry_naming(doc, root, "img/listed.png") == std::optional<std::string>{"the.key"});
@@ -568,8 +572,8 @@ namespace
 	asset_entry listed_asset(const std::string& key, const std::string& path)
 	{
 		asset_entry asset;
-		asset.key      = key;
-		asset.path     = path;
+		asset.key  = key;
+		asset.path = path;
 		return asset;
 	}
 
@@ -687,8 +691,7 @@ TEST_CASE("an upload that must not replace refuses an already-listed key", "[med
 	const auto before = fixture.manifest.load().on_disk_text;
 
 	auto       ctx     = fixture.context();
-	const auto refusal = admin::accept_upload(ctx, " robot.tim.hero ", valid_png(),
-	                                          admin::existing_key::refuse);
+	const auto refusal = admin::accept_upload(ctx, " robot.tim.hero ", valid_png(), admin::existing_key::refuse);
 	CHECK(refusal == "That key is already an image — choose it on the Choose tab, or use a different key.");
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == "the robot's image");
@@ -781,7 +784,8 @@ TEST_CASE("finishing several blocked uploads says why once", "[media_store]")
 TEST_CASE("a file in media/documents/ is not an unlisted file", "[media_store][unlisted][documents]")
 {
 	editor_fixture fixture{"store-unlisted-documents"};
-	write_bytes(fixture.media_root / "documents" / "1.png", std::string{"\x89PNG\r\n\x1a\n", 8} + "a document image");
+	write_bytes(fixture.media_root / "documents" / "1.png",
+	            std::string{"\x89PNG\r\n\x1a\n", 8} + "a document image");
 	write_bytes(fixture.media_root / "documents" / "2.pdf", "%PDF-1.7");
 	write_bytes(fixture.media_root / "img" / "stray.png", "a stray");
 
@@ -827,7 +831,7 @@ TEST_CASE("an upload records the stored size, and the image drawn from it carrie
 	live_images images{fixture.media};
 	const auto  drawn = make_asset_image(images, "robot.tim.hero",
 	                                     media::place_words{.alt_text = "Tim", .credit = {}, .decorative = false});
-	auto* const img = dynamic_cast<Wt::WImage*>(drawn.get());
+	auto* const img   = dynamic_cast<Wt::WImage*>(drawn.get());
 	REQUIRE(img != nullptr);
 	CHECK(img->attributeValue("width") == "2400");
 	CHECK(img->attributeValue("height") == "1600");
@@ -858,10 +862,11 @@ TEST_CASE("the startup fill-in sizes every listed image without one, in one save
 	editor_fixture fixture{"store-fill-in-sizes"};
 	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(800, 600));
 	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
-	write_bytes(fixture.media_root / "img" / "c.svg",
-	            R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)");
+	write_bytes(
+	  fixture.media_root / "img" / "c.svg",
+	  R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)");
 	media::manifest_document doc;
-	asset_entry a;
+	asset_entry              a;
 	a.key  = "photo.a";
 	a.path = "img/a.jpg";
 	asset_entry b;
@@ -870,12 +875,12 @@ TEST_CASE("the startup fill-in sizes every listed image without one, in one save
 	b.width  = 300; // already sized: left alone
 	b.height = 200;
 	asset_entry c;
-	c.key  = "logo.c";
-	c.path = "img/c.svg";
+	c.key      = "logo.c";
+	c.path     = "img/c.svg";
 	doc.assets = {a, b, c};
 	REQUIRE(fixture.seed_manifest(doc).ok);
 	const auto backups = [&] {
-		std::error_code ec;
+		std::error_code                     ec;
 		std::filesystem::directory_iterator it{fixture.manifest.backups_dir(), ec};
 		return ec ? 0L : static_cast<long>(std::distance(it, std::filesystem::directory_iterator{}));
 	};
@@ -920,7 +925,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("an upload larger than 800 gets its copy beside it, recorded once it is there", "[media_store][small_copy]")
+TEST_CASE("an upload larger than 800 gets its copy beside it, recorded once it is there",
+          "[media_store][small_copy]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -963,7 +969,8 @@ TEST_CASE("deleting an image deletes its copy too", "[media_store][small_copy]")
 	CHECK_FALSE(on_disk(fixture.media_root / "img" / "robot-tim-hero.800.png"));
 }
 
-TEST_CASE("a copy whose image is on disk is never an unlisted file; one left alone is", "[media_store][small_copy][unlisted]")
+TEST_CASE("a copy whose image is on disk is never an unlisted file; one left alone is",
+          "[media_store][small_copy][unlisted]")
 {
 	editor_fixture fixture{"store-small-copy-unlisted"};
 	write_bytes(fixture.media_root / "img" / "listed.jpg", "a listed image");
@@ -981,7 +988,8 @@ TEST_CASE("a copy whose image is on disk is never an unlisted file; one left alo
 	CHECK(unlisted[1].relative_path == "img/stray.jpg");
 }
 
-TEST_CASE("deleting an unlisted image deletes its copy; adopting one makes it", "[media_store][small_copy][unlisted]")
+TEST_CASE("deleting an unlisted image deletes its copy; adopting one makes it",
+          "[media_store][small_copy][unlisted]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1005,7 +1013,8 @@ TEST_CASE("deleting an unlisted image deletes its copy; adopting one makes it", 
 	CHECK(fixture.media.find_asset("photo.found")->small_copy);
 }
 
-TEST_CASE("the startup fill-in makes every listed image's missing copy, and the store records it", "[media_store][small_copy][sizes]")
+TEST_CASE("the startup fill-in makes every listed image's missing copy, and the store records it",
+          "[media_store][small_copy][sizes]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1014,16 +1023,16 @@ TEST_CASE("the startup fill-in makes every listed image's missing copy, and the 
 	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
 	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
 	media::manifest_document doc;
-	asset_entry a;
+	asset_entry              a;
 	a.key    = "photo.a";
 	a.path   = "img/a.jpg";
 	a.width  = 2400; // sized already: only its copy is missing
 	a.height = 1600;
 	asset_entry b;
-	b.key    = "photo.b";
-	b.path   = "img/b.png";
-	b.width  = 300;
-	b.height = 200;
+	b.key      = "photo.b";
+	b.path     = "img/b.png";
+	b.width    = 300;
+	b.height   = 200;
 	doc.assets = {a, b};
 	REQUIRE(fixture.seed_manifest(doc).ok);
 	REQUIRE_FALSE(fixture.media.find_asset("photo.a")->small_copy);
@@ -1054,7 +1063,7 @@ TEST_CASE("the startup fill-in removes a stale copy beside an image no larger th
 	const auto kept = vips_fixtures::make_jpeg(1000, 700);
 	write_bytes(fixture.media_root / "img" / "y.800.jpg", kept);
 	media::manifest_document doc;
-	asset_entry b;
+	asset_entry              b;
 	b.key    = "photo.b";
 	b.path   = "img/b.png";
 	b.width  = 300;
@@ -1069,7 +1078,7 @@ TEST_CASE("the startup fill-in removes a stale copy beside an image no larger th
 	other.path   = "img/y.800.jpg";
 	other.width  = 1000;
 	other.height = 700;
-	doc.assets = {b, y, other};
+	doc.assets   = {b, y, other};
 	REQUIRE(fixture.seed_manifest(doc).ok);
 
 	const auto filled = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
@@ -1090,14 +1099,14 @@ TEST_CASE("the startup fill-in records the copies it made even when the save of 
 	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
 	write_bytes(fixture.media_root / "img" / "c.jpg", vips_fixtures::make_jpeg(300, 200));
 	media::manifest_document doc;
-	asset_entry a;
+	asset_entry              a;
 	a.key    = "photo.a";
 	a.path   = "img/a.jpg";
 	a.width  = 2400; // sized already: only its copy is missing
 	a.height = 1600;
 	asset_entry c;
-	c.key  = "photo.c";
-	c.path = "img/c.jpg"; // not sized: the fill-in saves
+	c.key      = "photo.c";
+	c.path     = "img/c.jpg"; // not sized: the fill-in saves
 	doc.assets = {a, c};
 	REQUIRE(fixture.seed_manifest(doc).ok);
 	REQUIRE_FALSE(fixture.media.find_asset("photo.a")->small_copy);
@@ -1113,7 +1122,8 @@ TEST_CASE("the startup fill-in records the copies it made even when the save of 
 	CHECK(fixture.media.find_asset("photo.a")->small_copy);
 }
 
-TEST_CASE("a tray photo published to img/ gets its copy, and taken back it loses it", "[media_store][small_copy][tray]")
+TEST_CASE("a tray photo published to img/ gets its copy, and taken back it loses it",
+          "[media_store][small_copy][tray]")
 {
 	editor_fixture fixture{"store-small-copy-tray"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
@@ -1147,9 +1157,9 @@ TEST_CASE("a listed image named like another's copy is never overwritten, delete
 	const auto     kept = vips_fixtures::make_jpeg(1000, 700);
 	write_bytes(fixture.media_root / "img" / "x.800.jpg", kept);
 	media::manifest_document document;
-	auto listed                 = listed_asset("photo.k", "img/x.800.jpg");
-	listed.width                = 1000;
-	listed.height               = 700;
+	auto                     listed = listed_asset("photo.k", "img/x.800.jpg");
+	listed.width                    = 1000;
+	listed.height                   = 700;
 	document.assets.push_back(listed);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	auto ctx = fixture.context();

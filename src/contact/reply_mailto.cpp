@@ -9,9 +9,9 @@ namespace contact
 		void encode_into(std::string& out, std::string_view in, bool keep_at)
 		{
 			constexpr char hex[] = "0123456789ABCDEF";
-			for(const char ch : in)
+			for(const char ch: in)
 			{
-				const auto c = static_cast<unsigned char>(ch);
+				const auto c     = static_cast<unsigned char>(ch);
 				const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
 				                   c == '-' || c == '.' || c == '_' || c == '~' || (keep_at && c == '@');
 				if(plain)
@@ -81,7 +81,7 @@ namespace contact
 		std::string subject_line = "Re: ";
 		subject_line += text::is_blank(subject) ? std::string_view{"your message"} : subject;
 
-		bool cut = false;
+		bool       cut    = false;
 		const auto quoted = first_code_points(body, reply_quote_limit, cut);
 
 		std::string message = "\r\nOn ";

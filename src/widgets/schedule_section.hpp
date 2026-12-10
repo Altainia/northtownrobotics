@@ -36,6 +36,6 @@
 // the event being previewed.
 std::unique_ptr<Wt::WWidget> make_schedule_section(
   const section_entry& section, content_db& content, const display::date_format& formats,
-  const std::chrono::time_zone* zone        = nullptr,
-  std::chrono::sys_seconds      now         = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()),
+  const std::chrono::time_zone* zone = nullptr,
+  std::chrono::sys_seconds      now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()),
   std::optional<event_entry>    replacement = {});

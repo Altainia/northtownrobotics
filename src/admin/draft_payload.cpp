@@ -56,11 +56,11 @@ namespace admin
 		for(const auto& p: v)
 		{
 			Wt::Json::Object obj;
-			obj["where"]     = put_string(p.where);
-			obj["key"]       = put_string(p.key);
-			obj["alt_text"]  = put_string(p.alt_text);
-			obj["credit"]    = put_string(p.credit);
-			obj["caption"]   = put_string(p.caption);
+			obj["where"]      = put_string(p.where);
+			obj["key"]        = put_string(p.key);
+			obj["alt_text"]   = put_string(p.alt_text);
+			obj["credit"]     = put_string(p.credit);
+			obj["caption"]    = put_string(p.caption);
 			obj["from_tray"]  = p.from_tray;
 			obj["decorative"] = p.decorative;
 			out.push_back(Wt::Json::Value{obj});
@@ -78,7 +78,7 @@ namespace admin
 			p.alt_text  = get_string(obj, "alt_text");
 			p.credit    = get_string(obj, "credit");
 			p.caption   = get_string(obj, "caption");
-			p.from_tray  = get_bool(obj, "from_tray", false);
+			p.from_tray = get_bool(obj, "from_tray", false);
 			// A placement saved before Decorative existed is not decorative;
 			// one saved with base_alt (the old per-image rewrite's guard)
 			// reads without it.

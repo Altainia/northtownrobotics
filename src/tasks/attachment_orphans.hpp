@@ -125,8 +125,8 @@ namespace tasks
 		// empty board with no directory is in perfect agreement.
 		bool in_agreement() const
 		{
-			return files_without_rows.empty() && rows_without_files.empty() && unrecognised_files.empty()
-			       && !listing_failed;
+			return files_without_rows.empty() && rows_without_files.empty() && unrecognised_files.empty() &&
+			       !listing_failed;
 		}
 
 		std::size_t disagreement_count() const

@@ -129,9 +129,9 @@ void claim_page::build_form(long long user_id)
 			  ->setId("claim-password-heading");
 		}
 
-		auto* const guidance = form->addNew<Wt::WText>(
-		  "At least 8 characters. A short phrase you can remember works well — there are no "
-		  "requirements about capitals, digits or symbols, and it will never expire.");
+		auto* const guidance =
+		  form->addNew<Wt::WText>("At least 8 characters. A short phrase you can remember works well — there are no "
+		                          "requirements about capitals, digits or symbols, and it will never expire.");
 		guidance->setInline(false);
 		guidance->setStyleClass("field-help");
 
@@ -365,7 +365,8 @@ void claim_page::build_done(done_kind done)
 	auto* const wrap = addNew<Wt::WContainerWidget>();
 	switch(done)
 	{
-	case done_kind::password: {
+	case done_kind::password:
+	{
 		ui::set_plain_text(text, "Your password is set. You can now sign in from the Members page. Any other "
 		                         "browser signed in to this account has been signed out.");
 		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
@@ -373,7 +374,8 @@ void claim_page::build_done(done_kind done)
 		link->setId("claim-done-link");
 		return;
 	}
-	case done_kind::google_finishing: {
+	case done_kind::google_finishing:
+	{
 		// The browser is on its way to the finish step (at once with
 		// JavaScript, at the next page without); the link is for a browser
 		// that does not follow.
@@ -385,7 +387,8 @@ void claim_page::build_done(done_kind done)
 		link->setId("claim-done-link");
 		return;
 	}
-	case done_kind::google_sign_in: {
+	case done_kind::google_sign_in:
+	{
 		ui::set_plain_text(text, "Your account is set up with Google. Sign in from the Members page.");
 		auto* const link = wrap->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::members_path}));
 		ui::set_plain_text(link, "Go to the Members page");

@@ -15,7 +15,6 @@
 // most often fails, so every control has a real <label>, errors are associated
 // by aria-describedby, the error summary takes focus on failure, and success
 // is announced through a live region.
-std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry&   section,
-                                                       contact_db&            store,
+std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry& section, contact_db& store,
                                                        contact::rate_limiter& limiter,
                                                        const std::string&     source_ip);

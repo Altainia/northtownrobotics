@@ -15,8 +15,7 @@ namespace
 	// tests/test_revision_db.cpp records.
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() /
-		       (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
 	}
 
 	// Removes the file on construction and destruction, so a crashed run

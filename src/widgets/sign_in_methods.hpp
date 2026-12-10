@@ -53,10 +53,10 @@ namespace Wt
 // never a render_context.
 namespace ui
 {
-	inline constexpr std::string_view link_google_label      = "Link Google account";
-	inline constexpr std::string_view unlink_google_label    = "Unlink Google…";
-	inline constexpr std::string_view remove_password_label  = "Remove password…";
-	inline constexpr std::string_view google_off_label       = "Google (off)";
+	inline constexpr std::string_view link_google_label     = "Link Google account";
+	inline constexpr std::string_view unlink_google_label   = "Unlink Google…";
+	inline constexpr std::string_view remove_password_label = "Remove password…";
+	inline constexpr std::string_view google_off_label      = "Google (off)";
 	inline constexpr std::string_view add_password_note =
 	  "To add a password, ask a coach for a new link. Setting up with a password there replaces Google sign-in; "
 	  "you can link Google again afterwards in My account.";
@@ -66,7 +66,7 @@ namespace ui
 	inline constexpr std::string_view password_removed_message =
 	  "Password removed. You've been signed out everywhere else; tabs in this browser stay signed in.";
 	inline constexpr std::string_view method_wrong_password_message = "That isn't your current password.";
-	inline constexpr std::string_view method_rate_limited_message  = "Too many attempts. Try again later.";
+	inline constexpr std::string_view method_rate_limited_message   = "Too many attempts. Try again later.";
 	inline constexpr std::string_view method_unavailable_message =
 	  "That isn't available for this account now. Nothing was changed.";
 
@@ -174,7 +174,8 @@ namespace ui
 		std::function<void()>              change_password;
 		std::function<void(method_change)> open;
 	};
-	void add_sign_in_rows(Wt::WContainerWidget* list, const sign_in_offer& offer, const sign_in_row_actions& actions);
+	void add_sign_in_rows(Wt::WContainerWidget* list, const sign_in_offer& offer,
+	                      const sign_in_row_actions& actions);
 
 	// Linking: holds the password's proof (never the password) while the
 	// person is at Google, and links the account Google answers for this
@@ -240,14 +241,11 @@ namespace ui
 	class method_change_form: public Wt::WContainerWidget
 	{
 	public:
-		method_change_form(sign_in_methods_deps                    deps,
-		                   method_change                           change,
-		                   method_form_mode                        mode,
-		                   confirm_popup*                          popup,
-		                   std::function<void(proved_mark)>        to_google,
-		                   std::function<void(std::string_view)>   on_done);
+		method_change_form(sign_in_methods_deps deps, method_change change, method_form_mode mode,
+		                   confirm_popup* popup, std::function<void(proved_mark)> to_google,
+		                   std::function<void(std::string_view)> on_done);
 
-		status_region& status() { return m_status; }
+		status_region&   status() { return m_status; }
 		Wt::WFormWidget* password_field() const { return m_current.control; }
 
 		// Continue; the question's action and its Keep it. Public so tests
@@ -257,10 +255,10 @@ namespace ui
 		void keep();
 
 	private:
-		confirmation question();
-		void         ask();
-		void         report(bool on_field, std::string_view message);
-		void         back_to_password();
+		confirmation                          question();
+		void                                  ask();
+		void                                  report(bool on_field, std::string_view message);
+		void                                  back_to_password();
 		std::chrono::steady_clock::time_point now() const;
 
 		sign_in_methods_deps                  m_deps;

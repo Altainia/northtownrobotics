@@ -32,7 +32,7 @@ namespace tasks
 		archive_view(task_db& db, auth::user_db& users);
 
 	private:
-		task_db&       m_db;
+		task_db& m_db;
 		// The long-lived object, never render_context — see above.
 		auth::user_db& m_users;
 

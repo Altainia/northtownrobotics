@@ -68,8 +68,7 @@ namespace admin
 		}
 	} // namespace
 
-	working_form::working_form():
-	  m_store{this, "workingStore"}
+	working_form::working_form(): m_store{this, "workingStore"}
 	{
 		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 		{
@@ -89,12 +88,9 @@ namespace admin
 		define_store_function();
 	}
 
-	draft_editor_frame::draft_editor_frame(working_form*         form,
-	                                       std::string           form_id,
-	                                       frame_words           words,
-	                                       ui::modal_dialog&     confirm_dialog,
-	                                       const render_context& ctx,
-	                                       working_hooks         hooks):
+	draft_editor_frame::draft_editor_frame(working_form* form, std::string form_id, frame_words words,
+	                                       ui::modal_dialog& confirm_dialog, const render_context& ctx,
+	                                       working_hooks hooks):
 	  m_form_id{std::move(form_id)},
 	  m_words{std::move(words)},
 	  m_drafts{&ctx.drafts},
@@ -132,11 +128,14 @@ namespace admin
 		}
 		else
 		{
-			const auto who  = state.draft->saved_by == m_session.user_id ? std::string{"you"}
-			                                                             : auth::display_name_for(m_users, state.draft->saved_by);
-			const auto when = ui::short_when(state.draft->saved_at, m_formats, attendance::team_zone().value_or(nullptr));
-			words           = "Draft — " + who + " saved this " + when + ". " +
-			        (state.live ? "The live " + kind + " has not changed." : "This " + kind + " is not on the site yet.");
+			const auto who = state.draft->saved_by == m_session.user_id
+			                   ? std::string{"you"}
+			                   : auth::display_name_for(m_users, state.draft->saved_by);
+			const auto when =
+			  ui::short_when(state.draft->saved_at, m_formats, attendance::team_zone().value_or(nullptr));
+			words =
+			  "Draft — " + who + " saved this " + when + ". " +
+			  (state.live ? "The live " + kind + " has not changed." : "This " + kind + " is not on the site yet.");
 		}
 		ui::add_text(banner, words, "editor-draft-banner-text")->setId("draft-banner-text");
 
@@ -147,8 +146,10 @@ namespace admin
 		if(!state.draft_unreadable && state.draft_older)
 		{
 			ui::add_text(banner,
-			             "The " + kind + " has changed since this draft was started. Publishing the draft replaces the "
-			               "current " + kind + ".",
+			             "The " + kind +
+			               " has changed since this draft was started. Publishing the draft replaces the "
+			               "current " +
+			               kind + ".",
 			             "editor-draft-banner-text")
 			  ->setId("draft-banner-older");
 		}
@@ -191,13 +192,10 @@ namespace admin
 		return host;
 	}
 
-	void draft_editor_frame::add_bar(Wt::WContainerWidget*    parent,
-	                                 const frame_state&       state,
-	                                 std::function<void()>    on_save,
-	                                 std::function<void()>    on_publish,
-	                                 std::function<void(int)> on_discard,
-	                                 std::function<void()>    on_preview,
-	                                 std::function<void()>    on_discard_mine)
+	void draft_editor_frame::add_bar(Wt::WContainerWidget* parent, const frame_state& state,
+	                                 std::function<void()> on_save, std::function<void()> on_publish,
+	                                 std::function<void(int)> on_discard, std::function<void()> on_preview,
+	                                 std::function<void()> on_discard_mine)
 	{
 		m_save         = nullptr;
 		m_publish      = nullptr;
@@ -226,8 +224,8 @@ namespace admin
 		// The script's alone: shown after a failed store, it asks again. No
 		// server handler, so it is no submit without JavaScript, where it
 		// stays hidden (a store there is a press's, said by the press).
-		auto* const retry = ui::add_button(status_box, "Try again", ui::button_kind::secondary, "working-retry",
-		                                   ui::button_size::small);
+		auto* const retry =
+		  ui::add_button(status_box, "Try again", ui::button_kind::secondary, "working-retry", ui::button_size::small);
 		retry->setAttributeValue("data-working-retry", m_form_id);
 		retry->setAttributeValue("hidden", "hidden");
 
@@ -236,47 +234,44 @@ namespace admin
 
 		// This person's copy: shown while one is stored, the store answering
 		// whether it is.
-		auto* const mine = ui::add_button(actions, "Discard my changes…", ui::button_kind::destructive, "discard-mine");
-		m_discard_mine   = mine;
+		auto* const mine =
+		  ui::add_button(actions, "Discard my changes…", ui::button_kind::destructive, "discard-mine");
+		m_discard_mine = mine;
 		mine->setHidden(!state.has_copy);
-		mine->clicked().connect(
-		  [this, on_discard_mine = std::move(on_discard_mine), draft = state.draft.has_value()]
-		  {
-			  ask({.title         = "Discard your changes",
-			       .question      = "Discard your changes? " +
-			                   (draft ? std::string{"The draft is not affected."}
-			                          : "The live " + m_words.kind_noun + " is not affected."),
-			       .confirm_label = "Discard my changes",
-			       .confirm_id    = "discard-mine-confirm",
-			       .action        = on_discard_mine});
-		  });
+		mine->clicked().connect([this, on_discard_mine = std::move(on_discard_mine), draft = state.draft.has_value()] {
+			ask({.title         = "Discard your changes",
+			     .question      = "Discard your changes? " + (draft ? std::string{"The draft is not affected."}
+			                                                        : "The live " + m_words.kind_noun + " is not affected."),
+			     .confirm_label = "Discard my changes",
+			     .confirm_id    = "discard-mine-confirm",
+			     .action        = on_discard_mine});
+		});
 
 		if(state.draft.has_value())
 		{
-			auto* const discard = ui::add_button(actions, "Discard draft…", ui::button_kind::destructive, "discard-draft");
-			const int   version = state.draft->version;
-			discard->clicked().connect(
-			  [this, version, on_discard = std::move(on_discard)]
-			  {
-				  // Asked at the press: a copy begun since the bar was built
-				  // counts. Discarding the draft ends it too (the copy was
-				  // over this draft), which the question says.
-				  ask({.title         = "Discard draft",
-				       .question      = "Discard this draft? The live " + m_words.kind_noun + " is not affected." +
-				                   (has_copy() ? " Your changes that aren't submitted are discarded too." : ""),
-				       .confirm_label = "Discard draft",
-				       .confirm_id    = "discard-draft-confirm",
-				       .action        = [on_discard, version] { on_discard(version); }});
-			  });
+			auto* const discard =
+			  ui::add_button(actions, "Discard draft…", ui::button_kind::destructive, "discard-draft");
+			const int version = state.draft->version;
+			discard->clicked().connect([this, version, on_discard = std::move(on_discard)] {
+				// Asked at the press: a copy begun since the bar was built
+				// counts. Discarding the draft ends it too (the copy was
+				// over this draft), which the question says.
+				ask({.title    = "Discard draft",
+				     .question = "Discard this draft? The live " + m_words.kind_noun + " is not affected." +
+				                 (has_copy() ? " Your changes that aren't submitted are discarded too." : ""),
+				     .confirm_label = "Discard draft",
+				     .confirm_id    = "discard-draft-confirm",
+				     .action        = [on_discard, version] { on_discard(version); }});
+			});
 		}
 
 		auto* const preview = ui::add_button(actions, "Preview", ui::button_kind::secondary, "preview-draft");
 		preview->clicked().connect(std::move(on_preview));
 
 		// The one action a drafter's screen is for; a coach's is Publish.
-		auto* const save = ui::add_button(actions, "Submit for review",
-		                                  state.publisher ? ui::button_kind::secondary : ui::button_kind::primary,
-		                                  "save-draft");
+		auto* const save =
+		  ui::add_button(actions, "Submit for review",
+		                 state.publisher ? ui::button_kind::secondary : ui::button_kind::primary, "save-draft");
 		m_save = save;
 		save->clicked().connect(std::move(on_save));
 
@@ -289,17 +284,14 @@ namespace admin
 		// undone). The press says when there is nothing new.
 		auto* const publish = ui::add_button(actions, state.draft.has_value() ? "Publish draft…" : "Publish…",
 		                                     ui::button_kind::primary, m_words.publish_id);
-		m_publish = publish;
+		m_publish           = publish;
 		publish->addStyleClass("editor-bar-publish");
 		publish->clicked().connect(std::move(on_publish));
 	}
 
-	void draft_editor_frame::add_this_block(Wt::WContainerWidget* parent,
-	                                        const frame_state&    state,
-	                                        std::function<void()> on_unpublish,
-	                                        std::function<void()> on_delete,
-	                                        std::string           unpublish_question,
-	                                        std::string           delete_question)
+	void draft_editor_frame::add_this_block(Wt::WContainerWidget* parent, const frame_state& state,
+	                                        std::function<void()> on_unpublish, std::function<void()> on_delete,
+	                                        std::string unpublish_question, std::string delete_question)
 	{
 		const auto& kind = m_words.kind_noun;
 
@@ -312,7 +304,8 @@ namespace admin
 		line->setHtmlTagName("p");
 		line->setStyleClass("editor-page-state");
 		add_state_pill(line, state.live);
-		ui::add_text(line, state.live ? "This " + kind + " is live on the site." : "This " + kind + " is not on the site.")
+		ui::add_text(line,
+		             state.live ? "This " + kind + " is live on the site." : "This " + kind + " is not on the site.")
 		  ->setId(kind + "-state-text");
 
 		if(!state.publisher)
@@ -324,10 +317,10 @@ namespace admin
 		if(state.live)
 		{
 			// Takes it off the site and keeps it, and its draft, here.
-			auto* const unpublish = ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-" + kind);
+			auto* const unpublish =
+			  ui::add_button(actions, "Unpublish…", ui::button_kind::destructive, "unpublish-" + kind);
 			unpublish->clicked().connect(
-			  [this, on_unpublish = std::move(on_unpublish), question = std::move(unpublish_question)]
-			  {
+			  [this, on_unpublish = std::move(on_unpublish), question = std::move(unpublish_question)] {
 				  ask({.title         = "Unpublish " + m_words.kind_noun,
 				       .question      = question,
 				       .confirm_label = "Unpublish",
@@ -339,16 +332,15 @@ namespace admin
 		{
 			return;
 		}
-		auto* const remove = ui::add_button(actions, m_words.delete_label, ui::button_kind::destructive, "delete-" + kind);
-		remove->clicked().connect(
-		  [this, on_delete = std::move(on_delete), question = std::move(delete_question)]
-		  {
-			  ask({.title         = "Delete " + m_words.kind_noun,
-			       .question      = question,
-			       .confirm_label = "Delete " + m_words.kind_noun,
-			       .confirm_id    = "delete-" + m_words.kind_noun + "-confirm",
-			       .action        = on_delete});
-		  });
+		auto* const remove =
+		  ui::add_button(actions, m_words.delete_label, ui::button_kind::destructive, "delete-" + kind);
+		remove->clicked().connect([this, on_delete = std::move(on_delete), question = std::move(delete_question)] {
+			ask({.title         = "Delete " + m_words.kind_noun,
+			     .question      = question,
+			     .confirm_label = "Delete " + m_words.kind_noun,
+			     .confirm_id    = "delete-" + m_words.kind_noun + "-confirm",
+			     .action        = on_delete});
+		});
 	}
 
 	// ── Confirmations ─────────────────────────────────────────────────────────
@@ -400,46 +392,43 @@ namespace admin
 		auto* const actions = box->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("admin-actions");
 		auto* const keep = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
-		keep->clicked().connect(
-		  [this, in_popup]
-		  {
-			  if(in_popup)
-			  {
-				  m_dialog.close();
-				  return;
-			  }
-			  m_confirm.reset();
-			  if(m_confirm_host)
-			  {
-				  m_confirm_host->clear();
-			  }
-		  });
-		auto* const yes = ui::add_button(actions, m_confirm->confirm_label, m_confirm->confirm_kind, m_confirm->confirm_id);
-		yes->clicked().connect(
-		  [this, in_popup]
-		  {
-			  if(!m_confirm.has_value())
-			  {
-				  return;
-			  }
-			  const auto action = m_confirm->action;
-			  m_confirm.reset();
-			  if(in_popup)
-			  {
-				  // The control that opened it may be rebuilt away.
-				  if(m_focus_target)
-				  {
-					  m_dialog.return_focus_to(*m_focus_target);
-				  }
-				  m_dialog.close();
-			  }
-			  else if(m_confirm_host)
-			  {
-				  // Asked and answered, whatever the action then says.
-				  m_confirm_host->clear();
-			  }
-			  action();
-		  });
+		keep->clicked().connect([this, in_popup] {
+			if(in_popup)
+			{
+				m_dialog.close();
+				return;
+			}
+			m_confirm.reset();
+			if(m_confirm_host)
+			{
+				m_confirm_host->clear();
+			}
+		});
+		auto* const yes =
+		  ui::add_button(actions, m_confirm->confirm_label, m_confirm->confirm_kind, m_confirm->confirm_id);
+		yes->clicked().connect([this, in_popup] {
+			if(!m_confirm.has_value())
+			{
+				return;
+			}
+			const auto action = m_confirm->action;
+			m_confirm.reset();
+			if(in_popup)
+			{
+				// The control that opened it may be rebuilt away.
+				if(m_focus_target)
+				{
+					m_dialog.return_focus_to(*m_focus_target);
+				}
+				m_dialog.close();
+			}
+			else if(m_confirm_host)
+			{
+				// Asked and answered, whatever the action then says.
+				m_confirm_host->clear();
+			}
+			action();
+		});
 	}
 
 	// ── working_copy.js ───────────────────────────────────────────────────────
@@ -491,15 +480,14 @@ namespace admin
 	}
 
 	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background,
-	                                                          const std::string& verb)
+	                                                           const std::string& verb)
 	{
 		if(m_drafts == nullptr)
 		{
 			return std::nullopt;
 		}
 		const int  seq = std::exchange(m_store_seq, 0);
-		const auto say = [this, background](const std::string& message)
-		{
+		const auto say = [this, background](const std::string& message) {
 			if(background && m_hooks.alert)
 			{
 				m_hooks.alert(message);
@@ -522,7 +510,7 @@ namespace admin
 			return std::nullopt;
 		}
 		const auto typed = payload.has_value() ? std::move(*payload) : m_hooks.payload();
-		auto result =
+		auto       result =
 		  m_drafts->store_working(m_hooks.owner, m_hooks.kind, m_hooks.id, typed, m_store_base, m_copy_version);
 		switch(result.outcome)
 		{
@@ -685,8 +673,7 @@ namespace admin
 		// A list under a lead sentence, each a <ul> a screen reader
 		// counts; plain text, because every entry is typed text.
 		const auto add_list = [details](const std::string& id, const std::string& lead,
-		                                const std::vector<std::string>& entries)
-		{
+		                                const std::vector<std::string>& entries) {
 			if(entries.empty())
 			{
 				return;
@@ -713,7 +700,8 @@ namespace admin
 
 		if(!preview.tray_photos.empty())
 		{
-			ui::add_paragraph(details, "New photos going on the site:", "publish-list-lead")->setId("publish-photos-lead");
+			ui::add_paragraph(details, "New photos going on the site:", "publish-list-lead")
+			  ->setId("publish-photos-lead");
 			auto* const list = details->addNew<Wt::WContainerWidget>();
 			list->setHtmlTagName("ul");
 			list->setId("publish-photos");
@@ -726,9 +714,9 @@ namespace admin
 				// Through /unlisted/tray/, which serves only someone who
 				// may see the tray: the photo is not public until this
 				// press publishes it.
-				auto* const img = item->addNew<Wt::WImage>(
-				  Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file},
-				  Wt::WString::fromUTF8(photo.decorative ? std::string{} : photo.alt_text));
+				auto* const img =
+				  item->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, "/unlisted/tray/" + photo.file},
+				                           Wt::WString::fromUTF8(photo.decorative ? std::string{} : photo.alt_text));
 				img->setStyleClass("publish-photo");
 				img->setAttributeValue("width", "88");
 				img->setAttributeValue("height", "88");

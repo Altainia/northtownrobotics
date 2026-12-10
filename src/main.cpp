@@ -265,8 +265,9 @@ int main(int argc, char** argv)
 				case auth::create_error::invalid_display_name:
 				case auth::create_error::display_name_taken:
 					// The account is named after its username.
-					std::cerr << "--create-admin: '" << admin_username << "' cannot be the account's display name: "
-					          << created.error().sentence << " Choose another username.\n";
+					std::cerr << "--create-admin: '" << admin_username
+					          << "' cannot be the account's display name: " << created.error().sentence
+					          << " Choose another username.\n";
 					break;
 				case auth::create_error::not_permitted:
 					// Unreachable from here: --create-admin acts as
@@ -395,13 +396,13 @@ int main(int argc, char** argv)
 			// this build knows) stops the start with "fatal: ..." rather than
 			// failing a visitor's session later.
 			{
-				tasks::task_db              tasks_store{db_path};
-				contact_db                  contact_store{db_path};
-				admin::draft_db             drafts{db_path};
-				admin::revision_db          revisions{db_path};
-				media::tray_db              tray{db_path};
-				mail::queue                 outbox{db_path};
-				attendance::attendance_db   attendance_store{db_path};
+				tasks::task_db            tasks_store{db_path};
+				contact_db                contact_store{db_path};
+				admin::draft_db           drafts{db_path};
+				admin::revision_db        revisions{db_path};
+				media::tray_db            tray{db_path};
+				mail::queue               outbox{db_path};
+				attendance::attendance_db attendance_store{db_path};
 			}
 			content_db db{db_path};
 			// seed_from_directory silently no-ops on a non-empty database (see its
@@ -431,12 +432,11 @@ int main(int argc, char** argv)
 			}
 			if(seeded.pages > 0)
 			{
-				std::cout << "seeded " << seeded.pages << " pages, " << seeded.sections << " sections, "
-				          << seeded.robots << " robots, " << seeded.sponsors << " sponsors, " << seeded.events
-				          << " events\n";
+				std::cout << "seeded " << seeded.pages << " pages, " << seeded.sections << " sections, " << seeded.robots
+				          << " robots, " << seeded.sponsors << " sponsors, " << seeded.events << " events\n";
 			}
 
-			media_db media{db_path};
+			media_db   media{db_path};
 			const auto scanned = media::scan(media, media_dir);
 			for(const auto& error: scanned.errors)
 			{
@@ -480,8 +480,8 @@ int main(int argc, char** argv)
 		// media_db connection, separate from the one the startup scan used and
 		// already out of scope, since the writer's re-scan on save needs a
 		// connection that outlives it too.
-		media_db                media_store{db_path};
-		media::manifest_writer  manifest{media_store, media_dir};
+		media_db               media_store{db_path};
+		media::manifest_writer manifest{media_store, media_dir};
 
 		// An entry still naming media/pending/ is an upload interrupted after
 		// its entry was saved and before it was published to media/img/ (see
@@ -489,9 +489,9 @@ int main(int argc, char** argv)
 		// finishing writes the manifest and needs the writer. Counts only: a
 		// key or a filename can name a person, and this is a log.
 		{
-			const auto before = manifest.load();
-			const auto unfinished =
-			  std::ranges::count_if(before.document.assets, [](const asset_entry& a) { return media::is_pending_path(a.path); });
+			const auto before     = manifest.load();
+			const auto unfinished = std::ranges::count_if(
+			  before.document.assets, [](const asset_entry& a) { return media::is_pending_path(a.path); });
 			if(unfinished > 0)
 			{
 				const auto errors = media::finish_pending_uploads(manifest, media_dir);
@@ -500,8 +500,7 @@ int main(int argc, char** argv)
 					std::cerr << "media: " << error << "\n";
 				}
 				std::cout << "media: " << unfinished << " unfinished upload(s) found at startup, "
-				          << (static_cast<long>(unfinished) - static_cast<long>(errors.size()))
-				          << " finished\n";
+				          << (static_cast<long>(unfinished) - static_cast<long>(errors.size())) << " finished\n";
 			}
 		}
 
@@ -682,14 +681,14 @@ int main(int argc, char** argv)
 		// property Wt ever writes to a log is `appRoot`, on a name collision
 		// (Configuration.C's LOG_WARN), and these names never collide with it.
 		const auto read_setting = mail::prefer_environment(
-		    [](const char* name) {
-			    const char* value = std::getenv(name);
-			    return value == nullptr ? std::string{} : std::string{value};
-		    },
-		    [&server](const char* name) {
-			    std::string value;
-			    return server.readConfigurationProperty(name, value) ? value : std::string{};
-		    });
+		  [](const char* name) {
+			  const char* value = std::getenv(name);
+			  return value == nullptr ? std::string{} : std::string{value};
+		  },
+		  [&server](const char* name) {
+			  std::string value;
+			  return server.readConfigurationProperty(name, value) ? value : std::string{};
+		  });
 		mail::service mail_service{mail::config_from(read_setting), db_path, site_url};
 
 		// The team's time zone (attendance spec §3), from the same two
@@ -708,13 +707,12 @@ int main(int argc, char** argv)
 				          // The digest's zone is NORTHTOWN_DIGEST_TZ, then this
 				          // setting, then America/Chicago (mail::config_from):
 				          // with the first unset, this one decides it too.
-				          << (!read_setting("NORTHTOWN_DIGEST_TZ").empty()
-				                ? std::string{}
-				                : zone_name.empty()
-				                  ? std::string{"; NORTHTOWN_DIGEST_TZ is not set either, so the task and contact "
-				                                "digests use America/Chicago"}
-				                  : std::string{"; NORTHTOWN_DIGEST_TZ is not set, so the task and contact digests "
-				                                "use this unknown zone too, which prints their times in UTC"})
+				          << (!read_setting("NORTHTOWN_DIGEST_TZ").empty() ? std::string{}
+				              : zone_name.empty()
+				                ? std::string{"; NORTHTOWN_DIGEST_TZ is not set either, so the task and contact "
+				                              "digests use America/Chicago"}
+				                : std::string{"; NORTHTOWN_DIGEST_TZ is not set, so the task and contact digests "
+				                              "use this unknown zone too, which prints their times in UTC"})
 				          << "\n";
 			}
 		}
@@ -741,11 +739,10 @@ int main(int argc, char** argv)
 			return tasks::digest_recipients(tasks_store, users, due);
 		});
 
-		server.addEntryPoint(Wt::EntryPointType::Application,
-		                     [db_path, &manifest, media_dir, &mail_service, site_url](const Wt::WEnvironment& env) {
-			                     return std::make_unique<northtown_app>(env, db_path, manifest, media_dir,
-			                                                            mail_service, site_url);
-		                     });
+		server.addEntryPoint(Wt::EntryPointType::Application, [db_path, &manifest, media_dir, &mail_service,
+		                                                       site_url](const Wt::WEnvironment& env) {
+			return std::make_unique<northtown_app>(env, db_path, manifest, media_dir, mail_service, site_url);
+		});
 		mail_service.start();
 
 		server.run();

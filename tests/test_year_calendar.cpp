@@ -29,14 +29,14 @@ namespace
 	day_record counted(year_month_day day, seconds length)
 	{
 		const auto start = sys_days{day} + 18h;
-		return day_record{.day     = day,
-		                  .visits  = {attendance::visit{.arrived = start, .left = start + length}},
-		                  .counted = length};
+		return day_record{
+		  .day = day, .visits = {attendance::visit{.arrived = start, .left = start + length}}, .counted = length};
 	}
 
 	day_record forgotten(year_month_day day)
 	{
-		return day_record{.day = day, .visits = {attendance::visit{.arrived = sys_days{day} + 18h}}, .forgot_sign_out = true};
+		return day_record{
+		  .day = day, .visits = {attendance::visit{.arrived = sys_days{day} + 18h}}, .forgot_sign_out = true};
 	}
 
 	day_record open_now(year_month_day day)
@@ -45,7 +45,10 @@ namespace
 	}
 
 	// Every entry was set aside: derive_days keeps the day, with no visits.
-	day_record set_aside_only(year_month_day day) { return day_record{.day = day}; }
+	day_record set_aside_only(year_month_day day)
+	{
+		return day_record{.day = day};
+	}
 
 	const calendar_day& find(const std::vector<calendar_year>& years, year_month_day day)
 	{
@@ -162,7 +165,8 @@ TEST_CASE("each square's label is the long date in the reader's order and what t
 	};
 	const auto years = november(days);
 	CHECK(find(years, 2026y / November / 19).label == "Thursday, November 19, 2026: 2 h 2 min");
-	CHECK(find(years, 2026y / November / 25).label == "Wednesday, November 25, 2026: forgot to sign out, hours unknown");
+	CHECK(find(years, 2026y / November / 25).label ==
+	      "Wednesday, November 25, 2026: forgot to sign out, hours unknown");
 	CHECK(find(years, 2026y / November / 24).label ==
 	      "Tuesday, November 24, 2026: no visit, every sign-in and sign-out set aside");
 	CHECK(find(years, today).label == "Thursday, November 26, 2026: here now");
@@ -177,7 +181,8 @@ TEST_CASE("each square's label is the long date in the reader's order and what t
 TEST_CASE("a range across two school years gives one calendar for each, named for it", "[year_calendar]")
 {
 	const std::vector<day_record> days{counted(2027y / July / 30, 1h), counted(2027y / August / 2, 2h)};
-	const auto years = attendance::build_calendar(2026y / August / 1, 2027y / August / 31, days, 2027y / September / 1, {});
+	const auto                    years =
+	  attendance::build_calendar(2026y / August / 1, 2027y / August / 31, days, 2027y / September / 1, {});
 	REQUIRE(years.size() == 2);
 	CHECK(years[0].name == "2026–27");
 	CHECK(years[1].name == "2027–28");

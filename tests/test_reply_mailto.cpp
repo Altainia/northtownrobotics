@@ -47,7 +47,7 @@ TEST_CASE("plain address")
 
 TEST_CASE("hostile address cannot add headers")
 {
-	for(const char* bad : {"a@b.org?bcc=x@evil.org", "a@b.org&cc=x"})
+	for(const char* bad: {"a@b.org?bcc=x@evil.org", "a@b.org&cc=x"})
 	{
 		const auto href = contact::reply_mailto(bad, "Hi", "Hello", "Dec 1", "Ana");
 		REQUIRE(count(href, '?') == 1);
@@ -94,7 +94,7 @@ TEST_CASE("truncation")
 	// 1499 ASCII then a two-byte letter: the 1500th character is whole, the
 	// ellipsis (three bytes) is the 1501st and is cut.
 	const std::string text = std::string(1499, 'a') + "é…";
-	const auto cut = body_of(contact::reply_mailto("a@b.org", "s", text, "d", "n"));
+	const auto        cut  = body_of(contact::reply_mailto("a@b.org", "s", text, "d", "n"));
 	REQUIRE(cut == "\r\nOn d, n wrote:\r\n> " + std::string(1499, 'a') + "é\r\n> […]\r\n");
 
 	// Exactly at the limit: nothing is cut, no marker.

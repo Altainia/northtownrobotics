@@ -78,6 +78,7 @@ namespace tasks
 	//
 	// Anything else must be on the allow-list and at most
 	// `max_non_image_bytes` (the board's limit), stored byte for byte.
-	std::expected<accepted_attachment, attachment_error>
-	accept_attachment(const std::string& client_filename, std::string_view bytes, std::size_t max_non_image_bytes);
+	std::expected<accepted_attachment, attachment_error> accept_attachment(const std::string& client_filename,
+	                                                                       std::string_view   bytes,
+	                                                                       std::size_t        max_non_image_bytes);
 } // namespace tasks

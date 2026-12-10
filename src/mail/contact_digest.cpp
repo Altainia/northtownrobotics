@@ -24,7 +24,7 @@ namespace mail
 	}
 
 	std::vector<contact_submission_entry> submissions_since(const std::vector<contact_submission_entry>& all,
-	                                                        const std::optional<Wt::WDateTime>& watermark)
+	                                                        const std::optional<Wt::WDateTime>&          watermark)
 	{
 		std::vector<contact_submission_entry> out;
 		for(const auto& submission: all)
@@ -41,10 +41,9 @@ namespace mail
 	}
 
 	std::optional<message> compose_contact_digest(const std::vector<contact_submission_entry>& since,
-	                                              const std::string&                          to,
-	                                              const std::string&                          site_url,
-	                                              const std::string&                          display_zone,
-	                                              const display::date_format&                 formats)
+	                                              const std::string& to, const std::string& site_url,
+	                                              const std::string&          display_zone,
+	                                              const display::date_format& formats)
 	{
 		if(since.empty())
 		{
@@ -56,18 +55,16 @@ namespace mail
 		m.kind = message_kind::digest;
 
 		const auto count = since.size();
-		m.subject = std::format("{} new contact submission{}", count, count == 1 ? "" : "s");
+		m.subject        = std::format("{} new contact submission{}", count, count == 1 ? "" : "s");
 
-		auto body = std::format("The contact form received {} new message{}.\n\n", count, count == 1 ? "" : "s");
+		auto       body = std::format("The contact form received {} new message{}.\n\n", count, count == 1 ? "" : "s");
 		const auto this_year = std::chrono::year{local_now(display_zone).date().year()};
 		for(const auto& submission: since)
 		{
 			// The name and when it arrived, in the site's zone rather than
 			// UTC — see this function's header. Deliberately not the subject
 			// line, the address, or a word of the body.
-			std::format_to(std::back_inserter(body),
-			               "  - {}, {}\n",
-			               submission.name,
+			std::format_to(std::back_inserter(body), "  - {}, {}\n", submission.name,
 			               local_short_date_time(to_local(submission.received_at, display_zone), this_year, formats));
 		}
 		std::format_to(std::back_inserter(body), "\nRead them at {}/admin/inbox\n", site_url);

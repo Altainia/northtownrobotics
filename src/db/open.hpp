@@ -39,11 +39,8 @@ namespace db
 	// specifically, and each keeps a non-owning pointer to it so it can ask
 	// for BEGIN IMMEDIATE on its own read-compare-write transactions.
 	template<class Map>
-	void open_domain(Wt::Dbo::Session&                       session,
-	                 std::unique_ptr<Wt::Dbo::SqlConnection> connection,
-	                 std::string_view                        domain,
-	                 Map                                     map,
-	                 const std::vector<migrator::migration>& migrations = {})
+	void open_domain(Wt::Dbo::Session& session, std::unique_ptr<Wt::Dbo::SqlConnection> connection,
+	                 std::string_view domain, Map map, const std::vector<migrator::migration>& migrations = {})
 	{
 		session.setConnection(std::move(connection));
 		map(session);
@@ -52,10 +49,7 @@ namespace db
 
 	// The common case: a plain SQLite connection this function opens itself.
 	template<class Map>
-	void open_domain(Wt::Dbo::Session&                       session,
-	                 const std::string&                      db_path,
-	                 std::string_view                        domain,
-	                 Map                                     map,
+	void open_domain(Wt::Dbo::Session& session, const std::string& db_path, std::string_view domain, Map map,
 	                 const std::vector<migrator::migration>& migrations = {})
 	{
 		// An immediate_sqlite3 like every other connection here, for its

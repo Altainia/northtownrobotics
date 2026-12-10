@@ -10,8 +10,19 @@
 
 namespace display
 {
-	enum class date_order { month_first, day_first, year_first };
-	enum class order_setting { browser, month_first, day_first, year_first };
+	enum class date_order
+	{
+		month_first,
+		day_first,
+		year_first
+	};
+	enum class order_setting
+	{
+		browser,
+		month_first,
+		day_first,
+		year_first
+	};
 
 	// "browser" | "month" | "day" | "year"
 	std::string_view to_slug(order_setting s);
@@ -26,7 +37,7 @@ namespace display
 	struct date_format
 	{
 		date_order order{date_order::month_first};
-		bool clock_24h{false};
+		bool       clock_24h{false};
 	};
 
 	date_format resolve(order_setting setting, bool clock_24h, std::string_view accept_language);
@@ -78,9 +89,9 @@ namespace display
 	// has. event_when.hpp builds one from an event_entry.
 	struct event_span
 	{
-		std::chrono::year_month_day                start_day;
-		std::optional<std::chrono::seconds>        start_time;
-		std::optional<std::chrono::seconds>        end_time;
+		std::chrono::year_month_day         start_day;
+		std::optional<std::chrono::seconds> start_time;
+		std::optional<std::chrono::seconds> end_time;
 		// A later day than start_day, or nothing.
 		std::optional<std::chrono::year_month_day> end_day;
 	};

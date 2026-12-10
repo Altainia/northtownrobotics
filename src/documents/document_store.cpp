@@ -59,8 +59,8 @@ namespace documents
 		bool write_file(const std::filesystem::path& final_path, const std::string& bytes)
 		{
 			static std::atomic<unsigned> serial{0};
-			const auto                   temp = final_path.parent_path() / (".upload-" + std::to_string(::getpid()) +
-			                                                                  "-" + std::to_string(serial++));
+			const auto                   temp =
+			  final_path.parent_path() / (".upload-" + std::to_string(::getpid()) + "-" + std::to_string(serial++));
 			std::error_code ec;
 			{
 				std::ofstream f{temp, std::ios::binary};
@@ -108,18 +108,16 @@ namespace documents
 		auto kind = media::file_kind_for_name(name);
 		if(!kind)
 		{
-			return std::unexpected{"That file type is not accepted. Accepted: " +
-			                       media::kind_list(media::file_kinds, ", ") + " and images (" +
-			                       media::kind_list(media::image_file_kinds, ", ") + ")."};
+			return std::unexpected{
+			  "That file type is not accepted. Accepted: " + media::kind_list(media::file_kinds, ", ") +
+			  " and images (" + media::kind_list(media::image_file_kinds, ", ") + ")."};
 		}
 		out.kind = std::move(*kind);
 		return out;
 	}
 
-	std::expected<long long, document_error> add_document(document_db&                 db,
-	                                                      const std::filesystem::path& media_dir,
-	                                                      const new_document&          doc,
-	                                                      const accepted_document&     accepted)
+	std::expected<long long, document_error> add_document(document_db& db, const std::filesystem::path& media_dir,
+	                                                      const new_document& doc, const accepted_document& accepted)
 	{
 		// Only a kind the site serves ever names a stored file.
 		if(!media::is_served_kind(accepted.kind))
@@ -128,18 +126,18 @@ namespace documents
 		}
 		bool                  placed = false;
 		std::filesystem::path placed_at;
-		const auto place_file = [&](long long id) {
-			std::error_code ec;
-			std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
-			const auto path = media::resolve_within(media_dir, documents_dirname, relative_of(id, accepted.kind));
-			if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
-			{
-				std::cerr << "documents: writing the file for document " << id << " failed\n";
-				return false;
-			}
-			placed    = true;
-			placed_at = *path;
-			return true;
+		const auto            place_file = [&](long long id) {
+      std::error_code ec;
+      std::filesystem::create_directories(media_dir / std::string{documents_dirname}, ec);
+      const auto path = media::resolve_within(media_dir, documents_dirname, relative_of(id, accepted.kind));
+      if(ec || !path.has_value() || !write_file(*path, accepted.bytes))
+      {
+        std::cerr << "documents: writing the file for document " << id << " failed\n";
+        return false;
+      }
+      placed    = true;
+      placed_at = *path;
+      return true;
 		};
 		auto added = db.insert_document(doc.fields, accepted.display_name, accepted.kind,
 		                                static_cast<std::int64_t>(accepted.bytes.size()), doc.uploaded_by, place_file);
@@ -162,9 +160,8 @@ namespace documents
 		return added;
 	}
 
-	std::expected<void, document_error> remove_document(document_db&                 db,
-	                                                    const std::filesystem::path& media_dir,
-	                                                    long long                    id)
+	std::expected<void, document_error> remove_document(document_db& db, const std::filesystem::path& media_dir,
+	                                                    long long id)
 	{
 		// The row first, committed, and the file after it: a commit that
 		// fails leaves both, and a file that will not go leaves an orphan

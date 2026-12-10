@@ -98,10 +98,10 @@ namespace
 		{
 			attendance::attendance_db::install_hooks(users, [this] { return clock; });
 			store.set_clock([this] { return clock; });
-			admin   = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
-			sam     = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
-			ria     = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
-			mentor  = users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::system())->user_id;
+			admin  = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			sam    = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
+			ria    = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
+			mentor = users.create_user("mona", "Mona Mentor", auth::role::mentor, auth::actor::system())->user_id;
 		}
 
 		temp_db_file              file;
@@ -138,7 +138,8 @@ TEST_CASE("an attendance number is 1 to 8 digits")
 	CHECK_FALSE(attendance::valid_number("-1"));
 }
 
-TEST_CASE("assign_number refuses a non-student, a 9-digit number, a non-digit and a taken number (naming the holder)")
+TEST_CASE(
+  "assign_number refuses a non-student, a 9-digit number, a non-digit and a taken number (naming the holder)")
 {
 	fixture f{"ntr-test-attendance-refusals"};
 
@@ -255,12 +256,12 @@ TEST_CASE("reassignment closes the old history row")
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number") == 1);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 2);
 	// Exactly one row is open, and it is the new number's.
-	CHECK(count_rows(f.file.path(),
-	                 "select count(*) from attendance_number_history where held_until is null and number = '5678'") ==
-	      1);
-	CHECK(count_rows(f.file.path(),
-	                 "select count(*) from attendance_number_history where held_until is not null and number = '1234'") ==
-	      1);
+	CHECK(count_rows(
+	        f.file.path(),
+	        "select count(*) from attendance_number_history where held_until is null and number = '5678'") == 1);
+	CHECK(count_rows(
+	        f.file.path(),
+	        "select count(*) from attendance_number_history where held_until is not null and number = '1234'") == 1);
 
 	// The old number is free again.
 	CHECK_FALSE(f.store.assign_number(f.ria, "1234").has_value());
@@ -342,7 +343,8 @@ TEST_CASE("every assignment, change and removal writes its roster changes, with 
 	CHECK(previous == f.store.roster_after(first).through);
 }
 
-TEST_CASE("roster_after(0) and roster_after(latest+5) are full; roster_after(n) returns only the later changes, including removes")
+TEST_CASE(
+  "roster_after(0) and roster_after(latest+5) are full; roster_after(n) returns only the later changes, including removes")
 {
 	fixture f{"ntr-test-attendance-roster-after"};
 	using attendance::roster_kind;
@@ -407,11 +409,11 @@ TEST_CASE("removing the account purges every attendance row and writes a roster 
 	                        "attendance_correction_log", "attendance_notice_seen"})
 	{
 		INFO(table);
-		CHECK(count_rows(path, std::string{"select count(*) from "} + table + " where user_id = " +
-		                         std::to_string(f.sam)) == 0);
+		CHECK(count_rows(path, std::string{"select count(*) from "} + table +
+		                         " where user_id = " + std::to_string(f.sam)) == 0);
 		// Ria's are untouched.
-		CHECK(count_rows(path, std::string{"select count(*) from "} + table + " where user_id = " +
-		                         std::to_string(f.ria)) == 1);
+		CHECK(count_rows(path, std::string{"select count(*) from "} + table +
+		                         " where user_id = " + std::to_string(f.ria)) == 1);
 	}
 	// Sam's entry's void went with it; Ria's stays.
 	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
@@ -473,7 +475,8 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	// A change between two other roles touches nothing.
 	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
 	const auto now = f.store.roster_after(0).through;
-	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, auth::actor::user(f.admin)) == auth::admin_error::none);
+	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, auth::actor::user(f.admin)) ==
+	        auth::admin_error::none);
 	CHECK(f.store.roster_after(now).changes.empty());
 }
 
@@ -530,8 +533,9 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	                        "attendance_roster_change", "attendance_refused"})
 	{
 		INFO(table);
-		CHECK(count_rows(file.path(), std::string{"select count(*) from sqlite_master where type = 'table' and name = '"} +
-		                                table + "'") == 1);
+		CHECK(
+		  count_rows(file.path(), std::string{"select count(*) from sqlite_master where type = 'table' and name = '"} +
+		                            table + "'") == 1);
 	}
 
 	auth::user_db             users{file.path()};
@@ -552,7 +556,7 @@ TEST_CASE("a removal hook that writes a roster row and then throws leaves no ros
 	// purge_user writes a roster remove inside remove_user's transaction. A
 	// hook after it that fails must take that remove with it — and the purge
 	// too — or the terminal drops a student who still exists.
-	fixture f{"ntr-test-attendance-failing-hook"};
+	fixture    f{"ntr-test-attendance-failing-hook"};
 	const auto path = f.file.path();
 	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
 	add_attendance_rows(path, f.sam);
@@ -657,8 +661,8 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	CHECK_FALSE(c1.duplicate);
 	CHECK_FALSE(c2.duplicate);
 	CHECK(c1.id != c2.id);
-	CHECK(count_rows(path, "select count(*) from attendance_entry where source = 'correction' and terminal_id = 0") ==
-	      2);
+	CHECK(count_rows(path,
+	                 "select count(*) from attendance_entry where source = 'correction' and terminal_id = 0") == 2);
 	CHECK(count_rows(path, "select count(*) from attendance_entry") == 4);
 
 	// What was stored is what was given.
@@ -688,7 +692,8 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	CHECK(count_rows(path, "select count(*) from attendance_entry") == 4);
 }
 
-TEST_CASE("entries_for gives one student's entries from `from` up to but not including `to`, oldest first, with voids marked")
+TEST_CASE(
+  "entries_for gives one student's entries from `from` up to but not including `to`, oldest first, with voids marked")
 {
 	fixture    f{"ntr-test-attendance-entries-for"};
 	const auto t0 = f.clock;
@@ -696,9 +701,9 @@ TEST_CASE("entries_for gives one student's entries from `from` up to but not inc
 	const auto late  = f.store.add_entry(pressed(f.sam, t0 + 2h, "u2")).id;
 	const auto early = f.store.add_entry(pressed(f.sam, t0, "u1")).id;
 	const auto fix   = f.store.add_entry(added(f.sam, t0 + 1h)).id;
-	f.store.add_entry(pressed(f.sam, t0 + 3h, "u3"));       // at `to`: out
-	f.store.add_entry(pressed(f.sam, t0 - 1s, "u0"));       // before `from`: out
-	f.store.add_entry(pressed(f.ria, t0 + 1h, "ria-1"));    // someone else
+	f.store.add_entry(pressed(f.sam, t0 + 3h, "u3"));    // at `to`: out
+	f.store.add_entry(pressed(f.sam, t0 - 1s, "u0"));    // before `from`: out
+	f.store.add_entry(pressed(f.ria, t0 + 1h, "ria-1")); // someone else
 	execute(f.file.path(),
 	        "insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
 	        "values (0, ?, 1, '2025-11-22T10:00:00.000', 'double tap')",
@@ -895,14 +900,15 @@ TEST_CASE("log_for is one student's corrections, newest first")
 	CHECK(log[2].action == attendance::correction_action::added);
 }
 
-TEST_CASE("entries_between gives every student's entries from `from` up to but not including `to`, grouped by student")
+TEST_CASE(
+  "entries_between gives every student's entries from `from` up to but not including `to`, grouped by student")
 {
 	correction_fixture f{"ntr-test-attendance-entries-between"};
 	const auto         t0 = f.clock;
 	f.store.add_entry(pressed(f.sam, t0, "s1"));
 	f.store.add_entry(pressed(f.sam, t0 + 1h, "s2"));
 	f.store.add_entry(pressed(f.ria, t0 + 30min, "r1"));
-	f.store.add_entry(pressed(f.ria, t0 + 2h, "r2")); // at `to`: out
+	f.store.add_entry(pressed(f.ria, t0 + 2h, "r2"));    // at `to`: out
 	f.store.add_entry(pressed(f.mentor, t0 - 1s, "m1")); // before `from`: out
 
 	const auto got = f.store.entries_between(t0, t0 + 2h);
@@ -943,7 +949,10 @@ TEST_CASE("add_correction refuses an adult with no attendance, and allows a form
 
 namespace
 {
-	const std::chrono::time_zone* chicago() { return std::chrono::locate_zone("America/Chicago"); }
+	const std::chrono::time_zone* chicago()
+	{
+		return std::chrono::locate_zone("America/Chicago");
+	}
 
 	// A local wall-clock time in Chicago, as an instant.
 	std::chrono::sys_seconds chicago_at(std::chrono::year_month_day day, std::chrono::hours h,
@@ -957,23 +966,21 @@ namespace
 		static int serial = 0;
 		const auto n      = std::to_string(++serial);
 		return store
-		  .add_entry(attendance::new_entry{.user_id         = who,
-		                                   .occurred_at     = at,
-		                                   .received_at     = at + 1s,
-		                                   .terminal_id     = 1,
-		                                   .client_entry_id = "00000000-0000-4000-9000-" +
-		                                                      std::string(12 - n.size(), '0') + n,
-		                                   .source = attendance::entry_source::terminal})
+		  .add_entry(
+		    attendance::new_entry{.user_id         = who,
+		                          .occurred_at     = at,
+		                          .received_at     = at + 1s,
+		                          .terminal_id     = 1,
+		                          .client_entry_id = "00000000-0000-4000-9000-" + std::string(12 - n.size(), '0') + n,
+		                          .source          = attendance::entry_source::terminal})
 		  .id;
 	}
 
 	long long correct(attendance::attendance_db& store, long long who, std::chrono::sys_seconds at)
 	{
 		return store
-		  .add_entry(attendance::new_entry{.user_id     = who,
-		                                   .occurred_at = at,
-		                                   .received_at = at + 1h,
-		                                   .source      = attendance::entry_source::correction})
+		  .add_entry(attendance::new_entry{
+		    .user_id = who, .occurred_at = at, .received_at = at + 1h, .source = attendance::entry_source::correction})
 		  .id;
 	}
 
@@ -1004,7 +1011,7 @@ TEST_CASE("a forgotten sign-out yesterday is one unseen forgotten day; an open v
 TEST_CASE("unseen forgotten days are newest first, and only this season's")
 {
 	using namespace std::chrono;
-	fixture f{"ntr-test-attendance-notice-season"};
+	fixture    f{"ntr-test-attendance-notice-season"};
 	const auto now = f.clock;
 
 	press(f.store, f.sam, chicago_at(2025y / November / 3, 15h));

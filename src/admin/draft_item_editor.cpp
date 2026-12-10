@@ -53,14 +53,14 @@ namespace admin
 		}
 		auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 		m_frame            = std::make_unique<draft_editor_frame>(
-          m_body, kind + "-editor-form",
-          frame_words{.kind_noun    = kind,
+      m_body, kind + "-editor-form",
+      frame_words{.kind_noun    = kind,
 		                         .this_heading = "This " + kind,
 		                         .delete_label = "Delete " + kind + "…",
 		                         .publish_id   = "publish-" + kind,
 		                         .this_id      = "this-" + kind},
-          *dialog, ctx,
-          working_hooks{.owner     = ctx.session.user_id,
+      *dialog, ctx,
+      working_hooks{.owner     = ctx.session.user_id,
 		                           .kind      = traits::kind,
 		                           .id        = id,
 		                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
@@ -76,8 +76,7 @@ namespace admin
 	draft_item_editor<Entry>::~draft_item_editor() = default;
 
 	template<typename Entry>
-	draft_payload draft_item_editor<Entry>::payload_for(const Entry&                             state,
-	                                                    std::vector<placement>                   placements,
+	draft_payload draft_item_editor<Entry>::payload_for(const Entry& state, std::vector<placement> placements,
 	                                                    std::optional<std::vector<album_change>> album_changes)
 	{
 		draft_payload payload;
@@ -140,9 +139,9 @@ namespace admin
 		// them, so an untouched form, a draft saved before every place
 		// carried words included, is no change: Publish keeps the place's
 		// live words when the draft has none.
-		m_saved_placements = with_live_words(
-		  m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
-		  item_image_places(m_saved));
+		m_saved_placements =
+		  with_live_words(m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
+		                  item_image_places(m_saved));
 		m_placements = m_saved_placements;
 
 		// This person's working copy: the form starts from it. One that
@@ -191,7 +190,8 @@ namespace admin
 	}
 
 	template<typename Entry>
-	std::optional<bool> draft_item_editor<Entry>::submit_typing(const std::string& refused, const std::string& failed)
+	std::optional<bool> draft_item_editor<Entry>::submit_typing(const std::string& refused,
+	                                                            const std::string& failed)
 	{
 		if(!m_frame->has_copy())
 		{
@@ -262,12 +262,12 @@ namespace admin
 
 	template<typename Entry>
 	album_write draft_item_editor<Entry>::write_typed(const std::function<void(std::vector<placement>&)>& edit,
-	                                                  std::vector<album_change>                          changes)
+	                                                  std::vector<album_change>                           changes)
 	{
 		// A store like any other (working-copy spec): it runs no Submit
 		// checks, which Submit and Publish ask.
-		const auto state   = form_state();
-		auto       placed  = form_placements(state);
+		const auto state  = form_state();
+		auto       placed = form_placements(state);
 		edit(placed);
 		auto payload       = payload_for(state, std::move(placed), std::move(changes));
 		payload.raw_fields = raw_fields_now();
@@ -352,21 +352,21 @@ namespace admin
 	template<typename Entry>
 	frame_state draft_item_editor<Entry>::frame_now() const
 	{
-		return frame_state{
-		  .live             = m_live->published,
-		  .draft            = m_draft,
-		  .draft_unreadable = m_draft_unreadable,
-		  // A History revert (or any other recorded change to the live item)
-		  // since the draft was started.
-		  .draft_older = m_draft.has_value() &&
-		                 m_revisions.latest_revision_id(traits::kind, m_id).value_or(0) != m_draft->based_on_revision,
-		  .publisher      = publish_refusal(m_session, {}).empty(),
-		  .may_delete     = true,
-		  .preview_path   = std::format("{}/{}/preview", path_for(traits::list), m_id),
-		  .unsaved_from          = m_copy_at,
-		  .unsaved_unreadable    = m_copy_unreadable,
-		  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
-		  .has_copy              = m_copy_found.has_value()};
+		return frame_state{.live             = m_live->published,
+		                   .draft            = m_draft,
+		                   .draft_unreadable = m_draft_unreadable,
+		                   // A History revert (or any other recorded change to the live item)
+		                   // since the draft was started.
+		                   .draft_older =
+		                     m_draft.has_value() && m_revisions.latest_revision_id(traits::kind, m_id).value_or(0) !=
+		                                              m_draft->based_on_revision,
+		                   .publisher             = publish_refusal(m_session, {}).empty(),
+		                   .may_delete            = true,
+		                   .preview_path          = std::format("{}/{}/preview", path_for(traits::list), m_id),
+		                   .unsaved_from          = m_copy_at,
+		                   .unsaved_unreadable    = m_copy_unreadable,
+		                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
+		                   .has_copy              = m_copy_found.has_value()};
 	}
 
 	template<typename Entry>
@@ -459,8 +459,8 @@ namespace admin
 		{
 			return;
 		}
-		const auto submitted = submit_typing("The draft was not saved",
-		                                     "Your changes could not be submitted. Try again in a moment.");
+		const auto submitted =
+		  submit_typing("The draft was not saved", "Your changes could not be submitted. Try again in a moment.");
 		if(!submitted.has_value())
 		{
 			return;

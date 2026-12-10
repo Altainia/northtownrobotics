@@ -82,8 +82,8 @@ namespace tasks
 	class archive_task_page: public Wt::WContainerWidget
 	{
 	public:
-		archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-		                  ui::actor_check check, long long viewer_id, std::string site_url);
+		archive_task_page(task_db& db, auth::user_db& users, long long task_id, ui::actor_check check,
+		                  long long viewer_id, std::string site_url);
 
 		// ── Test seams ──────────────────────────────────────────────────
 		void        set_reason_for_test(const std::string& reason);
@@ -93,18 +93,18 @@ namespace tasks
 	private:
 		void confirm();
 
-		task_db&             m_db;
-		auth::user_db&       m_users;
-		long long            m_task_id{0};
+		task_db&       m_db;
+		auth::user_db& m_users;
+		long long      m_task_id{0};
 		// The sign-in re-check Archive task runs first; its answer decides
 		// archive_tasks (ui::actor_check's call-site rule).
-		ui::actor_check      m_check;
-		long long            m_viewer_id{0};
+		ui::actor_check m_check;
+		long long       m_viewer_id{0};
 		// The version this page was drawn at; a refusal moves it on, so a
 		// second press archives the task as it now stands.
-		int                  m_version{-1};
-		status_region        m_status;
-		archive_form*        m_form{nullptr};
-		std::string          m_site_url;
+		int           m_version{-1};
+		status_region m_status;
+		archive_form* m_form{nullptr};
+		std::string   m_site_url;
 	};
 } // namespace tasks

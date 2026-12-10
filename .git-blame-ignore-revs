@@ -1,0 +1,5 @@
+# Commits git blame skips: run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once per
+# clone (GitHub reads this file by itself). Each is a formatting-only commit.
+
+# chore(format): format src/ and tests/ with clang-format 21
+0bea069b4b73c3a3272694b3b91047a62fe42038

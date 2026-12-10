@@ -31,13 +31,17 @@ TEST_CASE("the codeword count matches the version's total")
 	// Data plus error correction must exactly fill the symbol. A short
 	// count means the padding or the interleave is wrong, and the failure
 	// would otherwise surface as an unscannable code with no clue why.
-	struct expectation { std::string text; int version; std::size_t total; };
+	struct expectation
+	{
+		std::string text;
+		int         version;
+		std::size_t total;
+	};
 	const expectation cases[]{
-	  {std::string(10, 'x'), 1, 26},   {std::string(20, 'x'), 2, 44},
-	  {std::string(40, 'x'), 3, 70},   {std::string(60, 'x'), 4, 100},
-	  {std::string(80, 'x'), 5, 134},  {std::string(100, 'x'), 6, 172},
-	  {std::string(120, 'x'), 7, 196}, {std::string(150, 'x'), 8, 242},
-	  {std::string(175, 'x'), 9, 292}, {std::string(210, 'x'), 10, 346},
+	  {std::string(10, 'x'), 1, 26},    {std::string(20, 'x'), 2, 44},   {std::string(40, 'x'), 3, 70},
+	  {std::string(60, 'x'), 4, 100},   {std::string(80, 'x'), 5, 134},  {std::string(100, 'x'), 6, 172},
+	  {std::string(120, 'x'), 7, 196},  {std::string(150, 'x'), 8, 242}, {std::string(175, 'x'), 9, 292},
+	  {std::string(210, 'x'), 10, 346},
 	};
 	for(const auto& c: cases)
 	{
@@ -119,7 +123,7 @@ TEST_CASE("the character count is 16 bits from version 10, not 8")
 	// codewords, not the header's continuation — see the interleave tests
 	// below for why that distinction matters.
 	const std::string text(213, 'A');
-	const auto         data = qr::detail::build_data_codewords_for_testing(text, 10);
+	const auto        data = qr::detail::build_data_codewords_for_testing(text, 10);
 	REQUIRE(data.size() >= 3);
 	CHECK(data[0] == 0x40);
 	CHECK(data[1] == 0x0D);
@@ -136,10 +140,11 @@ TEST_CASE("interleaving pins the real block order for version 9")
 	// (data[i] == i) makes the block boundaries readable directly in the
 	// assertions instead of requiring the reader to decode a real bit
 	// stream: block offsets are 0, 36, 72, 108, 145.
-	const int                 n = qr::detail::data_codewords_for_testing(9);
+	const int n = qr::detail::data_codewords_for_testing(9);
 	REQUIRE(n == 182); // 3*36 + 2*37
 	std::vector<std::uint8_t> data(static_cast<std::size_t>(n));
-	for(std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i);
+	for(std::size_t i = 0; i < data.size(); ++i)
+		data[i] = static_cast<std::uint8_t>(i);
 
 	const auto result = qr::detail::interleave_for_testing(9, data);
 	REQUIRE(result.size() == 292); // 182 data + 5*22 EC
@@ -162,10 +167,11 @@ TEST_CASE("interleaving pins the real block order for version 10")
 	// blocks of 43 data codewords, then 1 of 44. Same synthetic-data
 	// technique as version 9's case, applied to the version whose
 	// interleave order matters most directly to what gets built.
-	const int                 n = qr::detail::data_codewords_for_testing(10);
+	const int n = qr::detail::data_codewords_for_testing(10);
 	REQUIRE(n == 216); // 4*43 + 1*44
 	std::vector<std::uint8_t> data(static_cast<std::size_t>(n));
-	for(std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i);
+	for(std::size_t i = 0; i < data.size(); ++i)
+		data[i] = static_cast<std::uint8_t>(i);
 
 	const auto result = qr::detail::interleave_for_testing(10, data);
 	REQUIRE(result.size() == 346); // 216 data + 5*26 EC

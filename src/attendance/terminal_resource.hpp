@@ -43,9 +43,9 @@ namespace attendance
 
 	struct terminal_reply
 	{
-		int         status{200};
+		int status{200};
 		// JSON, or empty (a 401 carries no detail).
-		std::string body;
+		std::string                                      body;
 		std::vector<std::pair<std::string, std::string>> headers;
 	};
 

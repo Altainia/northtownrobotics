@@ -21,9 +21,12 @@ namespace tasks
 		{
 			switch(k)
 			{
-			case activity_item::event: return 0;
-			case activity_item::comment: return 1;
-			case activity_item::attachment: return 2;
+			case activity_item::event:
+				return 0;
+			case activity_item::comment:
+				return 1;
+			case activity_item::attachment:
+				return 2;
 			}
 			return 3;
 		}
@@ -174,8 +177,8 @@ namespace tasks
 			}
 			if(c.field_name == "assignees")
 			{
-				const auto before = parse_ids_csv(c.old_value);
-				const auto after  = parse_ids_csv(c.new_value);
+				const auto             before = parse_ids_csv(c.old_value);
+				const auto             after  = parse_ids_csv(c.new_value);
 				std::vector<long long> added;
 				std::vector<long long> removed;
 				for(const auto id: after)
@@ -262,18 +265,26 @@ namespace tasks
 		return items;
 	}
 
-	std::string describe_event(const task_event_entry& e, const name_fn& name_of, const display::date_format& formats,
-	                           const type_name_fn& type_name)
+	std::string describe_event(const task_event_entry& e, const name_fn& name_of,
+	                           const display::date_format& formats, const type_name_fn& type_name)
 	{
 		const auto& type = e.event_type;
-		if(type == "created") return "created this task";
-		if(type == "archived") return "archived this task";
-		if(type == "unarchived") return "restored this task from the archive";
-		if(type == "assignee_purged") return "removed a departed member from the assignees";
-		if(type == "blocker_added") return "added blocker " + blocker_title(e);
-		if(type == "blocker_removed") return "removed blocker " + blocker_title(e);
-		if(type == "blocked") return "blocked this: " + blocker_title(e) + " is not finished";
-		if(type == "unblocked") return "unblocked this: " + blocker_title(e) + " no longer blocks it";
+		if(type == "created")
+			return "created this task";
+		if(type == "archived")
+			return "archived this task";
+		if(type == "unarchived")
+			return "restored this task from the archive";
+		if(type == "assignee_purged")
+			return "removed a departed member from the assignees";
+		if(type == "blocker_added")
+			return "added blocker " + blocker_title(e);
+		if(type == "blocker_removed")
+			return "removed blocker " + blocker_title(e);
+		if(type == "blocked")
+			return "blocked this: " + blocker_title(e) + " is not finished";
+		if(type == "unblocked")
+			return "unblocked this: " + blocker_title(e) + " no longer blocks it";
 		if(type == "moved")
 		{
 			const auto* const c = change_named(e, "status");
@@ -297,7 +308,8 @@ namespace tasks
 			{
 				return "edited this task";
 			}
-			const auto year = std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(instant(e.occurred_at))}.year();
+			const auto year =
+			  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(instant(e.occurred_at))}.year();
 			std::vector<std::string> clauses;
 			for(const auto& c: e.changes)
 			{

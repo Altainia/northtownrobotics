@@ -94,7 +94,7 @@ namespace ui
 		};
 		// The safe answer first, and the one showModal() focuses.
 		add_question_button(id + "-keep", "Keep editing", button_kind::secondary, "keep")
-		    ->setAttributeValue("autofocus", "autofocus");
+		  ->setAttributeValue("autofocus", "autofocus");
 		add_question_button(id + "-discard", "Discard", button_kind::destructive, "discard");
 
 		// Connected here, before anything renders, so the signal is exposed

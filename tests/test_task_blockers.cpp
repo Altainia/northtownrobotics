@@ -84,8 +84,7 @@ TEST_CASE("live_blockers keys only tasks that are actually blocked", "[task_bloc
 	REQUIRE(live.count(f.b) == 0);
 }
 
-TEST_CASE("a Done blocker drops out of live_blockers but stays in blockers_of",
-          "[task_blockers]")
+TEST_CASE("a Done blocker drops out of live_blockers but stays in blockers_of", "[task_blockers]")
 {
 	blocker_fixture f;
 	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
@@ -98,8 +97,7 @@ TEST_CASE("a Done blocker drops out of live_blockers but stays in blockers_of",
 	REQUIRE(listed[0].satisfied() == true);
 }
 
-TEST_CASE("an archived blocker drops out of live_blockers but stays in blockers_of",
-          "[task_blockers]")
+TEST_CASE("an archived blocker drops out of live_blockers but stays in blockers_of", "[task_blockers]")
 {
 	blocker_fixture f;
 	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
@@ -113,8 +111,7 @@ TEST_CASE("an archived blocker drops out of live_blockers but stays in blockers_
 	REQUIRE(listed[0].satisfied() == true);
 }
 
-TEST_CASE("one task can have several blockers, and one blocker several tasks",
-          "[task_blockers]")
+TEST_CASE("one task can have several blockers, and one blocker several tasks", "[task_blockers]")
 {
 	blocker_fixture f;
 	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
@@ -131,7 +128,7 @@ TEST_CASE("one task can have several blockers, and one blocker several tasks",
 TEST_CASE("a task cannot block itself", "[task_blockers]")
 {
 	blocker_fixture f;
-	const auto added = f.store.add_blocker(f.a, f.a, blocker_fixture::actor);
+	const auto      added = f.store.add_blocker(f.a, f.a, blocker_fixture::actor);
 	REQUIRE_FALSE(added.has_value());
 	REQUIRE(added.error() == tasks::task_error::blocker_self);
 	REQUIRE(f.store.blockers_of(f.a).empty());
@@ -231,16 +228,14 @@ TEST_CASE("the cycle walk follows satisfied links too", "[task_blockers]")
 TEST_CASE("a missing task is not found", "[task_blockers]")
 {
 	blocker_fixture f;
-	REQUIRE(f.store.add_blocker(f.a, 999999, blocker_fixture::actor).error() ==
-	        tasks::task_error::not_found);
-	REQUIRE(f.store.add_blocker(999999, f.a, blocker_fixture::actor).error() ==
-	        tasks::task_error::not_found);
+	REQUIRE(f.store.add_blocker(f.a, 999999, blocker_fixture::actor).error() == tasks::task_error::not_found);
+	REQUIRE(f.store.add_blocker(999999, f.a, blocker_fixture::actor).error() == tasks::task_error::not_found);
 }
 
 TEST_CASE("removing a link that is not there is not found", "[task_blockers]")
 {
 	blocker_fixture f;
-	const auto removed = f.store.remove_blocker(f.a, f.b, blocker_fixture::actor);
+	const auto      removed = f.store.remove_blocker(f.a, f.b, blocker_fixture::actor);
 	REQUIRE_FALSE(removed.has_value());
 	REQUIRE(removed.error() == tasks::task_error::not_found);
 }

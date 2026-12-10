@@ -19,7 +19,8 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 	return make_staff_section(section, media, live);
 }
 
-std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media, image_source& images)
+std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media,
+                                                image_source& images)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -34,7 +35,8 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 	std::erase_if(people, [](const staff_entry& person) { return !content::is_shown_text(person.name); });
 	if(people.empty())
 	{
-		auto* const empty = container->addNew<Wt::WText>("Our coaching staff list is being put together. Check back soon.");
+		auto* const empty =
+		  container->addNew<Wt::WText>("Our coaching staff list is being put together. Check back soon.");
 		empty->setInline(false);
 		empty->setStyleClass("empty-state");
 		return container;

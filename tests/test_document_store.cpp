@@ -84,7 +84,8 @@ TEST_CASE("accept_document judges an image by its bytes and anything else by its
 	CHECK(documents::accept_document("C:\\Users\\coach\\plan.pdf", "%PDF")->display_name == "plan.pdf");
 }
 
-TEST_CASE("accept_document refuses a fake image and a type not on the list, in the plan's words", "[document_store]")
+TEST_CASE("accept_document refuses a fake image and a type not on the list, in the plan's words",
+          "[document_store]")
 {
 	for(const auto* name: {"logo.png", "logo.JPG", "photo.jpeg", "art.webp", "mark.svg"})
 	{
@@ -195,16 +196,17 @@ TEST_CASE("remove_document drops a row whose file is already gone", "[document_s
 	CHECK_FALSE(e.db.find(id).has_value());
 }
 
-TEST_CASE("remove_document under a write held past the busy timeout answers busy and keeps both", "[document_store]")
+TEST_CASE("remove_document under a write held past the busy timeout answers busy and keeps both",
+          "[document_store]")
 {
 	env        e{"document-store-busy"};
 	const auto accepted = *documents::accept_document("plan.pdf", "%PDF");
 	const auto id       = *documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted);
 
 	std::expected<void, documents::document_error> result;
-	const auto outcome = run_under_held_write(
-	  e.db_path, [&] { result = documents::remove_document(e.db, e.root, id); },
-	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	const auto                                     outcome = run_under_held_write(
+    e.db_path, [&] { result = documents::remove_document(e.db, e.root, id); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 	INFO(outcome.what);
 	CHECK_FALSE(outcome.threw);
 	REQUIRE_FALSE(result.has_value());
@@ -219,10 +221,10 @@ TEST_CASE("add_document under a write held past the busy timeout answers file_fa
 	env        e{"document-store-add-busy"};
 	const auto accepted = *documents::accept_document("plan.pdf", "%PDF-1.7 the plan");
 
-	std::expected<long long, documents::document_error> result = 0;
-	const auto outcome = run_under_held_write(
-	  e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
-	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	std::expected<long long, documents::document_error> result  = 0;
+	const auto                                          outcome = run_under_held_write(
+    e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 	INFO(outcome.what);
 	CHECK_FALSE(outcome.threw);
 	REQUIRE_FALSE(result.has_value());
@@ -245,9 +247,9 @@ TEST_CASE("remove_document refused at commit keeps the row and the file, and nev
 	const auto file     = documents::stored_path(e.root, id, "pdf");
 
 	std::expected<void, documents::document_error> result;
-	const auto outcome = run_under_held_read(
-	  e.db_path, [&] { result = documents::remove_document(e.db, e.root, id); },
-	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	const auto                                     outcome = run_under_held_read(
+    e.db_path, [&] { result = documents::remove_document(e.db, e.root, id); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 	INFO(outcome.what);
 	CHECK_FALSE(outcome.threw);
 	REQUIRE_FALSE(result.has_value());
@@ -285,10 +287,10 @@ TEST_CASE("add_document refused at commit leaves no row and no file, now or late
 	env        e{"document-store-add-commit"};
 	const auto accepted = *documents::accept_document("plan.pdf", "%PDF-1.7 the plan");
 
-	std::expected<long long, documents::document_error> result = 0;
-	const auto outcome = run_under_held_read(
-	  e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
-	  std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	std::expected<long long, documents::document_error> result  = 0;
+	const auto                                          outcome = run_under_held_read(
+    e.db_path, [&] { result = documents::add_document(e.db, e.root, e.doc("Plan", "plan.pdf"), accepted); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 	INFO(outcome.what);
 	CHECK_FALSE(outcome.threw);
 	REQUIRE_FALSE(result.has_value());

@@ -43,24 +43,24 @@ namespace admin
 	// and northtown_app own them).
 	struct account_deps
 	{
-		auth::user_db&                users;
-		auth::session_data&           session;
+		auth::user_db&      users;
+		auth::session_data& session;
 		// The site's own absolute base, so a claim link is readable off the
 		// screen and scannable off a phone (see add_claim_link).
-		std::string                   site_url;
+		std::string site_url;
 		// The store the number field writes to. Null shows no number field,
 		// as does a viewer without edit_attendance.
-		attendance::attendance_db*    attendance{nullptr};
-		display::date_format          formats{};
+		attendance::attendance_db* attendance{nullptr};
+		display::date_format       formats{};
 		// For "link created <date>": the team's zone, UTC when null.
 		const std::chrono::time_zone* zone{nullptr};
 		// render_context's on_signed_out, for the sign-in re-check every
 		// write here runs first (revocation.hpp). Empty in tests that do not
 		// ask: the re-check still runs, nothing navigates.
-		std::function<void()>         on_signed_out{};
+		std::function<void()> on_signed_out{};
 		// Whether Google sign-in is on (render_context::google): a stored
 		// link reads "Google (off)" while it is not.
-		bool                          google_on{false};
+		bool google_on{false};
 	};
 
 	// Manage's "Signs in with": "Password", "Google", "Password, Google" or
@@ -79,8 +79,8 @@ namespace admin
 	// The Set up column: "Yes" once the account can sign in; otherwise "Not yet: link created
 	// <date>", the date of its latest claim link (created or re-issued) in
 	// the reader's format, or "Not yet" when no link was ever recorded.
-	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
-	                        const display::date_format& formats, const std::chrono::time_zone* zone);
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user, const display::date_format& formats,
+	                        const std::chrono::time_zone* zone);
 
 	// The name a person is shown by: the display name, or the username when
 	// the display name is blank.
@@ -101,10 +101,10 @@ namespace admin
 		{
 			// After any action that may have changed the account: the
 			// screen refreshes its table and marks its popup clean.
-			std::function<void()>                   changed;
+			std::function<void()> changed;
 			// Popup only: the account no longer exists. The screen closes
 			// the popup and says so. A page says so itself.
-			std::function<void()>                   gone;
+			std::function<void()> gone;
 			// Popup only: the account was deleted, with the sentence to
 			// announce. A page says so itself.
 			std::function<void(const std::string&)> deleted;
@@ -115,12 +115,12 @@ namespace admin
 			// builds this body). "New claim link…" and "Delete account…" ask
 			// in it, over Manage. Null: they ask in place of the sections, as
 			// a page does.
-			ui::confirm_popup*                      confirm{nullptr};
+			ui::confirm_popup* confirm{nullptr};
 			// Popup only: the screen's display-name popup, built with the
 			// screen for the same reason. "Change…" opens the name form in
 			// it, stacked over Manage. Null: no Change… (every screen gives
 			// one; a page asks on a page of its own).
-			ui::modal_dialog*                       name_dialog{nullptr};
+			ui::modal_dialog* name_dialog{nullptr};
 		};
 
 		account_manage(account_deps deps, long long user_id, account_mode mode, hooks on);
@@ -221,24 +221,24 @@ namespace admin
 		// member after it), a page says so in place.
 		void account_vanished();
 
-		account_deps   m_deps;
-		long long      m_user_id{0};
-		account_mode   m_mode;
-		hooks          m_on;
-		bool           m_found{false};
-		std::string    m_label; // the username, for the messages
+		account_deps m_deps;
+		long long    m_user_id{0};
+		account_mode m_mode;
+		hooks        m_on;
+		bool         m_found{false};
+		std::string  m_label; // the username, for the messages
 		// True for the build that follows a saved attendance number: Save
 		// number then reads "Saved ✓" until the next change.
-		bool           m_number_saved{false};
-		status_region  m_status;
-		Wt::WText*     m_heading{nullptr}; // page mode only
+		bool                  m_number_saved{false};
+		status_region         m_status;
+		Wt::WText*            m_heading{nullptr}; // page mode only
 		Wt::WContainerWidget* m_body{nullptr};
 		// The one place a raw claim token is visible, and the one source of
 		// both the link text and the QR beside it. Read on every build, so a
 		// rebuild by another control keeps the link on screen; cleared by a
 		// re-mint that failed, so a dead link never sits under a failure.
 		// A fresh Manage (a new popup or page) starts without one.
-		std::string    m_last_claim_path;
+		std::string m_last_claim_path;
 	};
 
 	// The create form, shared by the popup and /admin/accounts/new. The

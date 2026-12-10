@@ -40,17 +40,14 @@ namespace
 	// outcome, not a crash.
 	struct update_outcome
 	{
-		bool             threw{false};
-		std::string      what;
-		bool             succeeded{false};
+		bool              threw{false};
+		std::string       what;
+		bool              succeeded{false};
 		tasks::task_error error{tasks::task_error::none};
 	};
 
-	update_outcome try_update(tasks::task_db&             db,
-	                          long long                    id,
-	                          const tasks::update_fields& fields,
-	                          int                          expected_version,
-	                          long long                    actor_id)
+	update_outcome try_update(tasks::task_db& db, long long id, const tasks::update_fields& fields,
+	                          int expected_version, long long actor_id)
 	{
 		update_outcome outcome;
 		try
@@ -408,7 +405,7 @@ TEST_CASE("an update that waits for the write lock reads the version it waited f
 	const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-lock-then-read");
 	std::filesystem::remove(db_path);
 
-	long long id            = 0;
+	long long id           = 0;
 	int       seed_version = 0;
 	{
 		// Seeds through the real API, then closes -- so the winner and the
@@ -438,8 +435,8 @@ TEST_CASE("an update that waits for the write lock reads the version it waited f
 	winner_row.modify()->title = "Winner";
 	winner.flush();
 
-	tasks::task_db loser_db{db_path.string()};
-	update_outcome outcome;
+	tasks::task_db    loser_db{db_path.string()};
+	update_outcome    outcome;
 	std::atomic<bool> loser_started{false};
 
 	tasks::update_fields loser_fields;
@@ -472,8 +469,7 @@ TEST_CASE("an update that waits for the write lock reads the version it waited f
 	t_winner.commit();
 	loser.join();
 
-	INFO("loser: threw=" << outcome.threw << " what=\"" << outcome.what
-	                     << "\" succeeded=" << outcome.succeeded
+	INFO("loser: threw=" << outcome.threw << " what=\"" << outcome.what << "\" succeeded=" << outcome.succeeded
 	                     << " error=" << static_cast<int>(outcome.error));
 
 	// A throw here would mean the call ran out of its busy timeout despite
@@ -494,10 +490,10 @@ TEST_CASE("an update that waits for the write lock reads the version it waited f
 
 TEST_CASE("a no-op save writes nothing and does not move the version", "[concurrency]")
 {
-	temp_db      file{"tasks-noop-save"};
+	temp_db        file{"tasks-noop-save"};
 	tasks::task_db db{file.path()};
 
-	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto id     = db.create_task(minimal_task("Chassis mount"), 7);
 	const auto loaded = db.find_task(id);
 	REQUIRE(loaded.has_value());
 
@@ -532,8 +528,8 @@ TEST_CASE("a no-op save writes nothing and does not move the version", "[concurr
 		// THE POINT OF THE WHOLE FIX. Before it, this second save was
 		// refused as stale by a first save that changed nothing.
 		tasks::update_fields real = same;
-		real.title = "Chassis mount v2";
-		const auto other = db.update_task(id, real, loaded->version, 9);
+		real.title                = "Chassis mount v2";
+		const auto other          = db.update_task(id, real, loaded->version, 9);
 		REQUIRE(other.has_value());
 		CHECK(other->title == "Chassis mount v2");
 	}
@@ -574,7 +570,8 @@ TEST_CASE("a real save still moves the version and records an event", "[concurre
 
 // ── nested_transaction ───────────────────────────────────────────────────
 
-TEST_CASE("update_task and move_task refuse inside a caller's own transaction, rather than run the guard unprotected")
+TEST_CASE(
+  "update_task and move_task refuse inside a caller's own transaction, rather than run the guard unprotected")
 {
 	temp_db        file{"tasks-nested-transaction"};
 	tasks::task_db db{file.path()};
@@ -650,15 +647,15 @@ TEST_CASE("a stale refusal after a successful update does not silently re-write 
 	const auto id     = db.create_task(minimal_task("Original"), 1);
 	const auto loaded = db.find_task(id).value();
 
-	auto good_fields   = fields_from(loaded);
-	good_fields.title  = "Good";
+	auto good_fields       = fields_from(loaded);
+	good_fields.title      = "Good";
 	const auto good_result = db.update_task(id, good_fields, loaded.version, 1);
 	REQUIRE(good_result.has_value());
 
 	// A second write, on the SAME connection, holding the version from
 	// BEFORE the successful write above -- guaranteed stale.
-	auto stale_fields  = fields_from(loaded);
-	stale_fields.title = "Should never land";
+	auto stale_fields       = fields_from(loaded);
+	stale_fields.title      = "Should never land";
 	const auto stale_result = db.update_task(id, stale_fields, loaded.version, 2);
 	REQUIRE_FALSE(stale_result.has_value());
 	CHECK(stale_result.error() == tasks::task_error::stale);
@@ -953,8 +950,8 @@ TEST_CASE("a stale archive with a note writes NEITHER the archive nor the note")
 	theirs.title = "Theirs";
 	REQUIRE(db.update_task(id, theirs, first.version, /*actor_id=*/2).has_value());
 
-	const auto result = db.archive_task(id, first.version, /*actor_id=*/1,
-	                                    tasks::archive_note{"Superseded by the new jig.", {}});
+	const auto result =
+	  db.archive_task(id, first.version, /*actor_id=*/1, tasks::archive_note{"Superseded by the new jig.", {}});
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::task_error::stale);
 
@@ -970,8 +967,7 @@ TEST_CASE("a blank note archives the task and writes no comment")
 	tasks::task_db db{file.path()};
 
 	const auto id     = db.create_task(minimal_task("Retired jig"), 1);
-	const auto result = db.archive_task(id, db.find_task(id).value().version, 1,
-	                                    tasks::archive_note{"   ", {}});
+	const auto result = db.archive_task(id, db.find_task(id).value().version, 1, tasks::archive_note{"   ", {}});
 	REQUIRE(result.has_value());
 	CHECK(result->is_archived);
 	CHECK(db.comments_for(id).empty());
@@ -1070,7 +1066,9 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		   db.set_watching(7, id, true);
 		   return true;
 	   },
-	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.watch_for(7, id).watching(); }},
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   return db.watch_for(7, id).watching();
+	   }},
 	  {"mark_notification_read", unread_seed,
 	   [](tasks::task_db& db, long long, long long row) { return db.mark_notification_read(7, row); },
 	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.unread_count(7) == 0; }},
@@ -1090,10 +1088,14 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		   db.set_prefs(7, prefs);
 		   return true;
 	   },
-	   [](tasks::task_db& db, long long, long long, const std::string&) { return !db.prefs_for(7).watch_on_create; }},
+	   [](tasks::task_db& db, long long, long long, const std::string&) {
+		   return !db.prefs_for(7).watch_on_create;
+	   }},
 	  {"post_comment", no_seed,
 	   [](tasks::task_db& db, long long id, long long) { return db.post_comment(id, 1, "Held up", {}) != 0; },
-	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.comments_for(id).size() == 1; }},
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   return db.comments_for(id).size() == 1;
+	   }},
 	  {"delete_comment", [](tasks::task_db& db, long long id) { return db.post_comment(id, 1, "Going", {}); },
 	   [](tasks::task_db& db, long long, long long comment) { return db.delete_comment(comment, 1, {}); },
 	   [](tasks::task_db& db, long long id, long long, const std::string&) {
@@ -1102,21 +1104,28 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 	   }},
 	  {"add_attachment", no_seed,
 	   [attachment_seed](tasks::task_db& db, long long id, long long) { return attachment_seed(db, id) != 0; },
-	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).size() == 1; }},
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   return db.attachments_for(id).size() == 1;
+	   }},
 	  {"delete_attachment", attachment_seed,
 	   [](tasks::task_db& db, long long, long long attachment) { return db.delete_attachment(attachment, 1, {}); },
-	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).empty(); }},
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   return db.attachments_for(id).empty();
+	   }},
 	  {"remove_attachment", attachment_seed,
 	   [](tasks::task_db& db, long long, long long attachment) {
 		   return db.remove_attachment(attachment, 1, "", false, {}).row_removed;
 	   },
-	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).empty(); }},
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   return db.attachments_for(id).empty();
+	   }},
 	  {"create_type", no_seed,
 	   [](tasks::task_db& db, long long, long long) { return db.create_type("Held", "#336699").has_value(); },
 	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.list_types().size() == 1; }},
-	  {"update_type",
-	   [](tasks::task_db& db, long long) { return db.create_type("Before", "#336699").value(); },
-	   [](tasks::task_db& db, long long, long long type) { return db.update_type(type, "After", "#336699").has_value(); },
+	  {"update_type", [](tasks::task_db& db, long long) { return db.create_type("Before", "#336699").value(); },
+	   [](tasks::task_db& db, long long, long long type) {
+		   return db.update_type(type, "After", "#336699").has_value();
+	   },
 	   [](tasks::task_db& db, long long, long long, const std::string&) {
 		   const auto types = db.list_types();
 		   return types.size() == 1 && types.front().name == "After";
@@ -1163,17 +1172,17 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		bool              succeeded = false;
 		std::string       what;
 		std::thread       writer{[&] {
-			started.store(true, std::memory_order_release);
-			try
-			{
-				succeeded = c.write(db, id, seeded);
-			}
-			catch(const std::exception& e)
-			{
-				threw = true;
-				what  = e.what();
-			}
-		}};
+      started.store(true, std::memory_order_release);
+      try
+      {
+        succeeded = c.write(db, id, seeded);
+      }
+      catch(const std::exception& e)
+      {
+        threw = true;
+        what  = e.what();
+      }
+    }};
 		while(!started.load(std::memory_order_acquire))
 		{
 			std::this_thread::yield();

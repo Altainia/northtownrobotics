@@ -115,7 +115,7 @@ TEST_CASE("every image needs alt text or Decorative before Done", "[placement]")
 
 	// A listed image as much as a tray photo; an album's asks about a photo.
 	// Decorative is the other answer, and holds no alt text.
-	Wt::WContainerWidget album;
+	Wt::WContainerWidget            album;
 	std::optional<admin::placement> placed;
 	admin::add_placement_form(&album, {.where = "album:2024", .key = "robot.tim.hero"}, true, {},
 	                          [&placed](admin::placement p) { placed = std::move(p); });
@@ -209,8 +209,8 @@ namespace
 		const auto html = render(root);
 		CHECK(std::regex_search(html, std::regex{"<input[^>]*id=\"" + prefix + "-decorative\""}));
 		CHECK(std::regex_search(html, std::regex{"<input[^>]*aria-describedby=\"" + prefix + "-decorative-hint\""}));
-		CHECK(std::regex_search(html,
-		                        std::regex{"<label[^>]*for=\"" + prefix + "-decorative\"[^>]*>(<span[^>]*>)?Decorative only<"}));
+		CHECK(std::regex_search(
+		  html, std::regex{"<label[^>]*for=\"" + prefix + "-decorative\"[^>]*>(<span[^>]*>)?Decorative only<"}));
 		REQUIRE(at(html, prefix + "-decorative") != std::string::npos);
 		REQUIRE(at(html, prefix + "-alt") != std::string::npos);
 		REQUIRE(at(html, prefix + "-credit") != std::string::npos);
@@ -251,7 +251,8 @@ TEST_CASE("the picker's placement step asks Decorative only first too", "[placem
 // ticked box. This checks get() alone, over the fields' values as set here
 // (not a posted form): with Decorative ticked it answers decorative, without
 // the typed Alt text, keeping the credit.
-TEST_CASE("place_fields' get() with Decorative ticked drops the typed Alt text and keeps the credit", "[placement]")
+TEST_CASE("place_fields' get() with Decorative ticked drops the typed Alt text and keeps the credit",
+          "[placement]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);

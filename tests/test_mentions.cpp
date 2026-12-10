@@ -8,12 +8,10 @@
 namespace
 {
 	const std::vector<tasks::roster_entry> roster{
-	  {1, "Alice Nguyen"},
-	  {2, "Ben Okoro"},
-	  {3, "Alex Smith"},
-	  {4, "Alex Smithers"},   // a superstring of another name
-	  {5, "Alex Smith"},      // a genuine duplicate of id 3
-	  {6, "Alex Smith-Jones"},   // longest-match still decides here: '-' is a boundary
+	  {1, "Alice Nguyen"},     {2, "Ben Okoro"},
+	  {3, "Alex Smith"},       {4, "Alex Smithers"}, // a superstring of another name
+	  {5, "Alex Smith"},                             // a genuine duplicate of id 3
+	  {6, "Alex Smith-Jones"},                       // longest-match still decides here: '-' is a boundary
 	};
 
 	std::vector<long long> parse(const std::string& body, long long author = 99)
@@ -99,8 +97,8 @@ TEST_CASE("degenerate input does not crash or match", "[mentions]")
 	CHECK(parse("@").empty());
 	CHECK(parse("no at sign here").empty());
 	CHECK(parse("email@example.com").empty());
-	CHECK(parse("@Alice Nguy").empty());          // truncated, matches nothing
-	CHECK(tasks::parse_mentions("@Alice Nguyen", {}, 99).empty());   // empty roster
+	CHECK(parse("@Alice Nguy").empty());                           // truncated, matches nothing
+	CHECK(tasks::parse_mentions("@Alice Nguyen", {}, 99).empty()); // empty roster
 }
 
 TEST_CASE("a mention flush against the end of the body resolves", "[mentions]")

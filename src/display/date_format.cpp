@@ -11,16 +11,16 @@ namespace display
 	{
 		using namespace std::string_view_literals;
 
-		constexpr std::array month_first_tags{"en-us"sv, "en"sv, "en-ph"sv, "en-as"sv, "en-gu"sv,
+		constexpr std::array month_first_tags{"en-us"sv, "en"sv,    "en-ph"sv, "en-as"sv, "en-gu"sv,
 		                                      "en-mp"sv, "en-pr"sv, "en-um"sv, "en-vi"sv, "es-us"sv};
 		// Bare language tags cover their regions (zh covers zh-TW); the regional
 		// ones are the exceptions to a day-first language.
-		constexpr std::array year_first_tags{"zh"sv, "ja"sv, "ko"sv, "hu"sv, "lt"sv, "mn"sv,
+		constexpr std::array year_first_tags{"zh"sv, "ja"sv,    "ko"sv,    "hu"sv, "lt"sv, "mn"sv,
 		                                     "sv"sv, "en-ca"sv, "fr-ca"sv, "eu"sv, "fa"sv};
 
 		bool in(const auto& table, std::string_view tag)
 		{
-			for(auto t : table)
+			for(auto t: table)
 				if(t == tag)
 					return true;
 			return false;
@@ -52,19 +52,26 @@ namespace display
 	{
 		switch(s)
 		{
-		case order_setting::month_first: return "month";
-		case order_setting::day_first: return "day";
-		case order_setting::year_first: return "year";
-		case order_setting::browser: break;
+		case order_setting::month_first:
+			return "month";
+		case order_setting::day_first:
+			return "day";
+		case order_setting::year_first:
+			return "year";
+		case order_setting::browser:
+			break;
 		}
 		return "browser";
 	}
 
 	order_setting order_setting_from(std::string_view slug)
 	{
-		if(slug == "month") return order_setting::month_first;
-		if(slug == "day") return order_setting::day_first;
-		if(slug == "year") return order_setting::year_first;
+		if(slug == "month")
+			return order_setting::month_first;
+		if(slug == "day")
+			return order_setting::day_first;
+		if(slug == "year")
+			return order_setting::year_first;
 		return order_setting::browser;
 	}
 
@@ -74,12 +81,14 @@ namespace display
 			return date_order::month_first;
 
 		// First tag only, parameters (";q=...") dropped.
-		auto first = accept_language.substr(0, accept_language.find(','));
-		first = text::trim(first.substr(0, first.find(';')));
+		auto first            = accept_language.substr(0, accept_language.find(','));
+		first                 = text::trim(first.substr(0, first.find(';')));
 		const std::string tag = text::to_lower(first);
 
-		if(in(month_first_tags, tag)) return date_order::month_first;
-		if(in(year_first_tags, tag) || in(year_first_tags, language_of(tag))) return date_order::year_first;
+		if(in(month_first_tags, tag))
+			return date_order::month_first;
+		if(in(year_first_tags, tag) || in(year_first_tags, language_of(tag)))
+			return date_order::year_first;
 		return date_order::day_first;
 	}
 
@@ -89,10 +98,18 @@ namespace display
 		f.clock_24h = clock_24h;
 		switch(setting)
 		{
-		case order_setting::month_first: f.order = date_order::month_first; break;
-		case order_setting::day_first: f.order = date_order::day_first; break;
-		case order_setting::year_first: f.order = date_order::year_first; break;
-		case order_setting::browser: f.order = date_order_for(accept_language); break;
+		case order_setting::month_first:
+			f.order = date_order::month_first;
+			break;
+		case order_setting::day_first:
+			f.order = date_order::day_first;
+			break;
+		case order_setting::year_first:
+			f.order = date_order::year_first;
+			break;
+		case order_setting::browser:
+			f.order = date_order_for(accept_language);
+			break;
 		}
 		return f;
 	}
@@ -121,9 +138,12 @@ namespace display
 	{
 		switch(f.order)
 		{
-		case date_order::day_first: return day_number(d) + " " + month_name(d.month()) + " " + year_number(d);
-		case date_order::year_first: return year_number(d) + " " + month_name(d.month()) + " " + day_number(d);
-		case date_order::month_first: break;
+		case date_order::day_first:
+			return day_number(d) + " " + month_name(d.month()) + " " + year_number(d);
+		case date_order::year_first:
+			return year_number(d) + " " + month_name(d.month()) + " " + day_number(d);
+		case date_order::month_first:
+			break;
 		}
 		return month_name(d.month()) + " " + day_number(d) + ", " + year_number(d);
 	}
@@ -141,7 +161,8 @@ namespace display
 			return day_number(first) + " " + month_name(first.month()) + " to " + plain_date(last, f);
 		case date_order::year_first:
 			return plain_date(first, f) + " to " + month_name(last.month()) + " " + day_number(last);
-		case date_order::month_first: break;
+		case date_order::month_first:
+			break;
 		}
 		return month_name(first.month()) + " " + day_number(first) + " to " + plain_date(last, f);
 	}
@@ -168,7 +189,8 @@ namespace display
 			return day_number(d) + " " + month + (with_year ? " " + year_number(d) : std::string{});
 		case date_order::year_first:
 			return (with_year ? year_number(d) + " " : std::string{}) + month + " " + day_number(d);
-		case date_order::month_first: break;
+		case date_order::month_first:
+			break;
 		}
 		return month + " " + day_number(d) + (with_year ? ", " + year_number(d) : std::string{});
 	}
@@ -176,8 +198,8 @@ namespace display
 	std::string clock(std::chrono::seconds since_midnight, const date_format& f)
 	{
 		const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(since_midnight).count();
-		const int h = static_cast<int>(minutes / 60 % 24);
-		const int m = static_cast<int>(minutes % 60);
+		const int  h       = static_cast<int>(minutes / 60 % 24);
+		const int  m       = static_cast<int>(minutes % 60);
 		if(f.clock_24h)
 			return std::format("{:02}:{:02}", h, m);
 		const int h12 = h % 12 == 0 ? 12 : h % 12;
@@ -200,8 +222,8 @@ namespace display
 	std::string short_date_time(std::chrono::sys_seconds at, const date_format& f,
 	                            const std::chrono::time_zone* zone, std::chrono::year this_year)
 	{
-		const auto local_time = in_zone(at, zone);
-		const auto day_start  = std::chrono::floor<std::chrono::days>(local_time);
+		const auto                        local_time = in_zone(at, zone);
+		const auto                        day_start  = std::chrono::floor<std::chrono::days>(local_time);
 		const std::chrono::year_month_day day{day_start};
 		const auto since_midnight = std::chrono::duration_cast<std::chrono::seconds>(local_time - day_start);
 		return short_date(day, f, day.year() != this_year) + ", " + clock(since_midnight, f);
@@ -220,8 +242,8 @@ namespace display
 		// "Sat, Mar 14" / "Sat 14 Mar", and "Sat, Jan 9, 2027" outside this_year.
 		std::string event_day(std::chrono::year_month_day d, const date_format& f, std::chrono::year this_year)
 		{
-			const auto weekday = short_weekday_name(std::chrono::weekday{std::chrono::sys_days{d}});
-			const std::string sep = f.order == date_order::day_first ? " " : ", ";
+			const auto        weekday = short_weekday_name(std::chrono::weekday{std::chrono::sys_days{d}});
+			const std::string sep     = f.order == date_order::day_first ? " " : ", ";
 			return weekday + sep + short_date(d, f, d.year() != this_year);
 		}
 	} // namespace

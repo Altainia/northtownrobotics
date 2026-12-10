@@ -53,7 +53,8 @@ namespace
 			REQUIRE(coach.has_value());
 			coach_id = coach->user_id;
 
-			const auto student = fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
+			const auto student =
+			  fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
 			REQUIRE(student.has_value());
 			student_id = student->user_id;
 
@@ -90,9 +91,9 @@ namespace
 
 		void archive(long long task_id)
 		{
-			REQUIRE(fixture.tasks_store
-			          .archive_task(task_id, fixture.tasks_store.find_task(task_id).value().version, coach_id)
-			          .has_value());
+			REQUIRE(
+			  fixture.tasks_store.archive_task(task_id, fixture.tasks_store.find_task(task_id).value().version, coach_id)
+			    .has_value());
 		}
 
 		// The row only. No file on disk — enough for every listing assertion,
@@ -193,8 +194,7 @@ namespace
 		explicit locked_tasks_dir(std::filesystem::path d): dir{std::move(d)}
 		{
 			std::error_code ec;
-			std::filesystem::permissions(dir,
-			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
 			                             std::filesystem::perm_options::replace, ec);
 			REQUIRE_FALSE(ec);
 		}
@@ -202,8 +202,8 @@ namespace
 		~locked_tasks_dir()
 		{
 			std::error_code ec;
-			std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
-			                             std::filesystem::perm_options::replace, ec);
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace,
+			                             ec);
 		}
 	};
 
@@ -379,8 +379,7 @@ TEST_CASE("the archived marker marks the archived row and only that one", "[atta
 	CHECK(count_occurrences(html, "Archived") == 1);
 }
 
-TEST_CASE("an attachment whose task has gone still renders a link with a name",
-          "[attachment_review]")
+TEST_CASE("an attachment whose task has gone still renders a link with a name", "[attachment_review]")
 {
 	// all_attachments() lists an orphaned attachment with an EMPTY title
 	// rather than hiding it — deliberately, since that is precisely the
@@ -429,8 +428,7 @@ TEST_CASE("removing takes the row off the screen and the file off disk", "[attac
 	CHECK_FALSE(std::filesystem::exists(f.stored_file(id)));
 }
 
-TEST_CASE("a takedown whose unlink fails says so, and names the file still being served",
-          "[attachment_review]")
+TEST_CASE("a takedown whose unlink fails says so, and names the file still being served", "[attachment_review]")
 {
 	// The screen half of the finding pinned in tests/test_comment_thread.cpp.
 	// The row goes; the bytes do not. attachment_resource serves
@@ -638,8 +636,7 @@ TEST_CASE("a viewer without take_down_attachments sees no Remove control", "[att
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + std::to_string(id)) == nullptr);
 }
 
-TEST_CASE("a failed removal does not leave the previous success standing beside it",
-          "[attachment_review]")
+TEST_CASE("a failed removal does not leave the previous success standing beside it", "[attachment_review]")
 {
 	// The live region sits outside the container build() clears, precisely so
 	// a message survives the rebuild that produced it. That is also how an
@@ -663,8 +660,9 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	// Then one that loses the race: the confirm step is open when somebody
 	// else takes the same file down.
 	click(*widget, "attachment-remove-" + std::to_string(second));
-	REQUIRE(f.fixture.tasks_store.remove_attachment(second, f.coach_id, "", /*allow_archived=*/false,
-	                                                f.fixture.media_root).row_removed);
+	REQUIRE(
+	  f.fixture.tasks_store.remove_attachment(second, f.coach_id, "", /*allow_archived=*/false, f.fixture.media_root)
+	    .row_removed);
 	click(*widget, "attachment-remove-confirm-" + std::to_string(second) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);
@@ -922,8 +920,7 @@ TEST_CASE("the orphan report offers no way to delete anything, and says so", "[a
 	CHECK(std::filesystem::exists(stray / "999.jpeg"));
 }
 
-TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then names",
-          "[attachment_review]")
+TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then names", "[attachment_review]")
 {
 	// The end-to-end shape of the worst of the three orphans
 	// docs/known-issues.md records, now closing on itself. The row is
@@ -1095,8 +1092,8 @@ TEST_CASE("a task archived since the page was drawn says so in words that fit th
 	review_fixture f;
 	const auto     attachment = f.attach("live.jpg", "");
 
-	auto widget = f.open();
-	auto* const link = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(attachment));
+	auto        widget = f.open();
+	auto* const link   = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(attachment));
 	REQUIRE(link != nullptr);
 
 	// Archived after the page was drawn: the page still offers the link.

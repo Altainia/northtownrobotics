@@ -52,9 +52,8 @@ namespace
 
 	// Returns nothing when the file is absent; records an error when it is
 	// present but unparseable.
-	std::optional<Wt::Json::Object> read_json(const std::filesystem::path& path,
-	                                          std::vector<std::string>&    errors,
-	                                          bool                         required)
+	std::optional<Wt::Json::Object> read_json(const std::filesystem::path& path, std::vector<std::string>& errors,
+	                                          bool required)
 	{
 		if(!std::filesystem::exists(path))
 		{

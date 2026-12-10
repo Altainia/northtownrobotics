@@ -16,7 +16,7 @@
 namespace
 {
 	void add_prose(Wt::WContainerWidget* parent, const std::string& heading, const std::string& markdown,
-	              const std::string& site_url)
+	               const std::string& site_url)
 	{
 		// Blank or a NEEDS-INPUT marker: no heading and no body.
 		if(!content::is_shown_text(markdown))
@@ -42,8 +42,7 @@ namespace robots
 		// -> modern slugs: main() mounts a 301 for each entry, legacy_redirect()
 		// below searches it, and paths::reserved_slugs keeps a page from
 		// taking one.
-		static const std::vector<std::pair<std::string, std::string>> table = []
-		{
+		static const std::vector<std::pair<std::string, std::string>> table = [] {
 			std::vector<std::pair<std::string, std::string>> out;
 			for(const auto& [retired, modern]: paths::legacy_robot_paths)
 			{
@@ -89,7 +88,9 @@ robot_page::robot_page(const robot_entry& robot, image_source& images, const std
 	if(!robot.hero_asset_key.empty())
 	{
 		images.begin_item("robot-hero");
-		if(auto hero = make_asset_image(images, robot.hero_asset_key, images.words_for({.kind = media::place_kind::robot, .id = robot.id}, robot.hero_asset_key)))
+		if(auto hero = make_asset_image(
+		     images, robot.hero_asset_key,
+		     images.words_for({.kind = media::place_kind::robot, .id = robot.id}, robot.hero_asset_key)))
 		{
 			addWidget(std::move(hero));
 		}

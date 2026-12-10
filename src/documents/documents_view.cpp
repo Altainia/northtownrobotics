@@ -19,7 +19,7 @@ namespace documents
 	{
 		void add_document(Wt::WContainerWidget* list, const document_entry& d, const auth::session_data& session)
 		{
-			const auto id   = std::to_string(d.id);
+			const auto  id   = std::to_string(d.id);
 			auto* const item = list->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
 			item->setStyleClass("document-item");
@@ -72,8 +72,8 @@ namespace documents
 			{
 				continue;
 			}
-			any = true;
-			const auto id    = std::to_string(heading.id);
+			any               = true;
+			const auto  id    = std::to_string(heading.id);
 			auto* const group = addNew<Wt::WContainerWidget>();
 			group->setStyleClass("documents-group");
 			ui::add_heading(group, "h2", heading.title)->setId("documents-group-" + id);

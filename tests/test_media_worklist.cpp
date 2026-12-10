@@ -40,7 +40,8 @@ namespace
 		return db.add_page(page);
 	}
 
-	long long add_section(content_db& db, long long page_id, int ordinal, const std::string& type, const std::string& asset_key)
+	long long add_section(content_db& db, long long page_id, int ordinal, const std::string& type,
+	                      const std::string& asset_key)
 	{
 		section_entry section;
 		section.page_id   = page_id;
@@ -53,8 +54,8 @@ namespace
 	asset_entry asset(const std::string& key, const std::string& path)
 	{
 		asset_entry a;
-		a.key      = key;
-		a.path     = path;
+		a.key  = key;
+		a.path = path;
 		return a;
 	}
 
@@ -69,8 +70,7 @@ namespace
 	{
 		std::filesystem::path root;
 
-		temp_media_dir():
-		  root{test_support::unique_temp_path("worklist-test")}
+		temp_media_dir(): root{test_support::unique_temp_path("worklist-test")}
 		{
 			std::filesystem::remove_all(root);
 			std::filesystem::create_directories(root / "img");
@@ -91,7 +91,6 @@ namespace
 			std::ofstream out{root / relative, std::ios::binary};
 			out << bytes;
 		}
-
 	};
 } // namespace
 
@@ -139,9 +138,9 @@ TEST_CASE("one key used in two places is one missing row with both uses", "[work
 	CHECK(missing[0].key == "shared.key");
 	REQUIRE(missing[0].uses.size() == 2);
 
-	const auto& uses = missing[0].uses;
-	const auto  robot_use =
-	  std::ranges::find_if(uses, [](const admin::image_reference& r) { return r.kind == admin::reference_kind::robot; });
+	const auto& uses      = missing[0].uses;
+	const auto  robot_use = std::ranges::find_if(
+    uses, [](const admin::image_reference& r) { return r.kind == admin::reference_kind::robot; });
 	const auto sponsor_use = std::ranges::find_if(
 	  uses, [](const admin::image_reference& r) { return r.kind == admin::reference_kind::sponsor; });
 	REQUIRE(robot_use != uses.end());
@@ -222,7 +221,8 @@ TEST_CASE("a pending file named by an entry is not unlisted; one no entry names 
 	{
 		paths.push_back(file.relative_path);
 	}
-	CHECK(paths == std::vector<std::string>{"img/stray.png", "pending/crashed.png.uploading", "pending/leftover.png"});
+	CHECK(paths ==
+	      std::vector<std::string>{"img/stray.png", "pending/crashed.png.uploading", "pending/leftover.png"});
 
 	REQUIRE(unlisted.size() == 3);
 	CHECK(unlisted[0].size == 12);
@@ -240,7 +240,8 @@ TEST_CASE("an unlisted file says whether its bytes are an image sniff knows, wha
 	media.write("img/photo.webp", std::string{"RIFF\x04\0\0\0WEBP", 12});
 	// "<svg" three thousand bytes in, behind an editor's comment: only a
 	// first-bytes read of media::sniff_prefix_bytes sees it.
-	media.write("img/commented.svg", "<!--" + std::string(3000, 'x') + "--><svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+	media.write("img/commented.svg",
+	            "<!--" + std::string(3000, 'x') + "--><svg xmlns=\"http://www.w3.org/2000/svg\"/>");
 
 	std::vector<std::string> images;
 	std::vector<std::string> others;
@@ -619,8 +620,9 @@ TEST_CASE("re-pointing a missing key re-points a staff photo", "[worklist]")
 	CHECK(outcome.error.empty());
 	REQUIRE(outcome.changed.size() == 2);
 	CHECK(outcome.skipped.empty());
-	CHECK(std::ranges::count_if(outcome.changed, [](const admin::image_reference& r)
-	                            { return r.kind == admin::reference_kind::staff_photo && r.label == "Staff photo"; }) == 1);
+	CHECK(std::ranges::count_if(outcome.changed, [](const admin::image_reference& r) {
+		      return r.kind == admin::reference_kind::staff_photo && r.label == "Staff photo";
+	      }) == 1);
 
 	const auto after = fixture.manifest.load();
 	REQUIRE(after.document.staff.size() == 2);
@@ -667,8 +669,10 @@ TEST_CASE("a reference changed meanwhile is skipped, not overwritten", "[worklis
 	REQUIRE(outcome.changed.size() == 1);
 	CHECK(outcome.changed[0].owner_id == first);
 	REQUIRE(outcome.skipped.size() == 2);
-	CHECK(std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == second; }));
-	CHECK(std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == section; }));
+	CHECK(
+	  std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == second; }));
+	CHECK(
+	  std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == section; }));
 
 	CHECK(fixture.content.find_robot_by_id(first)->hero_asset_key == "chosen.key");
 	CHECK(fixture.content.find_robot_by_id(second)->hero_asset_key == "someone.else");
@@ -823,8 +827,9 @@ TEST_CASE("a re-point that throws says what was and was not changed", "[worklist
 
 TEST_CASE("a person's photo is used only by them when exactly one reference names it", "[worklist][person_photo]")
 {
-	const auto ref = [](admin::reference_kind kind, const std::string& key, const std::string& label)
-	{ return admin::image_reference{.kind = kind, .key = key, .label = label, .view_path = "/", .owner_id = 0}; };
+	const auto ref = [](admin::reference_kind kind, const std::string& key, const std::string& label) {
+		return admin::image_reference{.kind = kind, .key = key, .label = label, .view_path = "/", .owner_id = 0};
+	};
 
 	const auto coach = ref(admin::reference_kind::staff_photo, "person.photo", "Staff photo");
 
@@ -853,9 +858,9 @@ TEST_CASE("a person's photo is used only by them when exactly one reference name
 TEST_CASE("a file's last change is in the reader's format and the zone", "[worklist]")
 {
 	using namespace std::chrono;
-	const auto at = sys_days{year{2026} / 11 / 20} + hours{1} + minutes{30};
-	const auto modified =
-	  clock_cast<std::filesystem::file_time_type::clock>(time_point_cast<std::filesystem::file_time_type::duration>(at));
+	const auto at       = sys_days{year{2026} / 11 / 20} + hours{1} + minutes{30};
+	const auto modified = clock_cast<std::filesystem::file_time_type::clock>(
+	  time_point_cast<std::filesystem::file_time_type::duration>(at));
 
 	const auto text = admin::format_modified(modified, display::date_format{display::date_order::day_first, true},
 	                                         locate_zone("America/Chicago"));
@@ -863,7 +868,8 @@ TEST_CASE("a file's last change is in the reader's format and the zone", "[workl
 	CHECK(text.find("19:30") != std::string::npos);
 	CHECK(!text.ends_with("UTC"));
 
-	CHECK(admin::format_modified(std::filesystem::file_time_type{}, display::date_format{}, nullptr) == "date unknown");
+	CHECK(admin::format_modified(std::filesystem::file_time_type{}, display::date_format{}, nullptr) ==
+	      "date unknown");
 }
 
 TEST_CASE("published references take sponsor logos as the sponsors section draws them", "[worklist][drafter]")
@@ -872,8 +878,7 @@ TEST_CASE("published references take sponsor logos as the sponsors section draws
 	const auto     page = add_page(fx.content, "sponsors", "Our sponsors", true);
 	add_section(fx.content, page, 1, "sponsors", "");
 
-	const auto add = [&fx](const std::string& name, const std::string& tier, const std::string& key)
-	{
+	const auto add = [&fx](const std::string& name, const std::string& tier, const std::string& key) {
 		sponsor_entry s;
 		s.name           = name;
 		s.tier           = tier;
@@ -900,19 +905,19 @@ namespace
 	void draft_hero(editor_fixture& fx, long long page_id, const std::string& key,
 	                std::vector<admin::placement> placements = {})
 	{
-		save_page_draft(fx, page_id,
-		                [&key](admin::page_snapshot& snap)
-		                {
-			                section_entry s;
-			                s.id        = -1;
-			                s.page_id   = snap.page.id;
-			                s.ordinal   = static_cast<int>(snap.sections.size()) + 1;
-			                s.type      = "hero";
-			                s.heading   = "Drafted hero";
-			                s.asset_key = key;
-			                snap.sections.push_back(s);
-		                },
-		                std::move(placements));
+		save_page_draft(
+		  fx, page_id,
+		  [&key](admin::page_snapshot& snap) {
+			  section_entry s;
+			  s.id        = -1;
+			  s.page_id   = snap.page.id;
+			  s.ordinal   = static_cast<int>(snap.sections.size()) + 1;
+			  s.type      = "hero";
+			  s.heading   = "Drafted hero";
+			  s.asset_key = key;
+			  snap.sections.push_back(s);
+		  },
+		  std::move(placements));
 	}
 
 	media::manifest_document listing(editor_fixture& fx, const std::vector<std::string>& keys)
@@ -1014,16 +1019,16 @@ TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …
 	// Each kind's draft names a key nothing holds, under a name the live
 	// row does not have yet (the draft's own is the one shown).
 	robot_entry robot;
-	robot.name = "Old name";
-	robot.slug = "tim";
-	robot.year = 2025;
-	robot.id   = fx.content.add_robot(robot);
+	robot.name           = "Old name";
+	robot.slug           = "tim";
+	robot.year           = 2025;
+	robot.id             = fx.content.add_robot(robot);
 	robot.name           = "Tim";
 	robot.hero_asset_key = "robot.tim-new";
 	sponsor_entry sponsor;
-	sponsor.name = "Acme";
-	sponsor.tier = "Gold";
-	sponsor.id   = fx.content.add_sponsor(sponsor);
+	sponsor.name           = "Acme";
+	sponsor.tier           = "Gold";
+	sponsor.id             = fx.content.add_sponsor(sponsor);
 	sponsor.logo_asset_key = "logo.acme-new";
 	event_entry event;
 	event.title     = "Kickoff";
@@ -1031,8 +1036,8 @@ TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …
 	event.season    = 2026;
 	event.id        = fx.content.add_event(event);
 
-	const auto save = [&](admin::entity_kind kind, long long id, std::string json, std::vector<admin::placement> placed)
-	{
+	const auto save = [&](admin::entity_kind kind, long long id, std::string json,
+	                      std::vector<admin::placement> placed) {
 		admin::draft_payload payload;
 		payload.snapshot_json = std::move(json);
 		payload.placements    = std::move(placed);
@@ -1046,8 +1051,7 @@ TEST_CASE("collect_draft_references names a robot draft \"Draft of the robot …
 
 	const auto ctx  = fx.context();
 	const auto refs = admin::collect_draft_references(ctx);
-	const auto find = [&](const std::string& key) -> const admin::image_reference*
-	{
+	const auto find = [&](const std::string& key) -> const admin::image_reference* {
 		const auto it = std::ranges::find(refs, key, &admin::image_reference::key);
 		return it == refs.end() ? nullptr : &*it;
 	};
@@ -1134,10 +1138,10 @@ TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal na
 	fx.sign_in_as(auth::role::coach);
 	listing(fx, {"robot.tim-hero"});
 	robot_entry robot;
-	robot.name = "Tim";
-	robot.slug = "tim";
-	robot.year = 2025;
-	robot.id   = fx.content.add_robot(robot);
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.year           = 2025;
+	robot.id             = fx.content.add_robot(robot);
 	robot.hero_asset_key = "robot.tim-hero";
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
@@ -1157,7 +1161,8 @@ TEST_CASE("an image a robot draft's hero uses is not deleted, and the refusal na
 
 // ── Working copies (working-copy spec: "It counts as a use of its images") ──
 
-TEST_CASE("the worklists count an image used only in a copy as used, never as Missing", "[worklist][drafts][unsaved]")
+TEST_CASE("the worklists count an image used only in a copy as used, never as Missing",
+          "[worklist][drafts][unsaved]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1169,10 +1174,10 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE((ada && ben));
 	robot_entry robot;
-	robot.name = "Tim";
-	robot.slug = "tim";
-	robot.year = 2025;
-	robot.id   = fx.content.add_robot(robot);
+	robot.name     = "Tim";
+	robot.slug     = "tim";
+	robot.year     = 2025;
+	robot.id       = fx.content.add_robot(robot);
 	const auto doc = listing(fx, {"robot.copied", "robot.idle"});
 
 	// Two people's copies, each naming the listed key and one nothing holds,
@@ -1181,7 +1186,8 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	robot.hero_asset_key = "robot.copied";
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
-	payload.placements    = {{.where = "robot-hero", .key = "robot.nowhere", .alt_text = "A robot", .from_tray = false}};
+	payload.placements    = {
+    {.where = "robot-hero", .key = "robot.nowhere", .alt_text = "A robot", .from_tray = false}};
 	REQUIRE(test_support::put_copy(fx.drafts, ada->user_id, admin::entity_kind::robot, robot.id, payload));
 	REQUIRE(test_support::put_copy(fx.drafts, ben->user_id, admin::entity_kind::robot, robot.id, payload));
 
@@ -1198,8 +1204,8 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 	const auto nowhere =
 	  std::ranges::find_if(refs, [](const admin::image_reference& ref) { return ref.key == "robot.nowhere"; });
 	REQUIRE(nowhere != refs.end());
-	CHECK(std::ranges::count_if(refs, [](const admin::image_reference& ref) { return ref.key == "robot.nowhere"; }) ==
-	      1);
+	CHECK(std::ranges::count_if(refs,
+	                            [](const admin::image_reference& ref) { return ref.key == "robot.nowhere"; }) == 1);
 	CHECK(nowhere->kind == admin::reference_kind::draft);
 	CHECK(nowhere->unsaved_copy);
 	CHECK(nowhere->label == "Someone's unsaved changes to the robot Tim");
@@ -1212,17 +1218,18 @@ TEST_CASE("the worklists count an image used only in a copy as used, never as Mi
 
 	// A delete from the image list is refused, naming nobody and giving no
 	// advice nobody but the copy's owner could follow.
-	CHECK(admin::delete_asset_and_file(ctx, "robot.copied") ==
-	      "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
-	      "them.");
+	CHECK(
+	  admin::delete_asset_and_file(ctx, "robot.copied") ==
+	  "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
+	  "them.");
 	CHECK(std::filesystem::exists(fx.media_root / "img" / "robot.copied.png"));
 	// The Unused review's remove, for a copy taken since, says the same.
-	CHECK(admin::remove_unused_image(ctx, "robot.copied") ==
-	      "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
-	      "them.");
+	CHECK(
+	  admin::remove_unused_image(ctx, "robot.copied") ==
+	  "That image was not deleted. Someone's unsaved changes use it; it can be removed once they save or discard "
+	  "them.");
 	CHECK(admin::copies_use(admin::collect_draft_references(ctx), "robot.copied"));
-	CHECK(admin::drafts_using(admin::collect_draft_references(ctx), "robot.copied")
-	        .empty());
+	CHECK(admin::drafts_using(admin::collect_draft_references(ctx), "robot.copied").empty());
 
 	// A draft of the same item is still its own use, beside the copies'.
 	admin::draft_payload drafted;
@@ -1306,8 +1313,8 @@ TEST_CASE("a removed account's copies go with it and stop pinning a tray photo",
 	const auto ada = fx.users.create_user("ada", "Ada Nguyen", auth::role::student, auth::actor::system());
 	const auto ben = fx.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
 	REQUIRE((ada && ben));
-	const auto page  = add_page(fx.content, "frc", "FRC", true);
-	const auto photo = tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	const auto           page  = add_page(fx.content, "frc", "FRC", true);
+	const auto           photo = tray_photo_on_disk(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 	admin::draft_payload payload;
 	payload.placements = {{.where = "section:new-1", .key = photo.key, .alt_text = "A robot", .from_tray = true}};
 	REQUIRE(test_support::put_copy(fx.drafts, ada->user_id, admin::entity_kind::page, page, payload));
@@ -1324,7 +1331,8 @@ TEST_CASE("a removed account's copies go with it and stop pinning a tray photo",
 
 // ── Missing descriptions (alt text per use) ────────────────────────────────
 
-TEST_CASE("find_undescribed_places lists every place whose image resolves and has no words", "[worklist][descriptions]")
+TEST_CASE("find_undescribed_places lists every place whose image resolves and has no words",
+          "[worklist][descriptions]")
 {
 	content_db db{":memory:"};
 	const auto page_id = add_page(db, "frc", "FRC", true);
@@ -1348,8 +1356,10 @@ TEST_CASE("find_undescribed_places lists every place whose image resolves and ha
 
 	media::manifest_document doc;
 	doc.assets.push_back(asset("img.shared", "img/shared.png"));
-	const auto place = [](long long id, const std::string& image, media::place_words words)
-	{ return media::place_entry{.key = {.kind = media::place_kind::section, .id = id}, .image_key = image, .words = words}; };
+	const auto place = [](long long id, const std::string& image, media::place_words words) {
+		return media::place_entry{
+		  .key = {.kind = media::place_kind::section, .id = id}, .image_key = image, .words = words};
+	};
 	doc.places.push_back(place(decorative, "img.shared", {.alt_text = {}, .credit = {}, .decorative = true}));
 	doc.places.push_back(place(stale, "img.other", {.alt_text = "Old words", .credit = {}, .decorative = false}));
 	doc.places.push_back(place(good, "img.shared", {.alt_text = "The pit", .credit = {}, .decorative = false}));
@@ -1381,7 +1391,7 @@ TEST_CASE("find_undescribed_places lists every place whose image resolves and ha
 	alumnus.words     = {.alt_text = {}, .credit = {}, .decorative = true};
 	doc.alumni.push_back(alumnus);
 
-	const auto refs       = admin::collect_image_references(db, doc);
+	const auto refs        = admin::collect_image_references(db, doc);
 	const auto undescribed = admin::find_undescribed_places(refs, doc);
 
 	std::vector<std::pair<admin::reference_kind, std::string>> found;
@@ -1389,18 +1399,21 @@ TEST_CASE("find_undescribed_places lists every place whose image resolves and ha
 	{
 		found.emplace_back(ref.kind, ref.edit_path);
 	}
-	const auto has = [&found](admin::reference_kind kind, const std::string& path)
-	{ return std::ranges::find(found, std::pair{kind, path}) != found.end(); };
+	const auto has = [&found](admin::reference_kind kind, const std::string& path) {
+		return std::ranges::find(found, std::pair{kind, path}) != found.end();
+	};
 
 	// The bare section, the stale one, the robot (no place), the blank album
 	// photo and the bare coach: five, each linking its editor.
 	CHECK(undescribed.size() == 5);
-	CHECK(std::ranges::count(found, std::pair{admin::reference_kind::section, std::string{"/admin/pages/frc"}}) == 2);
+	CHECK(std::ranges::count(found, std::pair{admin::reference_kind::section, std::string{"/admin/pages/frc"}}) ==
+	      2);
 	CHECK(has(admin::reference_kind::robot, "/admin/robots/" + std::to_string(robot_id)));
 	CHECK(has(admin::reference_kind::gallery_entry, "/admin/media"));
 	CHECK(has(admin::reference_kind::staff_photo, "/admin/media/people"));
-	CHECK_FALSE(std::ranges::any_of(undescribed, [](const admin::image_reference& r)
-	                                { return r.kind == admin::reference_kind::alumni || r.key == "img.gone"; }));
+	CHECK_FALSE(std::ranges::any_of(undescribed, [](const admin::image_reference& r) {
+		return r.kind == admin::reference_kind::alumni || r.key == "img.gone";
+	}));
 	std::vector<long long> ids;
 	for(const auto& ref: undescribed)
 	{
@@ -1422,8 +1435,11 @@ TEST_CASE("a draft's references are never undescribed: its words are its placeme
 	media::manifest_document doc;
 	doc.assets.push_back(asset("img.shared", "img/shared.png"));
 	const std::vector<admin::image_reference> refs{
-	  {.kind = admin::reference_kind::draft, .key = "img.shared", .label = "Draft of the FRC page",
-	   .view_path = "/admin/pages/frc", .owner_id = 1},
+	  {.kind      = admin::reference_kind::draft,
+	   .key       = "img.shared",
+	   .label     = "Draft of the FRC page",
+	   .view_path = "/admin/pages/frc",
+	   .owner_id  = 1},
 	};
 	CHECK(admin::find_undescribed_places(refs, doc).empty());
 }
@@ -1434,10 +1450,10 @@ TEST_CASE("a re-point moves each item it changes on, and only those", "[worklist
 	const auto     actor = fixture.sign_in_as(auth::role::coach);
 	seed_with_chosen(fixture);
 
-	const auto page_id   = fixture.add_page("frc", true);
+	const auto page_id = fixture.add_page("frc", true);
 	add_section_using(fixture, page_id, 1, "gone.key");
-	const auto robot_id  = add_robot_using(fixture, "Unnamed Robot", "gone.key");
-	const auto bystander = add_robot_using(fixture, "Other Robot", "other.key");
+	const auto    robot_id  = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+	const auto    bystander = add_robot_using(fixture, "Other Robot", "other.key");
 	sponsor_entry sponsor;
 	sponsor.name           = "Alpha Inc";
 	sponsor.tier           = "Business";
@@ -1456,10 +1472,12 @@ TEST_CASE("a re-point moves each item it changes on, and only those", "[worklist
 	const auto copy = *fixture.drafts.find_unsaved(actor, admin::entity_kind::robot, robot_id);
 	CHECK_FALSE(admin::stale_copy_refusal(fixture.drafts, copy, "robot").has_value());
 
-	const auto revision = [&](admin::entity_kind kind, long long id) { return fixture.drafts.item_revision(kind, id); };
-	const auto page_was = revision(admin::entity_kind::page, page_id);
-	const auto robot_was = revision(admin::entity_kind::robot, robot_id);
-	const auto sponsor_was = revision(admin::entity_kind::sponsor, sponsor_id);
+	const auto revision = [&](admin::entity_kind kind, long long id) {
+		return fixture.drafts.item_revision(kind, id);
+	};
+	const auto page_was      = revision(admin::entity_kind::page, page_id);
+	const auto robot_was     = revision(admin::entity_kind::robot, robot_id);
+	const auto sponsor_was   = revision(admin::entity_kind::sponsor, sponsor_id);
 	const auto bystander_was = revision(admin::entity_kind::robot, bystander);
 
 	const auto row     = missing_row(fixture, "gone.key");

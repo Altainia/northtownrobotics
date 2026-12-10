@@ -120,7 +120,7 @@ namespace mail
 		// so an unconfigured service still opens no database at all.
 		std::unique_ptr<queue> m_queue;
 
-		std::atomic<bool>       m_running{false};
+		std::atomic<bool> m_running{false};
 
 		// Set true (alongside m_running = false) by stop(), under
 		// m_wake_mutex, and cleared by start() before the thread is spawned.
@@ -132,7 +132,7 @@ namespace mail
 		// class documents tick_now() as being. m_stopping means "abort work
 		// now", which is only ever true once stop() has actually been asked
 		// for.
-		std::atomic<bool>       m_stopping{false};
+		std::atomic<bool> m_stopping{false};
 
 		// Set by send_now, cleared by the loop when it wakes. Separate from
 		// m_stopping because "wake up and work" and "wake up and exit" are

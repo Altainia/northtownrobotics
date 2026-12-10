@@ -85,23 +85,23 @@ TEST_CASE("find_needs_input says where each marker is and links its editor", "[n
 	f.add_section(draft, 1, "NEEDS-INPUT: everything");
 
 	robot_entry robot;
-	robot.year   = 2020;
-	robot.name   = "Tim";
-	robot.slug   = "tim-2020";
-	robot.specs  = "NEEDS-INPUT: specifications";
+	robot.year          = 2020;
+	robot.name          = "Tim";
+	robot.slug          = "tim-2020";
+	robot.specs         = "NEEDS-INPUT: specifications";
 	const auto robot_id = f.content.add_robot(robot);
 
 	sponsor_entry sponsor;
-	sponsor.name       = "Alpha Inc";
-	sponsor.tier       = "Business";
-	sponsor.url        = "NEEDS-INPUT";
+	sponsor.name          = "Alpha Inc";
+	sponsor.tier          = "Business";
+	sponsor.url           = "NEEDS-INPUT";
 	const auto sponsor_id = f.content.add_sponsor(sponsor);
 
 	event_entry event;
-	event.title       = "Kickoff";
-	event.starts_at   = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{10, 0}};
-	event.ends_at     = event.starts_at;
-	event.description = "NEEDS-INPUT: where";
+	event.title         = "Kickoff";
+	event.starts_at     = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{10, 0}};
+	event.ends_at       = event.starts_at;
+	event.description   = "NEEDS-INPUT: where";
 	const auto event_id = f.content.add_event(event);
 
 	// A clean one of each, which must not appear at all.
@@ -113,8 +113,7 @@ TEST_CASE("find_needs_input says where each marker is and links its editor", "[n
 
 	const auto hits = admin::find_needs_input(f.content);
 
-	const auto find = [&hits](const std::string& where) -> const admin::needs_input_hit*
-	{
+	const auto find = [&hits](const std::string& where) -> const admin::needs_input_hit* {
 		for(const auto& hit: hits)
 		{
 			if(hit.where == where)
@@ -291,23 +290,22 @@ TEST_CASE("NEEDS-INPUT in a robot, sponsor or event draft is listed as that draf
 	admin::draft_db drafts{f.path.string()};
 
 	robot_entry robot;
-	robot.name = "Tim";
-	robot.slug = "tim";
-	robot.id   = f.content.add_robot(robot);
+	robot.name   = "Tim";
+	robot.slug   = "tim";
+	robot.id     = f.content.add_robot(robot);
 	robot.awards = "NEEDS-INPUT: the awards";
 	sponsor_entry sponsor;
 	sponsor.name = "Acme";
 	sponsor.id   = f.content.add_sponsor(sponsor);
 	sponsor.url  = "NEEDS-INPUT: the website";
 	event_entry event;
-	event.title     = "Kickoff";
-	event.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 3}, Wt::WTime{9, 0}};
-	event.id        = f.content.add_event(event);
-	event.location  = "NEEDS-INPUT: where";
+	event.title       = "Kickoff";
+	event.starts_at   = Wt::WDateTime{Wt::WDate{2026, 1, 3}, Wt::WTime{9, 0}};
+	event.id          = f.content.add_event(event);
+	event.location    = "NEEDS-INPUT: where";
 	event.description = "NEEDS-INPUT: what";
 
-	const auto save = [&](admin::entity_kind kind, long long id, std::string json)
-	{
+	const auto save = [&](admin::entity_kind kind, long long id, std::string json) {
 		admin::draft_payload payload;
 		payload.snapshot_json = std::move(json);
 		REQUIRE(drafts.save(kind, id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
@@ -318,10 +316,9 @@ TEST_CASE("NEEDS-INPUT in a robot, sponsor or event draft is listed as that draf
 
 	CHECK(admin::needs_input_total(admin::find_needs_input(f.content)) == 0);
 	const auto hits = admin::find_needs_input(f.content, drafts);
-	const auto hit  = [&](const std::string& where) -> const admin::needs_input_hit*
-	{
-		const auto it = std::ranges::find(hits, where, &admin::needs_input_hit::where);
-		return it == hits.end() ? nullptr : &*it;
+	const auto hit  = [&](const std::string& where) -> const admin::needs_input_hit* {
+    const auto it = std::ranges::find(hits, where, &admin::needs_input_hit::where);
+    return it == hits.end() ? nullptr : &*it;
 	};
 	REQUIRE(hits.size() == 3);
 	REQUIRE(hit("Draft of the robot Tim") != nullptr);

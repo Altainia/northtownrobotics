@@ -65,24 +65,22 @@ namespace
 		Wt::Test::WTestEnvironment env;
 		Wt::WApplication           app{env};
 
-		std::filesystem::path mail_db{unique_mail_db()};
-		auth::user_db         db{":memory:"};
-		contact::rate_limiter ip_limiter{100};
-		contact::rate_limiter username_limiter{10};
-		mail::config          cfg;
-		mail::service         mail_service;
-		auth::session_data    session;
-		long long             user_id{0};
-		std::string           this_browser;
-		std::string           other_browser;
-		int                   done_calls{0};
-		ui::change_password_form* form{nullptr};
+		std::filesystem::path                     mail_db{unique_mail_db()};
+		auth::user_db                             db{":memory:"};
+		contact::rate_limiter                     ip_limiter{100};
+		contact::rate_limiter                     username_limiter{10};
+		mail::config                              cfg;
+		mail::service                             mail_service;
+		auth::session_data                        session;
+		long long                                 user_id{0};
+		std::string                               this_browser;
+		std::string                               other_browser;
+		int                                       done_calls{0};
+		ui::change_password_form*                 form{nullptr};
 		std::unique_ptr<ui::change_password_form> owned;
 
-		explicit fixture(mail_state state = mail_state::configured_verified,
-		                 ui::actor_check check   = {}):
-		  cfg{mail_cfg_for(state)},
-		  mail_service{cfg, mail_db.string(), "https://northtownrobotics.com"}
+		explicit fixture(mail_state state = mail_state::configured_verified, ui::actor_check check = {}):
+		  cfg{mail_cfg_for(state)}, mail_service{cfg, mail_db.string(), "https://northtownrobotics.com"}
 		{
 			const auto created = db.create_user("alice", "Alice Example", auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
@@ -260,9 +258,9 @@ TEST_CASE("with the sign-in budget spent, even the right current password is ref
 {
 	fixture f;
 	// The sign-in form's per-username budget, spent on this account.
-	const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-	                   std::chrono::system_clock::now().time_since_epoch())
-	                   .count();
+	const auto now =
+	  std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+	    .count();
 	for(int i = 0; i < 10; ++i)
 	{
 		REQUIRE(f.username_limiter.allow("alice", now));

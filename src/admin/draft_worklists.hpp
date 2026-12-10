@@ -80,24 +80,24 @@ namespace admin
 	// or an alt text.
 	struct draft_row
 	{
-		entity_kind   kind{entity_kind::page};
-		long long     entity_id{0};
-		std::string   title;
+		entity_kind kind{entity_kind::page};
+		long long   entity_id{0};
+		std::string title;
 		// The item's editor (draft_subject::editor_path).
-		std::string   editor_path;
+		std::string editor_path;
 		// The shared draft's own preview (<editor>/preview/draft), never a
 		// person's working copy.
-		std::string   preview_path;
+		std::string preview_path;
 		// The live item is on the site.
-		bool          live{false};
+		bool live{false};
 		// Who saved it last: a display name, or auth::removed_member_name.
 		std::string   saved_by;
 		Wt::WDateTime saved_at;
 		// The tray photos it places (distinct keys).
-		int           tray_photos{0};
+		int tray_photos{0};
 		// NEEDS-INPUT markers in it, counted as the Needs input list counts
 		// its draft rows (needs_input_in_draft).
-		int           needs_input{0};
+		int needs_input{0};
 	};
 
 	// Every draft of every kind, newest saved first (draft_db::all's order).

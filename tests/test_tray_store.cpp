@@ -50,8 +50,7 @@ namespace
 	{
 		std::filesystem::path root;
 		media::tray_db        db;
-		env(const std::string& stem):
-		  root{test_support::unique_temp_path(stem)}, db{root.string() + ".sqlite3"}
+		env(const std::string& stem): root{test_support::unique_temp_path(stem)}, db{root.string() + ".sqlite3"}
 		{
 			std::filesystem::create_directories(root);
 		}
@@ -69,10 +68,10 @@ TEST_CASE("next_tray_key skips taken keys", "[tray_store]")
 
 TEST_CASE("a tray upload never uses the uploaded name", "[tray_store]")
 {
-	env e{"tray-store-name"};
+	env               e{"tray-store-name"};
 	media::tray_photo p;
-	const auto err = media::accept_tray_upload(e.db, e.root, {}, make_jpeg(40, 30), "ava-quill-headshot.jpg", 5,
-	                                           "2026-12-01", &p);
+	const auto        err =
+	  media::accept_tray_upload(e.db, e.root, {}, make_jpeg(40, 30), "ava-quill-headshot.jpg", 5, "2026-12-01", &p);
 	REQUIRE(err.empty());
 	CHECK(p.key.find("ava") == std::string::npos);
 	CHECK(p.file.find("ava") == std::string::npos);
@@ -85,7 +84,7 @@ TEST_CASE("a tray upload never uses the uploaded name", "[tray_store]")
 
 TEST_CASE("a tray upload is stripped and shrunk", "[tray_store]")
 {
-	env e{"tray-store-shrink"};
+	env        e{"tray-store-shrink"};
 	const auto input = make_jpeg(4000, 3000);
 	REQUIRE(input.find(std::string("Exif\0\0", 6)) != std::string::npos);
 	media::tray_photo p;
@@ -102,7 +101,7 @@ TEST_CASE("a tray upload is stripped and shrunk", "[tray_store]")
 
 TEST_CASE("no alt text is asked for, and a taken key is skipped", "[tray_store]")
 {
-	env e{"tray-store-taken"};
+	env               e{"tray-store-taken"};
 	media::tray_photo p;
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {"photo.2026-12-01-1"}, make_jpeg(20, 20), "a.jpg", 5,
 	                                  "2026-12-01", &p)
@@ -115,7 +114,7 @@ TEST_CASE("no alt text is asked for, and a taken key is skipped", "[tray_store]"
 
 TEST_CASE("a refused upload leaves no file and no row", "[tray_store]")
 {
-	env e{"tray-store-refused"};
+	env        e{"tray-store-refused"};
 	const auto err = media::accept_tray_upload(e.db, e.root, {}, "not an image at all", "a.jpg", 5, "2026-12-01");
 	CHECK_FALSE(err.empty());
 	CHECK(e.db.list().empty());
@@ -128,8 +127,9 @@ TEST_CASE("a refused upload leaves no file and no row", "[tray_store]")
 
 TEST_CASE("an SVG is accepted cleaned and is not shrunk", "[tray_store]")
 {
-	env e{"tray-store-svg"};
-	const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)";
+	env               e{"tray-store-svg"};
+	const std::string svg =
+	  R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>)";
 	media::tray_photo p;
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, svg, "logo.svg", 5, "2026-12-01", &p).empty());
 	CHECK(p.file == "2026-12-01-1.svg");
@@ -138,7 +138,7 @@ TEST_CASE("an SVG is accepted cleaned and is not shrunk", "[tray_store]")
 
 TEST_CASE("delete_tray_photo removes the file and then the row", "[tray_store]")
 {
-	env e{"tray-store-delete"};
+	env               e{"tray-store-delete"};
 	media::tray_photo p;
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
 	REQUIRE(std::filesystem::exists(e.root / "tray" / p.file));
@@ -176,9 +176,9 @@ TEST_CASE("delete_tray_photo waits for a short write and then removes the file a
 	media::tray_photo p;
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
 
-	std::string error = "not run";
-	const auto  outcome =
-	  run_under_held_write(e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); });
+	std::string error   = "not run";
+	const auto  outcome = run_under_held_write(e.root.string() + ".sqlite3",
+	                                           [&] { error = media::delete_tray_photo(e.db, e.root, p.id); });
 	INFO("delete: " << outcome.what);
 	CHECK_FALSE(outcome.threw);
 	CHECK(error.empty());
@@ -219,9 +219,9 @@ TEST_CASE("delete_tray_photo whose commit fails after the file went says what wa
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
 
 	std::string error;
-	const auto  outcome =
-	  run_under_held_read(e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); },
-	                      std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+	const auto  outcome = run_under_held_read(
+    e.root.string() + ".sqlite3", [&] { error = media::delete_tray_photo(e.db, e.root, p.id); },
+    std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 	INFO("delete: " << outcome.what);
 	CHECK_FALSE(outcome.threw);
 	CHECK(error == "That photo's file was deleted, but the tray could not be updated, so it is still listed. "
@@ -268,11 +268,11 @@ TEST_CASE("delete_tray_photo asks whether the photo is in use under the write lo
 	bool        lock_free = true;
 	std::string asked_key;
 	const auto  error = media::delete_tray_photo(e.db, e.root, p.id, [&](const media::tray_photo& photo) {
-		asked     = true;
-		asked_key = photo.key;
-		lock_free = write_lock_free(path);
-		return std::string{"Nothing was deleted. It is used in the draft of the FRC page."};
-	});
+    asked     = true;
+    asked_key = photo.key;
+    lock_free = write_lock_free(path);
+    return std::string{"Nothing was deleted. It is used in the draft of the FRC page."};
+  });
 	CHECK(asked);
 	CHECK(asked_key == p.key);
 	CHECK_FALSE(lock_free);
@@ -281,13 +281,14 @@ TEST_CASE("delete_tray_photo asks whether the photo is in use under the write lo
 	CHECK(e.db.find(p.id).has_value());
 
 	// Not in use: deleted.
-	CHECK(media::delete_tray_photo(e.db, e.root, p.id, [](const media::tray_photo&) { return std::string{}; }).empty());
+	CHECK(
+	  media::delete_tray_photo(e.db, e.root, p.id, [](const media::tray_photo&) { return std::string{}; }).empty());
 	CHECK_FALSE(e.db.find(p.id).has_value());
 }
 
 TEST_CASE("delete_tray_photo drops a row whose file was removed by hand, and frees its key", "[tray_store]")
 {
-	env e{"tray-store-gone"};
+	env               e{"tray-store-gone"};
 	media::tray_photo p;
 	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &p).empty());
 	std::filesystem::remove(e.root / "tray" / p.file);
@@ -300,13 +301,13 @@ TEST_CASE("delete_tray_photo drops a row whose file was removed by hand, and fre
 
 TEST_CASE("delete_tray_photo refuses a row naming a path outside tray/", "[tray_store]")
 {
-	env e{"tray-store-outside"};
+	env               e{"tray-store-outside"};
 	media::tray_photo bad;
-	bad.key = "photo.2026-12-01-9";
-	bad.file = "../img/x.jpg";
+	bad.key         = "photo.2026-12-01-9";
+	bad.file        = "../img/x.jpg";
 	bad.uploaded_by = 5;
 	bad.uploaded_at = Wt::WDateTime::currentDateTime();
-	bad.id = e.db.add(bad);
+	bad.id          = e.db.add(bad);
 	REQUIRE(bad.id != 0);
 	CHECK_FALSE(media::delete_tray_photo(e.db, e.root, bad.id).empty());
 	CHECK(e.db.find(bad.id).has_value());
@@ -331,12 +332,14 @@ TEST_CASE("an upload never replaces a file already at its key's name", "[tray_st
 
 TEST_CASE("a key taken in the tray after the choice is skipped and the earlier photo survives", "[tray_store]")
 {
-	env e{"tray-store-race"};
+	env               e{"tray-store-race"};
 	media::tray_photo first;
-	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &first).empty());
-	const auto before = read(e.root / "tray" / first.file);
+	REQUIRE(
+	  media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "a.jpg", 5, "2026-12-01", &first).empty());
+	const auto        before = read(e.root / "tray" / first.file);
 	media::tray_photo second;
-	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(30, 30), "b.jpg", 6, "2026-12-01", &second).empty());
+	REQUIRE(
+	  media::accept_tray_upload(e.db, e.root, {}, make_jpeg(30, 30), "b.jpg", 6, "2026-12-01", &second).empty());
 	CHECK(second.key != first.key);
 	CHECK(read(e.root / "tray" / first.file) == before);
 	CHECK(e.db.list().size() == 2);

@@ -18,13 +18,12 @@
 // signed-in session: northtown_app answers everyone else with the 404.
 namespace ui
 {
-	inline constexpr std::string_view name_changed_message  = "Name changed.";
+	inline constexpr std::string_view name_changed_message = "Name changed.";
 
 	// Holds references to the long-lived objects; `check` is the press's
 	// sign-in re-check.
-	std::unique_ptr<Wt::WContainerWidget> make_change_name_page(auth::user_db&      users,
-	                                                            auth::session_data& session,
-	                                                            actor_check         check);
+	std::unique_ptr<Wt::WContainerWidget> make_change_name_page(auth::user_db& users, auth::session_data& session,
+	                                                            actor_check check);
 
 	std::unique_ptr<Wt::WContainerWidget> make_change_name_page(const render_context& ctx);
 } // namespace ui

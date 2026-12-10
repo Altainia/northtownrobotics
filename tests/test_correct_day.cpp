@@ -110,7 +110,8 @@ TEST_CASE("preview_sentence: adding a missing sign-out closes the visit", "[corr
 {
 	const auto before = day_of(monday, {local(monday, 17h, 57min)}, noon);
 	const auto after  = day_of(monday, {local(monday, 17h, 57min), local(monday, 20h, 25min)}, noon);
-	CHECK(attendance::preview_sentence(before, after, {}, chicago()) == "After saving: 5:57 pm to 8:25 pm, 2 h 28 min.");
+	CHECK(attendance::preview_sentence(before, after, {}, chicago()) ==
+	      "After saving: 5:57 pm to 8:25 pm, 2 h 28 min.");
 	// The reader's clock.
 	CHECK(attendance::preview_sentence(before, after, display::date_format{.clock_24h = true}, chicago()) ==
 	      "After saving: 17:57 to 20:25, 2 h 28 min.");
@@ -133,9 +134,10 @@ TEST_CASE("preview_sentence: adding a stray sign-in warns that it never signs ou
 
 	// Today, still in the building: an open visit is warned about too.
 	const auto today = 2026y / November / 26;
-	CHECK(attendance::preview_sentence(day_of(today, {}, noon), day_of(today, {local(today, 9h)}, noon), {},
-	                                   chicago()) ==
-	      "After saving: signed in 9:00 am, still signed in. This leaves the day with a sign-in that never signs out.");
+	CHECK(
+	  attendance::preview_sentence(day_of(today, {}, noon), day_of(today, {local(today, 9h)}, noon), {},
+	                               chicago()) ==
+	  "After saving: signed in 9:00 am, still signed in. This leaves the day with a sign-in that never signs out.");
 }
 
 TEST_CASE("preview_sentence: setting aside a sign-out says what is left", "[correct_day][preview]")
@@ -301,13 +303,15 @@ TEST_CASE("the add form has a Time field and previews what the day becomes as th
 	close_dialog_in_browser(*widget, "correct-dialog");
 	open_day(*widget, "2026-11-16");
 	change(*widget, "correct-add-time", "19:00");
-	CHECK(text_of(*widget, "correct-add-after") ==
-	      "After saving: 3:00 pm to 6:25 pm, then signed in 7:00 pm, never signed out: 3 h 25 min and unknown hours.");
+	CHECK(
+	  text_of(*widget, "correct-add-after") ==
+	  "After saving: 3:00 pm to 6:25 pm, then signed in 7:00 pm, never signed out: 3 h 25 min and unknown hours.");
 	CHECK(shown(*widget, "correct-add-warning"));
 	CHECK(text_of(*widget, "correct-add-warning") == "This leaves the day with a sign-in that never signs out.");
 }
 
-TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day and the totals", "[correct_day][popup]")
+TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day and the totals",
+          "[correct_day][popup]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -391,7 +395,7 @@ TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	popup_fixture              f;
-	auto                       widget = f.open_sam();
+	auto                       widget         = f.open_sam();
 	const auto                 before_entries = f.entries();
 	const auto                 before_voids   = f.voids();
 	const auto                 before_logs    = f.logs();
@@ -554,8 +558,9 @@ TEST_CASE("the day page shows every row's Set aside form, no live preview, and a
 	click(*page, "correct-add");
 	CHECK(f.entries() == 4);
 	CHECK(shown(*page, "correct-add-preview"));
-	CHECK(text_of(*page, "correct-add-after") ==
-	      "After saving: 3:00 pm to 6:25 pm, then signed in 7:00 pm, never signed out: 3 h 25 min and unknown hours.");
+	CHECK(
+	  text_of(*page, "correct-add-after") ==
+	  "After saving: 3:00 pm to 6:25 pm, then signed in 7:00 pm, never signed out: 3 h 25 min and unknown hours.");
 	CHECK(text_of(*page, "correct-add-warning") == "This leaves the day with a sign-in that never signs out.");
 	CHECK(shown(*page, "correct-add-confirm"));
 
@@ -613,7 +618,8 @@ TEST_CASE("the day page without a day asks for one, and Continue goes to that da
 	CHECK(text_of(*page, "correct-date-error").empty());
 }
 
-TEST_CASE("the day page is nothing (the 404) for anyone who may not correct, or for no record", "[correct_day][page]")
+TEST_CASE("the day page is nothing (the 404) for anyone who may not correct, or for no record",
+          "[correct_day][page]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};

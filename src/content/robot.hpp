@@ -19,7 +19,7 @@ struct robot_entry
 	// Live (true) or Not on site (false). Every public read filters on it;
 	// a new item starts false (its create flow), and a hand-written fixture
 	// without the key reads as true.
-	bool        published{true};
+	bool published{true};
 };
 
 struct robot_record

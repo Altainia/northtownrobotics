@@ -67,13 +67,14 @@ TEST_CASE("switch_href percent-encodes the whole return path", "[theme_switch]")
 {
 	CHECK(theme::switch_href(theme::choice::dark, "/") == "/theme/dark?return=%2F");
 	CHECK(theme::switch_href(theme::choice::auto_, "/tasks?x=1") == "/theme/auto?return=%2Ftasks%3Fx%3D1");
-	CHECK(theme::switch_href(theme::choice::light, "/tasks?filter=mine&x=1")
-	      == "/theme/light?return=%2Ftasks%3Ffilter%3Dmine%26x%3D1");
+	CHECK(theme::switch_href(theme::choice::light, "/tasks?filter=mine&x=1") ==
+	      "/theme/light?return=%2Ftasks%3Ffilter%3Dmine%26x%3D1");
 	// encodeURIComponent's rule: a space is %20, never '+', which safe_return
 	// would otherwise see decoded as a literal '+' in the path.
 	CHECK(theme::switch_href(theme::choice::dark, "/a b+c") == "/theme/dark?return=%2Fa%20b%2Bc");
 	// Unreserved characters stay as they are.
-	CHECK(theme::switch_href(theme::choice::dark, "/robots/sting-r_2.0~") == "/theme/dark?return=%2Frobots%2Fsting-r_2.0~");
+	CHECK(theme::switch_href(theme::choice::dark, "/robots/sting-r_2.0~") ==
+	      "/theme/dark?return=%2Frobots%2Fsting-r_2.0~");
 	// Non-ASCII UTF-8 is encoded byte by byte, uppercase hex.
 	CHECK(theme::switch_href(theme::choice::dark, "/\xC3\xA9") == "/theme/dark?return=%2F%C3%A9");
 }
@@ -90,9 +91,9 @@ TEST_CASE("the switch is three plain links, Dark, Auto, Light, in a nav labelled
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       sw      = ui::make_theme_switch(theme::choice::auto_, "/tasks?x=1");
-	const auto links   = anchors_of(sw.get());
-	const auto html    = render(*sw);
+	auto       sw    = ui::make_theme_switch(theme::choice::auto_, "/tasks?x=1");
+	const auto links = anchors_of(sw.get());
+	const auto html  = render(*sw);
 
 	REQUIRE(links.size() == 3);
 	CHECK(links[0]->text().toUTF8() == "Dark");
@@ -148,10 +149,10 @@ TEST_CASE("only the current choice carries aria-current=\"true\"", "[theme_switc
 			CAPTURE(i);
 			CHECK((links[i]->attributeValue("aria-current") == "true") == (i == current));
 		}
-		const auto html  = render(*sw);
+		const auto  html  = render(*sw);
 		std::size_t count = 0;
 		for(auto at = html.find("aria-current=\"true\""); at != std::string::npos;
-		    at = html.find("aria-current=\"true\"", at + 1))
+		    at      = html.find("aria-current=\"true\"", at + 1))
 		{
 			++count;
 		}

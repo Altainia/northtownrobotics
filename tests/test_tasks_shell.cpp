@@ -353,8 +353,8 @@ TEST_CASE("the archive screen resolves at /tasks/archive and renders its empty s
 	Wt::WApplication           app{env};
 
 	editor_fixture fx{"tasks-shell-archive"};
-	fx.session.logged_in    = true;
-	fx.session.user_id      = 1;
+	fx.session.logged_in = true;
+	fx.session.user_id   = 1;
 	// A student, deliberately: archiving is a coach's write, reading the
 	// archive is not. Note what this does NOT pin — render_tasks_screen
 	// gates the settings screen with its own explicit check rather than off
@@ -401,8 +401,8 @@ TEST_CASE("each board filter path renders the board")
 	fx.session.user_id      = 1;
 	fx.session.capabilities = auth::capabilities_for(auth::role::student);
 
-	for(const std::string path: {"/tasks/mine", "/tasks/unassigned", "/tasks/type/3", "/tasks/mine/type/3",
-	                             "/tasks/unassigned/type/3"})
+	for(const std::string path:
+	    {"/tasks/mine", "/tasks/unassigned", "/tasks/type/3", "/tasks/mine/type/3", "/tasks/unassigned/type/3"})
 	{
 		CAPTURE(path);
 		const auto widget = tasks::render_tasks_screen(path, fx.context());
@@ -521,8 +521,8 @@ TEST_CASE("the archive reason's roster attribute holds display names only and le
 
 	editor_fixture fx{"tasks-shell-archive-roster"};
 	const auto coach = fx.users.create_user("coach_login", "Cass Reyes", auth::role::coach, auth::actor::system());
-	const auto alex  = fx.users.create_user("asmith_login", "Alex Smith", auth::role::student, auth::actor::system());
-	const auto pat   = fx.users.create_user("pat_login", "Pat Parent", auth::role::parent, auth::actor::system());
+	const auto alex = fx.users.create_user("asmith_login", "Alex Smith", auth::role::student, auth::actor::system());
+	const auto pat  = fx.users.create_user("pat_login", "Pat Parent", auth::role::parent, auth::actor::system());
 	REQUIRE((coach.has_value() && alex.has_value() && pat.has_value()));
 	fx.session.logged_in    = true;
 	fx.session.user_id      = coach->user_id;
@@ -562,13 +562,14 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	env.setAjax(false);
 	Wt::WApplication app{env};
 
-	editor_fixture fx{"tasks-shell-archive-page-confirm"};
+	editor_fixture       fx{"tasks-shell-archive-page-confirm"};
 	tasks::create_fields fields;
-	fields.title  = "Retired jig";
-	const auto id = fx.tasks_store.create_task(fields, 1);
+	fields.title    = "Retired jig";
+	const auto id   = fx.tasks_store.create_task(fields, 1);
 	const auto held = auth::capabilities_for(auth::role::coach);
 
-	tasks::archive_task_page page{fx.tasks_store, fx.users, id, fixed_actor(held), 1, "https://northtownrobotics.com"};
+	tasks::archive_task_page page{fx.tasks_store,    fx.users, id,
+	                              fixed_actor(held), 1,        "https://northtownrobotics.com"};
 	{
 		// The reason is posted as a comment, so it is written as one: the
 		// Markdown toolbar (ui::md_editor).

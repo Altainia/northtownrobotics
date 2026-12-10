@@ -40,7 +40,10 @@ namespace admin
 		// '#' that bookmarkUrl would leave as the start of a fragment, and
 		// resources/js/history_path.js the '?', '#' and '\\' Wt's history push
 		// would leave in the address bar.
-		std::string clean_query(std::string_view query) { return std::string{text::trim(query)}; }
+		std::string clean_query(std::string_view query)
+		{
+			return std::string{text::trim(query)};
+		}
 
 		bool contains_folded(std::string_view haystack, std::string_view needle)
 		{
@@ -77,11 +80,11 @@ namespace admin
 		account_deps deps_from(const render_context& ctx)
 		{
 			return account_deps{
-			  .users      = ctx.users,
-			  .session    = ctx.session,
-			  .site_url   = ctx.site_url,
-			  .attendance = ctx.attendance,
-			  .formats    = ctx.formats,
+			  .users         = ctx.users,
+			  .session       = ctx.session,
+			  .site_url      = ctx.site_url,
+			  .attendance    = ctx.attendance,
+			  .formats       = ctx.formats,
 			  .zone          = attendance::team_zone().value_or(nullptr),
 			  .on_signed_out = ctx.on_signed_out,
 			  .google_on     = ctx.google != nullptr,
@@ -139,12 +142,13 @@ namespace admin
 				heading_actions()
 				  ->addNew<ui::scripted_slot>(
 				    [this](Wt::WContainerWidget* slot) {
-					    auto* const create = ui::add_button(slot, "+ Create account", ui::button_kind::primary, "accounts-create");
+					    auto* const create =
+					      ui::add_button(slot, "+ Create account", ui::button_kind::primary, "accounts-create");
 					    create->clicked().connect([this] { open_create(); });
 				    },
 				    [](Wt::WContainerWidget* slot) {
-					    auto* const create = slot->addNew<Wt::WAnchor>(
-					      ui::page_link(std::string{paths::accounts_path} + "/new"));
+					    auto* const create =
+					      slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::accounts_path} + "/new"));
 					    ui::set_plain_text(create, "+ Create account");
 					    create->setId("accounts-create");
 					    ui::style_as_button(create, ui::button_kind::primary);
@@ -202,7 +206,7 @@ namespace admin
 			{
 				auto* const bar = add_tag(body(), "div", "accounts-toolbar");
 
-				auto* const find = add_tag(bar, "div", "accounts-search");
+				auto* const find  = add_tag(bar, "div", "accounts-search");
 				auto* const label = find->addNew<Wt::WLabel>();
 				ui::set_plain_text(label, "Find a person");
 				label->setStyleClass("visually-hidden");
@@ -226,13 +230,13 @@ namespace admin
 				// Without JavaScript, a submit that goes to the filter's own
 				// address. Nothing for a scripted visitor: typing already
 				// filtered.
-				find->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
-				                                [this](Wt::WContainerWidget* slot) {
-					                                auto* const go = ui::add_button(slot, "Search",
-					                                                                ui::button_kind::secondary,
-					                                                                "accounts-search-submit");
-					                                go->clicked().connect([this] { search_submitted(); });
-				                                })
+				find
+				  ->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+				                              [this](Wt::WContainerWidget* slot) {
+					                              auto* const go = ui::add_button(slot, "Search", ui::button_kind::secondary,
+					                                                              "accounts-search-submit");
+					                              go->clicked().connect([this] { search_submitted(); });
+				                              })
 				  ->setStyleClass("accounts-search-slot");
 
 				m_chips = add_tag(bar, "div", "accounts-chips-group");
@@ -301,8 +305,7 @@ namespace admin
 				// Scrolls sideways inside its own region on a phone, never the
 				// page; focusable and named by the table's caption.
 				Wt::WContainerWidget* header = nullptr;
-				auto* const           rows =
-				  ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table");
+				auto* const rows = ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table");
 				ui::add_header_cell(header, "Name");
 				ui::add_header_cell(header, "Role");
 				ui::add_header_cell(header, "Attendance no.");
@@ -311,7 +314,8 @@ namespace admin
 				// the claim link has been used, not whether anyone is signed in.
 				auto* const set_up = add_tag(header, "th", "");
 				set_up->setAttributeValue("scope", "col");
-				ui::add_tooltip_text(set_up, "Set up", "Whether this person has used their claim link to choose a password.");
+				ui::add_tooltip_text(set_up, "Set up",
+				                     "Whether this person has used their claim link to choose a password.");
 				ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
 
 				for(const auto* const user: shown)
@@ -322,7 +326,7 @@ namespace admin
 
 			void add_row(Wt::WContainerWidget* rows, const auth::user_entry& user)
 			{
-				const auto id  = std::to_string(user.id);
+				const auto  id  = std::to_string(user.id);
 				auto* const row = ui::add_row(rows);
 				row->setId("account-row-" + id);
 				row->setStyleClass("account-row");
@@ -356,7 +360,7 @@ namespace admin
 				// Not "account-actions": that is My account's row of buttons
 				// (_members.scss, display: flex), and a <td> taking it stops
 				// being a table cell, so it ended short of its row.
-				auto* const actions = ui::add_data_cell(row, "account-manage-cell");
+				auto* const actions   = ui::add_data_cell(row, "account-manage-cell");
 				const auto  button_id = "manage-" + id;
 				// Its name says whose account: a column of identical "Manage"
 				// is useless to anyone moving by control. Starts with the
@@ -466,7 +470,7 @@ namespace admin
 					m_dialog->close();
 					announce(message);
 				};
-				on.retitle = [this](const std::string& title) { m_dialog->set_title(title); };
+				on.retitle     = [this](const std::string& title) { m_dialog->set_title(title); };
 				on.confirm     = m_confirm;
 				on.name_dialog = m_name_dialog;
 

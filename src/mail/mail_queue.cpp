@@ -31,15 +31,15 @@ namespace mail
 		queued_message to_entry(const Wt::Dbo::ptr<email_message_record>& row)
 		{
 			queued_message e;
-			e.id           = row.id();
-			e.msg.to       = row->recipient;
-			e.msg.subject  = row->subject;
-			e.msg.body     = row->body;
-			e.msg.kind     = kind_from_token(row->kind);
-			e.attempts     = row->attempts;
-			e.queued_at    = row->queued_at;
-			e.last_error   = row->last_error;
-			e.failed       = row->failed;
+			e.id          = row.id();
+			e.msg.to      = row->recipient;
+			e.msg.subject = row->subject;
+			e.msg.body    = row->body;
+			e.msg.kind    = kind_from_token(row->kind);
+			e.attempts    = row->attempts;
+			e.queued_at   = row->queued_at;
+			e.last_error  = row->last_error;
+			e.failed      = row->failed;
 			return e;
 		}
 	} // namespace
@@ -54,7 +54,10 @@ namespace mail
 		});
 	}
 
-	int queue::schema_version() { return db::migrator::current_version(m_dbo, "email"); }
+	int queue::schema_version()
+	{
+		return db::migrator::current_version(m_dbo, "email");
+	}
 
 	long long queue::add_message(const message& m)
 	{
@@ -140,12 +143,8 @@ namespace mail
 	std::vector<queued_message> queue::pending(int limit)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<email_message_record>()
-		              .where("failed = ?")
-		              .bind(false)
-		              .orderBy("id")
-		              .limit(limit)
-		              .resultList();
+		auto                 rows =
+		  m_dbo.find<email_message_record>().where("failed = ?").bind(false).orderBy("id").limit(limit).resultList();
 
 		auto out = db::collect(rows, [](const auto& row) { return to_entry(row); });
 		t.commit();
@@ -157,7 +156,7 @@ namespace mail
 		try
 		{
 			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			auto                row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 			if(row)
 			{
 				row.remove();
@@ -176,7 +175,7 @@ namespace mail
 		try
 		{
 			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			auto                row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 			if(row)
 			{
 				row.modify()->attempts   = row->attempts + 1;
@@ -196,7 +195,7 @@ namespace mail
 		try
 		{
 			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			auto                row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 			if(row)
 			{
 				row.modify()->attempts   = row->attempts + 1;
@@ -204,7 +203,7 @@ namespace mail
 				row.modify()->failed     = true;
 				// The redaction. What stays is enough to say "mail to this address
 				// is not working"; what goes is whatever the message carried.
-				row.modify()->body       = "";
+				row.modify()->body = "";
 			}
 			t.commit();
 		}
@@ -218,8 +217,7 @@ namespace mail
 	std::vector<queued_message> queue::failures()
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows =
-		  m_dbo.find<email_message_record>().where("failed = ?").bind(true).orderBy("id").resultList();
+		auto rows = m_dbo.find<email_message_record>().where("failed = ?").bind(true).orderBy("id").resultList();
 
 		auto out = db::collect(rows, [](const auto& row) { return to_entry(row); });
 		t.commit();
@@ -229,8 +227,7 @@ namespace mail
 	std::optional<Wt::WDateTime> queue::digest_watermark(const std::string& recipient)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 row =
-		  m_dbo.find<digest_watermark_record>().where("recipient = ?").bind(recipient).resultValue();
+		auto row = m_dbo.find<digest_watermark_record>().where("recipient = ?").bind(recipient).resultValue();
 		std::optional<Wt::WDateTime> out;
 		if(row)
 		{

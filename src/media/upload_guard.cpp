@@ -17,8 +17,7 @@ namespace media
 		// Compared as unsigned: char is signed on this platform, so a literal
 		// comparison against '\x89' would be a comparison against a negative
 		// number and silently never match.
-		const auto at = [bytes](std::size_t index) -> unsigned char
-		{
+		const auto at = [bytes](std::size_t index) -> unsigned char {
 			return static_cast<unsigned char>(bytes[index]);
 		};
 
@@ -158,8 +157,7 @@ namespace media
 			return {{}, "That file is not a JPEG."};
 		}
 
-		const auto at = [input](std::size_t index) -> unsigned char
-		{
+		const auto at = [input](std::size_t index) -> unsigned char {
 			return static_cast<unsigned char>(input[index]);
 		};
 
@@ -259,7 +257,9 @@ namespace media
 				// four components are (inverted) CMYK or YCCK, so dropping it
 				// garbles the colours. Rebuilt from that byte alone (version
 				// 100, no flags), so nothing else the segment held is carried.
-				out += std::string{"\xFF\xEE\x00\x0E" "Adobe\x00\x64\x00\x00\x00\x00", 15};
+				out += std::string{"\xFF\xEE\x00\x0E"
+				                   "Adobe\x00\x64\x00\x00\x00\x00",
+				                   15};
 				out.push_back(input[pos + 2 + 11]);
 			}
 			// Everything else — every APPn, every COM — is dropped without
@@ -298,8 +298,7 @@ namespace media
 			// guarantees its initialisation is thread-safe and happens
 			// exactly once, which removes the flag entirely rather than
 			// trying to guard it.
-			static const std::array<std::uint32_t, 256> table = []
-			{
+			static const std::array<std::uint32_t, 256> table = [] {
 				std::array<std::uint32_t, 256> built{};
 				for(std::uint32_t n = 0; n < 256; ++n)
 				{
@@ -361,8 +360,7 @@ namespace media
 				return {{}, "That PNG ends in the middle of a chunk and was not uploaded."};
 			}
 
-			const auto at = [input](std::size_t index) -> std::uint32_t
-			{
+			const auto at = [input](std::size_t index) -> std::uint32_t {
 				return static_cast<unsigned char>(input[index]);
 			};
 			const std::uint32_t length = (at(pos) << 24) | (at(pos + 1) << 16) | (at(pos + 2) << 8) | at(pos + 3);
@@ -400,8 +398,9 @@ namespace media
 			// visitor rather than at upload.
 			if(crc32_png(input.data() + body_start, body_size) != declared)
 			{
-				return {{}, "That PNG is damaged — one of its internal checksums does not match — and was not "
-				            "uploaded."};
+				return {{},
+				        "That PNG is damaged — one of its internal checksums does not match — and was not "
+				        "uploaded."};
 			}
 
 			if(type == "IHDR")
@@ -448,10 +447,7 @@ namespace media
 	{
 		std::uint32_t le32_at(std::string_view bytes, std::size_t index)
 		{
-			const auto at = [bytes](std::size_t i) -> std::uint32_t
-			{
-				return static_cast<unsigned char>(bytes[i]);
-			};
+			const auto at = [bytes](std::size_t i) -> std::uint32_t { return static_cast<unsigned char>(bytes[i]); };
 			return at(index) | (at(index + 1) << 8) | (at(index + 2) << 16) | (at(index + 3) << 24);
 		}
 
@@ -597,13 +593,15 @@ namespace media
 			const auto& [fourcc, payload] = chunks[i];
 			if(fourcc == "VP8X" && i != 0)
 			{
-				return {{}, "That WebP's VP8X header is not its first chunk, as the format requires, and was not "
-				            "uploaded."};
+				return {{},
+				        "That WebP's VP8X header is not its first chunk, as the format requires, and was not "
+				        "uploaded."};
 			}
 			if(needs_vp8x(fourcc) && !extended)
 			{
-				return {{}, "That WebP has animation or transparency chunks without the VP8X header that declares "
-				            "them, and was not uploaded."};
+				return {{},
+				        "That WebP has animation or transparency chunks without the VP8X header that declares "
+				        "them, and was not uploaded."};
 			}
 			if(!is_image_critical_webp_chunk(fourcc))
 			{
@@ -657,8 +655,9 @@ namespace media
 		const auto kind = sniff(input);
 		if(!kind.has_value())
 		{
-			return {{}, "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — "
-			            "the contents do."};
+			return {{},
+			        "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — "
+			        "the contents do."};
 		}
 		switch(*kind)
 		{

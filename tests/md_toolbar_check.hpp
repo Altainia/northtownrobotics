@@ -24,7 +24,7 @@ namespace test_support
 		const auto start = static_cast<std::size_t>(found.position());
 		const auto end   = html.find("id=\"" + field_id + "\"", start);
 		REQUIRE(end != std::string::npos);
-		const auto bar = html.substr(start, end - start);
+		const auto  bar     = html.substr(start, end - start);
 		std::size_t buttons = 0;
 		for(auto at = bar.find("data-md-action="); at != std::string::npos; at = bar.find("data-md-action=", at + 1))
 		{

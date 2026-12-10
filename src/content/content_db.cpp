@@ -37,13 +37,13 @@ namespace
 	section_entry to_entry(const Wt::Dbo::ptr<section_record>& r)
 	{
 		section_entry e;
-		e.id        = r.id();
-		e.page_id   = r->page_id;
-		e.ordinal   = r->ordinal;
-		e.type      = r->type;
-		e.heading   = r->heading;
-		e.body      = r->body;
-		e.asset_key = r->asset_key;
+		e.id              = r.id();
+		e.page_id         = r->page_id;
+		e.ordinal         = r->ordinal;
+		e.type            = r->type;
+		e.heading         = r->heading;
+		e.body            = r->body;
+		e.asset_key       = r->asset_key;
 		e.gallery_display = content::normalize_gallery_display(r->gallery_display);
 		return e;
 	}
@@ -80,15 +80,15 @@ namespace
 	event_entry to_entry(const Wt::Dbo::ptr<event_record>& r)
 	{
 		event_entry e;
-		e.id          = r.id();
-		e.title       = r->title;
-		e.starts_at   = r->starts_at;
-		e.ends_at     = r->ends_at;
-		e.location    = r->location;
-		e.description = r->description;
-		e.season      = r->season;
-		e.kind        = r->kind;
-		e.published   = r->published;
+		e.id           = r.id();
+		e.title        = r->title;
+		e.starts_at    = r->starts_at;
+		e.ends_at      = r->ends_at;
+		e.location     = r->location;
+		e.description  = r->description;
+		e.season       = r->season;
+		e.kind         = r->kind;
+		e.published    = r->published;
 		e.all_day      = r->all_day;
 		e.has_end_time = r->has_end_time;
 		e.has_end_date = r->has_end_date;
@@ -205,7 +205,7 @@ std::size_t content_db::page_count()
 std::vector<page_entry> content_db::published_pages_with_section(const std::string& type)
 {
 	using row = std::tuple<long long, std::string, std::string, std::string>;
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction           t{m_dbo};
 	const Wt::Dbo::collection<row> rows =
 	  m_dbo
 	    .query<row>("select p.id, p.slug, p.title, p.nav_label from page p "
@@ -335,7 +335,7 @@ std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& n
 	// than the day after its last stored date, so one starting or ending
 	// today or later. content::phase_of is the rule; the query only spares
 	// reading every past season.
-	const Wt::WDateTime today{now.date(), Wt::WTime{0, 0}};
+	const Wt::WDateTime      today{now.date(), Wt::WTime{0, 0}};
 	std::vector<event_entry> out;
 	{
 		Wt::Dbo::Transaction t{m_dbo};
@@ -345,9 +345,10 @@ std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& n
 			query.where("published = ?").bind(true);
 		}
 		const auto results = query.orderBy("starts_at").resultList();
-		out = db::collect(results, [](const auto& r) { return to_entry(r); });
+		out                = db::collect(results, [](const auto& r) { return to_entry(r); });
 	}
-	std::erase_if(out, [&now](const event_entry& e) { return content::phase_of(e, now) == content::event_phase::ended; });
+	std::erase_if(out,
+	              [&now](const event_entry& e) { return content::phase_of(e, now) == content::event_phase::ended; });
 	return out;
 }
 
@@ -405,12 +406,12 @@ bool content_db::update_section(const section_entry& e)
 		return false;
 	}
 
-	row.modify()->page_id   = e.page_id;
-	row.modify()->ordinal   = e.ordinal;
-	row.modify()->type      = e.type;
-	row.modify()->heading   = e.heading;
-	row.modify()->body      = e.body;
-	row.modify()->asset_key = e.asset_key;
+	row.modify()->page_id         = e.page_id;
+	row.modify()->ordinal         = e.ordinal;
+	row.modify()->type            = e.type;
+	row.modify()->heading         = e.heading;
+	row.modify()->body            = e.body;
+	row.modify()->asset_key       = e.asset_key;
 	row.modify()->gallery_display = content::normalize_gallery_display(e.gallery_display);
 
 	t.commit();
@@ -472,14 +473,14 @@ bool content_db::update_event(const event_entry& e)
 		return false;
 	}
 
-	row.modify()->title       = e.title;
-	row.modify()->starts_at   = e.starts_at;
-	row.modify()->ends_at     = e.ends_at;
-	row.modify()->location    = e.location;
-	row.modify()->description = e.description;
-	row.modify()->season      = e.season;
-	row.modify()->kind        = e.kind;
-	row.modify()->published   = e.published;
+	row.modify()->title        = e.title;
+	row.modify()->starts_at    = e.starts_at;
+	row.modify()->ends_at      = e.ends_at;
+	row.modify()->location     = e.location;
+	row.modify()->description  = e.description;
+	row.modify()->season       = e.season;
+	row.modify()->kind         = e.kind;
+	row.modify()->published    = e.published;
 	row.modify()->all_day      = e.all_day;
 	row.modify()->has_end_time = e.has_end_time;
 	row.modify()->has_end_date = e.has_end_date;
@@ -580,11 +581,8 @@ void content_db::renumber_sections(long long page_id)
 	db::read_then_write t{*m_conn, m_dbo};
 
 	int next = 1;
-	for(auto section: m_dbo.find<section_record>()
-	                    .where("page_id = ?")
-	                    .bind(page_id)
-	                    .orderBy("ordinal, id")
-	                    .resultList())
+	for(auto section:
+	    m_dbo.find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal, id").resultList())
 	{
 		section.modify()->ordinal = next++;
 	}
@@ -773,8 +771,9 @@ bool content_db::restore_page(const page_entry& e, long long id)
 		return false;
 	}
 
-	m_dbo.execute("insert into page (id, version, slug, title, nav_label, meta_description, nav_order, "
-	              "published) values (?, 0, ?, ?, ?, ?, ?, ?)")
+	m_dbo
+	  .execute("insert into page (id, version, slug, title, nav_label, meta_description, nav_order, "
+	           "published) values (?, 0, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.slug)
 	  .bind(e.title)
@@ -795,8 +794,9 @@ bool content_db::restore_robot(const robot_entry& e, long long id)
 		return false;
 	}
 
-	m_dbo.execute("insert into robot (id, version, year, name, slug, season, description, specs, "
-	              "awards, hero_asset_key, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+	m_dbo
+	  .execute("insert into robot (id, version, year, name, slug, season, description, specs, "
+	           "awards, hero_asset_key, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.year)
 	  .bind(e.name)
@@ -820,8 +820,9 @@ bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 		return false;
 	}
 
-	m_dbo.execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order, published) "
-	              "values (?, 0, ?, ?, ?, ?, ?, ?)")
+	m_dbo
+	  .execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order, published) "
+	           "values (?, 0, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.name)
 	  .bind(e.tier)
@@ -842,9 +843,10 @@ bool content_db::restore_event(const event_entry& e, long long id)
 		return false;
 	}
 
-	m_dbo.execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
-	              "season, kind, published, all_day, has_end_time, has_end_date) "
-	              "values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+	m_dbo
+	  .execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
+	           "season, kind, published, all_day, has_end_time, has_end_date) "
+	           "values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
 	  .bind(e.title)
 	  .bind(e.starts_at)

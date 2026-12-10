@@ -82,8 +82,8 @@ namespace
 
 		// WTestEnvironment is an Ajax session by default, which is the state
 		// a scripted visitor's page is in once Wt's bootstrap has upgraded it.
-		fixture()
-		: field{add_password_field(&form, "pw", "Password", "current-password", true)},
+		fixture():
+		  field{add_password_field(&form, "pw", "Password", "current-password", true)},
 		  toggle{dynamic_cast<Wt::WPushButton*>(find_by_id(&form, "pw-toggle"))}
 		{
 		}
@@ -92,7 +92,7 @@ namespace
 
 TEST_CASE("a password field is a WPasswordEdit that starts hidden", "[form_field]")
 {
-	fixture f;
+	fixture     f;
 	auto* const edit = dynamic_cast<Wt::WPasswordEdit*>(f.field.control);
 	REQUIRE(edit != nullptr);
 	CHECK_FALSE(edit->isTextVisible());

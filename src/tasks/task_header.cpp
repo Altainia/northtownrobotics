@@ -121,25 +121,26 @@ namespace tasks
 		// stands in its place: an icon button cannot submit the page's form
 		// (add_icon_button makes it type="button", so it never posts a form
 		// it sits in), and a menu nobody can open hides the item for good.
-		actions->addNew<ui::scripted_slot>([this](Wt::WContainerWidget* slot) { build_more_menu(slot); },
-		                                   [this](Wt::WContainerWidget* slot) {
-			                                   if(m_loaded_archived)
-			                                   {
-				                                   m_archive_text = "Unarchive this task";
-				                                   auto* const button =
-				                                     ui::add_button(slot, m_archive_text, ui::button_kind::secondary, "archive-toggle");
-				                                   button->clicked().connect(this, [this] { toggle_archive(false); });
-				                                   m_archive = button;
-				                                   return;
-			                                   }
-			                                   m_archive_text   = "Archive this task…";
-			                                   auto* const link = slot->addNew<Wt::WAnchor>(
-			                                     ui::page_link(archive_task_path(m_task_id)));
-			                                   ui::set_plain_text(link, m_archive_text);
-			                                   link->setId("archive-toggle");
-			                                   ui::style_as_button(link, ui::button_kind::secondary);
-			                                   m_archive = link;
-		                                   })
+		actions
+		  ->addNew<ui::scripted_slot>([this](Wt::WContainerWidget* slot) { build_more_menu(slot); },
+		                              [this](Wt::WContainerWidget* slot) {
+			                              if(m_loaded_archived)
+			                              {
+				                              m_archive_text     = "Unarchive this task";
+				                              auto* const button = ui::add_button(
+				                                slot, m_archive_text, ui::button_kind::secondary, "archive-toggle");
+				                              button->clicked().connect(this, [this] { toggle_archive(false); });
+				                              m_archive = button;
+				                              return;
+			                              }
+			                              m_archive_text = "Archive this task…";
+			                              auto* const link =
+			                                slot->addNew<Wt::WAnchor>(ui::page_link(archive_task_path(m_task_id)));
+			                              ui::set_plain_text(link, m_archive_text);
+			                              link->setId("archive-toggle");
+			                              ui::style_as_button(link, ui::button_kind::secondary);
+			                              m_archive = link;
+		                              })
 		  ->setStyleClass("task-more-slot");
 	}
 
@@ -361,10 +362,9 @@ namespace tasks
 		// One new div, so everything below it is written as HTML.
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
 		m_dialog_status.attach(holder, "archive-dialog-summary", false);
-		m_archive_form =
-		  holder->addNew<archive_form>(m_task_id, m_loaded_title, archive_form_mode::popup, [this] { toggle_archive(true); },
-		                                    m_site_url, own_link_mode(),
-		                                    mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
+		m_archive_form = holder->addNew<archive_form>(
+		  m_task_id, m_loaded_title, archive_form_mode::popup, [this] { toggle_archive(true); }, m_site_url,
+		  own_link_mode(), mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 		m_dialog->set_title("Archive this task?");
 		m_dialog->open();
 		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_archive_form->first_control()))
@@ -398,11 +398,11 @@ namespace tasks
 	{
 		const bool in_popup = m_dialog != nullptr && m_dialog->is_open() && m_archive_form != nullptr;
 		const auto report   = [this, in_popup](const std::string& message) {
-			m_status.report(message);
-			if(in_popup)
-			{
-				m_dialog_status.report(message);
-			}
+      m_status.report(message);
+      if(in_popup)
+      {
+        m_dialog_status.report(message);
+      }
 		};
 
 		m_status.clear();
@@ -552,21 +552,45 @@ namespace tasks
 		return out;
 	}
 
-	bool task_editor::has_archive_control() const { return m_archive != nullptr; }
+	bool task_editor::has_archive_control() const
+	{
+		return m_archive != nullptr;
+	}
 
-	bool task_editor::archive_enabled_for_test() const { return m_archive != nullptr && m_archive->isEnabled(); }
+	bool task_editor::archive_enabled_for_test() const
+	{
+		return m_archive != nullptr && m_archive->isEnabled();
+	}
 
-	std::string task_editor::archive_button_text() const { return m_archive == nullptr ? std::string{} : m_archive_text; }
+	std::string task_editor::archive_button_text() const
+	{
+		return m_archive == nullptr ? std::string{} : m_archive_text;
+	}
 
-	bool task_editor::more_menu_open_for_test() const { return m_more_menu != nullptr && !m_more_menu->isHidden(); }
+	bool task_editor::more_menu_open_for_test() const
+	{
+		return m_more_menu != nullptr && !m_more_menu->isHidden();
+	}
 
-	void task_editor::press_more_for_test() { toggle_more(); }
+	void task_editor::press_more_for_test()
+	{
+		toggle_more();
+	}
 
-	void task_editor::open_archive_for_test() { open_archive(); }
+	void task_editor::open_archive_for_test()
+	{
+		open_archive();
+	}
 
-	bool task_editor::archive_dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
+	bool task_editor::archive_dialog_open_for_test() const
+	{
+		return m_dialog != nullptr && m_dialog->is_open();
+	}
 
-	void task_editor::press_archive_for_test() { toggle_archive(!m_loaded_archived); }
+	void task_editor::press_archive_for_test()
+	{
+		toggle_archive(!m_loaded_archived);
+	}
 
 	bool task_editor::has_archive_reason_control() const
 	{
@@ -581,7 +605,13 @@ namespace tasks
 		}
 	}
 
-	bool task_editor::watching_for_test() const { return m_db.watch_for(m_viewer_id, m_task_id).watching(); }
+	bool task_editor::watching_for_test() const
+	{
+		return m_db.watch_for(m_viewer_id, m_task_id).watching();
+	}
 
-	void task_editor::press_watch_for_test() { toggle_watch(); }
+	void task_editor::press_watch_for_test()
+	{
+		toggle_watch();
+	}
 } // namespace tasks

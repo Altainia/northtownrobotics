@@ -34,8 +34,8 @@ namespace
 		std::filesystem::path root;
 
 		explicit sandbox(const std::string& name):
-		  base{std::filesystem::temp_directory_path()
-		       / ("ntr-media-resource-" + std::to_string(::getpid()) + "-" + name)},
+		  base{std::filesystem::temp_directory_path() /
+		       ("ntr-media-resource-" + std::to_string(::getpid()) + "-" + name)},
 		  root{base / "root"}
 		{
 			std::filesystem::remove_all(base);
@@ -118,7 +118,8 @@ TEST_CASE("a sibling directory whose name merely starts with the root's is refus
 
 	// Derived from the sibling actually created rather than spelled out: the
 	// directory is per-case now, and a literal would silently stop naming it.
-	REQUIRE_FALSE(media_resource::safe_resolve(sb.root, "../" + sibling.filename().string() + "/creds.txt").has_value());
+	REQUIRE_FALSE(
+	  media_resource::safe_resolve(sb.root, "../" + sibling.filename().string() + "/creds.txt").has_value());
 }
 
 TEST_CASE("a path resolving to the root itself, or to a directory, is refused")

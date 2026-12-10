@@ -57,30 +57,29 @@ namespace admin
 	// signed in to end. In production no admin screen is reachable that way
 	// (routing gates /admin on administer_site); a caller must still handle
 	// the answer rather than assume it.
-	inline actor_state refresh_actor(auth::user_db&               users,
-	                                 auth::session_data&          session,
+	inline actor_state refresh_actor(auth::user_db& users, auth::session_data& session,
 	                                 const std::function<void()>& on_signed_out)
 	{
 		switch(users.refresh_session(session))
 		{
-			case auth::refresh_result::refreshed:
+		case auth::refresh_result::refreshed:
+		{
+			return actor_state::present;
+		}
+		case auth::refresh_result::account_gone:
+		case auth::refresh_result::sign_in_ended:
+		{
+			if(on_signed_out)
 			{
-				return actor_state::present;
+				on_signed_out();
 			}
-			case auth::refresh_result::account_gone:
-			case auth::refresh_result::sign_in_ended:
-			{
-				if(on_signed_out)
-				{
-					on_signed_out();
-				}
-				auth::clear_sign_in(session);
-				return actor_state::signed_out;
-			}
-			case auth::refresh_result::not_signed_in:
-			{
-				break;
-			}
+			auth::clear_sign_in(session);
+			return actor_state::signed_out;
+		}
+		case auth::refresh_result::not_signed_in:
+		{
+			break;
+		}
 		}
 		return actor_state::signed_out;
 	}
@@ -113,8 +112,7 @@ namespace admin
 	// disappeared.
 	inline std::string signed_out_message(const std::string& what_did_not_happen)
 	{
-		return "Nothing was " + what_did_not_happen
-		     + ": this account no longer exists, so you have been signed out.";
+		return "Nothing was " + what_did_not_happen + ": this account no longer exists, so you have been signed out.";
 	}
 
 	// And what it says when the account is still there but may no longer do
@@ -132,8 +130,8 @@ namespace admin
 	inline std::string access_changed_message(const std::string& what_did_not_happen,
 	                                          const std::string& permission_phrase)
 	{
-		return "Nothing was " + what_did_not_happen + ": you are no longer permitted to " + permission_phrase
-		     + ". Your access changed while this screen was open.";
+		return "Nothing was " + what_did_not_happen + ": you are no longer permitted to " + permission_phrase +
+		       ". Your access changed while this screen was open.";
 	}
 
 	// Whether the session may edit this site's content, right now. One
@@ -158,7 +156,8 @@ namespace admin
 	//         report(refusal);
 	//         return;
 	//     }
-	inline std::string content_write_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	inline std::string content_write_refusal(const auth::session_data& session,
+	                                         const std::string&        what_did_not_happen)
 	{
 		if(may_edit_content(session))
 		{
@@ -183,8 +182,7 @@ namespace admin
 	// administer_site covers pages, robots, sponsors, events, the media
 	// manifest AND the contact inbox (see capability.hpp), which is exactly
 	// why it is not split per screen here.
-	inline std::string content_delete_refusal(auth::user_db&               users,
-	                                          auth::session_data&          session,
+	inline std::string content_delete_refusal(auth::user_db& users, auth::session_data& session,
 	                                          const std::function<void()>& on_signed_out,
 	                                          const std::string&           what_did_not_happen = "deleted")
 	{
@@ -205,8 +203,8 @@ namespace admin
 	// unchanged for the editors that stay with administer_site.
 	inline std::string draft_write_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
 	{
-		if(auth::can(session.capabilities, auth::capability::draft_content)
-		   || auth::can(session.capabilities, auth::capability::administer_site))
+		if(auth::can(session.capabilities, auth::capability::draft_content) ||
+		   auth::can(session.capabilities, auth::capability::administer_site))
 		{
 			return {};
 		}
@@ -224,9 +222,9 @@ namespace admin
 
 	inline std::string upload_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
 	{
-		if(auth::can(session.capabilities, auth::capability::upload_photos)
-		   || auth::can(session.capabilities, auth::capability::draft_content)
-		   || auth::can(session.capabilities, auth::capability::administer_site))
+		if(auth::can(session.capabilities, auth::capability::upload_photos) ||
+		   auth::can(session.capabilities, auth::capability::draft_content) ||
+		   auth::can(session.capabilities, auth::capability::administer_site))
 		{
 			return {};
 		}

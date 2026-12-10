@@ -49,7 +49,7 @@ TEST_CASE("being assigned watches the task, when the preference allows", "[watch
 	CHECK(db.watch_for(42, id).watching());
 
 	db.set_prefs(55, tasks::user_prefs_entry{false, true});
-	const auto loaded = db.find_task(id);
+	const auto           loaded = db.find_task(id);
 	tasks::update_fields fields;
 	fields.title        = loaded->title;
 	fields.description  = loaded->description;
@@ -71,7 +71,7 @@ TEST_CASE("un-assignment does not unwatch", "[watch]")
 	const auto id          = db.create_task(f, 7);
 	REQUIRE(db.watch_for(42, id).watching());
 
-	const auto loaded = db.find_task(id);
+	const auto           loaded = db.find_task(id);
 	tasks::update_fields fields;
 	fields.title        = loaded->title;
 	fields.description  = loaded->description;
@@ -202,8 +202,7 @@ TEST_CASE("an out-of-range digest time is clamped, not stored", "[watch]")
 	CHECK(db.prefs_for(77).digest_at_minutes == 1425);
 }
 
-TEST_CASE("a negative digest time that is not the sentinel is still off, not midnight",
-          "[watch]")
+TEST_CASE("a negative digest time that is not the sentinel is still off, not midnight", "[watch]")
 {
 	// std::clamp's lower bound of 0 would otherwise turn any negative
 	// value other than the exact -1 sentinel into 0 -- midnight -- which
@@ -243,7 +242,7 @@ TEST_CASE("setting a digest time leaves the watch preferences alone", "[watch]")
 	first.watch_on_create = false;
 	db.set_prefs(77, first);
 
-	auto next = db.prefs_for(77);
+	auto next              = db.prefs_for(77);
 	next.digest_at_minutes = 18 * 60;
 	db.set_prefs(77, next);
 
@@ -267,8 +266,8 @@ TEST_CASE("the composite unique indexes on task_watch, task_user_prefs and task_
 	// Wt::Dbo::Session against the same file, bypassing task_db's own
 	// application-level check entirely, so only the index stands in the
 	// way of the duplicate insert.
-	temp_db        file{"tasks-watch-unique-indexes"};
-	long long      task_id{0};
+	temp_db   file{"tasks-watch-unique-indexes"};
+	long long task_id{0};
 	{
 		tasks::task_db db{file.path()};
 		task_id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -285,10 +284,10 @@ TEST_CASE("the composite unique indexes on task_watch, task_user_prefs and task_
 
 	{
 		Wt::Dbo::Transaction t{session};
-		auto                 dup     = std::make_unique<tasks::task_watch_record>();
-		dup->user_id                 = 99;
-		dup->task_id                 = task_id;
-		dup->is_watching              = false;
+		auto                 dup = std::make_unique<tasks::task_watch_record>();
+		dup->user_id             = 99;
+		dup->task_id             = task_id;
+		dup->is_watching         = false;
 		session.add(std::move(dup));
 		CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
 	}
@@ -297,9 +296,8 @@ TEST_CASE("the composite unique indexes on task_watch, task_user_prefs and task_
 		// The same source and kind for the same member a second time:
 		// idx_task_notification_source.
 		Wt::Dbo::Transaction t{session};
-		const auto comment_id =
-		  session.query<long long>("select comment_id from task_notification where user_id = 99")
-		    .resultValue();
+		const auto           comment_id =
+		  session.query<long long>("select comment_id from task_notification where user_id = 99").resultValue();
 		auto dup        = std::make_unique<tasks::task_notification_record>();
 		dup->user_id    = 99;
 		dup->task_id    = task_id;

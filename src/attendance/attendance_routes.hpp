@@ -111,7 +111,7 @@ namespace attendance
 	// is a page load, and the fragment lands the reader on the table rather
 	// than the top of the page. Never part of an internal path.
 	inline constexpr std::string_view table_id = "students-table";
-	std::string by_day_path(const std::optional<range_text>& range);
+	std::string                       by_day_path(const std::optional<range_text>& range);
 	// Team by day with its table open,
 	// "/attendance/by-day[/range/<from>/<to>]/days": what a bar of its chart
 	// links to, plus "#" + the bar's anchor.
@@ -175,8 +175,8 @@ namespace attendance
 	// "the 2026–27 school year, August 1, 2026 to July 31, 2027".
 	struct resolved_range
 	{
-		year_month_day             first{};
-		year_month_day             last{}; // inclusive
+		year_month_day first{};
+		year_month_day last{}; // inclusive
 		// The path's own range, or nullopt for the season: what every link
 		// on the screen carries forward.
 		std::optional<range_text>  carried;

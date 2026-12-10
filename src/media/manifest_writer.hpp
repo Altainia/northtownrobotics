@@ -27,7 +27,7 @@ namespace media
 		// text): `document` is then the whole file, and only a save is
 		// refused. A caller that works something out from `document` needs to
 		// know which.
-		bool                     parse_failed{false};
+		bool parse_failed{false};
 	};
 
 	// Whether a place showing image `key` has an image to describe, so is
@@ -49,7 +49,7 @@ namespace media
 		// True when the refusal was specifically "someone else edited this".
 		// Separate from errors because the screen offers a reload for it and
 		// nothing else.
-		bool                     changed_on_disk{false};
+		bool changed_on_disk{false};
 		// True when the refusal was specifically "the file on disk cannot be
 		// parsed at all". Distinct from changed_on_disk: a coach who loaded
 		// this exact broken file has expected_on_disk_text == current, so the
@@ -146,9 +146,8 @@ namespace media
 		//      treat that as "written, not yet reflected on the site" rather
 		//      than as an ordinary success.
 		//   Step 6 is left out when `rescan` is rescan_after::skip.
-		save_result save(const manifest_document& candidate,
-		                 const std::string&       expected_on_disk_text,
-		                 rescan_after             rescan = rescan_after::rescan);
+		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text,
+		                 rescan_after rescan = rescan_after::rescan);
 
 		// The rescan alone (save's step 6), under the write lock: for a
 		// change on disk the database records that is no manifest change (the

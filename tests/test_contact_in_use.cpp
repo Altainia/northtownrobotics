@@ -83,8 +83,8 @@ TEST_CASE("false when that page is Not on site", "[contact_in_use]")
 
 	SECTION("and turns true once it is published, false again once unpublished")
 	{
-		auto page      = make_page("contact", true);
-		page.id        = page_id;
+		auto page = make_page("contact", true);
+		page.id   = page_id;
 		REQUIRE(content.update_page(page));
 		CHECK(contact::contact_in_use(content, contact));
 

@@ -20,7 +20,10 @@ namespace links
 	namespace detail
 	{
 		// '/' or '\\': browsers treat a backslash as a slash in http(s) URLs.
-		inline constexpr bool is_slash(char c) { return c == '/' || c == '\\'; }
+		inline constexpr bool is_slash(char c)
+		{
+			return c == '/' || c == '\\';
+		}
 
 		// The host a browser would navigate to for an http(s) or
 		// protocol-relative URL, or nothing when `url` is neither or names no
@@ -93,7 +96,7 @@ namespace links
 			}
 
 			const auto authority_end = rest.find_first_of("/\\?#");
-			auto       host = authority_end == std::string_view::npos ? rest : rest.substr(0, authority_end);
+			auto       host          = authority_end == std::string_view::npos ? rest : rest.substr(0, authority_end);
 
 			if(const auto at = host.rfind('@'); at != std::string_view::npos)
 			{
@@ -204,7 +207,8 @@ namespace links
 	inline bool is_web_address(std::string_view url)
 	{
 		url = text::trim(url);
-		return (text::istarts_with(url, "https:") || text::istarts_with(url, "http:")) && detail::host_of(url, detail::scheme_of(url)).has_value();
+		return (text::istarts_with(url, "https:") || text::istarts_with(url, "http:")) &&
+		       detail::host_of(url, detail::scheme_of(url)).has_value();
 	}
 
 	// What a typed website field stores: "" for nothing typed (no website), a
@@ -224,12 +228,11 @@ namespace links
 		{
 			return std::string{typed};
 		}
-		const auto host_end = typed.find_first_of("/?#");
-		const auto host     = typed.substr(0, host_end);
-		const bool plain_host =
-		  !host.empty() && host.find('.') != std::string_view::npos && host.front() != '.' && host.back() != '.' &&
-		  typed.find_first_of(":@\\") == std::string_view::npos &&
-		  std::ranges::none_of(typed, [](char c) { return text::is_ascii_space(c); });
+		const auto host_end   = typed.find_first_of("/?#");
+		const auto host       = typed.substr(0, host_end);
+		const bool plain_host = !host.empty() && host.find('.') != std::string_view::npos && host.front() != '.' &&
+		                        host.back() != '.' && typed.find_first_of(":@\\") == std::string_view::npos &&
+		                        std::ranges::none_of(typed, [](char c) { return text::is_ascii_space(c); });
 		if(!plain_host)
 		{
 			return std::nullopt;

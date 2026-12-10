@@ -39,7 +39,8 @@ TEST_CASE("a combining accent stays with its letter", "[initials]")
 	// "e" + U+0301 COMBINING ACUTE ACCENT, then "mile Zola".
 	CHECK(ui::initials_of("e\xCC\x81mile Zola") == "E\xCC\x81Z");
 	// Two marks on one letter: "a" + U+0308 + U+0301.
-	CHECK(ui::initials_of("a\xCC\x88\xCC\x81 b") == "A\xCC\x88\xCC\x81" "B");
+	CHECK(ui::initials_of("a\xCC\x88\xCC\x81 b") == "A\xCC\x88\xCC\x81"
+	                                                "B");
 }
 
 TEST_CASE("an emoji-only name gives nothing, and no emoji is ever split", "[initials]")
@@ -105,7 +106,8 @@ TEST_CASE("decomposed Hangul keeps its whole syllable", "[initials]")
 TEST_CASE("a decomposed Latin accent stays with its letter", "[initials]")
 {
 	// "A" + U+030A RING ABOVE, then "sa Berg".
-	CHECK(ui::initials_of("A\xCC\x8Asa Berg") == "A\xCC\x8A" "B");
+	CHECK(ui::initials_of("A\xCC\x8Asa Berg") == "A\xCC\x8A"
+	                                             "B");
 }
 
 TEST_CASE("flags and emoji sequences are skipped whole, never split", "[initials]")
@@ -128,9 +130,9 @@ namespace
 		std::size_t i = 0;
 		while(i < s.size())
 		{
-			const auto  b = static_cast<unsigned char>(s[i]);
-			std::size_t n = 0;
-			char32_t    c = 0;
+			const auto  b   = static_cast<unsigned char>(s[i]);
+			std::size_t n   = 0;
+			char32_t    c   = 0;
 			char32_t    min = 0;
 			if(b < 0x80)
 			{
@@ -197,14 +199,14 @@ TEST_CASE("every output for malformed input is valid UTF-8", "[initials]")
 	  "A\xE2\x80\x8D\xFF Bo",
 	  "A\xE2\x80\x8D Bob Lee",
 	  "\xC1\x81na Bell",
-	  "\xE0\x80\x80 Cy",               // overlong NUL
-	  "\xED\xA0\x80x Dee",             // a surrogate
-	  "\xF4\x90\x80\x80 Eve",          // above U+10FFFF
-	  "\xF5\x80\x80\x80 Fay",          // invalid lead byte
-	  "e\xCC",                         // a truncated mark after a letter
-	  "G\xE2\x80",                     // a truncated ZWJ
-	  "H\xCC\x81\xFF\xCC\x81 Ian",     // a mark after a stray byte
-	  "J\xE2\x80\x8D\x01 Kim",         // a ZWJ then a control
+	  "\xE0\x80\x80 Cy",                  // overlong NUL
+	  "\xED\xA0\x80x Dee",                // a surrogate
+	  "\xF4\x90\x80\x80 Eve",             // above U+10FFFF
+	  "\xF5\x80\x80\x80 Fay",             // invalid lead byte
+	  "e\xCC",                            // a truncated mark after a letter
+	  "G\xE2\x80",                        // a truncated ZWJ
+	  "H\xCC\x81\xFF\xCC\x81 Ian",        // a mark after a stray byte
+	  "J\xE2\x80\x8D\x01 Kim",            // a ZWJ then a control
 	  "\xE0\xA4\x95\xE2\x80\x8D\xC0\x80", // Devanagari, ZWJ, overlong
 	};
 	for(const auto& input: inputs)

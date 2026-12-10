@@ -53,11 +53,11 @@ namespace
 		document.staff.push_back(coach);
 
 		alumni_entry alumnus;
-		alumnus.name      = "A Graduate";
-		alumnus.grad_year = 2020;
-		alumnus.team_role = "Driver";
-		alumnus.note      = "Studying engineering";
-		alumnus.published = true;
+		alumnus.name           = "A Graduate";
+		alumnus.grad_year      = 2020;
+		alumnus.team_role      = "Driver";
+		alumnus.note           = "Studying engineering";
+		alumnus.published      = true;
 		alumnus.words.alt_text = "A graduate driving the robot";
 		document.alumni.push_back(alumnus);
 
@@ -76,8 +76,8 @@ namespace
 		media::manifest_document document = with_one_of_each();
 
 		asset_entry asset;
-		asset.key      = "team.photo";
-		asset.path     = "img/team.jpg";
+		asset.key  = "team.photo";
+		asset.path = "img/team.jpg";
 		document.assets.push_back(asset);
 
 		media_item_entry item;
@@ -234,8 +234,8 @@ namespace
 		~permission_restorer()
 		{
 			std::error_code ec;
-			std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
-			                             std::filesystem::perm_options::replace, ec);
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace,
+			                             ec);
 		}
 	};
 
@@ -276,30 +276,29 @@ namespace
 	// one field derived from it.
 	render_context context_with_writer(editor_fixture& fixture, media::manifest_writer& writer)
 	{
-		return render_context{
-		                      .content = fixture.content,
-		                      .media = fixture.media,
-		                      .contact_store = fixture.contact_store,
-		                      .contact_limiter = fixture.contact_limiter,
-		                      .users = fixture.users,
-		                      .session = fixture.session,
-		                      .revisions = fixture.revisions,
-		                      .tray = fixture.tray,
-		                      .drafts = fixture.drafts,
-		                      .login_ip_limiter = fixture.login_ip_limiter,
+		return render_context{.content                = fixture.content,
+		                      .media                  = fixture.media,
+		                      .contact_store          = fixture.contact_store,
+		                      .contact_limiter        = fixture.contact_limiter,
+		                      .users                  = fixture.users,
+		                      .session                = fixture.session,
+		                      .revisions              = fixture.revisions,
+		                      .tray                   = fixture.tray,
+		                      .drafts                 = fixture.drafts,
+		                      .login_ip_limiter       = fixture.login_ip_limiter,
 		                      .login_username_limiter = fixture.login_username_limiter,
-		                      .source_ip = "127.0.0.1",
-		                      .on_signed_in = [](const std::string&) {},
-		                      .on_signed_out = [] {},
-		                      .manifest = writer,
-		                      .media_dir = fixture.media_root,
-		                      .tasks_store = fixture.tasks_store,
-		                      .mail = fixture.mail_service,
-		                      .site_url = "https://northtownrobotics.com",
-		                      .email_limiter = fixture.email_limiter,
-		                      .reset_limiter = fixture.reset_limiter,
-		                      .refresh_notifications = [] {},
-		                      .formats = fixture.formats};
+		                      .source_ip              = "127.0.0.1",
+		                      .on_signed_in           = [](const std::string&) {},
+		                      .on_signed_out          = [] {},
+		                      .manifest               = writer,
+		                      .media_dir              = fixture.media_root,
+		                      .tasks_store            = fixture.tasks_store,
+		                      .mail                   = fixture.mail_service,
+		                      .site_url               = "https://northtownrobotics.com",
+		                      .email_limiter          = fixture.email_limiter,
+		                      .reset_limiter          = fixture.reset_limiter,
+		                      .refresh_notifications  = [] {},
+		                      .formats                = fixture.formats};
 	}
 } // namespace
 
@@ -378,7 +377,7 @@ TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 
 	// A second save, so there is a backup naming nobody in particular as well
 	// as one naming the person about to be removed.
-	auto second = with_one_of_each();
+	auto second           = with_one_of_each();
 	second.alumni[0].note = "A different note";
 	REQUIRE(fixture.seed_manifest(second).ok);
 	REQUIRE(count_files(fixture.manifest.backups_dir()) >= 1);
@@ -527,7 +526,7 @@ TEST_CASE("a takedown reports when a manifest backup could not be confirmed purg
 	// A second save so backups_dir actually gets created (the first save has
 	// no prior on-disk manifest to back up) and owner_all-permissioned by
 	// manifest_writer itself.
-	auto second            = with_one_of_each();
+	auto second           = with_one_of_each();
 	second.alumni[0].note = "A different note";
 	REQUIRE(fixture.seed_manifest(second).ok);
 
@@ -590,7 +589,7 @@ TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a d
 
 	editor_fixture fixture{"people-identity-delete-refused"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     seeded = with_three_staff();
+	const auto seeded = with_three_staff();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
 	auto ctx    = fixture.context();
@@ -637,7 +636,7 @@ TEST_CASE("a concurrent removal that makes the target index out of range is refu
 
 	editor_fixture fixture{"people-identity-delete-out-of-range"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     seeded = with_three_staff();
+	const auto seeded = with_three_staff();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
 	auto ctx    = fixture.context();
@@ -680,7 +679,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 
 	editor_fixture fixture{"people-identity-alumni-save-refused"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     seeded = with_three_alumni();
+	const auto seeded = with_three_alumni();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
 	auto ctx    = fixture.context();
@@ -758,7 +757,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 
 	editor_fixture fixture{"people-duplicate-identity-delete"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     seeded = with_duplicate_alumni_identity();
+	const auto seeded = with_duplicate_alumni_identity();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
 	auto ctx    = fixture.context();
@@ -810,7 +809,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 
 	editor_fixture fixture{"people-duplicate-identity-save"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     seeded = with_duplicate_alumni_identity();
+	const auto seeded = with_duplicate_alumni_identity();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
 	auto ctx    = fixture.context();
@@ -988,7 +987,7 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 
 	// A second save so backups_dir actually holds something to protect —
 	// the first save above had no prior on-disk manifest to back up.
-	auto second            = seeded;
+	auto second           = seeded;
 	second.staff[0].email = "changed@example.edu";
 	REQUIRE(fixture.seed_manifest(second).ok);
 	const auto backups_before = count_files(fixture.manifest.backups_dir());
@@ -1062,8 +1061,8 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	// admin — a second tab, opened before the demotion is noticed.
 	fixture.session.user_role    = auth::role::admin;
 	fixture.session.capabilities = auth::capabilities_for(auth::role::admin);
-	auto ctx2    = fixture.context();
-	auto widget2 = admin::make_people_editor(ctx2);
+	auto ctx2                    = fixture.context();
+	auto widget2                 = admin::make_people_editor(ctx2);
 	REQUIRE(widget2 != nullptr);
 	confirm_delete(*widget2, "alumni-delete-0");
 	CHECK(fixture.manifest.load().document.alumni.size() == 1);
@@ -1135,19 +1134,19 @@ namespace
 	// photo files on disk.
 	media::manifest_document with_photos(editor_fixture& fixture)
 	{
-		auto document = with_one_of_each();
+		auto document                = with_one_of_each();
 		document.staff[0].asset_key  = "coach.photo";
 		document.alumni[0].asset_key = "grad.photo";
 
 		fixture.write_media_file("img/coach.jpg");
 		fixture.write_media_file("img/grad.jpg");
 		asset_entry coach_photo;
-		coach_photo.key      = "coach.photo";
-		coach_photo.path     = "img/coach.jpg";
+		coach_photo.key  = "coach.photo";
+		coach_photo.path = "img/coach.jpg";
 		document.assets.push_back(coach_photo);
 		asset_entry grad_photo;
-		grad_photo.key      = "grad.photo";
-		grad_photo.path     = "img/grad.jpg";
+		grad_photo.key  = "grad.photo";
+		grad_photo.path = "img/grad.jpg";
 		document.assets.push_back(grad_photo);
 		return document;
 	}
@@ -1198,7 +1197,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ticked", "[people_editor][person_photo]")
+TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ticked",
+          "[people_editor][person_photo]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1228,20 +1228,24 @@ TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ti
 	CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
 }
 
-TEST_CASE("a takedown that deletes the photo removes every place's words written for it", "[people_editor][person_photo]")
+TEST_CASE("a takedown that deletes the photo removes every place's words written for it",
+          "[people_editor][person_photo]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-photo-places"};
 	fixture.sign_in_as(auth::role::admin);
-	auto document               = with_photos(fixture);
+	auto document = with_photos(fixture);
 	// A stale place naming the coach's photo (a section that shows another
 	// image now): its words name the person, so they leave with the photo.
-	document.places.push_back({.key = {media::place_kind::section, 91}, .image_key = "coach.photo",
-	                           .words = {.alt_text = "Coach Jane Smith with the team", .credit = {}, .decorative = false}});
-	document.places.push_back({.key = {media::place_kind::section, 92}, .image_key = "grad.photo",
-	                           .words = {.alt_text = "Graduation day", .credit = {}, .decorative = false}});
+	document.places.push_back(
+	  {.key       = {media::place_kind::section, 91},
+	   .image_key = "coach.photo",
+	   .words     = {.alt_text = "Coach Jane Smith with the team", .credit = {}, .decorative = false}});
+	document.places.push_back({.key       = {media::place_kind::section, 92},
+	                           .image_key = "grad.photo",
+	                           .words     = {.alt_text = "Graduation day", .credit = {}, .decorative = false}});
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto ctx    = fixture.context();
@@ -1272,9 +1276,9 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 	// The coach's photo is also a robot's hero; the graduate's is also a
 	// second person row's photo (Review Focus 1: two person rows).
 	alumni_entry second;
-	second.name      = "Another Graduate";
-	second.grad_year = 2021;
-	second.asset_key = "grad.photo";
+	second.name           = "Another Graduate";
+	second.grad_year      = 2021;
+	second.asset_key      = "grad.photo";
 	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -1329,8 +1333,9 @@ TEST_CASE("a row with no photo shows nothing extra", "[people_editor][person_pho
 	CHECK(html.find("used elsewhere") == std::string::npos);
 }
 
-TEST_CASE("Delete with the box ticked removes the person and their photo in one save, then the file, then the backups",
-          "[people_editor][person_photo]")
+TEST_CASE(
+  "Delete with the box ticked removes the person and their photo in one save, then the file, then the backups",
+  "[people_editor][person_photo]")
 {
 	for(const auto& row: {staff_row, alumni_row})
 	{
@@ -1343,8 +1348,8 @@ TEST_CASE("Delete with the box ticked removes the person and their photo in one 
 			fixture.sign_in_as(auth::role::admin);
 			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
 			// A second save, so a backup names the person and the photo key.
-			auto again               = with_photos(fixture);
-			again.alumni[0].note     = "A different note";
+			auto again           = with_photos(fixture);
+			again.alumni[0].note = "A different note";
 			REQUIRE(fixture.seed_manifest(again).ok);
 			REQUIRE(all_backup_text(fixture.manifest.backups_dir()).find(row.key) != std::string::npos);
 
@@ -1468,8 +1473,7 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 			// img/ read-only: the file can be read and stat'ed (so the save
 			// validates) but not unlinked.
 			const auto img = fixture.media_root / "img";
-			std::filesystem::permissions(img,
-			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			std::filesystem::permissions(img, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
 			                             std::filesystem::perm_options::replace);
 			permission_restorer restore{img};
 
@@ -1505,8 +1509,8 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			auto document = with_photos(fixture);
 			// A second image-list entry naming the very same file.
 			asset_entry twin;
-			twin.key      = "twin.key";
-			twin.path     = "img/" + row.filename;
+			twin.key  = "twin.key";
+			twin.path = "img/" + row.filename;
 			document.assets.push_back(twin);
 			REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1557,8 +1561,8 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			auto changed = fixture.manifest.load().document;
 			fixture.write_media_file("img/new.jpg");
 			asset_entry fresh;
-			fresh.key      = "new.photo";
-			fresh.path     = "img/new.jpg";
+			fresh.key  = "new.photo";
+			fresh.path = "img/new.jpg";
 			changed.assets.push_back(fresh);
 			if(row.prefix == "staff")
 			{
@@ -1591,18 +1595,18 @@ TEST_CASE("each row's Also delete their photo box has its own accessible name", 
 
 	editor_fixture fixture{"people-photo-names"};
 	fixture.sign_in_as(auth::role::admin);
-	auto document = with_photos(fixture);
+	auto        document = with_photos(fixture);
 	staff_entry second;
-	second.name      = "Second Coach";
-	second.role      = "Mentor";
-	second.ordinal   = 2;
-	second.asset_key = "second.photo";
+	second.name           = "Second Coach";
+	second.role           = "Mentor";
+	second.ordinal        = 2;
+	second.asset_key      = "second.photo";
 	second.words.alt_text = "Another person's photo";
 	document.staff.push_back(second);
 	fixture.write_media_file("img/second.jpg");
 	asset_entry second_photo;
-	second_photo.key      = "second.photo";
-	second_photo.path     = "img/second.jpg";
+	second_photo.key  = "second.photo";
+	second_photo.path = "img/second.jpg";
 	document.assets.push_back(second_photo);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1633,8 +1637,8 @@ namespace
 		auto document = with_photos(fixture);
 		fixture.write_media_file("img/spare.jpg");
 		asset_entry spare;
-		spare.key      = "spare.photo";
-		spare.path     = "img/spare.jpg";
+		spare.key  = "spare.photo";
+		spare.path = "img/spare.jpg";
 		document.assets.push_back(spare);
 		return document;
 	}
@@ -1648,9 +1652,10 @@ namespace
 	  "The previous photo stays in the image list's backups until a takedown purges them.";
 } // namespace
 
-TEST_CASE("a row whose saved photo nothing else uses shows Also delete their previous photo if you change it, ticked, "
-          "with the backups help sentence",
-          "[people_editor][person_photo]")
+TEST_CASE(
+  "a row whose saved photo nothing else uses shows Also delete their previous photo if you change it, ticked, "
+  "with the backups help sentence",
+  "[people_editor][person_photo]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -1667,7 +1672,7 @@ TEST_CASE("a row whose saved photo nothing else uses shows Also delete their pre
 	for(const auto& row: {staff_row, alumni_row})
 	{
 		INFO(row.prefix);
-		const auto id  = row.prefix + "-replace-photo-0";
+		const auto  id  = row.prefix + "-replace-photo-0";
 		auto* const box = find_by_id<Wt::WCheckBox>(*widget, id);
 		REQUIRE(box != nullptr);
 		CHECK(box->isChecked());
@@ -1697,9 +1702,10 @@ TEST_CASE("an alumni row's photo field is labelled Photo, as a staff row's is", 
 	CHECK(html.find("Asset key for alumni row") == std::string::npos);
 }
 
-TEST_CASE("Save that changes the key, with the box ticked, saves the new key and removes the old entry in one save, "
-          "then deletes the old file",
-          "[people_editor][person_photo]")
+TEST_CASE(
+  "Save that changes the key, with the box ticked, saves the new key and removes the old entry in one save, "
+  "then deletes the old file",
+  "[people_editor][person_photo]")
 {
 	for(const auto& row: {staff_row, alumni_row})
 	{
@@ -1801,7 +1807,7 @@ TEST_CASE("Save that changes only the name leaves the photo, box or not", "[peop
 				click(*widget, row.prefix + "-save-0");
 
 				const auto reloaded = fixture.manifest.load().document;
-				const auto name = row.prefix == "staff" ? reloaded.staff[0].name : reloaded.alumni[0].name;
+				const auto name     = row.prefix == "staff" ? reloaded.staff[0].name : reloaded.alumni[0].name;
 				CHECK(name == "A Renamed Person");
 				CHECK(saved_key(reloaded, row) == row.key);
 				CHECK(has_asset(reloaded, row.key));
@@ -1854,11 +1860,11 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 
 	editor_fixture fixture{"people-photo-change-shared"};
 	fixture.sign_in_as(auth::role::admin);
-	auto document = with_photos_and_a_spare(fixture);
+	auto         document = with_photos_and_a_spare(fixture);
 	alumni_entry second;
-	second.name      = "Another Graduate";
-	second.grad_year = 2021;
-	second.asset_key = "grad.photo";
+	second.name           = "Another Graduate";
+	second.grad_year      = 2021;
+	second.asset_key      = "grad.photo";
 	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
 	REQUIRE(fixture.seed_manifest(document).ok);
@@ -1964,8 +1970,8 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			auto changed = fixture.manifest.load().document;
 			fixture.write_media_file("img/third.jpg");
 			asset_entry third;
-			third.key      = "third.photo";
-			third.path     = "img/third.jpg";
+			third.key  = "third.photo";
+			third.path = "img/third.jpg";
 			changed.assets.push_back(third);
 			(row.prefix == "staff" ? changed.staff[0].asset_key : changed.alumni[0].asset_key) = "third.photo";
 			REQUIRE(fixture.seed_manifest(changed).ok);
@@ -2004,8 +2010,7 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			REQUIRE(widget != nullptr);
 
 			const auto img = fixture.media_root / "img";
-			std::filesystem::permissions(img,
-			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			std::filesystem::permissions(img, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
 			                             std::filesystem::perm_options::replace);
 			permission_restorer restore{img};
 
@@ -2038,10 +2043,10 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 
 			editor_fixture fixture{"people-photo-change-shared-file"};
 			fixture.sign_in_as(auth::role::admin);
-			auto document = with_photos_and_a_spare(fixture);
+			auto        document = with_photos_and_a_spare(fixture);
 			asset_entry twin;
-			twin.key      = "twin.key";
-			twin.path     = "img/" + row.filename;
+			twin.key  = "twin.key";
+			twin.path = "img/" + row.filename;
 			document.assets.push_back(twin);
 			REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -2101,7 +2106,8 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 	}
 }
 
-TEST_CASE("deleting a person whose photo a draft places keeps the photo and says why", "[people_editor][person_photo][drafts]")
+TEST_CASE("deleting a person whose photo a draft places keeps the photo and says why",
+          "[people_editor][person_photo][drafts]")
 {
 	for(const auto& row: {staff_row, alumni_row})
 	{
@@ -2135,7 +2141,8 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
 			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed " + row.name + ". Their photo was kept because a draft uses it: Draft of the Title frc page.");
+			      "Removed " + row.name +
+			        ". Their photo was kept because a draft uses it: Draft of the Title frc page.");
 		}
 	}
 }
@@ -2181,12 +2188,12 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			admin::page_snapshot snap;
 			snap.page = *fixture.content.find_page_by_id(page);
 			section_entry photo_section;
-			photo_section.id        = -1;
-			photo_section.page_id   = page;
-			photo_section.ordinal   = 1;
-			photo_section.type      = "hero";
-			photo_section.heading   = "Typed heading";
-			photo_section.asset_key = row.key;
+			photo_section.id            = -1;
+			photo_section.page_id       = page;
+			photo_section.ordinal       = 1;
+			photo_section.type          = "hero";
+			photo_section.heading       = "Typed heading";
+			photo_section.asset_key     = row.key;
 			section_entry other_section = photo_section;
 			other_section.id            = -2;
 			other_section.ordinal       = 2;
@@ -2242,7 +2249,8 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 	}
 }
 
-TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do", "[people_editor][person_photo][unsaved]")
+TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do",
+          "[people_editor][person_photo][unsaved]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -2250,7 +2258,7 @@ TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do
 	editor_fixture fixture{"people-photo-unsaved-draft"};
 	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-	const auto page = fixture.add_page("frc", true);
+	const auto           page = fixture.add_page("frc", true);
 	admin::draft_payload copy;
 	copy.placements = {{.where = "section:new-1", .key = staff_row.key, .alt_text = "A photo", .from_tray = false}};
 	REQUIRE(test_support::put_copy(fixture.drafts, 4242, admin::entity_kind::page, page, copy));
@@ -2483,8 +2491,7 @@ TEST_CASE("without JavaScript a photo box changed under the question asks again 
 				CHECK((render(*form).find("Their photo is deleted too.") != std::string::npos) == !ticked_at_ask);
 				// One question, not two.
 				const auto html = render(*form);
-				CHECK(html.find("id=\"" + confirm_id + "-question\"") ==
-				      html.rfind("id=\"" + confirm_id + "-question\""));
+				CHECK(html.find("id=\"" + confirm_id + "-question\"") == html.rfind("id=\"" + confirm_id + "-question\""));
 
 				// Answered now, it does what the box says.
 				click(*widget, confirm_id + "-action");
@@ -2541,8 +2548,8 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	editor_fixture fixture{"people-photo-words"};
 	fixture.sign_in_as(auth::role::admin);
 	auto document = with_photos(fixture);
-	document.staff[0].words  = media::place_words{.alt_text = "The head coach at the regional", .credit = "A parent",
-	                                              .decorative = false};
+	document.staff[0].words =
+	  media::place_words{.alt_text = "The head coach at the regional", .credit = "A parent", .decorative = false};
 	document.alumni[0].words = media::place_words{.alt_text = "", .credit = "", .decorative = true};
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -2551,7 +2558,8 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	REQUIRE(widget != nullptr);
 
 	// Each row has the three fields, filled from the person's own words.
-	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().toUTF8() == "The head coach at the regional");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().toUTF8() ==
+	      "The head coach at the regional");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-credit")->valueText().toUTF8() == "A parent");
 	CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
 
@@ -2562,8 +2570,9 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.staff.size() == 1);
 	CHECK(reloaded.document.staff[0].name == "A Renamed Coach");
-	CHECK(reloaded.document.staff[0].words ==
-	      media::place_words{.alt_text = "The head coach at the regional", .credit = "A parent", .decorative = false});
+	CHECK(reloaded.document.staff[0].words == media::place_words{.alt_text   = "The head coach at the regional",
+	                                                             .credit     = "A parent",
+	                                                             .decorative = false});
 	// The live site's copy, which the staff section draws.
 	const auto staff = fixture.media.load_staff(false);
 	REQUIRE(staff.size() == 1);
@@ -2575,14 +2584,15 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	      media::place_words{.alt_text = "", .credit = "", .decorative = true});
 }
 
-TEST_CASE("a person's photo neither described nor Decorative is refused on its row", "[people_editor][alt_per_use]")
+TEST_CASE("a person's photo neither described nor Decorative is refused on its row",
+          "[people_editor][alt_per_use]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-photo-undescribed"};
 	fixture.sign_in_as(auth::role::admin);
-	auto document = with_photos(fixture);
+	auto document           = with_photos(fixture);
 	document.staff[0].words = {};
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
@@ -2612,7 +2622,7 @@ TEST_CASE("a person with no photo keeps no words, and is never asked for any", "
 
 	editor_fixture fixture{"people-no-photo-words"};
 	fixture.sign_in_as(auth::role::admin);
-	auto document          = with_one_of_each();
+	auto document           = with_one_of_each();
 	document.staff[0].words = {};
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -2699,8 +2709,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	const auto change_key = [&widget](const std::string& id, const std::string& key)
-	{
+	const auto change_key = [&widget](const std::string& id, const std::string& key) {
 		type_into(*widget, id, key);
 		find_by_id<Wt::WFormWidget>(*widget, id)->changed().emit();
 	};
@@ -2779,8 +2788,9 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 }
 
-TEST_CASE("without JavaScript a changed photo's untouched words are cleared, and the next save is the person's own",
-          "[people_editor][alt_per_use]")
+TEST_CASE(
+  "without JavaScript a changed photo's untouched words are cleared, and the next save is the person's own",
+  "[people_editor][alt_per_use]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};

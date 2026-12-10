@@ -17,8 +17,7 @@ namespace
 	{
 		std::filesystem::path path;
 
-		explicit temp_media_dir(const std::string& stem):
-		  path{test_support::unique_temp_path(stem)}
+		explicit temp_media_dir(const std::string& stem): path{test_support::unique_temp_path(stem)}
 		{
 			std::filesystem::create_directories(path / "img");
 		}
@@ -37,7 +36,6 @@ namespace
 			std::ofstream out{path / relative, std::ios::binary};
 			out << "not really an image, but a real file";
 		}
-
 	};
 } // namespace
 
@@ -126,10 +124,9 @@ TEST_CASE("a value containing the literal text \"staff\": is not mistaken for a 
 	// the exact characters a duplicate "staff" key would produce, but as the
 	// VALUE of an album item nested two levels below the top of the document —
 	// never in a position JSON grammar would call a key.
-	const std::string text =
-	  R"({"media_items": [{"album": "2025", "asset_key": "logo.site", )"
-	  R"("caption": "Includes the literal text \"staff\": right here", )"
-	  R"("year": 2025, "ordinal": 1}], "staff": []})";
+	const std::string text = R"({"media_items": [{"album": "2025", "asset_key": "logo.site", )"
+	                         R"("caption": "Includes the literal text \"staff\": right here", )"
+	                         R"("year": 2025, "ordinal": 1}], "staff": []})";
 
 	const auto parsed = media::parse_manifest(text, "test");
 	CHECK(parsed.errors.empty());
@@ -164,8 +161,8 @@ TEST_CASE("validation refuses an asset outside img/ and one with no file on disk
 
 	media::manifest_document candidate;
 	asset_entry              escaping;
-	escaping.key      = "escaping";
-	escaping.path     = "../manifest.json";
+	escaping.key  = "escaping";
+	escaping.path = "../manifest.json";
 	asset_entry missing;
 	missing.key      = "missing";
 	missing.path     = "img/absent.png";
@@ -198,11 +195,10 @@ TEST_CASE("validation refuses a dot, empty or backslash segment under img/ and p
 		out << "{}";
 	}
 
-	const auto with_path = [](const std::string& key, const std::string& path)
-	{
+	const auto with_path = [](const std::string& key, const std::string& path) {
 		asset_entry e;
-		e.key      = key;
-		e.path     = path;
+		e.key  = key;
+		e.path = path;
 		return e;
 	};
 
@@ -237,10 +233,10 @@ TEST_CASE("validation refuses a duplicate staff entry without naming the person"
 
 	media::manifest_document candidate;
 	staff_entry              first;
-	first.name      = "A Coach";
-	first.role      = "Head coach";
-	first.ordinal   = 1;
-	first.published = true;
+	first.name         = "A Coach";
+	first.role         = "Head coach";
+	first.ordinal      = 1;
+	first.published    = true;
 	staff_entry second = first;
 	second.ordinal     = 2;
 	second.published   = false;
@@ -267,10 +263,10 @@ TEST_CASE("validation refuses entries missing the field that identifies them", "
 	const temp_media_dir media_dir{"manifest-identity"};
 
 	media::manifest_document candidate;
-	candidate.assets.push_back({});                       // no key
-	candidate.media_items.push_back({});                  // no asset_key
-	candidate.alumni.push_back({});                       // no name
-	candidate.staff.push_back({});                        // no name
+	candidate.assets.push_back({});      // no key
+	candidate.media_items.push_back({}); // no asset_key
+	candidate.alumni.push_back({});      // no name
+	candidate.staff.push_back({});       // no name
 
 	media::manifest_document accepted;
 	const auto               errors = media::validate_manifest(candidate, media_dir.path, accepted);
@@ -287,10 +283,10 @@ TEST_CASE("serialising round-trips through the parser", "[manifest]")
 	media::manifest_document original;
 
 	asset_entry asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
-	asset.width    = 800;
-	asset.height   = 600;
+	asset.key    = "logo.site";
+	asset.path   = "img/logo.png";
+	asset.width  = 800;
+	asset.height = 600;
 	original.assets.push_back(asset);
 
 	media_item_entry item;
@@ -299,7 +295,7 @@ TEST_CASE("serialising round-trips through the parser", "[manifest]")
 	item.asset_key = "logo.site";
 	item.year      = 2025;
 	item.ordinal   = 3;
-	item.words     = {.alt_text = R"(A logo with "quotes", a backslash \ and a
+	item.words     = {.alt_text   = R"(A logo with "quotes", a backslash \ and a
 newline)",
 	                  .credit     = "A photographer",
 	                  .decorative = false};
@@ -392,8 +388,8 @@ TEST_CASE("serialising is byte-stable and orders keys the same way every time", 
 {
 	media::manifest_document document;
 	asset_entry              asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
+	asset.key  = "logo.site";
+	asset.path = "img/logo.png";
 	document.assets.push_back(asset);
 
 	const auto once  = media::serialise_manifest(document);
@@ -431,9 +427,9 @@ TEST_CASE("two gallery entries sharing (asset_key, album) are refused", "[manife
 	const temp_media_dir media_dir{"manifest-gallery-dup"};
 
 	media_item_entry first;
-	first.asset_key = "logo.site";
-	first.album     = "2025";
-	first.caption   = "First";
+	first.asset_key              = "logo.site";
+	first.album                  = "2025";
+	first.caption                = "First";
 	media_item_entry other_album = first;
 	other_album.album            = "2024";
 	media_item_entry duplicate   = first;

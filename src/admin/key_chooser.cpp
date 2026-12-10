@@ -21,10 +21,8 @@ namespace admin
 		}
 	} // namespace
 
-	key_chooser::key_chooser(Wt::WContainerWidget*             parent,
-	                         const std::string&                id_prefix,
-	                         const std::vector<missing_image>& missing,
-	                         const std::string&                prefill)
+	key_chooser::key_chooser(Wt::WContainerWidget* parent, const std::string& id_prefix,
+	                         const std::vector<missing_image>& missing, const std::string& prefill)
 	{
 		auto combo = std::make_unique<Wt::WComboBox>();
 		combo->addItem(Wt::WString::fromUTF8(placeholder_label));
@@ -37,7 +35,8 @@ namespace admin
 		auto* const combo_raw = combo.get();
 
 		m_select = add_form_field(parent, id_prefix + "-key-select", "Key", std::move(combo), true);
-		m_other  = add_form_field(parent, id_prefix + "-key-other", "New key", std::make_unique<Wt::WLineEdit>(), false);
+		m_other =
+		  add_form_field(parent, id_prefix + "-key-other", "New key", std::make_unique<Wt::WLineEdit>(), false);
 
 		const auto trimmed = std::string{text::trim(prefill)};
 		int        index   = 0;
@@ -59,18 +58,16 @@ namespace admin
 		combo_raw->setCurrentIndex(index);
 		show_other(m_other, another_chosen());
 
-		combo_raw->changed().connect(
-		  [combo_raw, other = m_other]
-		  {
-			  // Pointers into the widget tree, not `this`: the chooser object
-			  // may be gone while its widgets are still on the page.
-			  const bool another = combo_raw->currentIndex() == combo_raw->count() - 1;
-			  show_other(other, another);
-			  if(another)
-			  {
-				  other.control->setFocus();
-			  }
-		  });
+		combo_raw->changed().connect([combo_raw, other = m_other] {
+			// Pointers into the widget tree, not `this`: the chooser object
+			// may be gone while its widgets are still on the page.
+			const bool another = combo_raw->currentIndex() == combo_raw->count() - 1;
+			show_other(other, another);
+			if(another)
+			{
+				other.control->setFocus();
+			}
+		});
 	}
 
 	bool key_chooser::another_chosen() const

@@ -67,10 +67,7 @@ namespace tasks
 		// `check` is the sign-in re-check opening the panel runs first: the
 		// open sends the list from the server (ui::actor_check's call-site
 		// rule; northtown_app passes make_actor_check's).
-		notification_badge(task_db&          db,
-		                   long long         viewer_id,
-		                   auth::user_db&    users,
-		                   ui::actor_check   check,
+		notification_badge(task_db& db, long long viewer_id, auth::user_db& users, ui::actor_check check,
 		                   attendance_source attendance = {});
 		~notification_badge() override;
 
@@ -113,13 +110,13 @@ namespace tasks
 		void set_authorized(bool authorized);
 
 	private:
-		task_db&       m_db;
-		long long      m_viewer_id{0};
+		task_db&  m_db;
+		long long m_viewer_id{0};
 		// The last set_authorized verdict (true until one says otherwise).
 		// refresh() loads nothing while it is false: Wt calls refresh() on a
 		// page reload without asking northtown_app.
-		bool           m_authorized{true};
-		auth::user_db& m_users;
+		bool              m_authorized{true};
+		auth::user_db&    m_users;
 		attendance_source m_attendance;
 
 		// The last load: one already-computed, uncapped, newest-first unread

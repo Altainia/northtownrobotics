@@ -79,9 +79,9 @@ struct contact_read_record
 // what a row needs (contact_db::newest_new_for selects these four columns).
 struct contact_notice
 {
-	long long     id{0};
-	std::string   sender;
-	std::string   subject;
+	long long   id{0};
+	std::string sender;
+	std::string subject;
 	// UTC, as contact_submission.received_at is stored.
 	Wt::WDateTime received_at;
 };

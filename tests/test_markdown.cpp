@@ -87,7 +87,8 @@ TEST_CASE("is_link_list is true only for a list of lone links")
 	CHECK_FALSE(content::is_link_list(""));
 	CHECK_FALSE(content::is_link_list("[One](/a)"));
 	// The Resources page's cards: a bold title and a link in each item.
-	CHECK_FALSE(content::is_link_list("- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n"));
+	CHECK_FALSE(content::is_link_list(
+	  "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n"));
 	CHECK_FALSE(content::is_link_list("- [One](/a) and more\n- [Two](/b)\n"));
 	CHECK_FALSE(content::is_link_list("- [One](/a)\n- Two\n"));
 	CHECK_FALSE(content::is_link_list("- [One](/a)\n\nAfter the list.\n"));

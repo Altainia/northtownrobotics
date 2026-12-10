@@ -40,8 +40,8 @@ namespace content
 		{
 			cmark_node* root;
 
-			explicit parsed_document(std::string_view markdown)
-			  : root{cmark_parse_document(markdown.data(), markdown.size(), CMARK_OPT_DEFAULT | CMARK_OPT_SAFE)}
+			explicit parsed_document(std::string_view markdown):
+			  root{cmark_parse_document(markdown.data(), markdown.size(), CMARK_OPT_DEFAULT | CMARK_OPT_SAFE)}
 			{
 			}
 			~parsed_document()
@@ -127,8 +127,8 @@ namespace content
 		}
 
 		cmark_node* const list = cmark_node_first_child(doc.root);
-		if(list == nullptr || cmark_node_get_type(list) != CMARK_NODE_LIST || cmark_node_next(list) != nullptr
-		   || cmark_node_get_list_type(list) != CMARK_BULLET_LIST)
+		if(list == nullptr || cmark_node_get_type(list) != CMARK_NODE_LIST || cmark_node_next(list) != nullptr ||
+		   cmark_node_get_list_type(list) != CMARK_BULLET_LIST)
 		{
 			return false;
 		}
@@ -190,7 +190,8 @@ namespace content
 		{
 			const auto end  = markdown.find_first_of("\r\n", start);
 			auto       stop = end == std::string_view::npos ? markdown.size() : end + 1;
-			if(end != std::string_view::npos && markdown[end] == '\r' && stop < markdown.size() && markdown[stop] == '\n')
+			if(end != std::string_view::npos && markdown[end] == '\r' && stop < markdown.size() &&
+			   markdown[stop] == '\n')
 			{
 				++stop;
 			}

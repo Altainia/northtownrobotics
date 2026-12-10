@@ -43,8 +43,7 @@ namespace
 	std::vector<db::migrator::migration> add_extra_column()
 	{
 		std::vector<db::migrator::migration> migrations;
-		migrations.push_back(
-		  db::migrator::sql_migration(2, "add extra", "ALTER TABLE widget ADD COLUMN extra TEXT"));
+		migrations.push_back(db::migrator::sql_migration(2, "add extra", "ALTER TABLE widget ADD COLUMN extra TEXT"));
 		return migrations;
 	}
 } // namespace

@@ -33,16 +33,21 @@ namespace
 	// 1 Ben Tarrow, 2 Jun Lark; anything else has gone.
 	std::string name_of(long long id)
 	{
-		if(id == 1) return "Ben Tarrow";
-		if(id == 2) return "Jun Lark";
+		if(id == 1)
+			return "Ben Tarrow";
+		if(id == 2)
+			return "Jun Lark";
 		return std::string{auth::removed_member_name};
 	}
 
 	std::string type_of(long long id)
 	{
-		if(id == 0) return "No type";
-		if(id == 3) return "Programming";
-		if(id == 5) return "Mechanical";
+		if(id == 0)
+			return "No type";
+		if(id == 3)
+			return "Programming";
+		if(id == 5)
+			return "Mechanical";
 		return "a deleted type";
 	}
 
@@ -59,7 +64,7 @@ TEST_CASE("activity is oldest first", "[activity_feed]")
 {
 	std::vector<tasks::task_event_entry> events{event("created", {}, 1, at(2026, 11, 1, 9, 0)),
 	                                            event("moved", {}, 1, at(2026, 11, 3, 9, 0))};
-	tasks::comment_entry c;
+	tasks::comment_entry                 c;
 	c.id         = 7;
 	c.author_id  = 2;
 	c.created_at = at(2026, 11, 2, 9, 0);
@@ -84,7 +89,7 @@ TEST_CASE("activity is oldest first", "[activity_feed]")
 TEST_CASE("within one instant: event, then comment, then attachment; each kind in its own order",
           "[activity_feed]")
 {
-	const auto same = at(2026, 11, 19, 12, 35);
+	const auto           same = at(2026, 11, 19, 12, 35);
 	tasks::comment_entry c1;
 	c1.id         = 1;
 	c1.created_at = same;
@@ -96,8 +101,8 @@ TEST_CASE("within one instant: event, then comment, then attachment; each kind i
 
 	// Given attachment-first and comment-first, as a sort that ignored the
 	// tie-break would leave them.
-	const auto items = tasks::build_activity({event("blocker_added", {}, 1, same), event("edited", {}, 1, same)},
-	                                         {c1, c2}, {a});
+	const auto items =
+	  tasks::build_activity({event("blocker_added", {}, 1, same), event("edited", {}, 1, same)}, {c1, c2}, {a});
 	REQUIRE(items.size() == 5);
 	CHECK(items[0].kind == tasks::activity_item::event);
 	CHECK(items[0].index == 0);
@@ -126,7 +131,8 @@ TEST_CASE("each event reads as a sentence", "[activity_feed]")
 	CHECK(describe(event("attachment_removed", {{"attachment", "photo.jpg", ""}})) ==
 	      "removed the attachment photo.jpg");
 	CHECK(describe(event("attachment_removed", {{"attachment", "photo.jpg", ""}, {"reason", "", "A face"}})) ==
-	      "removed the attachment photo.jpg, giving the reason \xE2\x80\x9C" "A face\xE2\x80\x9D");
+	      "removed the attachment photo.jpg, giving the reason \xE2\x80\x9C"
+	      "A face\xE2\x80\x9D");
 	CHECK(describe(event("blocker_added", {{"blocker", "", "Order swerve module bearings"}})) ==
 	      "added blocker Order swerve module bearings");
 	CHECK(describe(event("blocker_removed", {{"blocker", "Order swerve module bearings", ""}})) ==
@@ -157,7 +163,9 @@ TEST_CASE("an edit says what it changed, field by field", "[activity_feed]")
 	CHECK(describe(event("edited", {{"assignees", "1", "2,9"}})) ==
 	      "assigned Jun Lark and a removed member, and unassigned Ben Tarrow");
 	CHECK(describe(event("edited", {{"title", "A", "B"}, {"end_date", "", "2026-12-01"}})) ==
-	      "renamed this from \xE2\x80\x9C" "A\xE2\x80\x9D to \xE2\x80\x9C" "B\xE2\x80\x9D, and set the end date to Dec 1");
+	      "renamed this from \xE2\x80\x9C"
+	      "A\xE2\x80\x9D to \xE2\x80\x9C"
+	      "B\xE2\x80\x9D, and set the end date to Dec 1");
 }
 
 TEST_CASE("a date in an event is in the reader's order, the year only when it differs", "[activity_feed]")

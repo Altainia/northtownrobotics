@@ -32,8 +32,7 @@ namespace nav
 				visible.push_back(p);
 			}
 		}
-		std::ranges::sort(visible,
-		          [](const page_entry& a, const page_entry& b) { return a.nav_order < b.nav_order; });
+		std::ranges::sort(visible, [](const page_entry& a, const page_entry& b) { return a.nav_order < b.nav_order; });
 
 		std::vector<nav_item> out;
 		out.reserve(visible.size());

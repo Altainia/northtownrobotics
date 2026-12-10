@@ -115,15 +115,15 @@ namespace tasks
 		explicit task_db(const std::string& db_path);
 
 		// ── Reads ─────────────────────────────────────────────────────────
-		std::optional<task_entry>    find_task(long long id);
-		std::vector<task_entry>      list_tasks(bool include_archived);
+		std::optional<task_entry> find_task(long long id);
+		std::vector<task_entry>   list_tasks(bool include_archived);
 		// The archived rows and only those, ordered exactly as list_tasks
 		// orders the board. A dedicated query rather than filtering
 		// list_tasks(true): the archive screen shows a handful of rows and
 		// has no reason to pull the whole board through to discard most of
 		// it.
-		std::vector<task_entry>      list_archived_tasks();
-		std::vector<task_type_entry> list_types();
+		std::vector<task_entry>       list_archived_tasks();
+		std::vector<task_type_entry>  list_types();
 		std::vector<task_event_entry> events_for(long long task_id); // oldest first
 
 		// Every link on one task, oldest first, satisfied ones included.
@@ -184,12 +184,10 @@ namespace tasks
 		// AFTER the flag flips (an archived task refuses comments), which is
 		// the opposite order and a different feature — so rather than
 		// document that as a trap, the signature removes it.
-		std::expected<task_entry, task_error>
-		archive_task(long long id, int expected_version, long long actor_id,
-		             const std::optional<archive_note>& note = std::nullopt);
+		std::expected<task_entry, task_error> archive_task(long long id, int expected_version, long long actor_id,
+		                                                   const std::optional<archive_note>& note = std::nullopt);
 
-		std::expected<task_entry, task_error>
-		unarchive_task(long long id, int expected_version, long long actor_id);
+		std::expected<task_entry, task_error> unarchive_task(long long id, int expected_version, long long actor_id);
 
 		// Link `blocker_id` in front of `blocked_id`. Writes a
 		// "blocker_added" event on the BLOCKED task, plus a "blocked" event
@@ -203,8 +201,7 @@ namespace tasks
 		// does not fit in update_fields, and the conflict UI would have to
 		// learn to merge one. The attachment precedent, from
 		// comment_thread.cpp.
-		std::expected<void, task_error> add_blocker(long long blocked_id, long long blocker_id,
-		                                            long long actor_id);
+		std::expected<void, task_error> add_blocker(long long blocked_id, long long blocker_id, long long actor_id);
 
 		// Unlink. Writes "blocker_removed", plus "unblocked" if that was the
 		// last live blocker.
@@ -213,8 +210,7 @@ namespace tasks
 		// BLOCKED task: removing a link whose blocker has since been
 		// archived or finished is ordinary tidying of a live task, and
 		// forbidding it would strand the link forever.
-		std::expected<void, task_error> remove_blocker(long long blocked_id, long long blocker_id,
-		                                               long long actor_id);
+		std::expected<void, task_error> remove_blocker(long long blocked_id, long long blocker_id, long long actor_id);
 
 		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
 		// name, and a colour that is not is_valid_type_color() — see
@@ -224,10 +220,8 @@ namespace tasks
 		// race is a cosmetic duplicate, but because a deferred read cannot be
 		// promoted to the write while another session writes, and SQLite's
 		// immediate SQLITE_BUSY ended the session.
-		std::expected<long long, task_type_error> create_type(const std::string& name,
-		                                                      const std::string& color);
-		std::expected<void, task_type_error>      update_type(long long          id,
-		                                                      const std::string& name,
+		std::expected<long long, task_type_error> create_type(const std::string& name, const std::string& color);
+		std::expected<void, task_type_error>      update_type(long long id, const std::string& name,
 		                                                      const std::string& color);
 		// Tasks carrying the type are set back to type_id 0, never deleted.
 		// A cascade here would delete work because someone tidied a dropdown.
@@ -237,7 +231,7 @@ namespace tasks
 		// unprotected: a task could otherwise be given this type between the
 		// read and the commit and be left pointing at the row this call is
 		// about to remove.
-		bool      delete_type(long long id);
+		bool delete_type(long long id);
 
 		// Applies every field in `next` to the single settings row, creating
 		// it first if absent, and appends one settings_event row per field
@@ -266,9 +260,9 @@ namespace tasks
 		// write's own lock. Without it a screen drawn before another
 		// manager's save posted that save's fields back at their old values
 		// and silently reverted them, logged as this actor's change.
-		std::expected<std::size_t, task_error> update_settings(const settings_entry&                requested,
-		                                                       long long                            actor_id,
-		                                                       const std::optional<settings_entry>& seen = std::nullopt);
+		std::expected<std::size_t, task_error> update_settings(
+		  const settings_entry& requested, long long actor_id,
+		  const std::optional<settings_entry>& seen = std::nullopt);
 
 		// Every assignment row for this user, deleted through THIS task_db's
 		// own connection and transaction. For a direct caller that already
@@ -301,18 +295,13 @@ namespace tasks
 		// Both take BEGIN IMMEDIATE before their read, so read-compare-write
 		// is atomic. Both refuse with nested_transaction if the caller
 		// already holds one: acting anyway would run the guard unprotected.
-		std::expected<task_entry, task_error> update_task(long long            id,
-		                                                  const update_fields& fields,
-		                                                  int                  expected_version,
-		                                                  long long            actor_id);
+		std::expected<task_entry, task_error> update_task(long long id, const update_fields& fields,
+		                                                  int expected_version, long long actor_id);
 
 		// target_index is the position within the destination column, 0-based
 		// and clamped. The column is renumbered inside this transaction.
-		std::expected<task_entry, task_error> move_task(long long id,
-		                                                status    new_status,
-		                                                int       target_index,
-		                                                int       expected_version,
-		                                                long long actor_id);
+		std::expected<task_entry, task_error> move_task(long long id, status new_status, int target_index,
+		                                                int expected_version, long long actor_id);
 
 		// The row as it stands now — what a refused caller shows instead of
 		// their stale copy. Delegates to find_task(), which opens an ordinary
@@ -335,9 +324,7 @@ namespace tasks
 		// `roster` resolves @mentions in `body` — a roster-less overload
 		// would let a caller silently post a comment whose mentions never
 		// resolve, so there isn't one; pass {} where mentions do not apply.
-		long long post_comment(long long                        task_id,
-		                       long long                        author_id,
-		                       const std::string&               body,
+		long long post_comment(long long task_id, long long author_id, const std::string& body,
 		                       const std::vector<roster_entry>& roster);
 
 		// Oldest first. Soft-deleted comments are INCLUDED, with an empty
@@ -352,9 +339,9 @@ namespace tasks
 
 		// Version-checked, BEGIN IMMEDIATE, refuses inside another
 		// transaction — exactly as update_task does, for the same reasons.
-		std::expected<comment_entry, task_error>
-		edit_comment(long long comment_id, const std::string& body, int expected_version, long long actor_id,
-		             const std::vector<roster_entry>& roster);
+		std::expected<comment_entry, task_error> edit_comment(long long comment_id, const std::string& body,
+		                                                      int expected_version, long long actor_id,
+		                                                      const std::vector<roster_entry>& roster);
 
 		// Soft: clears the body and sets is_deleted. The row stays so a
 		// thread referring to it still reads coherently and the audit is not
@@ -363,8 +350,7 @@ namespace tasks
 		// deleted comment gets "comment_deleted" in the same transaction
 		// (never the comment's text), while they are on `roster`, the caller's
 		// fresh use_task_board roster.
-		bool delete_comment(long long comment_id, long long actor_id,
-		                    const std::vector<roster_entry>& roster);
+		bool delete_comment(long long comment_id, long long actor_id, const std::vector<roster_entry>& roster);
 
 		struct comment_event_entry
 		{
@@ -395,8 +381,8 @@ namespace tasks
 		//
 		// 0 if the task does not exist, matching post_comment's own
 		// convention for the identical case.
-		long long add_attachment(long long task_id, long long uploader_id,
-		                         const accepted_attachment& accepted, const std::string& alt_text);
+		long long add_attachment(long long task_id, long long uploader_id, const accepted_attachment& accepted,
+		                         const std::string& alt_text);
 
 		// Oldest first, matching comments_for. Every attachment on the
 		// task -- there is no soft delete for these the way there is for
@@ -562,8 +548,7 @@ namespace tasks
 		// leaving show_read_notifications as stored (set_prefs would write
 		// a copy read earlier, reverting a toggle made in between). The
 		// digest time is normalised as set_prefs does.
-		void set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create,
-		                      int digest_at_minutes);
+		void set_digest_prefs(long long user_id, bool watch_on_assign, bool watch_on_create, int digest_at_minutes);
 
 		// The notification list's "Show read notifications" alone, leaving
 		// every other preference as stored (set_prefs writes the whole row,
@@ -591,8 +576,8 @@ namespace tasks
 
 		// The list's page: `limit` rows (0 = all), unread only unless
 		// `include_read`, older than `before_id` when it is not 0.
-		std::vector<notification_entry> notifications_for(long long user_id, bool include_read,
-		                                                  long long before_id, std::size_t limit);
+		std::vector<notification_entry> notifications_for(long long user_id, bool include_read, long long before_id,
+		                                                  std::size_t limit);
 
 		// One row, and only the caller's: false when no row has that id AND
 		// belongs to this member (a forged id for someone else's row is
@@ -676,7 +661,7 @@ namespace tasks
 		Wt::Dbo::Session& session_for_test() { return m_dbo; }
 
 	private:
-		Wt::Dbo::Session       m_dbo;
+		Wt::Dbo::Session m_dbo;
 		// Non-owning: m_dbo owns the connection via setConnection(). Lets the
 		// guarded writes request BEGIN IMMEDIATE for their own transaction
 		// without changing locking for every other (read-only) transaction.
@@ -688,10 +673,8 @@ namespace tasks
 		// kind `event_type` for every watcher except the actor and anyone in
 		// `not_notified` (update_task's assigned and removed people, who get
 		// their own kind instead). Returns the event's id.
-		long long  record_event_locked(long long                     task_id,
-		                               long long                     actor_id,
-		                               const std::string&            event_type,
-		                               const std::vector<long long>& not_notified = {});
+		long long record_event_locked(long long task_id, long long actor_id, const std::string& event_type,
+		                              const std::vector<long long>& not_notified = {});
 
 		// One unread task_notification row per recipient, skipping actor_id.
 		// Insert-or-ignore against idx_task_notification_source, so a
@@ -699,20 +682,16 @@ namespace tasks
 		// Exactly one of event_id / comment_id is non-zero. `at` is the
 		// source's own time. Assumes the caller holds the transaction of the
 		// activity it describes.
-		void notify_locked(long long task_id, long long actor_id, const std::string& kind,
-		                   long long event_id, long long comment_id, const Wt::WDateTime& at,
-		                   const std::vector<long long>& recipients);
+		void notify_locked(long long task_id, long long actor_id, const std::string& kind, long long event_id,
+		                   long long comment_id, const Wt::WDateTime& at, const std::vector<long long>& recipients);
 
 		// Every user_id with is_watching = true on this task. watchers_of
 		// without its own transaction.
 		std::vector<long long> watchers_locked(long long task_id);
 
 		// Assumes the caller holds a transaction.
-		long long record_comment_event_locked(long long          comment_id,
-		                                      long long          actor_id,
-		                                      const std::string& event_type,
-		                                      const std::string& old_body,
-		                                      const std::string& new_body);
+		long long record_comment_event_locked(long long comment_id, long long actor_id, const std::string& event_type,
+		                                      const std::string& old_body, const std::string& new_body);
 		comment_entry comment_from_locked(const Wt::Dbo::ptr<task_comment_record>& row);
 		// Whether the named task is archived — and so frozen. For the write
 		// paths that reach a task only through a row that references it (a
@@ -759,17 +738,16 @@ namespace tasks
 		// the blocker that caused the flip. Assumes a transaction, and must
 		// be called INSIDE the caller's own, so the notification shares the
 		// write's fate: an exception rolls both back, a commit writes both.
-		void record_blocking_transitions_locked(const std::vector<long long>& affected,
-		                                        const std::map<long long, bool>& before,
-		                                        long long                        actor_id,
-		                                        const std::string&               subject_title);
+		void record_blocking_transitions_locked(const std::vector<long long>&    affected,
+		                                        const std::map<long long, bool>& before, long long actor_id,
+		                                        const std::string& subject_title);
 
 		// What archive_task and unarchive_task both are. Private because the
 		// bool it takes is exactly the thing the public pair exists to stop
 		// a caller getting wrong — see their comment.
-		std::expected<task_entry, task_error>
-		set_archived_flag(long long id, bool archived, int expected_version, long long actor_id,
-		                  const std::optional<archive_note>& note);
+		std::expected<task_entry, task_error> set_archived_flag(long long id, bool archived, int expected_version,
+		                                                        long long                          actor_id,
+		                                                        const std::optional<archive_note>& note);
 
 		// What post_comment_locked's caller needs once the transaction has
 		// committed. `id` is 0 when nothing was written (a blank body, a
@@ -791,32 +769,27 @@ namespace tasks
 		// archive itself as ONE atomic fact. Before this, the editor posted
 		// the comment and archived in two separate calls, and a refusal on
 		// the second left the first standing.
-		posted_comment post_comment_locked(long long                        task_id,
-		                                   long long                        author_id,
-		                                   const std::string&               body,
+		posted_comment post_comment_locked(long long task_id, long long author_id, const std::string& body,
 		                                   const std::vector<roster_entry>& roster);
 
 		// The post-commit half: the author's own re-engagement, and every
 		// mentioned member's. Call after committing the transaction that
 		// post_comment_locked wrote into.
-		void engage_watches_for_comment(long long task_id, long long author_id,
-		                                const posted_comment& posted);
+		void engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted);
 
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.
 		void renumber_column_locked(status column, long long moved_id, int target_index);
 
 		// Appends a field_change row per differing field. Assumes a transaction.
-		void record_changes_locked(long long                                  event_id,
-		                           const std::vector<field_change_entry>&      changes);
+		void record_changes_locked(long long event_id, const std::vector<field_change_entry>& changes);
 
 		// The rows unread_for, unread_count and notifications_for read: one
 		// `where` clause, written once, so the three cannot drift apart.
 		// Assumes the caller holds a transaction.
-		std::vector<notification_entry> notifications_locked(long long user_id, bool include_read,
-		                                                     long long before_id,
+		std::vector<notification_entry> notifications_locked(long long user_id, bool include_read, long long before_id,
 		                                                     std::size_t limit);
-		std::size_t notification_count_locked(long long user_id, bool include_read);
+		std::size_t                     notification_count_locked(long long user_id, bool include_read);
 
 		// Sets or clears read_at on one of this member's rows; see
 		// mark_notification_read.

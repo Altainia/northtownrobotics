@@ -42,14 +42,20 @@ namespace ui
 		return out;
 	}
 
-	inline Wt::WLink page_link(const std::string& path) { return Wt::WLink{Wt::LinkType::Url, bookmark_url(path)}; }
+	inline Wt::WLink page_link(const std::string& path)
+	{
+		return Wt::WLink{Wt::LinkType::Url, bookmark_url(path)};
+	}
 
 	// Whether `path` may be navigated to in session: one of this site's own
 	// paths and nothing else — it starts with one "/", and carries no scheme,
 	// host, query, fragment, backslash or control character. The browser
 	// sends it, so northtown_app checks it before setInternalPath. The rule
 	// is paths::is_site_path, which is_return_path shares.
-	inline bool is_in_session_path(std::string_view path) { return paths::is_site_path(path); }
+	inline bool is_in_session_path(std::string_view path)
+	{
+		return paths::is_site_path(path);
+	}
 
 	// Marks a page link (ui::page_link(path) on `anchor`) to move this session
 	// to `path` in place on a plain click, keeping the page's scroll position:

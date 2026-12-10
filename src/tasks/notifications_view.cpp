@@ -198,7 +198,8 @@ namespace tasks
 		controls->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                    [this](Wt::WContainerWidget* slot) {
 			                                    auto* const save =
-			                                      ui::add_button(slot, "Save", ui::button_kind::secondary, "notifications-show-read-save");
+			                                      ui::add_button(slot, "Save", ui::button_kind::secondary,
+			                                                     "notifications-show-read-save");
 			                                    save->addStyleClass("script-needed");
 			                                    save->clicked().connect([this] { save_show_read(true); });
 		                                    });
@@ -371,13 +372,12 @@ namespace tasks
 				// Short visible words; a name that starts with them and says
 				// which row (WCAG 2.5.3) — its time too, since two comments by
 				// one person on one task would otherwise share a name.
-				const auto* const verb   = entry.read ? "Mark unread" : "Mark read";
-				auto* const       button = ui::add_button(row, verb, ui::button_kind::secondary,
-				                                          "notification-mark-" + std::to_string(entry.id));
+				const auto* const verb = entry.read ? "Mark unread" : "Mark read";
+				auto* const       button =
+				  ui::add_button(row, verb, ui::button_kind::secondary, "notification-mark-" + std::to_string(entry.id));
 				button->setAttributeValue(
-				  "aria-label",
-				  Wt::WString::fromUTF8(
-				    std::format("{}: {} {}, {}", verb, name, naming_the_task(phrase, group.task_title), when)));
+				  "aria-label", Wt::WString::fromUTF8(std::format("{}: {} {}, {}", verb, name,
+				                                                  naming_the_task(phrase, group.task_title), when)));
 				button->addStyleClass("notification-mark");
 				const long long id   = entry.id;
 				const bool      read = !entry.read;
@@ -393,7 +393,8 @@ namespace tasks
 			const auto floor = m_floor;
 			m_body->addNew<ui::scripted_slot>(
 			  [this](Wt::WContainerWidget* slot) {
-				  auto* const older = ui::add_button(slot, "Show older notifications", ui::button_kind::secondary, "notifications-older");
+				  auto* const older =
+				    ui::add_button(slot, "Show older notifications", ui::button_kind::secondary, "notifications-older");
 				  older->addStyleClass("notifications-older");
 				  older->clicked().connect(this, &notifications_view::show_older);
 			  },
@@ -457,8 +458,8 @@ namespace tasks
 
 		// False only when the row is not this member's or no longer exists
 		// (its task deleted); one already in that state is a quiet no-op.
-		const bool theirs = read ? m_db.mark_notification_read(m_viewer_id, id)
-		                         : m_db.mark_notification_unread(m_viewer_id, id);
+		const bool theirs =
+		  read ? m_db.mark_notification_read(m_viewer_id, id) : m_db.mark_notification_unread(m_viewer_id, id);
 		rebuild();
 
 		std::string target = "notifications-heading";

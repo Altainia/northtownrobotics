@@ -44,7 +44,10 @@ namespace admin
 	// passes a temporary (`trim(control->valueText().toUTF8())`), and the
 	// view-returning overload is deleted for exactly that argument — see the
 	// note on text::trim about what it would otherwise return a view into.
-	inline std::string trim(std::string_view value) { return text::trim_copy(value); }
+	inline std::string trim(std::string_view value)
+	{
+		return text::trim_copy(value);
+	}
 
 	// from_chars rather than stoi: a numeric field is free text a coach types,
 	// and stoi throws on "" and on "abc". A malformed number must leave the
@@ -76,14 +79,14 @@ namespace admin
 	{
 		switch(kind)
 		{
-			case entity_kind::page:
-				return "Page";
-			case entity_kind::robot:
-				return "Robot";
-			case entity_kind::sponsor:
-				return "Sponsor";
-			case entity_kind::event:
-				return "Event";
+		case entity_kind::page:
+			return "Page";
+		case entity_kind::robot:
+			return "Robot";
+		case entity_kind::sponsor:
+			return "Sponsor";
+		case entity_kind::event:
+			return "Event";
 		}
 		return "Unknown";
 	}
@@ -114,10 +117,7 @@ namespace admin
 	// MISSING line noticeable: a field added to an entry struct and not to its
 	// describe function silently reports "Saved with no changes" forever.
 	template<class T>
-	void note_if_changed(std::vector<std::string>& changed,
-	                     const T&                  before,
-	                     const T&                  after,
-	                     std::string_view          label)
+	void note_if_changed(std::vector<std::string>& changed, const T& before, const T& after, std::string_view label)
 	{
 		if(before != after)
 		{

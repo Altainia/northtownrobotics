@@ -46,12 +46,11 @@ namespace admin
 			const auto               loaded = ctx.manifest.load();
 			std::vector<std::string> not_shown;
 			std::vector<std::string> previous;
-			const auto               add = [](std::vector<std::string>& to, const std::string& key)
-			{
-				if(std::ranges::find(to, key) == to.end())
-				{
-					to.push_back(key);
-				}
+			const auto               add = [](std::vector<std::string>& to, const std::string& key) {
+        if(std::ranges::find(to, key) == to.end())
+        {
+          to.push_back(key);
+        }
 			};
 			for(const auto& write: writes)
 			{
@@ -59,9 +58,9 @@ namespace admin
 				{
 					continue;
 				}
-				const auto stored =
-				  loaded.parse_failed ? loaded.document.places.end()
-				                      : std::ranges::find(loaded.document.places, write.key, &media::place_entry::key);
+				const auto stored         = loaded.parse_failed
+				                              ? loaded.document.places.end()
+				                              : std::ranges::find(loaded.document.places, write.key, &media::place_entry::key);
 				const bool for_this_image = stored != loaded.document.places.end() &&
 				                            stored->image_key == write.image_key && stored->words.described();
 				if(!for_this_image)
@@ -73,8 +72,9 @@ namespace admin
 					add(previous, write.image_key);
 				}
 			}
-			const auto images = [](const std::vector<std::string>& keys)
-			{ return (keys.size() == 1 ? "the image " : "the images ") + text::join_and(keys); };
+			const auto images = [](const std::vector<std::string>& keys) {
+				return (keys.size() == 1 ? "the image " : "the images ") + text::join_and(keys);
+			};
 			std::vector<std::string> parts;
 			if(!not_shown.empty())
 			{
@@ -82,9 +82,8 @@ namespace admin
 			}
 			if(!previous.empty())
 			{
-				parts.push_back(images(previous) +
-				                (previous.size() == 1 ? " still shows its previous description"
-				                                      : " still show their previous descriptions"));
+				parts.push_back(images(previous) + (previous.size() == 1 ? " still shows its previous description"
+				                                                         : " still show their previous descriptions"));
 			}
 			return parts.empty() ? std::string{} : ", so " + text::join(parts, ", and ");
 		}
@@ -95,10 +94,8 @@ namespace admin
 		return std::ranges::any_of(doc.assets, [&key](const asset_entry& a) { return a.key == key; });
 	}
 
-	media_plan plan_media(const render_context&           ctx,
-	                      const draft_payload&            payload,
-	                      const std::set<std::string>&    used_keys,
-	                      const media::manifest_document& doc)
+	media_plan plan_media(const render_context& ctx, const draft_payload& payload,
+	                      const std::set<std::string>& used_keys, const media::manifest_document& doc)
 	{
 		media_plan plan;
 
@@ -216,9 +213,8 @@ namespace admin
 		return changed;
 	}
 
-	std::string write_place_words(const render_context&           ctx,
-	                              const std::vector<place_write>& writes,
-	                              std::vector<place_write>*       previous)
+	std::string write_place_words(const render_context& ctx, const std::vector<place_write>& writes,
+	                              std::vector<place_write>* previous)
 	{
 		if(writes.empty())
 		{
@@ -267,8 +263,8 @@ namespace admin
 		if(const auto why = write_place_words(ctx, writes, nullptr); !why.empty())
 		{
 			// Place keys only: never the words, which are tier 2.
-			std::cerr << "admin: the places of a deleted item were left in the image list ("
-			          << place_keys_text(writes) << "): " << why << "\n";
+			std::cerr << "admin: the places of a deleted item were left in the image list (" << place_keys_text(writes)
+			          << "): " << why << "\n";
 			return std::string{places_left_sentence};
 		}
 		return {};
@@ -278,7 +274,7 @@ namespace admin
 	                                  const std::vector<long long>&     removed_section_ids,
 	                                  const std::vector<section_entry>& restored_sections)
 	{
-		revert_places result;
+		revert_places                          result;
 		std::vector<const media::place_entry*> removed;
 		for(const auto id: removed_section_ids)
 		{
@@ -303,9 +299,9 @@ namespace admin
 			const auto& key      = section.asset_key;
 			const auto  matches  = std::ranges::count_if(removed, [&key](const auto* p) { return p->image_key == key; });
 			const auto  claimers = std::ranges::count_if(restored_sections, [&](const section_entry& other) {
-                return is_image_section(other) && other.asset_key == key &&
-                       !std::ranges::contains(removed_section_ids, other.id);
-            });
+        return is_image_section(other) && other.asset_key == key &&
+               !std::ranges::contains(removed_section_ids, other.id);
+      });
 			if(matches == 1 && claimers == 1)
 			{
 				const auto* from = *std::ranges::find_if(removed, [&key](const auto* p) { return p->image_key == key; });
@@ -323,11 +319,10 @@ namespace admin
 
 	std::string move_places_after_revert(const render_context&             ctx,
 	                                     const std::vector<long long>&     removed_section_ids,
-	                                     const std::vector<section_entry>& restored_sections,
-	                                     int&                              undescribed)
+	                                     const std::vector<section_entry>& restored_sections, int& undescribed)
 	{
-		const auto held   = ctx.manifest.hold_writes();
-		const auto loaded = ctx.manifest.load();
+		const auto held    = ctx.manifest.hold_writes();
+		const auto loaded  = ctx.manifest.load();
 		const auto planned = places_after_revert(loaded.document, removed_section_ids, restored_sections);
 		undescribed        = planned.undescribed;
 		if(const auto why = write_place_words(ctx, planned.writes, nullptr); !why.empty())
@@ -335,7 +330,7 @@ namespace admin
 			// Nothing moved: every restored image section is without words.
 			const auto unmoved = places_after_revert(media::manifest_document{.assets = loaded.document.assets},
 			                                         removed_section_ids, restored_sections);
-			undescribed = unmoved.undescribed;
+			undescribed        = unmoved.undescribed;
 			std::cerr << "admin: a page revert's places were not moved in the image list ("
 			          << place_keys_text(planned.writes) << "): " << why << "\n";
 			return std::string{places_moved_sentence};
@@ -354,8 +349,9 @@ namespace admin
 		auto& items = loaded.document.media_items;
 		for(const auto& change: payload.album_changes)
 		{
-			const auto same = [&change](const media_item_entry& item)
-			{ return item.album == change.album && item.asset_key == change.key; };
+			const auto same = [&change](const media_item_entry& item) {
+				return item.album == change.album && item.asset_key == change.key;
+			};
 			if(!change.add)
 			{
 				std::erase_if(items, same);
@@ -373,8 +369,9 @@ namespace admin
 			// written in the picker if the change carries none.
 			auto               caption = change.caption;
 			media::place_words words;
-			const auto         placed = std::ranges::find_if(payload.placements, [&change](const placement& p)
-			                                                 { return p.key == change.key && p.where == "album:" + change.album; });
+			const auto         placed = std::ranges::find_if(payload.placements, [&change](const placement& p) {
+        return p.key == change.key && p.where == "album:" + change.album;
+      });
 			if(placed != payload.placements.end())
 			{
 				words = placed->words();
@@ -445,15 +442,13 @@ namespace admin
 		}
 	}
 
-	publish_result run_publish(const render_context&   ctx,
-	                           entity_kind             kind,
-	                           long long               id,
-	                           std::optional<int>      expected_version,
-	                           const publish_hooks&    hooks,
+	publish_result run_publish(const render_context& ctx, entity_kind kind, long long id,
+	                           std::optional<int> expected_version, const publish_hooks& hooks,
 	                           const publish_kind_ops& ops)
 	{
-		const auto refused = [](std::string why, publish_outcome outcome = publish_outcome::refused)
-		{ return publish_result{.outcome = outcome, .message = std::move(why), .summary = {}}; };
+		const auto refused = [](std::string why, publish_outcome outcome = publish_outcome::refused) {
+			return publish_result{.outcome = outcome, .message = std::move(why), .summary = {}};
+		};
 		const auto what = std::string{to_string(kind)} + " " + std::to_string(id);
 
 		// The actor as the database has it now: a drafter's forged press, or a
@@ -497,9 +492,8 @@ namespace admin
 		// with a place drawn as nothing. An item published as it stands
 		// writes no words, so it is not asked.
 		// A place whose image is missing has nothing to describe.
-		const auto image_places = !source->from_live && ops.image_places
-		                            ? places_with_images(ctx, ops.image_places())
-		                            : std::vector<image_place>{};
+		const auto image_places = !source->from_live && ops.image_places ? places_with_images(ctx, ops.image_places())
+		                                                                 : std::vector<image_place>{};
 		// A place the draft holds no placement for keeps its live words
 		// (the place step writes none for it), so words already live for
 		// its image describe it: a draft saved before every place carried
@@ -518,12 +512,12 @@ namespace admin
 		for(const auto& change: payload.album_changes)
 		{
 			const auto where = "album:" + change.album;
-			if(change.add && !std::ranges::any_of(payload.placements, [&](const placement& p)
-			                                      { return p.where == where && p.key == change.key &&
-			                                               p.words().described(); }))
+			if(change.add && !std::ranges::any_of(payload.placements, [&](const placement& p) {
+				   return p.where == where && p.key == change.key && p.words().described();
+			   }))
 			{
-				return refused("Nothing was published: the photo " + change.key + " added to the album " +
-				               change.album + " has no description. " + std::string{undescribed_photo});
+				return refused("Nothing was published: the photo " + change.key + " added to the album " + change.album +
+				               " has no description. " + std::string{undescribed_photo});
 			}
 		}
 
@@ -569,11 +563,10 @@ namespace admin
 		// Read inside the History step's try: a kind's history() that throws
 		// is a History failure, and undoes the media step like one.
 		publish_history history;
-		const auto      content_failed = [&]
-		{
-			media->undo();
-			return refused(source->from_live ? ops.words.content_failed_from_live : ops.words.content_failed,
-			               publish_outcome::content_failed);
+		const auto      content_failed = [&] {
+      media->undo();
+      return refused(source->from_live ? ops.words.content_failed_from_live : ops.words.content_failed,
+                     publish_outcome::content_failed);
 		};
 
 		// What the item was, recorded FIRST, as admin::revert_to does: History
@@ -635,14 +628,13 @@ namespace admin
 				note = ops.words.after_content_failed;
 			}
 		}
-		const auto with_note = [&note](std::string message)
-		{ return note.empty() ? message : message + " " + note; };
+		const auto with_note = [&note](std::string message) { return note.empty() ? message : message + " " + note; };
 
 		// ── The places' words, once the content is live ───────────────────
 		// After the content step, so a new section's place is the id the
 		// content write gave it.
-		std::string            places_error;
-		std::vector<placement> live_placements = payload.placements;
+		std::string              places_error;
+		std::vector<placement>   live_placements = payload.placements;
 		std::vector<place_write> place_writes;
 		if(!source->from_live && ops.places)
 		{
@@ -733,7 +725,8 @@ namespace admin
 				{
 					message += " " + places_error;
 				}
-				return {.outcome = publish_outcome::albums_failed, .message = with_note(message), .summary = history.summary};
+				return {
+				  .outcome = publish_outcome::albums_failed, .message = with_note(message), .summary = history.summary};
 			}
 			return {.outcome = publish_outcome::places_failed,
 			        .message = with_note("Published, but the images' descriptions were not saved" +
@@ -756,7 +749,9 @@ namespace admin
 			                             "newer draft is still here."),
 			        .summary = history.summary};
 		}
-		return {.outcome = publish_outcome::published, .message = with_note(ops.words.published), .summary = history.summary};
+		return {.outcome = publish_outcome::published,
+		        .message = with_note(ops.words.published),
+		        .summary = history.summary};
 	}
 	bool run_unpublish(const render_context& ctx, entity_kind kind, long long id, const unpublish_kind_ops& ops)
 	{

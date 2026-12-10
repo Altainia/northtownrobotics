@@ -51,7 +51,9 @@ namespace
 	{
 		return section.asset_key.empty()
 		         ? nullptr
-		         : make_asset_image(media, section.asset_key, media.words_for({.kind = ::media::place_kind::section, .id = section.id}, section.asset_key));
+		         : make_asset_image(
+		             media, section.asset_key,
+		             media.words_for({.kind = ::media::place_kind::section, .id = section.id}, section.asset_key));
 	}
 
 	// Body text and exactly one image: the section's own image (asset_key),
@@ -84,10 +86,8 @@ namespace
 	// The side-by-side layout: the heading and body in one column, the image
 	// in the other, in that order whatever order the type's single-column
 	// layout uses, so the text leads on a narrow screen too.
-	void add_split(Wt::WContainerWidget*        container,
-	               const section_entry&         section,
-	               std::unique_ptr<Wt::WWidget> image,
-	               const std::string&           site_url)
+	void add_split(Wt::WContainerWidget* container, const section_entry& section, std::unique_ptr<Wt::WWidget> image,
+	               const std::string& site_url)
 	{
 		container->addStyleClass("section-split");
 		auto* const words = container->addNew<Wt::WContainerWidget>();
@@ -100,7 +100,8 @@ namespace
 		picture->addWidget(std::move(image));
 	}
 
-	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, image_source& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, image_source& media,
+	                                         const std::string& site_url)
 	{
 		auto image = section_image(section, media);
 		if(has_nothing(section, image))
@@ -122,7 +123,8 @@ namespace
 		return container;
 	}
 
-	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, image_source& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, image_source& media,
+	                                         const std::string& site_url)
 	{
 		auto image = section_image(section, media);
 		if(has_nothing(section, image))
@@ -147,7 +149,8 @@ namespace
 	// Cards read their items from the Markdown body: each top-level list item
 	// becomes a card. Keeping the structure in the body means the CMS in
 	// sub-project 3 edits one field rather than a nested editor.
-	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, image_source& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, image_source& media,
+	                                          const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
@@ -171,7 +174,8 @@ namespace
 		{
 			auto* const grid = container->addNew<Wt::WContainerWidget>();
 			grid->setStyleClass("card-grid");
-			auto* const body = grid->addNew<Wt::WText>(ui::render_markdown(section.body, site_url), Wt::TextFormat::XHTML);
+			auto* const body =
+			  grid->addNew<Wt::WText>(ui::render_markdown(section.body, site_url), Wt::TextFormat::XHTML);
 			body->setInline(false);
 		}
 
@@ -189,17 +193,15 @@ namespace
 	section_entry for_visitors(const section_entry& section, content_db& store)
 	{
 		section_entry shown = section;
-		shown.body          = content::keep_link_items(section.body,
-		                                               [&store](std::string_view url)
-		                                               {
-			                                               const auto slug = paths::robot_slug_in(url);
-			                                               if(!slug.has_value())
-			                                               {
-				                                               return true;
-			                                               }
-			                                               const auto robot = store.find_robot(std::string{*slug});
-			                                               return robot.has_value() && content::is_for_visitors(*robot);
-		                                               });
+		shown.body          = content::keep_link_items(section.body, [&store](std::string_view url) {
+      const auto slug = paths::robot_slug_in(url);
+      if(!slug.has_value())
+      {
+        return true;
+      }
+      const auto robot = store.find_robot(std::string{*slug});
+      return robot.has_value() && content::is_for_visitors(*robot);
+    });
 		return shown;
 	}
 
@@ -217,8 +219,8 @@ namespace
 		return container;
 	}
 
-	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media, const std::string& site_url,
-	                                            section_numbering& numbering)
+	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media,
+	                                            const std::string& site_url, section_numbering& numbering)
 	{
 		// Only the photos that resolve: a figure with no image is not drawn,
 		// caption and all, and a gallery with none and no body is not drawn
@@ -237,11 +239,11 @@ namespace
 		// The strip's region is named by the section's heading, or, when the
 		// heading is cleared (it repeats the title), by the page's title and
 		// a hidden "Photos" numbered among the page's other such strips.
-		const auto prefix = section.id < 0 ? "gallery-new-" + std::to_string(-section.id)
-		                                   : "gallery-" + std::to_string(section.id);
-		auto* const heading = ui::add_section_heading(container.get(), section);
-		const int   number  = numbering.unnamed_strips + 1;
-		const auto  name_id = prefix + "-name";
+		const auto prefix =
+		  section.id < 0 ? "gallery-new-" + std::to_string(-section.id) : "gallery-" + std::to_string(section.id);
+		auto* const heading     = ui::add_section_heading(container.get(), section);
+		const int   number      = numbering.unnamed_strips + 1;
+		const auto  name_id     = prefix + "-name";
 		std::string labelled_by = std::string{content_page_title_id} + " " + name_id;
 		// The hidden words and what Previous and Next say they move through
 		// are one: "Next photo in Photos 2".
@@ -253,7 +255,8 @@ namespace
 			name        = section.heading;
 		}
 		add_body(container.get(), section.body, site_url);
-		const auto* const track = ui::add_gallery(container.get(), std::move(photos), display, prefix, labelled_by, name);
+		const auto* const track =
+		  ui::add_gallery(container.get(), std::move(photos), display, prefix, labelled_by, name);
 		if(track != nullptr && heading == nullptr)
 		{
 			numbering.unnamed_strips = number;
@@ -273,8 +276,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	return render_section(section, ctx, live);
 }
 
-std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images,
-                                            render_mode mode, section_numbering* numbering)
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx,
+                                            image_source& images, render_mode mode, section_numbering* numbering)
 {
 	// The registry is the inventory. A type absent from it has no renderer,
 	// and a renderer with no registry entry is unreachable from the editor —
@@ -330,7 +333,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	if(mode == render_mode::preview && (section.type == "contact_form" || section.type == "members_gate"))
 	{
 		return render_stand_in(section, section.type == "contact_form" ? "The contact form appears here."
-		                                                              : "The member sign-in appears here.");
+		                                                               : "The member sign-in appears here.");
 	}
 	if(section.type == "contact_form")
 	{
@@ -340,24 +343,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	{
 		// Copies source_ip and the callbacks: ctx is a stack temporary that is
 		// gone by the time a click handler runs.
-		return make_members_section(section,
-		                            ctx.users,
-		                            ctx.session,
-		                            ctx.login_ip_limiter,
-		                            ctx.login_username_limiter,
-		                            ctx.email_limiter,
-		                            ctx.reset_limiter,
-		                            ctx.source_ip,
-		                            ctx.on_signed_in,
-		                            ctx.sign_out,
-		                            ctx.tasks_store,
-		                            ctx.mail,
-		                            ctx.site_url,
-		                            ctx.on_display_prefs_saved,
-		                            ctx.sign_in_notice,
-		                            ctx.on_signed_out,
-		                            ctx.google,
-		                            ctx.google_return,
+		return make_members_section(section, ctx.users, ctx.session, ctx.login_ip_limiter, ctx.login_username_limiter,
+		                            ctx.email_limiter, ctx.reset_limiter, ctx.source_ip, ctx.on_signed_in,
+		                            ctx.sign_out, ctx.tasks_store, ctx.mail, ctx.site_url, ctx.on_display_prefs_saved,
+		                            ctx.sign_in_notice, ctx.on_signed_out, ctx.google, ctx.google_return,
 		                            ctx.account_notice);
 	}
 

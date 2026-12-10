@@ -28,8 +28,8 @@ namespace ui
 	};
 
 	// A button with a plain-text label. An empty id sets none.
-	Wt::WPushButton* add_button(Wt::WContainerWidget* parent, std::string_view label, button_kind kind, std::string_view id = {},
-	                            button_size size = button_size::normal);
+	Wt::WPushButton* add_button(Wt::WContainerWidget* parent, std::string_view label, button_kind kind,
+	                            std::string_view id = {}, button_size size = button_size::normal);
 
 	std::unique_ptr<Wt::WPushButton> make_button(std::string_view label, button_kind kind, std::string_view id = {},
 	                                             button_size size = button_size::normal);

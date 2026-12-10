@@ -132,14 +132,14 @@ namespace auth
 
 	struct claim_result
 	{
-		claim_error      error{claim_error::none};
+		claim_error error{claim_error::none};
 		// Meaningful only when error == weak_password.
 		password_problem problem{password_problem::none};
 		long long        user_id{0};
 		// The name's refusal, as a sentence: always set for name_refused, and
 		// for weak_password when the name typed with it was refused too (so
 		// the form says both at once); empty otherwise.
-		std::string      sentence{};
+		std::string sentence{};
 	};
 
 	// What change_password refused for. `problem` is meaningful only for
@@ -212,7 +212,7 @@ namespace auth
 	{
 		credential_error error{credential_error::none};
 		// Empty on success.
-		std::string      sentence;
+		std::string sentence;
 	};
 
 	// One notice to write: whose account, the verified address it goes to,
@@ -240,19 +240,19 @@ namespace auth
 		// account reachable by some future second sign-in method does not
 		// read as unclaimed. The name is now narrower than the meaning; the
 		// meaning is the one to trust.
-		bool        has_password{false};
+		bool has_password{false};
 		// Holds the edit_attendance grant. Already filtered by role: a stored
 		// grant on an account that is not a coach or admin reads false here,
 		// and so never reaches a session.
-		bool        attendance_editor{false};
+		bool attendance_editor{false};
 		// Hold the upload_photos / draft_content grants, filtered by role the
 		// same way (student, mentor or parent only).
-		bool        photo_uploader{false};
-		bool        content_drafter{false};
+		bool photo_uploader{false};
+		bool content_drafter{false};
 		// Holds change_own_name (every role may; true unless removed).
-		bool        name_self_service{true};
+		bool name_self_service{true};
 		// Holds create_tasks, filtered by role (student or mentor only).
-		bool        task_creator{false};
+		bool task_creator{false};
 		// The two ways in, apart (has_password above is "either"): a
 		// password is set; a Google account is linked, and the Google
 		// address to show beside it (tier 2; empty when unlinked).
@@ -304,12 +304,12 @@ namespace auth
 
 		create_error code{create_error::none};
 		// Set for invalid_display_name and display_name_taken; empty otherwise.
-		std::string  sentence;
+		std::string sentence;
 	};
 
 	struct created_account
 	{
-		long long   user_id{0};
+		long long user_id{0};
 		// Raw, returned once, never stored. Hand it over out-of-band.
 		std::string claim_token;
 	};
@@ -423,9 +423,8 @@ namespace auth
 		// create an account carrying a capability they do not themselves
 		// hold.
 		std::expected<created_account, create_failure> create_user(const std::string& username,
-		                                                         const std::string& display_name,
-		                                                         role               user_role,
-		                                                         const actor&       by);
+		                                                           const std::string& display_name, role user_role,
+		                                                           const actor& by);
 
 		// Replaces any existing claim token for this user, so a re-issued link
 		// invalidates the previous one. This is the password-reset path, and
@@ -441,9 +440,8 @@ namespace auth
 		//
 		// `lifetime_days` exists so expiry is testable without waiting a week;
 		// every production caller takes the default.
-		std::expected<std::string, admin_error> mint_claim_token(long long    user_id,
-		                                                         const actor& by,
-		                                                         int       lifetime_days = claim_lifetime_days);
+		std::expected<std::string, admin_error> mint_claim_token(long long user_id, const actor& by,
+		                                                         int lifetime_days = claim_lifetime_days);
 
 		// The user a valid, unexpired token belongs to. Does NOT consume it:
 		// the claim page calls this to decide whether to render its form, and
@@ -468,8 +466,7 @@ namespace auth
 		// it needs name_self_service, and a refusal (the rules, or a name
 		// another account holds) refuses the whole claim as name_refused,
 		// writing nothing and leaving the token unspent.
-		claim_result redeem_claim(const std::string&         raw_token,
-		                          const std::string&         password,
+		claim_result redeem_claim(const std::string& raw_token, const std::string& password,
 		                          std::optional<std::string> display_name = std::nullopt);
 
 		// Set up the account with Google instead of a password (spec
@@ -480,8 +477,7 @@ namespace auth
 		// and records claimed and google_linked, in one transaction. A Google
 		// account linked to another account is google_taken; that and every
 		// other refusal write nothing and leave the token unspent.
-		claim_result redeem_claim_with_google(const std::string&         raw_token,
-		                                      const google_identity&     google,
+		claim_result redeem_claim_with_google(const std::string& raw_token, const google_identity& google,
 		                                      std::optional<std::string> display_name = std::nullopt);
 
 		// A signed-in member changes their own password. Order: the new password
@@ -498,10 +494,8 @@ namespace auth
 		// of the browser making the change stay signed in. An empty
 		// `keep_browser_id` keeps only the hash's row; an empty id never
 		// matches another.
-		change_password_result change_password(long long          user_id,
-		                                       const std::string& keep_token_hash,
-		                                       const std::string& keep_browser_id,
-		                                       const std::string& current,
+		change_password_result change_password(long long user_id, const std::string& keep_token_hash,
+		                                       const std::string& keep_browser_id, const std::string& current,
 		                                       const std::string& replacement);
 
 		// What a reset needs in order to be sent: where it goes, and the link.
@@ -583,18 +577,15 @@ namespace auth
 		// another account is google_taken; an account already linked is
 		// already_linked (unlink first). Ends no sign-in. Records
 		// google_linked.
-		credential_result link_google(long long              user_id,
-		                              const std::string&     current_password,
+		credential_result link_google(long long user_id, const std::string& current_password,
 		                              const google_identity& google);
 
 		// Unlink Google, proved by the current password; last_credential
 		// unless a password is set and Google linked. Ends every sign-in of
 		// the account but `keep_token_hash`'s and `keep_browser_id`'s, by
 		// change_password's rule. Records google_unlinked.
-		credential_result unlink_google(long long          user_id,
-		                                const std::string& keep_token_hash,
-		                                const std::string& keep_browser_id,
-		                                const std::string& current_password);
+		credential_result unlink_google(long long user_id, const std::string& keep_token_hash,
+		                                const std::string& keep_browser_id, const std::string& current_password);
 
 		// Remove the password, proved by that password (wrong_password for a
 		// wrong one, or on an account with none, at a password check's cost
@@ -602,10 +593,8 @@ namespace auth
 		// again inside the write, as is that the password is still the one
 		// checked. Ends every other sign-in by change_password's rule.
 		// Records password_removed.
-		credential_result remove_password(long long          user_id,
-		                                  const std::string& keep_token_hash,
-		                                  const std::string& keep_browser_id,
-		                                  const std::string& current_password);
+		credential_result remove_password(long long user_id, const std::string& keep_token_hash,
+		                                  const std::string& keep_browser_id, const std::string& current_password);
 
 		// The three changes above, proved by prove_password's answer in
 		// place of the password: each compares it with the stored hash inside
@@ -614,18 +603,12 @@ namespace auth
 		// (the proof's sign-in) to name a live sign-in of the account, inside
 		// the write, and refuses as signed_out when it does not. Otherwise the
 		// same rules, events, notices and sign-ins ended.
-		credential_result link_google_proved(long long              user_id,
-		                                     const std::string&     keep_token_hash,
-		                                     const std::string&     proved_hash,
-		                                     const google_identity& google);
-		credential_result unlink_google_proved(long long          user_id,
-		                                       const std::string& keep_token_hash,
-		                                       const std::string& keep_browser_id,
-		                                       const std::string& proved_hash);
-		credential_result remove_password_proved(long long          user_id,
-		                                         const std::string& keep_token_hash,
-		                                         const std::string& keep_browser_id,
-		                                         const std::string& proved_hash);
+		credential_result link_google_proved(long long user_id, const std::string& keep_token_hash,
+		                                     const std::string& proved_hash, const google_identity& google);
+		credential_result unlink_google_proved(long long user_id, const std::string& keep_token_hash,
+		                                       const std::string& keep_browser_id, const std::string& proved_hash);
+		credential_result remove_password_proved(long long user_id, const std::string& keep_token_hash,
+		                                         const std::string& keep_browser_id, const std::string& proved_hash);
 
 		// Called for each of the three changes above, inside its transaction,
 		// when the account has a verified address. Unset (the default, and
@@ -761,7 +744,7 @@ namespace auth
 		// for one who may not: a session whose authority was revoked while
 		// it was open must not keep enumerating accounts. actor::user(0) is
 		// refused like any stranger.
-		std::vector<user_entry>   list_users(const actor& by);
+		std::vector<user_entry> list_users(const actor& by);
 		// Every account whose role currently grants `cap`, ordered by
 		// username — id and display name only, see capability_holder above.
 		// Gated on `by` holding `cap` themselves, not on manage_users
@@ -779,9 +762,9 @@ namespace auth
 		// which a role-only answer would silently be "nobody". Ask
 		// is_attendance_editor(), or the session's capabilities, instead.
 		std::vector<capability_holder> list_users_with_capability(const actor& by, capability cap);
-		std::size_t               user_count();
+		std::size_t                    user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
-		std::size_t               manager_count();
+		std::size_t manager_count();
 
 		int schema_version();
 
@@ -1014,19 +997,15 @@ namespace auth
 		// its own transaction, so a refusal from the key's unique index has
 		// rolled back before create_user answers it.
 		std::expected<created_account, create_failure> create_user_attempt(const std::string& username,
-		                                                                 const std::string& name,
-		                                                                 role               user_role,
-		                                                                 const actor&       by);
+		                                                                   const std::string& name, role user_role,
+		                                                                   const actor& by);
 		// set_display_name's write, for the same reason.
-		std::expected<std::string, std::string> set_display_name_attempt(const actor&       by,
-		                                                                 long long          subject_id,
+		std::expected<std::string, std::string> set_display_name_attempt(const actor& by, long long subject_id,
 		                                                                 const std::string& name);
 		// mint_claim_token's body, minting for `purpose`: the public one mints
 		// claims, begin_password_reset a reset.
-		std::expected<std::string, admin_error> mint_claim_token_for(long long     user_id,
-		                                                             const actor&  by,
-		                                                             int           lifetime_days,
-		                                                             claim_purpose purpose);
+		std::expected<std::string, admin_error> mint_claim_token_for(long long user_id, const actor& by,
+		                                                             int lifetime_days, claim_purpose purpose);
 		// redeem_claim's body, for the same reason: a name the key's index
 		// refuses throws out of its write, which has rolled back (password,
 		// token and all) before redeem_claim answers name_refused.
@@ -1044,13 +1023,11 @@ namespace auth
 		credential_result remove_password_write(long long user_id, const std::string& keep_token_hash,
 		                                        const std::string& keep_browser_id, const std::string& proved_hash,
 		                                        bool require_sign_in);
-		bool sign_in_live_locked(long long user_id, const std::string& token_hash);
+		bool              sign_in_live_locked(long long user_id, const std::string& token_hash);
 
-		claim_result redeem_claim_attempt(const std::string&                raw_token,
-		                                  const std::string&                password,
+		claim_result redeem_claim_attempt(const std::string& raw_token, const std::string& password,
 		                                  const std::optional<std::string>& display_name);
-		claim_result redeem_claim_with_google_attempt(const std::string&                raw_token,
-		                                              const google_identity&            google,
+		claim_result redeem_claim_with_google_attempt(const std::string& raw_token, const google_identity& google,
 		                                              const std::optional<std::string>& display_name);
 		// The checks both ways of claiming make before any write, in the
 		// caller's read transaction: the token and its account, the password
@@ -1063,17 +1040,15 @@ namespace auth
 			long long                   user_id{0};
 			std::optional<std::string>  new_name;
 		};
-		claim_precheck precheck_claim_locked(const std::string&                raw_token,
-		                                     const std::string*                password,
+		claim_precheck precheck_claim_locked(const std::string& raw_token, const std::string* password,
 		                                     const std::optional<std::string>& display_name);
 		// Deletes every session row of the account except `keep_token_hash`'s
 		// and every row of `keep_browser_id` (non-empty). change_password's rule.
-		void end_other_sign_ins_locked(long long          user_id,
-		                               const std::string& keep_token_hash,
+		void end_other_sign_ins_locked(long long user_id, const std::string& keep_token_hash,
 		                               const std::string& keep_browser_id);
 		// Hands a notice to the writer when one is installed and the account's
 		// address is verified. Inside the change's transaction.
-		void notify_locked(long long user_id, sign_in_change change);
+		void                     notify_locked(long long user_id, sign_in_change change);
 		std::chrono::sys_seconds now() const;
 
 		// The one body of set_photo_uploader, set_content_drafter,
@@ -1088,14 +1063,12 @@ namespace auth
 		// inside a transaction, so this is the one with the logic and the
 		// public function is the wrapper. Assumes the caller holds a
 		// transaction.
-		bool                      has_usable_credential_locked(long long user_id);
+		bool has_usable_credential_locked(long long user_id);
 		// The password checked for a change: not_found, wrong_password, or
 		// none with the stored hash it matched in `proved`.
 		credential_result proof_for_change(long long user_id, const std::string& password, std::string& proved);
 		// Writes by.stored_id(): 0 for the system, as auth_event has always stored it.
-		void                      record_event_locked(const actor&       by,
-		                                              long long          subject_id,
-		                                              const std::string& event_type);
+		void record_event_locked(const actor& by, long long subject_id, const std::string& event_type);
 		// The unexpired claim row for a raw token, or an unset ptr. Assumes the
 		// caller holds a transaction.
 		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
@@ -1141,16 +1114,16 @@ namespace auth
 		// holds a transaction.
 		std::optional<capability_set> actor_capabilities_locked(long long actor_id);
 
-		Wt::Dbo::Session  m_dbo;
+		Wt::Dbo::Session m_dbo;
 		// Non-owning: m_dbo owns the real connection via setConnection(). Lets
 		// change_role() and remove_user() request BEGIN IMMEDIATE for just
 		// their own transaction, without changing locking behaviour for
 		// every other (read-only) transaction on this connection.
-		db::immediate_sqlite3* m_conn{nullptr};
-		std::vector<std::function<void(long long, Wt::Dbo::Session&)>> m_removal_hooks;
+		db::immediate_sqlite3*                                                     m_conn{nullptr};
+		std::vector<std::function<void(long long, Wt::Dbo::Session&)>>             m_removal_hooks;
 		std::vector<std::function<void(long long, role, role, Wt::Dbo::Session&)>> m_role_change_hooks;
-		sign_in_notice_writer                                                   m_notice_writer;
-		std::function<std::chrono::sys_seconds()>                               m_clock;
+		sign_in_notice_writer                                                      m_notice_writer;
+		std::function<std::chrono::sys_seconds()>                                  m_clock;
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

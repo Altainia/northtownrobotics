@@ -38,7 +38,7 @@ namespace tasks
 		// The permission card's id, and the form form_dirty.js tracks.
 		constexpr std::string_view permissions_form_id = "tasks-settings-permissions";
 		// The attachment card's id, and its own tracked form.
-		constexpr std::string_view attachments_form_id = "tasks-settings-attachments";
+		constexpr std::string_view attachments_form_id  = "tasks-settings-attachments";
 		constexpr std::string_view max_attachment_field = "max_attachment_mb";
 		constexpr std::string_view max_attachment_label = "Largest task attachment (MB)";
 
@@ -82,13 +82,12 @@ namespace tasks
 
 		constexpr std::array<toggle_spec, 5> toggle_specs{{
 		  {"allow_member_move_columns", "Move tasks between columns",
-		   "Drag a card to another column, or use ⋯ on it or Status on the task.", "Members may move tasks between columns",
-		   &settings_entry::allow_member_move_columns},
+		   "Drag a card to another column, or use ⋯ on it or Status on the task.",
+		   "Members may move tasks between columns", &settings_entry::allow_member_move_columns},
 		  {"allow_self_assign_unassigned", "Take an unassigned task", "Add themselves to a task nobody holds yet.",
 		   "Members may take an unassigned task", &settings_entry::allow_self_assign_unassigned},
-		  {"allow_self_assign_assigned", "Join an assigned task",
-		   "Add themselves alongside the people already on it.", "Members may join an assigned task",
-		   &settings_entry::allow_self_assign_assigned},
+		  {"allow_self_assign_assigned", "Join an assigned task", "Add themselves alongside the people already on it.",
+		   "Members may join an assigned task", &settings_entry::allow_self_assign_assigned},
 		  {"allow_abandon", "Remove themselves from a task", "Step off a task they were assigned to.",
 		   "Members may remove themselves from a task", &settings_entry::allow_abandon},
 		  {"allow_member_edit_details", "Edit task details", "Change the title, description, type and dates.",
@@ -116,7 +115,7 @@ namespace tasks
 		// "#abc" is "#aabbcc" there, and anything invalid the fallback.
 		std::string picker_value(const std::string& color)
 		{
-			const auto valid = chip_color(color);
+			const auto  valid = chip_color(color);
 			std::string out{"#"};
 			if(valid.size() == 4)
 			{
@@ -174,7 +173,7 @@ namespace tasks
 			out.section->setStyleClass("settings-card");
 			out.section->setId(id);
 			out.section->setAttributeValue("aria-labelledby", id + "-heading");
-			out.head = add_div(out.section, "settings-card-head");
+			out.head            = add_div(out.section, "settings-card-head");
 			auto* const heading = ui::add_heading(out.head, "h2", title);
 			heading->setId(id + "-heading");
 			// A place for focus to land (the permission card's Save, disabled
@@ -428,7 +427,8 @@ namespace tasks
 		}
 
 		auto* const actions = add_div(this, "type-form-actions");
-		auto* const save    = ui::add_button(actions, is_new ? "Add type" : "Save type", ui::button_kind::primary, "type-form-save");
+		auto* const save =
+		  ui::add_button(actions, is_new ? "Add type" : "Save type", ui::button_kind::primary, "type-form-save");
 		// Without JavaScript the page is one form: the browser's own
 		// required-field check would stop the press before the server could
 		// say what is missing in the site's words.
@@ -458,7 +458,10 @@ namespace tasks
 		}
 	}
 
-	std::string type_form::name() const { return m_name.control->valueText().toUTF8(); }
+	std::string type_form::name() const
+	{
+		return m_name.control->valueText().toUTF8();
+	}
 
 	std::string type_form::color() const
 	{
@@ -478,7 +481,10 @@ namespace tasks
 		return hex;
 	}
 
-	Wt::WWidget* type_form::first_control() const { return m_name.control; }
+	Wt::WWidget* type_form::first_control() const
+	{
+		return m_name.control;
+	}
 
 	void type_form::clear_errors()
 	{
@@ -557,17 +563,31 @@ namespace tasks
 		}
 	}
 
-	std::string type_form::preview_name_for_test() const { return m_preview->text().toUTF8(); }
-	std::string type_form::hex_for_test() const { return m_hex.control->valueText().toUTF8(); }
-	std::string type_form::picker_for_test() const { return m_picker.control->valueText().toUTF8(); }
-	std::string type_form::name_error_for_test() const { return m_name.error->text().toUTF8(); }
-	std::string type_form::color_error_for_test() const { return m_hex.error->text().toUTF8(); }
+	std::string type_form::preview_name_for_test() const
+	{
+		return m_preview->text().toUTF8();
+	}
+	std::string type_form::hex_for_test() const
+	{
+		return m_hex.control->valueText().toUTF8();
+	}
+	std::string type_form::picker_for_test() const
+	{
+		return m_picker.control->valueText().toUTF8();
+	}
+	std::string type_form::name_error_for_test() const
+	{
+		return m_name.error->text().toUTF8();
+	}
+	std::string type_form::color_error_for_test() const
+	{
+		return m_hex.error->text().toUTF8();
+	}
 
 	// ── settings_view ──────────────────────────────────────────────────────
 
-	settings_view::settings_view(task_db& db, ui::actor_check check, long long actor_id,
-	                             actor_lookup resolve_actor, display::date_format formats,
-	                             const std::chrono::time_zone* zone):
+	settings_view::settings_view(task_db& db, ui::actor_check check, long long actor_id, actor_lookup resolve_actor,
+	                             display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_check{std::move(check)},
 	  m_actor_id{actor_id},
@@ -589,13 +609,13 @@ namespace tasks
 
 		// The screen's one popup, built once with it: a <dialog> is not a tag
 		// Wt can create in an Ajax update. Refilled for Add, Edit and Delete.
-		m_dialog = addNew<ui::modal_dialog>("type-dialog", "Add a type");
+		m_dialog  = addNew<ui::modal_dialog>("type-dialog", "Add a type");
 		m_confirm = addNew<ui::confirm_popup>("type-confirm");
 	}
 
 	void settings_view::build_permissions(const settings_entry& current)
 	{
-		m_shown = current;
+		m_shown          = current;
 		const auto perms = add_card(this, std::string{permissions_form_id}, "What members may do");
 		// The card is the form form_dirty.js tracks: ticking a box enables
 		// Save permissions.
@@ -641,7 +661,8 @@ namespace tasks
 		const auto id      = std::string{attachments_form_id};
 		const auto card    = add_card(this, id, "Attachments");
 		ui::track_dirty(card.section, id);
-		ui::add_paragraph(card.head, "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") may be up to " +
+		ui::add_paragraph(card.head, "Images (" + media::kind_list(media::image_file_kinds, " or ") +
+		                               ") may be up to " +
 		                               media::request_limit_text(media::stated_upload_limit_bytes()) +
 		                               " and are resized and stored at no more than " +
 		                               std::to_string(image_stored_mb) + " MB. This limit is for every other file.")
@@ -653,8 +674,8 @@ namespace tasks
 		edit->setAttributeValue("min", "1");
 		edit->setAttributeValue("max", std::to_string(ceiling));
 		edit->setAttributeValue("step", "1");
-		m_limit = add_form_field(card.body, "tasks-settings-max-attachment", std::string{max_attachment_label},
-		                         std::move(edit), true);
+		m_limit       = add_form_field(card.body, "tasks-settings-max-attachment", std::string{max_attachment_label},
+		                               std::move(edit), true);
 		m_shown_limit = m_shown.max_attachment_mb;
 		m_limit.control->setValueText(Wt::WString::fromUTF8(std::to_string(m_shown_limit)));
 		// The server's ceiling, beside the field: why the number stops there.
@@ -665,7 +686,7 @@ namespace tasks
 		                                   "tasks-settings-max-attachment-help tasks-settings-max-attachment-error");
 
 		auto* const foot = add_div(card.section, "settings-card-foot");
-		m_limit_save     = ui::add_button(foot, "Save limit", ui::button_kind::primary, "tasks-settings-attachments-save");
+		m_limit_save = ui::add_button(foot, "Save limit", ui::button_kind::primary, "tasks-settings-attachments-save");
 		// The server says what is wrong in the site's words, not the
 		// browser's own range check.
 		m_limit_save->setAttributeValue("formnovalidate", "formnovalidate");
@@ -721,9 +742,15 @@ namespace tasks
 		m_status.announce(*result == 0 ? "Nothing changed." : "Attachment limit saved.");
 	}
 
-	std::string settings_view::attachment_limit_for_test() const { return m_limit.control->valueText().toUTF8(); }
+	std::string settings_view::attachment_limit_for_test() const
+	{
+		return m_limit.control->valueText().toUTF8();
+	}
 
-	std::string settings_view::attachment_limit_error_for_test() const { return m_limit.error->text().toUTF8(); }
+	std::string settings_view::attachment_limit_error_for_test() const
+	{
+		return m_limit.error->text().toUTF8();
+	}
 
 	void settings_view::set_attachment_limit_for_test(const std::string& typed)
 	{
@@ -739,7 +766,8 @@ namespace tasks
 		types.head
 		  ->addNew<ui::scripted_slot>(
 		    [this](Wt::WContainerWidget* slot) {
-			    auto* const add = ui::add_button(slot, "+ Add a type", ui::button_kind::secondary, "tasks-settings-add-type");
+			    auto* const add =
+			      ui::add_button(slot, "+ Add a type", ui::button_kind::secondary, "tasks-settings-add-type");
 			    add->clicked().connect([this] { open_type_form(std::nullopt); });
 			    m_add_button = add;
 		    },
@@ -770,7 +798,7 @@ namespace tasks
 		const auto counts = type_usage_counts(m_db);
 
 		Wt::WContainerWidget* header = nullptr;
-		auto* const body = ui::add_table(m_type_rows, "Task types", &header, "tasks-settings-table");
+		auto* const           body   = ui::add_table(m_type_rows, "Task types", &header, "tasks-settings-table");
 		ui::add_header_cell(header, "Type");
 		ui::add_header_cell(header, "Tasks using it");
 		ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
@@ -792,7 +820,7 @@ namespace tasks
 			actions->setHtmlTagName("td");
 			actions->setStyleClass("tasks-settings-type-actions");
 
-			const auto id     = type.id;
+			const auto id      = type.id;
 			const auto edit_id = "tasks-settings-edit-" + std::to_string(id);
 			const auto del_id  = "tasks-settings-delete-" + std::to_string(id);
 			// The accessible names say WHICH type: a column of identical
@@ -802,38 +830,41 @@ namespace tasks
 			const auto edit_name = Wt::WString::fromUTF8("Edit " + type.name);
 			const auto del_name  = Wt::WString::fromUTF8("Delete… " + type.name);
 
-			actions->addNew<ui::scripted_slot>(
-			         [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {
-				         auto* const edit = ui::add_button(slot, "Edit", ui::button_kind::secondary, edit_id, ui::button_size::small);
-				         edit->addStyleClass("tasks-settings-edit");
-				         edit->setAttributeValue("aria-label", edit_name);
-				         edit->clicked().connect([this, id] { open_type_form(id); });
-				         m_edit_buttons[id] = edit;
-			         },
-			         [id, edit_id, edit_name](Wt::WContainerWidget* slot) {
-				         auto* const edit = slot->addNew<Wt::WAnchor>(ui::page_link(edit_type_path(id)));
-				         ui::set_plain_text(edit, "Edit");
-				         edit->setId(edit_id);
-				         ui::style_as_button(edit, ui::button_kind::secondary, ui::button_size::small);
-				         edit->addStyleClass("tasks-settings-edit");
-				         edit->setAttributeValue("aria-label", edit_name);
-			         })
+			actions
+			  ->addNew<ui::scripted_slot>(
+			    [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				    auto* const edit =
+				      ui::add_button(slot, "Edit", ui::button_kind::secondary, edit_id, ui::button_size::small);
+				    edit->addStyleClass("tasks-settings-edit");
+				    edit->setAttributeValue("aria-label", edit_name);
+				    edit->clicked().connect([this, id] { open_type_form(id); });
+				    m_edit_buttons[id] = edit;
+			    },
+			    [id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				    auto* const edit = slot->addNew<Wt::WAnchor>(ui::page_link(edit_type_path(id)));
+				    ui::set_plain_text(edit, "Edit");
+				    edit->setId(edit_id);
+				    ui::style_as_button(edit, ui::button_kind::secondary, ui::button_size::small);
+				    edit->addStyleClass("tasks-settings-edit");
+				    edit->setAttributeValue("aria-label", edit_name);
+			    })
 			  ->setStyleClass("tasks-settings-action-slot");
 
-			actions->addNew<ui::scripted_slot>(
-			         [this, id, del_id, del_name](Wt::WContainerWidget* slot) {
-				         auto* const remove = ui::add_family_button(slot, "Delete…", ui::button_family::text_danger, del_id);
-				         remove->setAttributeValue("aria-label", del_name);
-				         remove->clicked().connect([this, id] { open_delete(id); });
-				         m_delete_buttons[id] = remove;
-			         },
-			         [id, del_id, del_name](Wt::WContainerWidget* slot) {
-				         auto* const remove = slot->addNew<Wt::WAnchor>(ui::page_link(delete_type_path(id)));
-				         ui::set_plain_text(remove, "Delete…");
-				         remove->setId(del_id);
-				         ui::style_as_family(remove, ui::button_family::text_danger);
-				         remove->setAttributeValue("aria-label", del_name);
-			         })
+			actions
+			  ->addNew<ui::scripted_slot>(
+			    [this, id, del_id, del_name](Wt::WContainerWidget* slot) {
+				    auto* const remove = ui::add_family_button(slot, "Delete…", ui::button_family::text_danger, del_id);
+				    remove->setAttributeValue("aria-label", del_name);
+				    remove->clicked().connect([this, id] { open_delete(id); });
+				    m_delete_buttons[id] = remove;
+			    },
+			    [id, del_id, del_name](Wt::WContainerWidget* slot) {
+				    auto* const remove = slot->addNew<Wt::WAnchor>(ui::page_link(delete_type_path(id)));
+				    ui::set_plain_text(remove, "Delete…");
+				    remove->setId(del_id);
+				    ui::style_as_family(remove, ui::button_family::text_danger);
+				    remove->setAttributeValue("aria-label", del_name);
+			    })
 			  ->setStyleClass("tasks-settings-action-slot");
 		}
 	}
@@ -855,7 +886,7 @@ namespace tasks
 
 		auto* const rows = ui::add_table(body, "Changes to these settings, newest first", {"When", "Who", "Change"},
 		                                 "tasks-settings-log-table");
-		const auto this_year = current_year(m_zone);
+		const auto  this_year = current_year(m_zone);
 		// Newest first: a change log is opened to ask what happened lately.
 		for(auto it = events.rbegin(); it != events.rend(); ++it)
 		{
@@ -893,9 +924,15 @@ namespace tasks
 		}
 	}
 
-	void settings_view::save_for_test() { save(); }
+	void settings_view::save_for_test()
+	{
+		save();
+	}
 
-	bool settings_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
+	bool settings_view::dialog_open_for_test() const
+	{
+		return m_dialog != nullptr && m_dialog->is_open();
+	}
 
 	std::string settings_view::dialog_text_for_test() const
 	{
@@ -904,9 +941,15 @@ namespace tasks
 		return out;
 	}
 
-	std::string settings_view::live_message_for_test() const { return m_status.live()->text().toUTF8(); }
+	std::string settings_view::live_message_for_test() const
+	{
+		return m_status.live()->text().toUTF8();
+	}
 
-	std::string settings_view::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+	std::string settings_view::summary_for_test() const
+	{
+		return m_status.summary()->text().toUTF8();
+	}
 
 	void settings_view::add_type_for_test(const std::string& name, const std::string& color)
 	{
@@ -1083,14 +1126,15 @@ namespace tasks
 		const auto counts = type_usage_counts(m_db);
 		const auto found  = counts.find(id);
 
-		m_deleting       = id;
-		auto question    = delete_question(*type, found == counts.end() ? type_usage{} : found->second);
-		question.on_confirm = [this](const std::string&) { perform_delete(); };
-		question.on_cancel  = [this] { m_deleting = 0; };
-		const auto opener   = m_delete_buttons.find(id);
-		const Wt::WWidget& from = opener != m_delete_buttons.end() && opener->second != nullptr
-		                            ? *opener->second
-		                            : (m_add_button != nullptr ? *m_add_button : static_cast<const Wt::WWidget&>(*this));
+		m_deleting                = id;
+		auto question             = delete_question(*type, found == counts.end() ? type_usage{} : found->second);
+		question.on_confirm       = [this](const std::string&) { perform_delete(); };
+		question.on_cancel        = [this] { m_deleting = 0; };
+		const auto         opener = m_delete_buttons.find(id);
+		const Wt::WWidget& from =
+		  opener != m_delete_buttons.end() && opener->second != nullptr
+		    ? *opener->second
+		    : (m_add_button != nullptr ? *m_add_button : static_cast<const Wt::WWidget&>(*this));
 		m_confirm->ask(std::move(question), from);
 	}
 
@@ -1155,9 +1199,7 @@ namespace tasks
 	// ── The pages ──────────────────────────────────────────────────────────
 
 	type_page::type_page(task_db& db, ui::actor_check check, std::optional<long long> id):
-	  m_db{db},
-	  m_check{std::move(check)},
-	  m_id{id}
+	  m_db{db}, m_check{std::move(check)}, m_id{id}
 	{
 		setStyleClass("type-page");
 		m_status.attach(this, "type-page-summary");
@@ -1179,7 +1221,10 @@ namespace tasks
 		m_form = addNew<type_form>(name, color, !m_id.has_value(), type_form_mode::page, [this] { save(); });
 	}
 
-	std::string type_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+	std::string type_page::summary_for_test() const
+	{
+		return m_status.summary()->text().toUTF8();
+	}
 
 	void type_page::save()
 	{
@@ -1218,9 +1263,7 @@ namespace tasks
 	}
 
 	delete_type_page::delete_type_page(task_db& db, ui::actor_check check, long long id):
-	  m_db{db},
-	  m_check{std::move(check)},
-	  m_id{id}
+	  m_db{db}, m_check{std::move(check)}, m_id{id}
 	{
 		setStyleClass("type-page");
 		m_status.attach(this, "type-page-summary");
@@ -1242,7 +1285,10 @@ namespace tasks
 		ui::add_inline_confirmation(this, std::move(question));
 	}
 
-	std::string delete_type_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+	std::string delete_type_page::summary_for_test() const
+	{
+		return m_status.summary()->text().toUTF8();
+	}
 
 	void delete_type_page::confirm()
 	{

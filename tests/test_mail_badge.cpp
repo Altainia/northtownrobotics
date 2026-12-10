@@ -363,11 +363,11 @@ TEST_CASE("the icon hiding under the focus calls focus_away; nothing else does",
 	contact_db                 store{":memory:"};
 	add_message(store, 1, "Hello");
 
-	bool shown = true;
-	int  moved = 0;
-	contact::mail_badge badge{store, viewer, default_formats, live_actor(), [&shown] { return shown; },
-	                          [&moved] { ++moved; }};
-	auto* const         toggle = toggle_of(badge);
+	bool                shown = true;
+	int                 moved = 0;
+	contact::mail_badge badge{
+	  store, viewer, default_formats, live_actor(), [&shown] { return shown; }, [&moved] { ++moved; }};
+	auto* const toggle = toggle_of(badge);
 	REQUIRE(toggle != nullptr);
 
 	SECTION("hiding while the toggle has the focus moves it once")
@@ -386,7 +386,7 @@ TEST_CASE("the icon hiding under the focus calls focus_away; nothing else does",
 	{
 		toggle->clicked().emit(Wt::WMouseEvent{});
 		REQUIRE(badge.is_open());
-		const char* const id = GENERATE("mail-view-inbox", "row");
+		const char* const id     = GENERATE("mail-view-inbox", "row");
 		Wt::WWidget*      target = nullptr;
 		if(std::string{id} == "row")
 		{

@@ -100,7 +100,7 @@ namespace admin
 			// are then not computed at all, because a list worked out from a
 			// partly-parsed manifest would report every entry the parse
 			// dropped as missing or every file it named as unlisted.
-			bool                              unreadable{false};
+			bool unreadable{false};
 			// Set when it parsed but failed validation: the lists are worked
 			// out from the whole document, and a sentence says the list has
 			// errors to fix on Media.
@@ -110,7 +110,7 @@ namespace admin
 			std::vector<media::unlisted_file> unlisted;
 			std::vector<asset_entry>          unused;
 			// Places shown with an image but no words (Missing descriptions).
-			std::vector<image_reference>      undescribed;
+			std::vector<image_reference> undescribed;
 		};
 
 		// One of the two lists whose rows a review can resolve, as it is on
@@ -123,10 +123,10 @@ namespace admin
 				Wt::WContainerWidget* item{nullptr};
 				// The row's Review or Add image button: null until the
 				// scripted slot builds it, and without JavaScript for good.
-				Wt::WPushButton*      review{nullptr};
-				media::unlisted_file  file;  // the unlisted list's rows
+				Wt::WPushButton*     review{nullptr};
+				media::unlisted_file file; // the unlisted list's rows
 				// The unused list's rows; for the missing list's, only the key.
-				asset_entry           asset;
+				asset_entry asset;
 				// A missing row's lines saying where the key is used, redrawn
 				// when a re-point leaves the row in the list.
 				Wt::WContainerWidget* uses{nullptr};
@@ -163,25 +163,21 @@ namespace admin
 			// A section with a heading, a sentence on what it lists, and the
 			// list — or, when there is nothing in it, a sentence instead of an
 			// empty <ul>. Fills `out`; out.list is null when the list is empty.
-			void add_worklist_section(worklist_state&    out,
-			                          const std::string& id,
-			                          const std::string& heading,
-			                          const std::string& explanation,
-			                          bool               empty,
-			                          const std::string& empty_sentence);
+			void add_worklist_section(worklist_state& out, const std::string& id, const std::string& heading,
+			                          const std::string& explanation, bool empty, const std::string& empty_sentence);
 			// The <ul> for a list gaining its first row after it was empty.
 			Wt::WContainerWidget* ensure_list(worklist_state& state);
-			void add_unlisted_row(const media::unlisted_file& file);
-			void add_unused_row(const asset_entry& asset);
+			void                  add_unlisted_row(const media::unlisted_file& file);
+			void                  add_unused_row(const asset_entry& asset);
 			// The Review button, or the sentence that stands in for it
 			// without JavaScript.
 			void add_review_slot(worklist_state& state, worklist_state::row& row, const std::string& subject,
 			                     const std::string& without_script);
 			// A row's one button — `label`, named "<label> <subject>" — or the
 			// sentence that stands in for it without JavaScript.
-			void add_action_slot(worklist_state::row& row, const std::string& label,
-			                     const std::string& button_id, const std::string& subject,
-			                     const std::string& without_script, std::function<void()> action);
+			void add_action_slot(worklist_state::row& row, const std::string& label, const std::string& button_id,
+			                     const std::string& subject, const std::string& without_script,
+			                     std::function<void()> action);
 			void open_review(worklist_state& state, worklist_state::row& row);
 			// A missing row's lines saying where its key is used.
 			void fill_uses(worklist_state::row& row, const std::vector<image_reference>& uses);
@@ -195,8 +191,8 @@ namespace admin
 			// After a confirmed re-point: the row leaves the list only when
 			// nothing still refers to its key, and the page says what
 			// changed, was skipped, or was not editable.
-			void finish_repoint(worklist_state::row& row, const std::string& missing_key,
-			                    const std::string& chosen_key, const repoint_outcome& outcome);
+			void finish_repoint(worklist_state::row& row, const std::string& missing_key, const std::string& chosen_key,
+			                    const repoint_outcome& outcome);
 			// After a review resolved `row`: it leaves the list, the counts
 			// follow, and focus moves to the next row's Review button, else
 			// the previous one's, else the section's heading.
@@ -266,7 +262,7 @@ namespace admin
 			// The question asked over it (a review's delete, adopt or remove,
 			// or a re-point), built with it: a <dialog> cannot be created in
 			// an Ajax update.
-			ui::confirm_popup*    m_confirm{nullptr};
+			ui::confirm_popup* m_confirm{nullptr};
 
 			// The missing list is kept too: an adoption or an Add image can
 			// resolve its rows, so they leave it one at a time like the other
@@ -301,13 +297,13 @@ namespace admin
 			// refused in the last week (unset for anyone but an admin, or with
 			// no attendance store); and whether the image list could be read,
 			// or read but failed validation, and how.
-			int                        m_markers{0};
-			std::size_t                m_unhandled{0};
-			std::size_t                m_drafts{0};
-			std::optional<long long>   m_refused;
-			bool                       m_images_unreadable{false};
-			bool                       m_images_invalid{false};
-			std::size_t                m_image_errors{0};
+			int                      m_markers{0};
+			std::size_t              m_unhandled{0};
+			std::size_t              m_drafts{0};
+			std::optional<long long> m_refused;
+			bool                     m_images_unreadable{false};
+			bool                     m_images_invalid{false};
+			std::size_t              m_image_errors{0};
 			// Whether the tiles showed anything before their last rebuild,
 			// and whether that rebuild emptied them with nothing said yet.
 			bool m_glance_had_rows{false};
@@ -439,9 +435,9 @@ namespace admin
 						// nobody reads on a running server. This is where a coach
 						// sees it. Drafts included: a key a draft uses is not
 						// unused, and one it names that nothing holds is missing.
-						const auto refs = collect_image_references(m_ctx, loaded.document);
-						images.missing  = find_missing_images(refs, loaded.document);
-						images.unused   = find_unused_images(refs, loaded.document);
+						const auto refs    = collect_image_references(m_ctx, loaded.document);
+						images.missing     = find_missing_images(refs, loaded.document);
+						images.unused      = find_unused_images(refs, loaded.document);
 						images.undescribed = find_undescribed_places(refs, loaded.document);
 						// The other direction: a file on disk that no entry names.
 						// One under img/ is PUBLIC — served from disk without the
@@ -568,20 +564,18 @@ namespace admin
 		{
 			if(images.unreadable)
 			{
-				add_paragraph(m_body,
-				              "The image list (media/manifest.json) could not be read, so the images that are "
-				              "missing, unused or not in the list cannot be worked out. Open Media to see what is "
-				              "wrong with it.")
+				add_paragraph(m_body, "The image list (media/manifest.json) could not be read, so the images that are "
+				                      "missing, unused or not in the list cannot be worked out. Open Media to see what is "
+				                      "wrong with it.")
 				  ->setId("dashboard-images-unreadable");
 				return;
 			}
 
 			if(images.invalid)
 			{
-				add_paragraph(m_body,
-				              "The image list (media/manifest.json) has errors, so no change to it can be saved "
-				              "until they are fixed. Open Media to see what they are. The list below is worked "
-				              "out from it as it stands.")
+				add_paragraph(m_body, "The image list (media/manifest.json) has errors, so no change to it can be saved "
+				                      "until they are fixed. Open Media to see what they are. The list below is worked "
+				                      "out from it as it stands.")
 				  ->setId("dashboard-images-invalid");
 			}
 
@@ -596,9 +590,9 @@ namespace admin
 			{
 				for(const auto& row: images.missing)
 				{
-					auto& kept     = m_missing.rows.emplace_back();
-					kept.asset.key = row.key;
-					kept.item      = list->addNew<Wt::WContainerWidget>();
+					auto& kept       = m_missing.rows.emplace_back();
+					kept.asset.key   = row.key;
+					kept.item        = list->addNew<Wt::WContainerWidget>();
 					auto* const item = kept.item;
 					item->setHtmlTagName("li");
 					item->setStyleClass("worklist-row");
@@ -647,12 +641,9 @@ namespace admin
 			}
 		}
 
-		void dashboard_screen::add_worklist_section(worklist_state&    out,
-		                                            const std::string& id,
-		                                            const std::string& heading,
-		                                            const std::string& explanation,
-		                                            bool               empty,
-		                                            const std::string& empty_sentence)
+		void dashboard_screen::add_worklist_section(worklist_state& out, const std::string& id,
+		                                            const std::string& heading, const std::string& explanation,
+		                                            bool empty, const std::string& empty_sentence)
 		{
 			out.id             = id;
 			out.explanation    = explanation;
@@ -713,8 +704,8 @@ namespace admin
 			// broken image.
 			if(file.is_image)
 			{
-				auto* const thumb = item->addNew<Wt::WImage>(
-				  Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
+				auto* const thumb =
+				  item->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
 				thumb->setStyleClass("worklist-thumb");
 				thumb->setAttributeValue("width", "44");
 				thumb->setAttributeValue("height", "44");
@@ -730,12 +721,16 @@ namespace admin
 			// Plain text: a filename read off disk is not this code's own
 			// string.
 			add_text(details, file.relative_path, "worklist-key");
-			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified, m_ctx.formats, attendance::team_zone().value_or(nullptr)), "worklist-meta");
+			add_text(details,
+			         text::human_size(file.size) + " · " +
+			           format_modified(file.modified, m_ctx.formats, attendance::team_zone().value_or(nullptr)),
+			         "worklist-meta");
 
 			add_review_slot(m_unlisted, row, file.relative_path,
 			                "Reviewing " + file.relative_path +
 			                  " needs JavaScript, which is off in this browser. Without it, delete the file from "
-			                  "media/" + file.relative_path +
+			                  "media/" +
+			                  file.relative_path +
 			                  " on the server, or upload it again from the Media screen once JavaScript is on.");
 		}
 
@@ -776,25 +771,19 @@ namespace admin
 			                  "Media screen.");
 		}
 
-		void dashboard_screen::add_review_slot(worklist_state&      state,
-		                                       worklist_state::row& row,
-		                                       const std::string&   subject,
-		                                       const std::string&   without_script)
+		void dashboard_screen::add_review_slot(worklist_state& state, worklist_state::row& row,
+		                                       const std::string& subject, const std::string& without_script)
 		{
 			add_action_slot(row, "Review", state.id + "-review-" + std::to_string(++m_review_serial), subject,
 			                without_script, [this, &state, &row] { open_review(state, row); });
 		}
 
-		void dashboard_screen::add_action_slot(worklist_state::row&  row,
-		                                       const std::string&    label,
-		                                       const std::string&    button_id,
-		                                       const std::string&    subject,
-		                                       const std::string&    without_script,
-		                                       std::function<void()> action)
+		void dashboard_screen::add_action_slot(worklist_state::row& row, const std::string& label,
+		                                       const std::string& button_id, const std::string& subject,
+		                                       const std::string& without_script, std::function<void()> action)
 		{
 			auto* const slot = row.item->addNew<ui::scripted_slot>(
-			  [&row, label, subject, button_id, action = std::move(action)](Wt::WContainerWidget* const parent)
-			  {
+			  [&row, label, subject, button_id, action = std::move(action)](Wt::WContainerWidget* const parent) {
 				  auto* const button = ui::add_button(parent, label, ui::button_kind::secondary, button_id);
 				  // The visible words first (WCAG 2.5.3), then what they act
 				  // on, so a list of the same button is told apart.
@@ -804,8 +793,9 @@ namespace admin
 				  button->clicked().connect(action);
 				  row.review = button;
 			  },
-			  [without_script](Wt::WContainerWidget* const parent)
-			  { add_paragraph(parent, without_script, "script-needed"); });
+			  [without_script](Wt::WContainerWidget* const parent) {
+				  add_paragraph(parent, without_script, "script-needed");
+			  });
 			slot->setStyleClass("worklist-action");
 		}
 
@@ -818,8 +808,7 @@ namespace admin
 			{
 				return;
 			}
-			auto done = [this, &state, &row](bool resolved, const std::string& announcement)
-			{
+			auto done = [this, &state, &row](bool resolved, const std::string& announcement) {
 				if(resolved)
 				{
 					resolve_row(state, row);
@@ -869,81 +858,78 @@ namespace admin
 			// What an upload's SVG cleaner removed, set inside the close just
 			// before the callback below reads it.
 			auto removed = std::make_shared<std::string>();
-			open_image_picker(*m_dialog, m_ctx,
-			                  {.title           = "An image for \"" + key + "\"",
-			                   .prefill_key     = key,
-			                   .initial_tab     = picker_tab::add,
-			                   .show_choose_tab = true,
-			                   .review          = [this, key, repointed, confirmed](const picker_review& step,
-			                                                                        const std::string& chosen)
-			                   {
-				                   *confirmed = false;
-				                   show_repoint_summary(
-				                     picker_review{.host    = step.host,
-				                                   .back    = step.back,
-				                                   .confirm = [confirmed, confirm = step.confirm]
-				                                   {
-					                                   *confirmed = true;
-					                                   confirm();
-				                                   },
-				                                   .report = step.report},
-				                     key, chosen, repointed);
-			                   },
-			                   .removed    = [removed](const std::string& sentence) { *removed = sentence; },
-			                   // Adopting an unlisted file under the missing key IS the
-			                   // resolution: no re-point summary, just the adopt.
-			                   .on_adopted = [this, &row, key, removed](const std::string& adopted)
-			                   {
-				                   // The chooser offers every missing key, so the file may
-				                   // have gone in under another row's: asked before the
-				                   // sync below takes that row away.
-				                   const bool was_missing =
-				                     std::ranges::any_of(m_missing.rows, [&adopted](const worklist_state::row& r)
-				                                         { return r.asset.key == adopted; });
-				                   if(adopted == key)
-				                   {
-					                   resolve_row(m_missing, row);
-				                   }
-				                   sync_after_adoption();
-				                   const auto added = "Added the file to the image list as \"" + adopted + "\".";
-				                   std::string message;
-				                   if(adopted == key)
-				                   {
-					                   message = added + shown_now(adopted);
-				                   }
-				                   else if(was_missing)
-				                   {
-					                   message = added + shown_now(adopted) + " \"" + key + "\" is still missing.";
-				                   }
-				                   else
-				                   {
-					                   message = added + " Nothing refers to it yet, so \"" + key + "\" is still missing.";
-				                   }
-				                   announce_change(message + (removed->empty() ? "" : " " + *removed));
-			                   }},
-			                  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded)
-			                  {
-				                  if(*confirmed)
-				                  {
-					                  finish_repoint(row, key, uploaded, *repointed);
-					                  return;
-				                  }
-				                  // The key field can be changed before uploading, and
-				                  // then this row is still missing: only an upload under
-				                  // ITS key resolves it.
-				                  if(uploaded == key)
-				                  {
-					                  resolve_row(m_missing, row);
-				                  }
-				                  // Either way the image list has a new image: one a
-				                  // missing row was waiting for, or one nothing uses yet.
-				                  sync_after_adoption();
-				                  announce_change((uploaded == key
-				                              ? "Uploaded the image for \"" + key + "\"." + shown_now(key)
-				                              : "Uploaded the image for \"" + uploaded +
-				                                  "\". Nothing refers to it yet, so \"" + key + "\" is still missing.") +
-				                           (removed->empty() ? "" : " " + *removed));
-			                  });
+			open_image_picker(
+			  *m_dialog, m_ctx,
+			  {.title           = "An image for \"" + key + "\"",
+			   .prefill_key     = key,
+			   .initial_tab     = picker_tab::add,
+			   .show_choose_tab = true,
+			   .review =
+			     [this, key, repointed, confirmed](const picker_review& step, const std::string& chosen) {
+				     *confirmed = false;
+				     show_repoint_summary(picker_review{.host = step.host,
+				                                        .back = step.back,
+				                                        .confirm =
+				                                          [confirmed, confirm = step.confirm] {
+					                                          *confirmed = true;
+					                                          confirm();
+				                                          },
+				                                        .report = step.report},
+				                          key, chosen, repointed);
+			     },
+			   .removed = [removed](const std::string& sentence) { *removed = sentence; },
+			   // Adopting an unlisted file under the missing key IS the
+			   // resolution: no re-point summary, just the adopt.
+			   .on_adopted =
+			     [this, &row, key, removed](const std::string& adopted) {
+				     // The chooser offers every missing key, so the file may
+				     // have gone in under another row's: asked before the
+				     // sync below takes that row away.
+				     const bool was_missing = std::ranges::any_of(
+				       m_missing.rows, [&adopted](const worklist_state::row& r) { return r.asset.key == adopted; });
+				     if(adopted == key)
+				     {
+					     resolve_row(m_missing, row);
+				     }
+				     sync_after_adoption();
+				     const auto  added = "Added the file to the image list as \"" + adopted + "\".";
+				     std::string message;
+				     if(adopted == key)
+				     {
+					     message = added + shown_now(adopted);
+				     }
+				     else if(was_missing)
+				     {
+					     message = added + shown_now(adopted) + " \"" + key + "\" is still missing.";
+				     }
+				     else
+				     {
+					     message = added + " Nothing refers to it yet, so \"" + key + "\" is still missing.";
+				     }
+				     announce_change(message + (removed->empty() ? "" : " " + *removed));
+			     }},
+			  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded) {
+				  if(*confirmed)
+				  {
+					  finish_repoint(row, key, uploaded, *repointed);
+					  return;
+				  }
+				  // The key field can be changed before uploading, and
+				  // then this row is still missing: only an upload under
+				  // ITS key resolves it.
+				  if(uploaded == key)
+				  {
+					  resolve_row(m_missing, row);
+				  }
+				  // Either way the image list has a new image: one a
+				  // missing row was waiting for, or one nothing uses yet.
+				  sync_after_adoption();
+				  announce_change((uploaded == key
+				                     ? "Uploaded the image for \"" + key + "\"." + shown_now(key)
+				                     : "Uploaded the image for \"" + uploaded + "\". Nothing refers to it yet, so \"" +
+				                         key + "\" is still missing.") +
+				                  (removed->empty() ? "" : " " + *removed));
+			  });
 		}
 
 		std::string dashboard_screen::shown_now(const std::string& key) const
@@ -956,8 +942,7 @@ namespace admin
 			         : " Every place that refers to it shows it now.";
 		}
 
-		void dashboard_screen::show_repoint_summary(const picker_review&             step,
-		                                            const std::string&               missing_key,
+		void dashboard_screen::show_repoint_summary(const picker_review& step, const std::string& missing_key,
 		                                            const std::string&               chosen_key,
 		                                            std::shared_ptr<repoint_outcome> result)
 		{
@@ -968,8 +953,9 @@ namespace admin
 			const auto loaded = m_manifest.load();
 			if(loaded.parse_failed)
 			{
-				auto* const row  = add_button_row(host);
-				auto* const back = ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
+				auto* const row = add_button_row(host);
+				auto* const back =
+				  ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
 				back->clicked().connect(step.back);
 				step.report("The image list (media/manifest.json) could not be read, so nothing can be changed. Open "
 				            "Media to see what is wrong with it.");
@@ -977,11 +963,11 @@ namespace admin
 				return;
 			}
 
-			missing_image shown{.key = missing_key, .uses = {}};
+			missing_image                shown{.key = missing_key, .uses = {}};
 			std::vector<image_reference> editable;
 			std::size_t                  gallery = 0;
 			bool                         person  = false;
-			std::size_t drafts = 0;
+			std::size_t                  drafts  = 0;
 			// Someone's working copy: nobody but its owner can change it, so
 			// it is never counted as a draft to go and edit.
 			std::size_t copies = 0;
@@ -1012,28 +998,26 @@ namespace admin
 			const auto gallery_words  = std::to_string(gallery) + (gallery == 1 ? " gallery entry" : " gallery entries");
 
 			// A draft keeps its own copy of the page, changed in its editor.
-			const auto drafts_sentence = (drafts == 1 ? std::string{"A draft also uses "}
-			                                          : std::to_string(drafts) + " drafts also use ") +
-			                             quoted_missing +
-			                             ". Drafts are not changed here: change the image in the draft's editor.";
+			const auto drafts_sentence =
+			  (drafts == 1 ? std::string{"A draft also uses "} : std::to_string(drafts) + " drafts also use ") +
+			  quoted_missing + ". Drafts are not changed here: change the image in the draft's editor.";
 			if(editable.empty())
 			{
 				// Nothing to ask: what is true, and the way back.
 				auto* const group = host->addNew<Wt::WContainerWidget>();
 				group->setId("repoint-summary");
-				add_paragraph(group, gallery == 0 && drafts == 0 && copies > 0
-				                       ? "Nothing on the site or in a draft refers to " + quoted_missing +
-				                           ", so there is nothing to change here."
-				                       : gallery == 0 && drafts == 0
-				                       ? "Nothing refers to " + quoted_missing + " any more, so there is nothing to "
-				                                                                 "change."
-				                       : gallery == 0
-				                       ? "Only " + std::string{drafts == 1 ? "a draft uses " : "drafts use "} +
-				                           quoted_missing + ", and drafts are not changed here: change the image in "
-				                                            "the draft's editor."
-				                       : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") +
-				                           quoted_missing +
-				                           ", and gallery entries are not changed here: change them on Media.")
+				add_paragraph(
+				  group,
+				  gallery == 0 && drafts == 0 && copies > 0 ? "Nothing on the site or in a draft refers to " +
+				                                                quoted_missing + ", so there is nothing to change here."
+				  : gallery == 0 && drafts == 0 ? "Nothing refers to " + quoted_missing +
+				                                    " any more, so there is nothing to "
+				                                    "change."
+				  : gallery == 0 ? "Only " + std::string{drafts == 1 ? "a draft uses " : "drafts use "} + quoted_missing +
+				                     ", and drafts are not changed here: change the image in "
+				                     "the draft's editor."
+				                 : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
+				                     ", and gallery entries are not changed here: change them on Media.")
 				  ->setId("repoint-nothing");
 				if(gallery > 0 && drafts > 0)
 				{
@@ -1043,8 +1027,9 @@ namespace admin
 				{
 					add_paragraph(group, std::string{copies_use_sentence})->setId("repoint-copies");
 				}
-				auto* const row  = add_button_row(group);
-				auto* const back = ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
+				auto* const row = add_button_row(group);
+				auto* const back =
+				  ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
 				back->clicked().connect(step.back);
 				back->setFocus();
 				return;
@@ -1054,8 +1039,7 @@ namespace admin
 			// Everything below the sentence: the places, then what is not
 			// changed here, then where the change is recorded.
 			auto details = [editable, gallery, drafts, copies, person, gallery_words, quoted_missing,
-			                drafts_sentence](Wt::WContainerWidget* parent)
-			{
+			                drafts_sentence](Wt::WContainerWidget* parent) {
 				auto* const list = parent->addNew<Wt::WContainerWidget>();
 				list->setHtmlTagName("ul");
 				list->setId("repoint-uses");
@@ -1067,8 +1051,7 @@ namespace admin
 				}
 				if(gallery > 0)
 				{
-					add_paragraph(parent, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") +
-					                        quoted_missing +
+					add_paragraph(parent, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
 					                        ". Gallery entries are not changed here: change them on Media. Until they "
 					                        "are, " +
 					                        quoted_missing + " stays in the list.")
@@ -1096,64 +1079,62 @@ namespace admin
 			const Wt::WWidget* opener = m_dialog->findById("picker-use");
 			m_confirm->ask(
 			  ui::confirmation{
-			    .question     = "Use " + quoted_chosen + " for all of these?",
-			    .explanation  = places + (editable.size() == 1 ? " refers" : " refer") + " to " + quoted_missing +
+			    .question    = "Use " + quoted_chosen + " for all of these?",
+			    .explanation = places + (editable.size() == 1 ? " refers" : " refer") + " to " + quoted_missing +
 			                   ", and will show " + quoted_chosen + " instead:",
 			    .safe_label   = "Cancel",
 			    .action_label = "Use " + chosen_key + " for all of these",
 			    .action_kind  = ui::button_kind::primary,
 			    .id           = "repoint-confirm",
 			    .must_type    = std::nullopt,
-			    .on_confirm   = [this, step, shown, chosen_key, result](const std::string&)
-			    {
-				    // The sign-in first, as every admin write: signed out, the
-				    // tab is already on /members and nothing below may run.
-				    if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
-				    {
-					    return;
-				    }
-				    // Nothing happened: said in the picker, still open on its
-				    // Choose tab, where another image can be tried; the
-				    // refusal takes the focus when the question closes.
-				    const auto refuse = [this, &step](const std::string& message)
-				    {
-					    step.report(message);
-					    if(auto* const summary = m_dialog->findById("picker-summary"))
-					    {
-						    m_confirm->return_focus_to(*summary);
-					    }
-				    };
-				    // Still signed in is not still permitted: a demotion since
-				    // the render leaves the account present and the write refused.
-				    if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
-				    {
-					    refuse(refusal);
-					    return;
-				    }
-				    auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
-				    if(outcome.changed.empty() && !outcome.error.empty())
-				    {
-					    refuse(outcome.error);
-					    return;
-				    }
-				    *result = std::move(outcome);
-				    // The question first, so the picker's close places the focus.
-				    m_confirm->close();
-				    step.confirm();
-			    },
+			    .on_confirm =
+			      [this, step, shown, chosen_key, result](const std::string&) {
+				      // The sign-in first, as every admin write: signed out, the
+				      // tab is already on /members and nothing below may run.
+				      if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+				      {
+					      return;
+				      }
+				      // Nothing happened: said in the picker, still open on its
+				      // Choose tab, where another image can be tried; the
+				      // refusal takes the focus when the question closes.
+				      const auto refuse = [this, &step](const std::string& message) {
+					      step.report(message);
+					      if(auto* const summary = m_dialog->findById("picker-summary"))
+					      {
+						      m_confirm->return_focus_to(*summary);
+					      }
+				      };
+				      // Still signed in is not still permitted: a demotion since
+				      // the render leaves the account present and the write refused.
+				      if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
+				      {
+					      refuse(refusal);
+					      return;
+				      }
+				      auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
+				      if(outcome.changed.empty() && !outcome.error.empty())
+				      {
+					      refuse(outcome.error);
+					      return;
+				      }
+				      *result = std::move(outcome);
+				      // The question first, so the picker's close places the focus.
+				      m_confirm->close();
+				      step.confirm();
+			      },
 			    .on_cancel = {},
 			    .details   = std::move(details),
 			  },
 			  opener != nullptr ? *opener : static_cast<const Wt::WWidget&>(*m_dialog));
 		}
 
-		void dashboard_screen::finish_repoint(worklist_state::row& row,
-		                                      const std::string&   missing_key,
-		                                      const std::string&   chosen_key,
-		                                      const repoint_outcome& outcome)
+		void dashboard_screen::finish_repoint(worklist_state::row& row, const std::string& missing_key,
+		                                      const std::string& chosen_key, const repoint_outcome& outcome)
 		{
-			const auto labels = [](const std::vector<image_reference>& refs)
-			{ return text::join_with(refs, ", ", [](const image_reference& r) { return r.label; }); };
+			const auto labels = [](const std::vector<image_reference>& refs) {
+				return text::join_with(refs, ", ", [](const image_reference& r) { return r.label; });
+			};
 			const auto quoted_missing = "\"" + missing_key + "\"";
 
 			std::string message;
@@ -1176,8 +1157,9 @@ namespace admin
 			if(!outcome.not_editable.empty())
 			{
 				const auto n = outcome.not_editable.size();
-				message += " " + std::to_string(n) + (n == 1 ? " gallery entry still uses " : " gallery entries still use ") +
-				           quoted_missing + "; change " + (n == 1 ? "it" : "them") + " on Media.";
+				message += " " + std::to_string(n) +
+				           (n == 1 ? " gallery entry still uses " : " gallery entries still use ") + quoted_missing +
+				           "; change " + (n == 1 ? "it" : "them") + " on Media.";
 			}
 			if(!outcome.error.empty())
 			{
@@ -1187,13 +1169,13 @@ namespace admin
 			// Whether the row goes is a fresh question, not one the outcome
 			// answers: a skipped reference, a gallery entry or one added
 			// meanwhile all keep the key missing.
-			const auto loaded = m_manifest.load();
+			const auto loaded     = m_manifest.load();
 			bool       still_used = true;
 			if(!loaded.parse_failed)
 			{
 				const auto refs = collect_image_references(m_ctx, loaded.document);
-				still_used      = std::ranges::any_of(refs, [&missing_key](const image_reference& r)
-				                                      { return r.key == missing_key; });
+				still_used =
+				  std::ranges::any_of(refs, [&missing_key](const image_reference& r) { return r.key == missing_key; });
 			}
 			if(still_used)
 			{
@@ -1220,7 +1202,8 @@ namespace admin
 
 		void dashboard_screen::resolve_row(worklist_state& state, worklist_state::row& row)
 		{
-			const auto it = std::ranges::find_if(state.rows, [&row](const worklist_state::row& r) { return &r == &row; });
+			const auto it =
+			  std::ranges::find_if(state.rows, [&row](const worklist_state::row& r) { return &r == &row; });
 			if(it == state.rows.end())
 			{
 				return;
@@ -1271,9 +1254,9 @@ namespace admin
 				return;
 			}
 
-			const auto refs    = collect_image_references(m_ctx, loaded.document);
-			const auto missing = find_missing_images(refs, loaded.document);
-			const auto unused  = find_unused_images(refs, loaded.document);
+			const auto refs        = collect_image_references(m_ctx, loaded.document);
+			const auto missing     = find_missing_images(refs, loaded.document);
+			const auto unused      = find_unused_images(refs, loaded.document);
 			const auto undescribed = find_undescribed_places(refs, loaded.document);
 			m_undescribed_count    = undescribed.size();
 			m_undescribed_keys.clear();
@@ -1315,8 +1298,8 @@ namespace admin
 
 			for(const auto& asset: shows(m_unused) ? unused : std::vector<asset_entry>{})
 			{
-				const bool shown = std::ranges::any_of(m_unused.rows, [&asset](const worklist_state::row& r)
-				                                       { return r.asset.key == asset.key; });
+				const bool shown = std::ranges::any_of(
+				  m_unused.rows, [&asset](const worklist_state::row& r) { return r.asset.key == asset.key; });
 				if(!shown)
 				{
 					add_unused_row(asset);
@@ -1332,9 +1315,9 @@ namespace admin
 			m_unlisted_count = unlisted.size();
 			for(auto it = m_unlisted.rows.begin(); it != m_unlisted.rows.end();)
 			{
-				const auto& path = it->file.relative_path;
-				const auto  next = std::next(it);
-				const auto is_it = [&path](const media::unlisted_file& f) { return f.relative_path == path; };
+				const auto& path  = it->file.relative_path;
+				const auto  next  = std::next(it);
+				const auto  is_it = [&path](const media::unlisted_file& f) { return f.relative_path == path; };
 				if(std::ranges::none_of(unlisted, is_it))
 				{
 					remove_row(m_unlisted, it);
@@ -1359,16 +1342,21 @@ namespace admin
 				std::string path;
 				std::size_t count;
 			};
-			const auto count_of = [this](const worklist_state& state, std::size_t hidden)
-			{ return shows(state) ? state.rows.size() : hidden; };
+			const auto count_of = [this](const worklist_state& state, std::size_t hidden) {
+				return shows(state) ? state.rows.size() : hidden;
+			};
 			const auto list_path = [](worklist id) { return std::string{worklist_path(id)}; };
 
 			// The count ids are the ones the glance's rows have always had, so
 			// a bookmark or a test addressing a count keeps working.
 			std::vector<tile> tiles;
-			const tile drafts_tile{"count-drafts", "tile-drafts", "Drafts waiting for review",
-			                       "Saved but not yet on the site", "Review them", list_path(worklist::drafts),
-			                       m_drafts};
+			const tile        drafts_tile{"count-drafts",
+                             "tile-drafts",
+                             "Drafts waiting for review",
+                             "Saved but not yet on the site",
+                             "Review them",
+                             list_path(worklist::drafts),
+                             m_drafts};
 			// A drafter sees the drafts tile alone.
 			if(!m_drafts_only)
 			{
@@ -1382,12 +1370,11 @@ namespace admin
 					tiles.push_back({"count-orphans", "tile-unlisted", "Unlisted files",
 					                 "On the server but named by nothing", "Review them", list_path(worklist::unlisted),
 					                 count_of(m_unlisted, m_unlisted_count)});
-					tiles.push_back({"count-unused", "tile-unused", "Unused images",
-					                 "In the image list but used nowhere", "Review them", list_path(worklist::unused),
-					                 count_of(m_unused, m_unused_count)});
+					tiles.push_back({"count-unused", "tile-unused", "Unused images", "In the image list but used nowhere",
+					                 "Review them", list_path(worklist::unused), count_of(m_unused, m_unused_count)});
 					tiles.push_back({"count-undescribed", "tile-descriptions", "Missing descriptions",
-					                 "Images not shown until described", "Describe them",
-					                 list_path(worklist::descriptions), m_undescribed_count});
+					                 "Images not shown until described", "Describe them", list_path(worklist::descriptions),
+					                 m_undescribed_count});
 				}
 				tiles.push_back({"count-needs-input", "tile-needs-input", "Needs input", "Text still marked NEEDS-INPUT",
 				                 "See where", list_path(worklist::needs_input), static_cast<std::size_t>(m_markers)});
@@ -1436,8 +1423,8 @@ namespace admin
 			if(!has_rows)
 			{
 				// Not an empty grid: this is the answer a coach came for.
-				add_paragraph(m_glance, m_drafts_only ? "No drafts are waiting for review."
-				                                      : "Nothing needs attention right now.")
+				add_paragraph(m_glance,
+				              m_drafts_only ? "No drafts are waiting for review." : "Nothing needs attention right now.")
 				  ->setId("dashboard-glance-empty");
 				return;
 			}
@@ -1485,7 +1472,8 @@ namespace admin
 			}
 		}
 
-		void dashboard_screen::add_recent_changes(Wt::WContainerWidget* parent, const std::vector<revision_entry>& revisions)
+		void dashboard_screen::add_recent_changes(Wt::WContainerWidget*              parent,
+		                                          const std::vector<revision_entry>& revisions)
 		{
 			auto* const section = parent->addNew<Wt::WContainerWidget>();
 			section->setHtmlTagName("section");
@@ -1518,7 +1506,8 @@ namespace admin
 				// The stored id resolves to a name only here, for the reader;
 				// an account removed since says so in the vocabulary every
 				// screen uses (auth/display_name.hpp).
-				add_text(item, auth::display_name_for(m_users, revision.actor_id), "revision-actor")->setHtmlTagName("strong");
+				add_text(item, auth::display_name_for(m_users, revision.actor_id), "revision-actor")
+				  ->setHtmlTagName("strong");
 				const auto entity = entity_label(m_content, revision.kind, revision.entity_id);
 				// "Ben Tarrow: Changed section content (Page frc) · Nov 24, 7:12 pm".
 				add_text(item, ": " + revision.summary + " (" + kind_word(revision.kind) + " " + entity.label + ")",
@@ -1547,7 +1536,8 @@ namespace admin
 
 			// A button, not a link and not a form: every mutation on this site
 			// is a button, and the flow works with JavaScript disabled.
-			auto* const export_button = ui::add_button(section, "Export the text", ui::button_kind::secondary, "export-content");
+			auto* const export_button =
+			  ui::add_button(section, "Export the text", ui::button_kind::secondary, "export-content");
 			export_button->clicked().connect([this] { export_now(); });
 		}
 

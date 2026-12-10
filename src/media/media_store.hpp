@@ -56,9 +56,8 @@ namespace media
 	//
 	// A failure at step 3 leaves the entry naming pending/, which is still a
 	// valid manifest; it is tried again on the next call.
-	std::string finish_pending_upload(manifest_writer&             writer,
-	                                  const std::filesystem::path& media_dir,
-	                                  const std::string&           key);
+	std::string finish_pending_upload(manifest_writer& writer, const std::filesystem::path& media_dir,
+	                                  const std::string& key);
 
 	// The smaller copy of the image at `relative` (small_copy.hpp), made to
 	// match it: written beside it (a temporary in pending/, renamed into
@@ -75,18 +74,14 @@ namespace media
 	// img/x.800.jpg) is that image's file, never this one's copy: it is left
 	// alone, so `doc` is the list as it will stand, and `except_key` the
 	// image's own key.
-	std::string refresh_small_copy(const std::filesystem::path& media_dir,
-	                               const std::string&           relative,
-	                               const manifest_document&     doc,
-	                               const std::string&           except_key);
+	std::string refresh_small_copy(const std::filesystem::path& media_dir, const std::string& relative,
+	                               const manifest_document& doc, const std::string& except_key);
 
 	// Removes the copy of the image at `relative`, if it has one on disk.
 	// Every delete of an img/ file calls it, after the file itself.
 	// Not when another entry of `doc` (but `except_key`) names the copy's path.
-	void remove_small_copy(const std::filesystem::path& media_dir,
-	                       const std::string&           relative,
-	                       const manifest_document&     doc,
-	                       const std::string&           except_key);
+	void remove_small_copy(const std::filesystem::path& media_dir, const std::string& relative,
+	                       const manifest_document& doc, const std::string& except_key);
 
 	// What fill_in_image_sizes did: how many entries it sized, how many
 	// smaller copies it made, and why it could not, as key-free sentences for
@@ -124,9 +119,8 @@ namespace media
 	// unfinished pending/ upload included — and an entry naming
 	// pending/<file> also names img/<file>, its published copy, which exists
 	// between steps 3 and 4. nullopt when none does.
-	std::optional<std::string> entry_naming(const manifest_document&     doc,
-	                                        const std::filesystem::path& media_dir,
-	                                        const std::string&           relative);
+	std::optional<std::string> entry_naming(const manifest_document& doc, const std::filesystem::path& media_dir,
+	                                        const std::string& relative);
 
 	// finish_pending_upload for every entry whose path names pending/. Returns
 	// one message per distinct reason an upload could not be finished — the
@@ -141,10 +135,8 @@ namespace media
 	// file counts). A file still named by a remaining entry is never deleted:
 	// the entry would then name nothing, which is a manifest error, which
 	// disables every takedown. An empty `except_key` excepts nothing.
-	bool path_named_by_other_entry(const manifest_document&     doc,
-	                               const std::filesystem::path& media_dir,
-	                               const std::string&           relative_path,
-	                               const std::string&           except_key);
+	bool path_named_by_other_entry(const manifest_document& doc, const std::filesystem::path& media_dir,
+	                               const std::string& relative_path, const std::string& except_key);
 	// A file under img/ or pending/ that no image-list entry names.
 	//
 	// One under img/ is PUBLIC: Caddy and media_resource serve img/ from disk

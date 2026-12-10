@@ -110,11 +110,10 @@ TEST_CASE("every filter combination round-trips through its path")
 
 TEST_CASE("a path that is not exactly a filter is not a board")
 {
-	for(const std::string_view path: {"/tasks/", "/tasks/all", "/tasks/mine/", "/tasks/type", "/tasks/type/",
-	                                  "/tasks/type/0", "/tasks/type/-1", "/tasks/type/3x", "/tasks/type/3/mine",
-	                                  "/tasks/mine/mine", "/tasks/mine/unassigned", "/tasks/Mine", "/tasks/42",
-	                                  "/tasks/new", "/tasks/timeline", "/tasks/type/99999999999999999999",
-	                                  "/tasksmine", "/members"})
+	for(const std::string_view path:
+	    {"/tasks/", "/tasks/all", "/tasks/mine/", "/tasks/type", "/tasks/type/", "/tasks/type/0", "/tasks/type/-1",
+	     "/tasks/type/3x", "/tasks/type/3/mine", "/tasks/mine/mine", "/tasks/mine/unassigned", "/tasks/Mine",
+	     "/tasks/42", "/tasks/new", "/tasks/timeline", "/tasks/type/99999999999999999999", "/tasksmine", "/members"})
 	{
 		CAPTURE(path);
 		CHECK_FALSE(tasks::board_filter_from(path).has_value());
@@ -137,8 +136,8 @@ TEST_CASE("/tasks/new names the column a new task starts in")
 		CHECK(parsed->column == s);
 	}
 
-	for(const std::string_view path: {"/tasks/new/", "/tasks/new/blocked", "/tasks/new/done/x", "/tasks/newer",
-	                                  "/tasks/new/Done"})
+	for(const std::string_view path:
+	    {"/tasks/new/", "/tasks/new/blocked", "/tasks/new/done/x", "/tasks/newer", "/tasks/new/Done"})
 	{
 		CAPTURE(path);
 		CHECK_FALSE(tasks::new_task_route_from(path).has_value());
@@ -185,10 +184,10 @@ TEST_CASE("the notifications list's older pages have one spelling")
 	CHECK(tasks::notifications_before_from("/notifications/before/42") == std::optional<long long>{42});
 	CHECK(tasks::notifications_before_from(tasks::notifications_before_path(7)) == std::optional<long long>{7});
 
-	for(const std::string path: {"/notifications/before/0", "/notifications/before/-1", "/notifications/before/x",
-	                             "/notifications/before/42/", "/notifications/before/", "/notifications/before",
-	                             "/notifications", "/notifications/before/42x", "/notifications/before//42",
-	                             "/tasks/notifications/before/42"})
+	for(const std::string path:
+	    {"/notifications/before/0", "/notifications/before/-1", "/notifications/before/x",
+	     "/notifications/before/42/", "/notifications/before/", "/notifications/before", "/notifications",
+	     "/notifications/before/42x", "/notifications/before//42", "/tasks/notifications/before/42"})
 	{
 		INFO(path);
 		CHECK_FALSE(tasks::notifications_before_from(path).has_value());
@@ -198,10 +197,10 @@ TEST_CASE("the notifications list's older pages have one spelling")
 TEST_CASE("timeline paths round-trip")
 {
 	using namespace std::chrono;
-	using F = tasks::timeline_filter;
-	const F filters[] = {{F::all, 0}, {F::mine, 0}, {F::unassigned, 0}, {F::person, 12}};
-	const std::optional<year_month_day> froms[] = {std::nullopt, year_month_day{2026y / 11 / 23d},
-	                                               year_month_day{2027y / 1 / 19d}};
+	using F                                       = tasks::timeline_filter;
+	const F                             filters[] = {{F::all, 0}, {F::mine, 0}, {F::unassigned, 0}, {F::person, 12}};
+	const std::optional<year_month_day> froms[]   = {std::nullopt, year_month_day{2026y / 11 / 23d},
+	                                                 year_month_day{2027y / 1 / 19d}};
 	for(const auto& f: filters)
 	{
 		for(const auto& from: froms)
@@ -224,9 +223,9 @@ TEST_CASE("timeline paths round-trip")
 
 TEST_CASE("timeline paths outside the one spelling are refused")
 {
-	for(const std::string_view tail: {"/", "/days/14", "/days/10", "/days/30/days/7", "/days/7/mine", "/person/0",
-	                                  "/person/x", "/person/", "/from/2026-02-30", "/from/2026-2-3",
-	                                  "/from/20261123", "/mine/mine", "/everyone", "/type/3"})
+	for(const std::string_view tail:
+	    {"/", "/days/14", "/days/10", "/days/30/days/7", "/days/7/mine", "/person/0", "/person/x", "/person/",
+	     "/from/2026-02-30", "/from/2026-2-3", "/from/20261123", "/mine/mine", "/everyone", "/type/3"})
 	{
 		const auto path = std::string{"/tasks/timeline"} + std::string{tail};
 		INFO(path);

@@ -23,11 +23,9 @@ namespace
 	// directly under the section's heading, "schedule" under a season heading,
 	// and both move up one when the section has no heading of its own
 	// (ui::child_heading_tag).
-	void add_event_list(Wt::WContainerWidget*           parent,
-	                    const std::vector<event_entry>& events,
-	                    const std::string&              title_tag,
-	                    const display::date_format&     formats,
-	                    std::chrono::year               this_year)
+	void add_event_list(Wt::WContainerWidget* parent, const std::vector<event_entry>& events,
+	                    const std::string& title_tag, const display::date_format& formats,
+	                    std::chrono::year this_year)
 	{
 		auto* const list = parent->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
@@ -47,8 +45,8 @@ namespace
 			ui::set_plain_text(when, display::event_when(event, formats, this_year));
 			when->setInline(true);
 			when->setHtmlTagName("time");
-			when->setAttributeValue("datetime",
-			                        event.starts_at.toString(event.all_day ? "yyyy-MM-dd" : "yyyy-MM-ddTHH:mm").toUTF8());
+			when->setAttributeValue(
+			  "datetime", event.starts_at.toString(event.all_day ? "yyyy-MM-dd" : "yyyy-MM-ddTHH:mm").toUTF8());
 			when->setStyleClass("event-date");
 
 			auto* const title = item->addNew<Wt::WText>();
@@ -87,7 +85,8 @@ namespace
 	// start at the same time (the query's order keeps ties as stored).
 	void insert_by_start(std::vector<event_entry>& events, const event_entry& event)
 	{
-		const auto at = std::ranges::find_if(events, [&event](const event_entry& listed) { return listed.starts_at > event.starts_at; });
+		const auto at = std::ranges::find_if(
+		  events, [&event](const event_entry& listed) { return listed.starts_at > event.starts_at; });
 		events.insert(at, event);
 	}
 
@@ -100,8 +99,10 @@ namespace
 } // namespace
 
 std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section, content_db& content,
-                                                   const display::date_format& formats, const std::chrono::time_zone* zone,
-                                                   std::chrono::sys_seconds now, std::optional<event_entry> replacement)
+                                                   const display::date_format&   formats,
+                                                   const std::chrono::time_zone* zone,
+                                                   std::chrono::sys_seconds      now,
+                                                   std::optional<event_entry>    replacement)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -172,7 +173,8 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 			std::erase_if(events, [&replacement](const event_entry& event) { return event.id == replacement->id; });
 		}
 		// Newest season first, as load_events_by_season orders them.
-		auto at = std::ranges::find_if(by_season, [&replacement](const auto& group) { return group.first <= replacement->season; });
+		auto at = std::ranges::find_if(
+		  by_season, [&replacement](const auto& group) { return group.first <= replacement->season; });
 		if(at == by_season.end() || at->first != replacement->season)
 		{
 			at = by_season.emplace(at, replacement->season, std::vector<event_entry>{});

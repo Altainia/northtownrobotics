@@ -14,12 +14,12 @@ struct asset_entry
 	std::string path;
 	// An image has no words of its own: the words a page draws are the
 	// place's (media::place_words).
-	int         width{0};
-	int         height{0};
+	int width{0};
+	int height{0};
 	// The database's alone, never the manifest's: whether the scan found the
 	// image's smaller copy (media/small_copy.hpp) on disk, so a gallery offers
 	// it in a srcset only when it is there to serve.
-	bool        small_copy{false};
+	bool small_copy{false};
 };
 
 struct asset_record

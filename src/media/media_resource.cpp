@@ -43,9 +43,7 @@ std::string media_resource::mime_for(const std::filesystem::path& path)
 	return "application/octet-stream";
 }
 
-media_resource::media_resource(std::filesystem::path media_dir): m_media_dir{std::move(media_dir)}
-{
-}
+media_resource::media_resource(std::filesystem::path media_dir): m_media_dir{std::move(media_dir)} {}
 
 media_resource::~media_resource()
 {

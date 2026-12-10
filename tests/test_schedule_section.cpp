@@ -83,7 +83,8 @@ TEST_CASE("the upcoming view nests event titles directly under the section headi
 
 	// h1 (page title) -> h2 (section) -> h3 (event). No level skipped, and no
 	// level used for two different things.
-	REQUIRE(headings_for("upcoming", db) == std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Kickoff", "h3=Regional"});
+	REQUIRE(headings_for("upcoming", db) ==
+	        std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Kickoff", "h3=Regional"});
 }
 
 TEST_CASE("the schedule view nests event titles one level deeper, under the season")
@@ -96,11 +97,8 @@ TEST_CASE("the schedule view nests event titles one level deeper, under the seas
 
 	// h1 -> h2 (section) -> h3 (season) -> h4 (event). Seasons newest first,
 	// events chronological within a season.
-	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading",
-	                                                                 "h3=2099 Season",
-	                                                                 "h4=Kickoff",
-	                                                                 "h4=Regional",
-	                                                                 "h3=2098 Season",
+	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading", "h3=2099 Season", "h4=Kickoff",
+	                                                                 "h4=Regional", "h3=2098 Season",
 	                                                                 "h4=Old Regional"});
 }
 
@@ -126,7 +124,7 @@ TEST_CASE("an event's date is in the reader's order, as the editor entered it")
 	content_db db{":memory:"};
 	const auto add = [&db](const char* title, int hour, int minute) {
 		event_entry e;
-		e.title     = title;
+		e.title = title;
 		// A wall time as the event editor stores it: late in the evening must
 		// not move to the next day.
 		e.starts_at = Wt::WDateTime{Wt::WDate{2099, 12, 5}, Wt::WTime{hour, minute}};
@@ -144,7 +142,8 @@ TEST_CASE("an event's date is in the reader's order, as the editor entered it")
 
 	std::stringstream out;
 	// Read in 2099, so the dates carry no year.
-	const auto in_2099 = std::chrono::sys_seconds{std::chrono::sys_days{std::chrono::year{2099} / std::chrono::December / 1}};
+	const auto in_2099 =
+	  std::chrono::sys_seconds{std::chrono::sys_days{std::chrono::year{2099} / std::chrono::December / 1}};
 	make_schedule_section(section, db, display::date_format{display::date_order::day_first, false}, nullptr, in_2099)
 	  ->htmlText(out);
 	const auto html = out.str();
@@ -274,10 +273,10 @@ TEST_CASE("Upcoming Events compares an event's wall time with the team's wall cl
 	// At 00:00 UTC the next day it is 19:00 in Chicago: started, so it is
 	// happening now and no longer under an "upcoming" heading.
 	got.clear();
-	collect_headings(
-	  make_schedule_section(section, db, display::date_format{}, chicago, sys_seconds{sys_days{2026y / September / 11}})
-	    .get(),
-	  got);
+	collect_headings(make_schedule_section(section, db, display::date_format{}, chicago,
+	                                       sys_seconds{sys_days{2026y / September / 11}})
+	                   .get(),
+	                 got);
 	CHECK(got == std::vector<std::string>{"h2=Upcoming", "h3=Happening now", "h4=Evening practice", "h3=Coming up"});
 
 	// At 02:00 UTC it is 21:00 in Chicago: ended at 20:30, so in neither.
@@ -308,8 +307,8 @@ TEST_CASE("an event's title, location and description are shown as typed, never 
 	db.add_event(e);
 
 	section_entry section;
-	section.type    = "upcoming";
-	section.heading = "Heading";
+	section.type             = "upcoming";
+	section.heading          = "Heading";
 	const auto        widget = make_schedule_section(section, db, display::date_format{});
 	std::stringstream html;
 	widget->htmlText(html);
@@ -364,10 +363,11 @@ TEST_CASE("schedule with an override shows the draft's title")
 	schedule.type    = "schedule";
 	schedule.heading = "Heading";
 	std::vector<std::string> got;
-	collect_headings(make_schedule_section(schedule, db, display::date_format{}, nullptr,
-	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
-	                   .get(),
-	                 got);
+	collect_headings(
+	  make_schedule_section(schedule, db, display::date_format{}, nullptr,
+	                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	    .get(),
+	  got);
 	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=2099 Season", "h4=Regional", "h3=2098 Season",
 	                                      "h4=Drafted Kickoff", "h4=Old Regional"});
 
@@ -376,18 +376,20 @@ TEST_CASE("schedule with an override shows the draft's title")
 	upcoming.type    = "upcoming";
 	upcoming.heading = "Heading";
 	got.clear();
-	collect_headings(make_schedule_section(upcoming, db, display::date_format{}, nullptr,
-	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
-	                   .get(),
-	                 got);
+	collect_headings(
+	  make_schedule_section(upcoming, db, display::date_format{}, nullptr,
+	                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	    .get(),
+	  got);
 	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=Drafted Kickoff", "h3=Old Regional", "h3=Regional"});
 
 	drafted.starts_at = Wt::WDateTime{Wt::WDate{2001, 1, 10}, Wt::WTime{9, 0}};
 	got.clear();
-	collect_headings(make_schedule_section(upcoming, db, display::date_format{}, nullptr,
-	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
-	                   .get(),
-	                 got);
+	collect_headings(
+	  make_schedule_section(upcoming, db, display::date_format{}, nullptr,
+	                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), drafted)
+	    .get(),
+	  got);
 	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Regional"});
 }
 
@@ -414,10 +416,11 @@ TEST_CASE("schedule with an override adds an event that is Not on site, in a sea
 	CHECK(std::ranges::find(got, "h4=Hidden Scrimmage") == got.end());
 
 	got.clear();
-	collect_headings(make_schedule_section(schedule, db, display::date_format{}, nullptr,
-	                                       std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), hidden)
-	                   .get(),
-	                 got);
+	collect_headings(
+	  make_schedule_section(schedule, db, display::date_format{}, nullptr,
+	                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), hidden)
+	    .get(),
+	  got);
 	CHECK(got == std::vector<std::string>{"h2=Heading", "h3=2100 Season", "h4=Hidden Scrimmage", "h3=2099 Season",
 	                                      "h4=Kickoff", "h4=Regional", "h3=2098 Season", "h4=Old Regional"});
 }
@@ -619,13 +622,15 @@ TEST_CASE("an event's preview is in Happening now while it is on, and in neither
 	section_entry section;
 	section.type = "upcoming";
 	std::vector<std::string> got;
-	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(), got);
-	CHECK(got == std::vector<std::string>{"h2=Happening now", "h3=Morning build", "h3=Drafted scrimmage", "h2=Coming up",
-	                                      "h3=Evening practice"});
+	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(),
+	                 got);
+	CHECK(got == std::vector<std::string>{"h2=Happening now", "h3=Morning build", "h3=Drafted scrimmage",
+	                                      "h2=Coming up", "h3=Evening practice"});
 
 	drafted.starts_at = wall(2026, 3, 13, 10, 0);
 	got.clear();
-	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(), got);
+	collect_headings(make_schedule_section(section, db, display::date_format{}, nullptr, utc(12, 0), drafted).get(),
+	                 got);
 	CHECK(std::ranges::find(got, "h3=Drafted scrimmage") == got.end());
 }
 
@@ -635,7 +640,7 @@ TEST_CASE("a December reader sees the year on an event in January, in both views
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	content_db db{":memory:"};
+	content_db  db{":memory:"};
 	event_entry december;
 	december.title        = "Winter build";
 	december.starts_at    = Wt::WDateTime{Wt::WDate{2026, 12, 19}, Wt::WTime{9, 0}};

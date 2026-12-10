@@ -45,9 +45,13 @@ TEST_CASE("the editor loads the task's current values")
 	fields.description    = "Use the 4-40 screws.";
 	const auto id         = db.create_task(fields, 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	CHECK(editor.title_value() == "Mount the chassis");
 	CHECK(editor.description_value() == "Use the 4-40 screws.");
@@ -65,9 +69,13 @@ TEST_CASE("an editable description is a Markdown field with the toolbar")
 	fields.description    = "See [the model](https://grabcad.com/model).";
 	const auto id         = db.create_task(fields, 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	const auto html = render(editor);
 	test_support::check_md_toolbar(html, "task-description", "task-editor-description");
@@ -90,8 +98,13 @@ TEST_CASE("a description someone cannot edit renders as markdown, with links int
 
 	auto permissions         = tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings());
 	permissions.edit_details = false;
-	tasks::task_editor editor{db, id, permissions, auth::capabilities_for(auth::role::coach),
-	                          fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	tasks::task_editor editor{db,
+	                          id,
+	                          permissions,
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	const auto html = render(editor);
 	CHECK(html.find(R"(href="https://grabcad.com/model")") != std::string::npos);
@@ -108,9 +121,13 @@ TEST_CASE("a save with the end date before the start date is refused")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Dated"), 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	editor.set_start_date_for_test("2026-11-25");
 	editor.set_end_date_for_test("2026-11-20");
@@ -131,12 +148,16 @@ TEST_CASE("a stale save is refused, keeps what was typed, and names the conflict
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	// Someone else saves while this editor is open.
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields theirs;
 	theirs.title = "Theirs";
 	REQUIRE(db.update_task(id, theirs, loaded.version, /*actor_id=*/2).has_value());
@@ -163,18 +184,22 @@ TEST_CASE("saving again after the conflict succeeds")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields theirs;
 	theirs.title = "Theirs";
 	REQUIRE(db.update_task(id, theirs, loaded.version, 2).has_value());
 
 	editor.set_title_for_test("Mine");
-	editor.save_for_test();  // refused, and the editor reloads the version
-	editor.save_for_test();  // deliberate overwrite
+	editor.save_for_test(); // refused, and the editor reloads the version
+	editor.save_for_test(); // deliberate overwrite
 
 	// Without this the conflict UI could refuse forever and the previous test
 	// would still pass.
@@ -191,11 +216,15 @@ TEST_CASE("the conflict panel clears once the conflict is resolved")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields theirs;
 	theirs.title = "Theirs";
 	REQUIRE(db.update_task(id, theirs, loaded.version, 2).has_value());
@@ -224,14 +253,18 @@ TEST_CASE("the Activity lists every event")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Tracked"), 1);
 
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields edit;
 	edit.title = "Renamed";
 	REQUIRE(db.update_task(id, edit, loaded.version, 1).has_value());
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	const auto html = render(editor);
 	CHECK(html.find("Tracked") != std::string::npos);
@@ -257,11 +290,16 @@ TEST_CASE("the Activity names each event in words, never its stored token")
 	// No file on disk: the unlink is best-effort and a missing file is not
 	// an error, and this case is about what the timeline SAYS.
 	REQUIRE(db.remove_attachment(db.all_attachments().front().id, 1, "", /*allow_archived=*/false,
-	                             std::filesystem::temp_directory_path()).row_removed);
+	                             std::filesystem::temp_directory_path())
+	          .row_removed);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	const auto html = render(editor);
 	CHECK(html.find("removed the attachment photo.jpg") != std::string::npos);
@@ -284,16 +322,20 @@ TEST_CASE("a member who may not edit details, and holds none of the assignment "
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Locked"), 1);
 
-	auto settings                        = db.settings();
-	settings.allow_member_edit_details   = false;
+	auto settings                         = db.settings();
+	settings.allow_member_edit_details    = false;
 	settings.allow_self_assign_unassigned = false;
 	settings.allow_self_assign_assigned   = false;
 	settings.allow_abandon                = false;
 	REQUIRE(db.update_settings(settings, 1) == 4); // all four toggles this test cares about changed
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          9,
+	                          users};
 
 	CHECK_FALSE(editor.has_save_control());
 }
@@ -308,15 +350,19 @@ TEST_CASE("a member with only self_assign_unassigned still gets a Save control")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Unassigned so far"), 1);
 
-	auto settings                      = db.settings();
-	settings.allow_member_edit_details = false; // the ONLY toggle left true is self_assign_unassigned
+	auto settings                       = db.settings();
+	settings.allow_member_edit_details  = false; // the ONLY toggle left true is self_assign_unassigned
 	settings.allow_self_assign_assigned = false;
 	settings.allow_abandon              = false;
 	REQUIRE(db.update_settings(settings, 1) == 3); // edit_details, self_assign_assigned, abandon
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          9,
+	                          users};
 
 	// edit_details is false, so the read-only fields notice applies, but a
 	// member who can still self-assign must not be left with no way to act
@@ -340,9 +386,13 @@ TEST_CASE("a member may self-assign to an unassigned task when self_assign_unass
 	const auto id = db.create_task(minimal_task("Wire the drivetrain"), member->user_id);
 	REQUIRE(db.find_task(id)->assignee_ids.empty());
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), member->user_id, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          member->user_id,
+	                          users};
 
 	editor.set_assignee_checked_for_test(member->user_id, true);
 	editor.save_for_test();
@@ -365,9 +415,13 @@ TEST_CASE("self-assigning to an unassigned task is refused once the toggle is of
 
 	const auto id = db.create_task(minimal_task("Wire the drivetrain"), member->user_id);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), member->user_id, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          member->user_id,
+	                          users};
 
 	// The coach tightens the toggle AFTER this editor was rendered — the
 	// form still shows the checkbox enabled, but save() must re-derive
@@ -399,13 +453,17 @@ TEST_CASE("abandon governs a member removing themselves")
 	fields.assignee_ids = {member->user_id};
 	const auto id       = db.create_task(fields, member->user_id);
 
-	auto settings        = db.settings();
+	auto settings          = db.settings();
 	settings.allow_abandon = false;
 	REQUIRE(db.update_settings(settings, member->user_id) == 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), member->user_id, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          member->user_id,
+	                          users};
 
 	editor.set_assignee_checked_for_test(member->user_id, false);
 	editor.save_for_test();
@@ -441,9 +499,13 @@ TEST_CASE("reassigning someone else requires reassign, which a member never hold
 	fields.assignee_ids = {other_a->user_id};
 	const auto id       = db.create_task(fields, viewer->user_id);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), viewer->user_id, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          viewer->user_id,
+	                          users};
 
 	// The viewer tries to ALSO assign otherB — someone who is not
 	// themselves, which only `reassign` governs.
@@ -478,7 +540,8 @@ TEST_CASE("a stale save's second attempt still needs edit_details/reassign "
 
 	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	const auto student = users.create_user("student", "Sam Student", auth::role::student, auth::actor::user(coach->user_id));
+	const auto student =
+	  users.create_user("student", "Sam Student", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(student.has_value());
 	const auto other_student =
 	  users.create_user("otherstudent", "Other Student", auth::role::student, auth::actor::user(coach->user_id));
@@ -495,9 +558,13 @@ TEST_CASE("a stale save's second attempt still needs edit_details/reassign "
 
 	const auto id = db.create_task(minimal_task("Original"), coach->user_id);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), student->user_id, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          student->user_id,
+	                          users};
 
 	// The student ticks their own box — permitted by self_assign_unassigned,
 	// since nobody was assigned when this form loaded.
@@ -505,7 +572,7 @@ TEST_CASE("a stale save's second attempt still needs edit_details/reassign "
 
 	// Meanwhile, a coach renames the task AND assigns a different student —
 	// both while this editor is still open.
-	const auto        loaded_for_coach = db.find_task(id).value();
+	const auto           loaded_for_coach = db.find_task(id).value();
 	tasks::update_fields coach_write;
 	coach_write.title        = "Renamed by the coach";
 	coach_write.assignee_ids = {other_student->user_id};
@@ -538,18 +605,24 @@ TEST_CASE("a coach may reassign anyone, added or removed, in the same save")
 
 	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, auth::actor::system());
 	REQUIRE(coach.has_value());
-	const auto other_a = users.create_user("othera", "Other A", auth::role::student, auth::actor::user(coach->user_id));
+	const auto other_a =
+	  users.create_user("othera", "Other A", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(other_a.has_value());
-	const auto other_b = users.create_user("otherb", "Other B", auth::role::student, auth::actor::user(coach->user_id));
+	const auto other_b =
+	  users.create_user("otherb", "Other B", auth::role::student, auth::actor::user(coach->user_id));
 	REQUIRE(other_b.has_value());
 
 	auto fields         = minimal_task("Wire the drivetrain");
 	fields.assignee_ids = {other_a->user_id};
 	const auto id       = db.create_task(fields, coach->user_id);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), coach->user_id, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          coach->user_id,
+	                          users};
 
 	editor.set_assignee_checked_for_test(other_a->user_id, false);
 	editor.set_assignee_checked_for_test(other_b->user_id, true);
@@ -569,7 +642,8 @@ TEST_CASE("a removed account's assignment history renders 'a removed member', ne
 
 	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
+	const auto member =
+	  users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(member.has_value());
 
 	auto fields         = minimal_task("Solder the wiring harness");
@@ -579,15 +653,19 @@ TEST_CASE("a removed account's assignment history renders 'a removed member', ne
 	// Unassign, so there is a field_change row recording the id, then remove
 	// the account entirely — the row must still be legible afterwards.
 	tasks::update_fields unassign;
-	unassign.title = "Solder the wiring harness";
+	unassign.title    = "Solder the wiring harness";
 	const auto loaded = db.find_task(id).value();
 	REQUIRE(db.update_task(id, unassign, loaded.version, admin->user_id).has_value());
 
 	REQUIRE(users.remove_user(member->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), admin->user_id, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          admin->user_id,
+	                          users};
 
 	const auto html = render(editor);
 	CHECK(html.find("a removed member") != std::string::npos);
@@ -604,13 +682,17 @@ TEST_CASE("a non-empty date this build cannot parse is refused with a field erro
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	auto fields        = minimal_task("Order bearings");
-	fields.start_date  = Wt::WDate{2026, 3, 1};
-	const auto id      = db.create_task(fields, 1);
+	auto fields       = minimal_task("Order bearings");
+	fields.start_date = Wt::WDate{2026, 3, 1};
+	const auto id     = db.create_task(fields, 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	editor.set_start_date_for_test("next Friday");
 	editor.save_for_test();
@@ -636,9 +718,13 @@ TEST_CASE("an empty date is accepted as 'no date', not a parse failure")
 	fields.start_date = Wt::WDate{2026, 3, 1};
 	const auto id     = db.create_task(fields, 1);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                          auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1, users};
+	                          auth::capabilities_for(auth::role::coach),
+	                          fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          1,
+	                          users};
 
 	editor.set_start_date_for_test("");
 	editor.save_for_test();
@@ -661,9 +747,13 @@ TEST_CASE("the Watch toggle reflects watch_for and flips it on press, via the ex
 	// without this test ever calling set_watching itself.
 	const auto id = db.create_task(minimal_task("Wire the drivetrain"), 7);
 
-	tasks::task_editor editor{db, id,
+	tasks::task_editor editor{db,
+	                          id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                          auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 7, users};
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          7,
+	                          users};
 
 	CHECK(editor.watching_for_test());
 
@@ -692,8 +782,9 @@ TEST_CASE("a member gets no archive control, at any toggle setting")
 
 	// Every toggle at its most permissive default: archive_tasks is still
 	// false, because no toggle can grant it — permissions.cpp says so.
-	const auto held = auth::capabilities_for(auth::role::student);
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	const auto         held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 
 	CHECK_FALSE(editor.has_archive_control());
 }
@@ -706,18 +797,20 @@ TEST_CASE("a coach gets an archive control labelled for the task's current state
 	temp_db        file{"editor-archive-label"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     id    = db.create_task(minimal_task("Chassis"), 1);
-	const auto     held  = auth::capabilities_for(auth::role::coach);
+	const auto     id   = db.create_task(minimal_task("Chassis"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
 
 	{
-		tasks::task_editor live{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+		tasks::task_editor live{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+		                        1,  users};
 		REQUIRE(live.has_archive_control());
 		CHECK(live.archive_button_text() == "Archive this task…");
 	}
 
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	tasks::task_editor archived{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor archived{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                            1,  users};
 	CHECK(archived.archive_button_text() == "Unarchive this task");
 }
 
@@ -732,7 +825,8 @@ TEST_CASE("pressing archive archives the task and relabels the control")
 	const auto     id   = db.create_task(minimal_task("Chassis"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	editor.press_archive_for_test();
 
 	CHECK(db.find_task(id).value().is_archived);
@@ -758,10 +852,11 @@ TEST_CASE("a stale archive is refused and names the conflict")
 	const auto     id   = db.create_task(minimal_task("Original"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 
 	// Someone else edits the row while this editor sits open.
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields theirs;
 	theirs.title        = "Theirs";
 	theirs.description  = loaded.description;
@@ -793,9 +888,10 @@ TEST_CASE("pressing archive again after a refusal is a deliberate overwrite that
 	const auto     id   = db.create_task(minimal_task("Original"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 
-	const auto loaded = db.find_task(id).value();
+	const auto           loaded = db.find_task(id).value();
 	tasks::update_fields theirs;
 	theirs.title        = "Theirs";
 	theirs.description  = loaded.description;
@@ -833,7 +929,13 @@ TEST_CASE("archiving re-derives permissions at write time, not from the rendered
 	auto claimed          = tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings());
 	claimed.archive_tasks = true;
 
-	tasks::task_editor editor{db, id, claimed, auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 1, users};
+	tasks::task_editor editor{db,
+	                          id,
+	                          claimed,
+	                          auth::capabilities_for(auth::role::student),
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          1,
+	                          users};
 	REQUIRE(editor.has_archive_control());
 	REQUIRE(editor.archive_enabled_for_test());
 
@@ -865,7 +967,8 @@ TEST_CASE("an archived task's editor offers no Save and says why")
 	const auto     held = auth::capabilities_for(auth::role::coach);
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 
 	// A coach who would otherwise hold every permission there is.
 	CHECK_FALSE(editor.has_save_control());
@@ -887,7 +990,8 @@ TEST_CASE("an archived task's editor disables its fields")
 	const auto     held = auth::capabilities_for(auth::role::coach);
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 
 	CHECK_FALSE(editor.title_enabled_for_test());
 }
@@ -906,7 +1010,8 @@ TEST_CASE("a save attempted on an archived task is refused and says so")
 	const auto     id   = db.create_task(minimal_task("Original"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	editor.set_title_for_test("Edited");
 
 	// Archived out from under the open form, by someone else.
@@ -931,7 +1036,8 @@ TEST_CASE("a reason given at archive time is posted as a comment, before the arc
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 7, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          7,  users};
 	editor.open_archive_for_test();
 	editor.set_archive_reason_for_test("Superseded by the new jig.");
 	editor.press_archive_for_test();
@@ -964,7 +1070,8 @@ TEST_CASE("no reason given posts no comment")
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	editor.press_archive_for_test();
 
 	REQUIRE(db.find_task(id).value().is_archived);
@@ -985,7 +1092,8 @@ TEST_CASE("a whitespace-only reason posts no comment")
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	editor.open_archive_for_test();
 	editor.set_archive_reason_for_test("   ");
 	editor.press_archive_for_test();
@@ -1006,7 +1114,8 @@ TEST_CASE("unarchiving takes no reason and posts no comment")
 	const auto     held = auth::capabilities_for(auth::role::coach);
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	// No reason field is built on an archived task: there is nothing to
 	// explain about restoring one, and the field's own label would be wrong.
 	CHECK_FALSE(editor.has_archive_reason_control());
@@ -1031,7 +1140,8 @@ TEST_CASE("archiving in place freezes the open form, without a reload")
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	REQUIRE(editor.has_save_control());
 	REQUIRE(editor.title_enabled_for_test());
 
@@ -1054,7 +1164,8 @@ TEST_CASE("unarchiving in place thaws the open form, without a reload")
 	const auto     held = auth::capabilities_for(auth::role::coach);
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          1,  users};
 	REQUIRE_FALSE(editor.has_save_control());
 
 	editor.press_archive_for_test();
@@ -1073,8 +1184,8 @@ namespace
 	                                     long long viewer = 1)
 	{
 		const auto held = auth::capabilities_for(auth::role::coach);
-		return tasks::task_editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), viewer,
-		                          users};
+		return tasks::task_editor{db,     id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+		                          viewer, users};
 	}
 
 	// The opening tag of the element carrying `id`, attributes and all.
@@ -1205,8 +1316,7 @@ TEST_CASE("a press outside closes the ⋯ menu, and its listener is armed only w
 	CHECK_FALSE(editor.more_outside_armed_for_test());
 }
 
-TEST_CASE("the archive reason box is absent until Archive this task… in the ⋯ menu opens its popup",
-          "[task_page]")
+TEST_CASE("the archive reason box is absent until Archive this task… in the ⋯ menu opens its popup", "[task_page]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1289,13 +1399,14 @@ TEST_CASE("a viewer who may not move cards sees the status as text", "[task_page
 	temp_db        file{"page-status-text"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
-	const auto     id = db.create_task(minimal_task("Fixed"), 1);
-	auto settings                      = db.settings();
+	const auto     id                  = db.create_task(minimal_task("Fixed"), 1);
+	auto           settings            = db.settings();
 	settings.allow_member_move_columns = false;
 	REQUIRE(db.update_settings(settings, 1) == 1);
 
 	const auto         held = auth::capabilities_for(auth::role::student);
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          9,  users};
 	CHECK_FALSE(editor.has_status_select());
 	CHECK(editor.status_text_for_test() == "To do");
 }
@@ -1333,7 +1444,8 @@ TEST_CASE("a status change is refused once move_cards is revoked, and the select
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
 	const auto         held = auth::capabilities_for(auth::role::student);
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          9,  users};
 	REQUIRE(editor.has_status_select());
 
 	auto settings                      = db.settings();
@@ -1459,9 +1571,20 @@ TEST_CASE("Revert changes… asks in the screen's popup, naming the fields, then
 	// The screen's popup, built with the screen: the editor is handed it.
 	ui::confirm_popup  popup{"task-confirm"};
 	const auto         held = auth::capabilities_for(auth::role::coach);
-	tasks::task_editor editor{db,    id,  tasks::permissions_for(held, db.settings()),
-	                          held,  fixed_actor(held), 1, users, {}, {}, {}, nullptr,
-	                          tasks::editor_host::page, {}, &popup};
+	tasks::task_editor editor{db,
+	                          id,
+	                          tasks::permissions_for(held, db.settings()),
+	                          held,
+	                          fixed_actor(held),
+	                          1,
+	                          users,
+	                          {},
+	                          {},
+	                          {},
+	                          nullptr,
+	                          tasks::editor_host::page,
+	                          {},
+	                          &popup};
 	editor.set_title_for_test("Edited");
 	editor.set_end_date_for_test("2026-12-18");
 
@@ -1570,7 +1693,8 @@ TEST_CASE("a member without edit_details or any assignment toggle sees the field
 	REQUIRE(db.update_settings(settings, 1) == 4);
 
 	const auto         held = auth::capabilities_for(auth::role::student);
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          9,  users};
 
 	CHECK_FALSE(editor.title_enabled_for_test());
 	CHECK_FALSE(editor.has_save_control());
@@ -1645,7 +1769,7 @@ TEST_CASE("a stale save shows the other person's change in the Activity", "[task
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
-	auto editor = make_coach_editor(db, users, id);
+	auto                 editor = make_coach_editor(db, users, id);
 	tasks::update_fields theirs;
 	theirs.title = "Their title";
 	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, 2).has_value());
@@ -1735,7 +1859,8 @@ TEST_CASE("Save changes with a Status chosen but move_cards revoked saves the fi
 	const auto     id = db.create_task(minimal_task("Original"), 1);
 
 	const auto         held = auth::capabilities_for(auth::role::student);
-	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 9, users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
+	                          9,  users};
 	REQUIRE(editor.has_status_select());
 
 	auto settings                      = db.settings();
@@ -1768,8 +1893,8 @@ TEST_CASE("a task save after the sign-in ended writes nothing and touches no wid
 	// Built while signed in; by the press, another device has ended the
 	// sign-in, so the re-check answers nullopt (and, in the app, has already
 	// moved the tab to /members).
-	tasks::task_editor editor{db, id, tasks::permissions_for(coach, db.settings()), coach, signed_out_actor(), 1,
-	                          users};
+	tasks::task_editor editor{db, id,   tasks::permissions_for(coach, db.settings()), coach, signed_out_actor(),
+	                          1,  users};
 
 	editor.set_title_for_test("Renamed");
 	editor.save_for_test();
@@ -1797,9 +1922,14 @@ TEST_CASE("a task save uses the capabilities the re-check returns, not those it 
 	settings.allow_member_edit_details = false;
 	REQUIRE(db.update_settings(settings, 1) == 1);
 
-	const auto coach = auth::capabilities_for(auth::role::coach);
-	tasks::task_editor editor{db, id, tasks::permissions_for(coach, db.settings()), coach,
-	                          fixed_actor(auth::capabilities_for(auth::role::student)), 1, users};
+	const auto         coach = auth::capabilities_for(auth::role::coach);
+	tasks::task_editor editor{db,
+	                          id,
+	                          tasks::permissions_for(coach, db.settings()),
+	                          coach,
+	                          fixed_actor(auth::capabilities_for(auth::role::student)),
+	                          1,
+	                          users};
 
 	editor.set_title_for_test("Renamed");
 	editor.save_for_test();
@@ -1825,8 +1955,8 @@ namespace
 		std::unique_ptr<tasks::task_editor> make(ui::actor_check check)
 		{
 			const auto caps = auth::capabilities_for(auth::role::coach);
-			auto       e    = std::make_unique<tasks::task_editor>(
-              db, id, tasks::permissions_for(caps, db.settings()), caps, std::move(check), 1, users);
+			auto e = std::make_unique<tasks::task_editor>(db, id, tasks::permissions_for(caps, db.settings()), caps,
+			                                              std::move(check), 1, users);
 			e->settled().connect([this] { ++settled; });
 			return e;
 		}
@@ -1941,23 +2071,23 @@ TEST_CASE("a blocker add refused for permission still settles, and a signed-out 
 {
 	settle_fixture f;
 	f.db.create_task(minimal_task("Order the stock"), 1);
-	auto settings                       = f.db.settings();
+	auto settings                      = f.db.settings();
 	settings.allow_member_edit_details = false;
 	REQUIRE(f.db.update_settings(settings, 1) != 0);
 
 	// Rendered for a coach, but the sign-in now holds only a student's rights:
 	// the press re-derives them and refuses.
-	const auto coach   = auth::capabilities_for(auth::role::coach);
-	const auto student = auth::capabilities_for(auth::role::student);
-	tasks::task_editor member{f.db, f.id, tasks::permissions_for(coach, f.db.settings()), coach,
-	                          fixed_actor(student), 1, f.users};
+	const auto         coach   = auth::capabilities_for(auth::role::coach);
+	const auto         student = auth::capabilities_for(auth::role::student);
+	tasks::task_editor member{
+	  f.db, f.id, tasks::permissions_for(coach, f.db.settings()), coach, fixed_actor(student), 1, f.users};
 	int settled = 0;
 	member.settled().connect([&settled] { ++settled; });
 	member.add_blocker_for_test(0);
 	CHECK(settled == 1);
 	CHECK(f.db.blockers_of(f.id).empty());
 
-	auto out = f.make(signed_out_actor());
+	auto out  = f.make(signed_out_actor());
 	f.settled = 0;
 	out->add_blocker_for_test(0);
 	CHECK(f.settled == 0);
@@ -1971,8 +2101,19 @@ namespace
 	                                     tasks::popup_host hooks = {})
 	{
 		const auto held = auth::capabilities_for(auth::role::coach);
-		return tasks::task_editor{db,  id, tasks::permissions_for(held, db.settings()), held, fixed_actor(held), 1,
-		                          users, {}, {}, {}, nullptr, tasks::editor_host::popup, std::move(hooks)};
+		return tasks::task_editor{db,
+		                          id,
+		                          tasks::permissions_for(held, db.settings()),
+		                          held,
+		                          fixed_actor(held),
+		                          1,
+		                          users,
+		                          {},
+		                          {},
+		                          {},
+		                          nullptr,
+		                          tasks::editor_host::popup,
+		                          std::move(hooks)};
 	}
 
 	// The opening tag of the anchor inside the first element with `style`.

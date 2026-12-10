@@ -37,9 +37,8 @@ namespace ui
 	// A scrolling region named by the element whose id is `labelled_by` (a
 	// heading, or a table's caption; several ids, space-separated, are read
 	// in order). `style` is added to .scroll-region.
-	inline Wt::WContainerWidget* add_scroll_region(Wt::WContainerWidget* parent,
-	                                               std::string_view      labelled_by,
-	                                               std::string_view      style = {})
+	inline Wt::WContainerWidget* add_scroll_region(Wt::WContainerWidget* parent, std::string_view labelled_by,
+	                                               std::string_view style = {})
 	{
 		auto* const region = parent->addNew<Wt::WContainerWidget>();
 		region->setStyleClass(style.empty() ? std::string{"scroll-region"} : "scroll-region " + std::string{style});
@@ -52,12 +51,11 @@ namespace ui
 	// A table that scrolls inside its own region, named by its caption.
 	// Returns the <tbody>, as add_table does; `region_out`, when given,
 	// receives the region.
-	inline Wt::WContainerWidget* add_scrolling_table(Wt::WContainerWidget*  parent,
-	                                                 std::string_view       caption_text,
+	inline Wt::WContainerWidget* add_scrolling_table(Wt::WContainerWidget* parent, std::string_view caption_text,
 	                                                 Wt::WContainerWidget** header_row_out,
 	                                                 std::string_view       style        = "admin-table",
 	                                                 std::string_view       region_style = {},
-	                                                 Wt::WContainerWidget** region_out  = nullptr)
+	                                                 Wt::WContainerWidget** region_out   = nullptr)
 	{
 		// Named once the caption exists: Wt gives it its id.
 		auto* const region  = add_scroll_region(parent, {}, region_style);
@@ -71,8 +69,7 @@ namespace ui
 		return rows;
 	}
 
-	inline Wt::WContainerWidget* add_scrolling_table(Wt::WContainerWidget*                    parent,
-	                                                 std::string_view                         caption_text,
+	inline Wt::WContainerWidget* add_scrolling_table(Wt::WContainerWidget* parent, std::string_view caption_text,
 	                                                 std::initializer_list<const char* const> headers,
 	                                                 std::string_view                         style = "admin-table")
 	{

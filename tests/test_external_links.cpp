@@ -51,8 +51,8 @@ namespace
 	// The external-link drawing's path data, read from the catalogue.
 	std::vector<std::string> icon_paths()
 	{
-		static const std::regex d{R"re(\bd="[^"]*")re"};
-		const std::string       svg{ui::icon_svg(ui::icon::external_link)};
+		static const std::regex  d{R"re(\bd="[^"]*")re"};
+		const std::string        svg{ui::icon_svg(ui::icon::external_link)};
 		std::vector<std::string> found;
 		for(auto it = std::sregex_iterator{svg.begin(), svg.end(), d}; it != std::sregex_iterator{}; ++it)
 		{
@@ -124,8 +124,8 @@ TEST_CASE("the test server's own origin is not external", "[external]")
 
 TEST_CASE("only the external links in a mixed body are marked", "[external]")
 {
-	const auto html =
-	  ui::render_markdown("[a](/frc), [b](https://x.org/), [c](https://northtownrobotics.com/), [d](//cdn.x.org/)", site);
+	const auto html = ui::render_markdown(
+	  "[a](/frc), [b](https://x.org/), [c](https://northtownrobotics.com/), [d](//cdn.x.org/)", site);
 	INFO(html);
 	CHECK(count(html, R"(target="_blank")") == 2);
 	CHECK(count(html, "<svg") == 2);

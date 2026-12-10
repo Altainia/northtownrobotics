@@ -109,7 +109,7 @@ TEST_CASE("an SVG breaking a limit or a rule is refused with the sentence naming
 		CHECK(refusal_of(big) == "That SVG is larger than 1 MB, which is the limit for an SVG.");
 
 		// Exactly at the limit is not over it.
-		auto       at    = svg("<desc>" + std::string(media::max_svg_bytes - shell.size(), 'x') + "</desc>");
+		auto at = svg("<desc>" + std::string(media::max_svg_bytes - shell.size(), 'x') + "</desc>");
 		REQUIRE(at.size() == media::max_svg_bytes);
 		CHECK(media::clean_svg(at).error.empty());
 	}
@@ -122,8 +122,7 @@ TEST_CASE("an SVG breaking a limit or a rule is refused with the sentence naming
 			many += "<g/>";
 		}
 		// The root and the rect make 20,002.
-		CHECK(refusal_of(svg(many)) ==
-		      "That SVG has more than 20,000 elements, which is more than the site accepts.");
+		CHECK(refusal_of(svg(many)) == "That SVG has more than 20,000 elements, which is more than the site accepts.");
 
 		// 19,998 <g/>, the root and the rect: exactly 20,000.
 		std::string fewer;
@@ -144,8 +143,10 @@ TEST_CASE("an SVG breaking a limit or a rule is refused with the sentence naming
 			open += "<g>";
 			close += "</g>";
 		}
-		const auto deep = "<svg xmlns=\"" + svg_ns + "\">" + open + "<rect width=\"1\" height=\"1\"/>" + close + "</svg>";
-		CHECK(refusal_of(deep) == "That SVG nests its elements more than 64 deep, which is more than the site accepts.");
+		const auto deep =
+		  "<svg xmlns=\"" + svg_ns + "\">" + open + "<rect width=\"1\" height=\"1\"/>" + close + "</svg>";
+		CHECK(refusal_of(deep) ==
+		      "That SVG nests its elements more than 64 deep, which is more than the site accepts.");
 
 		// One group fewer puts the rect at exactly 64.
 		const auto at_limit = "<svg xmlns=\"" + svg_ns + "\">" + open.substr(3) + "<rect width=\"1\" height=\"1\"/>" +
@@ -162,8 +163,9 @@ TEST_CASE("an SVG breaking a limit or a rule is refused with the sentence naming
 		                 svg("")) == doctype_sentence);
 		CHECK(refusal_of("<!DOCTYPE svg>" + svg("")) == doctype_sentence);
 		CHECK(refusal_of("<!DOCTYPE svg [ <!ENTITY x \"y\"> ]>" + svg("<desc>&x;</desc>")) == doctype_sentence);
-		CHECK(refusal_of("<!-- a comment first -->\n<!DOCTYPE svg [ <!ENTITY secret SYSTEM \"file:///etc/passwd\"> ]>" +
-		                 svg("<desc>&secret;</desc>")) == doctype_sentence);
+		CHECK(
+		  refusal_of("<!-- a comment first -->\n<!DOCTYPE svg [ <!ENTITY secret SYSTEM \"file:///etc/passwd\"> ]>" +
+		             svg("<desc>&secret;</desc>")) == doctype_sentence);
 
 		// The bytes are checked before the parser runs, so the text alone
 		// refuses — even where XML would read it as a comment.
@@ -270,27 +272,70 @@ TEST_CASE("every listed element and its presentation attributes are kept", "[svg
 	  "<use href=\"#sym\" x=\"1\"/><use xlink:href=\"#sym\" y=\"1\"/>"
 	  "<svg x=\"1\" width=\"2\" height=\"2\"><rect width=\"1\" height=\"1\"/></svg>"
 	  "</g>");
-	const auto result = accepted(input);
-	const auto& out   = result.bytes;
+	const auto  result = accepted(input);
+	const auto& out    = result.bytes;
 	CHECK(result.notes.empty());
 
-	for(const std::string element: {"svg", "g", "defs", "symbol", "use", "title", "desc", "path", "rect", "circle",
-	                                "ellipse", "line", "polyline", "polygon", "text", "tspan", "linearGradient",
-	                                "radialGradient", "stop", "clipPath", "mask", "pattern", "marker", "style",
-	                                "filter", "feGaussianBlur", "feOffset", "feColorMatrix", "feMerge", "feMergeNode"})
+	for(const std::string element: {"svg",
+	                                "g",
+	                                "defs",
+	                                "symbol",
+	                                "use",
+	                                "title",
+	                                "desc",
+	                                "path",
+	                                "rect",
+	                                "circle",
+	                                "ellipse",
+	                                "line",
+	                                "polyline",
+	                                "polygon",
+	                                "text",
+	                                "tspan",
+	                                "linearGradient",
+	                                "radialGradient",
+	                                "stop",
+	                                "clipPath",
+	                                "mask",
+	                                "pattern",
+	                                "marker",
+	                                "style",
+	                                "filter",
+	                                "feGaussianBlur",
+	                                "feOffset",
+	                                "feColorMatrix",
+	                                "feMerge",
+	                                "feMergeNode"})
 	{
 		INFO(element);
 		CHECK(contains(out, "<" + element + " ") + contains(out, "<" + element + ">") +
 		        contains(out, "<" + element + "/>") >
 		      0);
 	}
-	for(const std::string attribute:
-	    {"viewBox=\"0 0 1 1\"", "preserveAspectRatio=\"xMidYMid meet\"", "transform=\"translate(1 1)\"",
-	     "fill=\"url(#lg)\"", "stroke=\"#123\"", "stroke-width=\"2\"", "d=\"M0 0L1 1\"", "points=\"0,0 1,1 0,1\"",
-	     "offset=\"0\"", "stop-color=\"#000\"", "stop-opacity=\"0.5\"", "font-family=\"sans-serif\"",
-	     "clip-path=\"url(#cp)\"", "mask=\"url(#m)\"", "filter=\"url(#f)\"", "class=\"a\"", "id=\"grp\"",
-	     "style=\"opacity:0.9\"", "stdDeviation=\"1\"", "gradientUnits=\"userSpaceOnUse\"",
-	     "marker-end=\"url(#mk)\"", "href=\"#sym\"", "xlink:href=\"#sym\"", ".a{fill:red}"})
+	for(const std::string attribute: {"viewBox=\"0 0 1 1\"",
+	                                  "preserveAspectRatio=\"xMidYMid meet\"",
+	                                  "transform=\"translate(1 1)\"",
+	                                  "fill=\"url(#lg)\"",
+	                                  "stroke=\"#123\"",
+	                                  "stroke-width=\"2\"",
+	                                  "d=\"M0 0L1 1\"",
+	                                  "points=\"0,0 1,1 0,1\"",
+	                                  "offset=\"0\"",
+	                                  "stop-color=\"#000\"",
+	                                  "stop-opacity=\"0.5\"",
+	                                  "font-family=\"sans-serif\"",
+	                                  "clip-path=\"url(#cp)\"",
+	                                  "mask=\"url(#m)\"",
+	                                  "filter=\"url(#f)\"",
+	                                  "class=\"a\"",
+	                                  "id=\"grp\"",
+	                                  "style=\"opacity:0.9\"",
+	                                  "stdDeviation=\"1\"",
+	                                  "gradientUnits=\"userSpaceOnUse\"",
+	                                  "marker-end=\"url(#mk)\"",
+	                                  "href=\"#sym\"",
+	                                  "xlink:href=\"#sym\"",
+	                                  ".a{fill:red}"})
 	{
 		INFO(attribute);
 		CHECK(contains(out, attribute));
@@ -311,27 +356,27 @@ TEST_CASE("the xlink namespace is declared only when a kept attribute uses it", 
 TEST_CASE("off-document references, editor metadata, comments and PIs are dropped without a note",
           "[svg_clean][dropped]")
 {
-	const auto input =
-	  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Created by hand -->\n"
-	  "<svg xmlns=\"" + svg_ns + "\" xmlns:xlink=\"" + xlink_ns +
-	  "\" xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" "
-	  "xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" "
-	  "sodipodi:docname=\"/home/coach/logo.svg\" inkscape:export-filename=\"/home/coach/logo.png\">"
-	  "<?editor keep-me?><!-- a comment -->"
-	  "<metadata><title>metadata-title</title></metadata>"
-	  "<sodipodi:namedview id=\"nv\"/>"
-	  "<use id=\"u1\" href=\"http://evil.example/a.svg#x\"/>"
-	  "<use id=\"u2\" xlink:href=\"javascript:alert(1)\"/>"
-	  "<use id=\"u3\" href=\"data:image/svg+xml,x\"/>"
-	  "<use id=\"u4\" href=\"//evil.example/a.svg#x\"/>"
-	  "<use id=\"u5\" href=\" #padded\"/>"
-	  "<rect width=\"1\" height=\"1\" inkscape:label=\"label-text\"/></svg>";
-	const auto result = accepted(input);
-	const auto& out   = result.bytes;
+	const auto input = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Created by hand -->\n"
+	                   "<svg xmlns=\"" +
+	                   svg_ns + "\" xmlns:xlink=\"" + xlink_ns +
+	                   "\" xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" "
+	                   "xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" "
+	                   "sodipodi:docname=\"/home/coach/logo.svg\" inkscape:export-filename=\"/home/coach/logo.png\">"
+	                   "<?editor keep-me?><!-- a comment -->"
+	                   "<metadata><title>metadata-title</title></metadata>"
+	                   "<sodipodi:namedview id=\"nv\"/>"
+	                   "<use id=\"u1\" href=\"http://evil.example/a.svg#x\"/>"
+	                   "<use id=\"u2\" xlink:href=\"javascript:alert(1)\"/>"
+	                   "<use id=\"u3\" href=\"data:image/svg+xml,x\"/>"
+	                   "<use id=\"u4\" href=\"//evil.example/a.svg#x\"/>"
+	                   "<use id=\"u5\" href=\" #padded\"/>"
+	                   "<rect width=\"1\" height=\"1\" inkscape:label=\"label-text\"/></svg>";
+	const auto  result = accepted(input);
+	const auto& out    = result.bytes;
 	CHECK(result.notes.empty());
-	for(const std::string gone: {"http://evil", "javascript:", "data:", "//evil", "metadata", "metadata-title",
-	                             "sodipodi", "docname", "inkscape", "export-filename", "/home/coach", "<!--",
-	                             "a comment", "<?", "keep-me", "label-text", "padded"})
+	for(const std::string gone:
+	    {"http://evil", "javascript:", "data:", "//evil", "metadata", "metadata-title", "sodipodi", "docname",
+	     "inkscape", "export-filename", "/home/coach", "<!--", "a comment", "<?", "keep-me", "label-text", "padded"})
 	{
 		INFO(gone);
 		CHECK_FALSE(contains(out, gone));
@@ -396,7 +441,7 @@ TEST_CASE("CSS url() references that leave the document, @import and @font-face 
 			INFO(bad);
 			const auto result =
 			  accepted(svg("<rect id=\"r\" style=\"stroke:blue;fill:" + quoted(bad) + ";opacity:1\"/>"));
-			const auto& out   = result.bytes;
+			const auto& out = result.bytes;
 			CHECK_FALSE(contains(out, "fill:"));
 			CHECK(contains(out, "stroke:blue"));
 			CHECK(contains(out, "opacity:1"));
@@ -427,8 +472,8 @@ TEST_CASE("CSS url() references that leave the document, @import and @font-face 
 
 	SECTION("@import is removed, every spelling of it")
 	{
-		const auto result = accepted(
-		  svg("<style>@import url(#x);@import \"evil.css\";@IMPORT 'c.css' screen;.a{fill:red}</style>"));
+		const auto result =
+		  accepted(svg("<style>@import url(#x);@import \"evil.css\";@IMPORT 'c.css' screen;.a{fill:red}</style>"));
 		CHECK_FALSE(contains(result.bytes, "import"));
 		CHECK_FALSE(contains(result.bytes, "evil.css"));
 		CHECK(contains(result.bytes, ".a{fill:red}"));
@@ -574,11 +619,12 @@ TEST_CASE("a quote inside an unquoted url() is not a string, so it hides nothing
 	}
 }
 
-TEST_CASE("style rules nested past 16 deep are refused and a megabyte of them is quick", "[svg_clean][css][limits]")
+TEST_CASE("style rules nested past 16 deep are refused and a megabyte of them is quick",
+          "[svg_clean][css][limits]")
 {
-	const std::string sentence = "That SVG nests its style rules more than 16 deep, which is more than the site accepts.";
-	const auto        nested   = [](int levels)
-	{
+	const std::string sentence =
+	  "That SVG nests its style rules more than 16 deep, which is more than the site accepts.";
+	const auto nested = [](int levels) {
 		std::string open;
 		std::string close;
 		for(int i = 0; i < levels; ++i)
@@ -591,16 +637,14 @@ TEST_CASE("style rules nested past 16 deep are refused and a megabyte of them is
 	CHECK(accepted(svg("<style>" + nested(16) + "</style>")).bytes.find(".x{fill:red}") != std::string::npos);
 	CHECK(refusal_of(svg("<style>" + nested(17) + "</style>")) == sentence);
 
-	const auto timed = [](const std::string& input)
-	{
+	const auto timed = [](const std::string& input) {
 		const auto start  = std::chrono::steady_clock::now();
 		auto       result = media::clean_svg(input);
 		const auto took   = std::chrono::steady_clock::now() - start;
 		CHECK(took < std::chrono::seconds{2});
 		return result;
 	};
-	const auto filled = [](const std::string& unit)
-	{
+	const auto filled = [](const std::string& unit) {
 		std::string out;
 		while(out.size() + unit.size() < 900 * 1024)
 		{
@@ -647,12 +691,13 @@ TEST_CASE("the XSS corpus comes out refused or inert", "[svg_clean][corpus]")
 	}
 }
 
-TEST_CASE("Inkscape and Illustrator exports clean without a refusal and keep their drawing", "[svg_clean][exports]")
+TEST_CASE("Inkscape and Illustrator exports clean without a refusal and keep their drawing",
+          "[svg_clean][exports]")
 {
 	SECTION("Inkscape")
 	{
-		const auto result = accepted(read_file(std::filesystem::path{NTR_SVG_CORPUS_DIR} / "inkscape-export.svg"));
-		const auto& out   = result.bytes;
+		const auto  result = accepted(read_file(std::filesystem::path{NTR_SVG_CORPUS_DIR} / "inkscape-export.svg"));
+		const auto& out    = result.bytes;
 		CHECK(contains(out, "d=\"M 2,30 L 16,2 L 30,30 Z\""));
 		CHECK(contains(out, "<rect"));
 		CHECK(contains(out, "North  town"));
@@ -668,8 +713,8 @@ TEST_CASE("Inkscape and Illustrator exports clean without a refusal and keep the
 
 	SECTION("Illustrator")
 	{
-		const auto result = accepted(read_file(std::filesystem::path{NTR_SVG_CORPUS_DIR} / "illustrator-export.svg"));
-		const auto& out   = result.bytes;
+		const auto  result = accepted(read_file(std::filesystem::path{NTR_SVG_CORPUS_DIR} / "illustrator-export.svg"));
+		const auto& out    = result.bytes;
 		CHECK(contains(out, "d=\"M10,50L30,10l20,40H10z\""));
 		CHECK(contains(out, "<circle class=\"st1\""));
 		CHECK(contains(out, "<polygon"));
@@ -707,25 +752,23 @@ TEST_CASE("libxml2 is safe to call from several threads at once", "[svg_clean][c
 {
 	// Uploads arrive on Wt's thread pool, and libxml2's global state is
 	// initialised once, by clean_svg itself.
-	const auto                input = svg("<style>.a{fill:url(#g)}</style><a><circle r=\"1\"/></a>");
-	const auto                bad   = std::string{"<svg xmlns=\""} + svg_ns + "\"><g></svg>";
-	const auto                good  = media::clean_svg(input);
+	const auto input = svg("<style>.a{fill:url(#g)}</style><a><circle r=\"1\"/></a>");
+	const auto bad   = std::string{"<svg xmlns=\""} + svg_ns + "\"><g></svg>";
+	const auto good  = media::clean_svg(input);
 	REQUIRE(good.error.empty());
-	constexpr int             thread_count = 8;
-	std::vector<std::thread>  threads;
-	std::vector<int>          matched(thread_count, 0);
+	constexpr int            thread_count = 8;
+	std::vector<std::thread> threads;
+	std::vector<int>         matched(thread_count, 0);
 	for(int i = 0; i < thread_count; ++i)
 	{
-		threads.emplace_back(
-		  [&, i]
-		  {
-			  for(int round = 0; round < 50; ++round)
-			  {
-				  const auto ok      = media::clean_svg(input);
-				  const auto refused = media::clean_svg(bad);
-				  matched[i] += ok.bytes == good.bytes && ok.notes == good.notes && !refused.error.empty();
-			  }
-		  });
+		threads.emplace_back([&, i] {
+			for(int round = 0; round < 50; ++round)
+			{
+				const auto ok      = media::clean_svg(input);
+				const auto refused = media::clean_svg(bad);
+				matched[i] += ok.bytes == good.bytes && ok.notes == good.notes && !refused.error.empty();
+			}
+		});
 	}
 	for(auto& t: threads)
 	{

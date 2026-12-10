@@ -70,8 +70,8 @@ namespace
 			for(const auto& path: listed)
 			{
 				asset_entry asset;
-				asset.key      = "key." + std::to_string(doc.assets.size());
-				asset.path     = path;
+				asset.key  = "key." + std::to_string(doc.assets.size());
+				asset.path = path;
 				doc.assets.push_back(asset);
 			}
 			write("manifest.json", media::serialise_manifest(doc));
@@ -161,7 +161,8 @@ TEST_CASE("an unlisted SVG is served as it is, as image/svg+xml, with the media 
 	sb.list({});
 	// "<svg" well past the first few bytes, behind an editor's comment: a
 	// first-bytes read shorter than media::sniff_prefix_bytes would miss it.
-	const auto svg = "<!--" + std::string(3000, 'x') + "--><svg xmlns=\"http://www.w3.org/2000/svg\">"
+	const auto svg = "<!--" + std::string(3000, 'x') +
+	                 "--><svg xmlns=\"http://www.w3.org/2000/svg\">"
 	                 "<script>alert(1)</script><rect width=\"1\" height=\"1\"/></svg>";
 	sb.write("img/hand-placed.svg", svg);
 
@@ -275,8 +276,9 @@ TEST_CASE("a missing file, or one that is no image sniff knows, is refused", "[u
 	sb.list({});
 	sb.write("img/.DS_Store", std::string{"\0\0\0\1Bud1", 8});
 	// HTML with an SVG inside it, under an SVG's name: not an SVG by its bytes.
-	sb.write("img/logo.svg", "<!DOCTYPE html><html><svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script>"
-	                         "</svg></html>");
+	sb.write("img/logo.svg",
+	         "<!DOCTYPE html><html><svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script>"
+	         "</svg></html>");
 	sb.write("img/fake.png", "<html>not a png</html>");
 	sb.write("img/empty.png", "");
 
@@ -302,7 +304,8 @@ TEST_CASE("a file named with spaces and non-ASCII is served by its encoded URL",
 	const sandbox sb{"encoded"};
 	sb.list({});
 	std::filesystem::create_directories(sb.root / "img" / "2025 season");
-	const std::string relative = "img/2025 season/Ren\xC3\xA9" "e + team #1?.png";
+	const std::string relative = "img/2025 season/Ren\xC3\xA9"
+	                             "e + team #1?.png";
 	sb.write(relative, png_bytes);
 
 	const auto url = admin::unlisted_preview_url(relative);

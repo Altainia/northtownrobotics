@@ -95,7 +95,7 @@ namespace admin
 			// The key field: its data-drawn-key is the browser's copy of
 			// drawn->key, kept in step so part_toggle.js empties the words
 			// at the next key typed that differs from it.
-			Wt::WFormWidget*             key_control{nullptr};
+			Wt::WFormWidget* key_control{nullptr};
 
 			// The key the fields were last filled for, here and in the
 			// browser's copy.
@@ -121,34 +121,31 @@ namespace admin
 			const auto  key = trim(own_key);
 			photo_place place{.fields      = add_place_fields(row, prefix),
 			                  .drawn       = std::make_shared<photo_place::drawn_words>(photo_place::drawn_words{
-			                    .own_key = key, .own_words = own_words, .key = key, .words = own_words}),
+			                          .own_key = key, .own_words = own_words, .key = key, .words = own_words}),
 			                  .key_control = key_control};
 			place.fields.set(own_words);
 			place.fields.box->setHidden(key.empty());
 			// A key typed and left empties the words in the browser, before
 			// the change is sent (part_toggle.js's data-key-clears), so
 			// nothing this server sends back can overwrite words typed next.
-			key_control->setAttributeValue("data-key-clears",
-			                               Wt::WString::fromUTF8(prefix + "-alt " + prefix + "-credit " + prefix +
-			                                                     "-decorative"));
+			key_control->setAttributeValue(
+			  "data-key-clears", Wt::WString::fromUTF8(prefix + "-alt " + prefix + "-credit " + prefix + "-decorative"));
 			key_control->setAttributeValue("data-drawn-key", Wt::WString::fromUTF8(key));
-			key_control->changed().connect(key_control,
-			                               [place, key_control]
-			                               {
-				                               const auto now = trim(key_control->valueText().toUTF8());
-				                               if(now == place.drawn->key)
-				                               {
-					                               return;
-				                               }
-				                               // A typed key and a pick agree: the
-				                               // words go. A typed key's were emptied
-				                               // by the browser before this was sent,
-				                               // so emptying them again changes no
-				                               // field and Wt sends the browser
-				                               // nothing that could overwrite typing;
-				                               // a pick's (no browser change) go here.
-				                               place.follow(now);
-			                               });
+			key_control->changed().connect(key_control, [place, key_control] {
+				const auto now = trim(key_control->valueText().toUTF8());
+				if(now == place.drawn->key)
+				{
+					return;
+				}
+				// A typed key and a pick agree: the
+				// words go. A typed key's were emptied
+				// by the browser before this was sent,
+				// so emptying them again changes no
+				// field and Wt sends the browser
+				// nothing that could overwrite typing;
+				// a pick's (no browser change) go here.
+				place.follow(now);
+			});
 			return place;
 		}
 
@@ -179,17 +176,17 @@ namespace admin
 			// their photo" box was ticked when the question was asked (the
 			// question says so), and the photo key it was offered for when the
 			// row was built (empty when it was not offered).
-			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
-			                  bool with_photo, std::string offered_key);
+			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role, bool with_photo,
+			                  std::string offered_key);
 
-			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
-			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control, photo_place place,
-			                 Wt::WCheckBox* replace_box, std::string offered_key);
+			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year, form_field name_field,
+			                 Wt::WFormWidget* year_control, Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
+			                 Wt::WFormWidget* asset_control, photo_place place, Wt::WCheckBox* replace_box,
+			                 std::string offered_key);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
-			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-			                   bool with_photo, std::string offered_key);
+			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year, bool with_photo,
+			                   std::string offered_key);
 
 			// A row's Delete asks first: "Delete <name>?", in the screen's
 			// confirmation popup with JavaScript, and in place of the row's
@@ -199,8 +196,8 @@ namespace admin
 			// question said so. `staff` names the section whose heading takes
 			// the focus once the row is gone.
 			void ask_delete(Wt::WContainerWidget* row, Wt::WContainerWidget* actions, Wt::WPushButton* opener,
-			                const std::string& confirm_id, const std::string& name, Wt::WCheckBox* photo_box,
-			                bool staff, std::function<void(bool with_photo)> perform);
+			                const std::string& confirm_id, const std::string& name, Wt::WCheckBox* photo_box, bool staff,
+			                std::function<void(bool with_photo)> perform);
 
 			// The same load-mutate-save-report sequence as
 			// media_editor_screen::apply, with two additions: it reports
@@ -352,8 +349,8 @@ namespace admin
 			// members_section copies it. Both takedown handlers need it
 			// because a press by an account that has since been REMOVED must
 			// end the session rather than merely refuse — see revocation.hpp.
-			std::function<void()>   m_on_signed_out;
-			auth::session_data&     m_session;
+			std::function<void()> m_on_signed_out;
+			auth::session_data&   m_session;
 
 			Wt::WContainerWidget* m_host{nullptr};
 
@@ -367,7 +364,7 @@ namespace admin
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
 			// built this screen has returned.
-			render_context    m_ctx;
+			render_context m_ctx;
 			// One picker for every image-key field here, outside m_host,
 			// which build() clears.
 			ui::modal_dialog* m_picker{nullptr};
@@ -536,7 +533,8 @@ namespace admin
 		std::string identity_mismatch_message(const std::string& outcome)
 		{
 			return "This person is no longer listed the way this screen showed them — someone else changed the "
-			       "media manifest while this screen was open, and " + outcome + ".";
+			       "media manifest while this screen was open, and " +
+			       outcome + ".";
 		}
 
 		people_editor_screen::people_editor_screen(const render_context& ctx):
@@ -548,16 +546,16 @@ namespace admin
 		  m_ctx{ctx}
 		{
 			const auto loaded = ctx.manifest.load();
-			m_document         = loaded.document;
-			m_load_errors      = loaded.errors;
+			m_document        = loaded.document;
+			m_load_errors     = loaded.errors;
 
 			// Outside m_host, which build() clears: a message about what
 			// just happened must survive the rebuild it triggered.
 			attach_status("people-editor-summary");
 			status().live()->setId("people-editor-live");
 
-			m_host   = body()->addNew<Wt::WContainerWidget>();
-			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			m_host    = body()->addNew<Wt::WContainerWidget>();
+			m_picker  = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			m_confirm = body()->addNew<ui::confirm_popup>("people-confirm");
 			build();
 		}
@@ -583,9 +581,9 @@ namespace admin
 				// on a broken manifest reads as "the store is empty", and a
 				// takedown processed in that state did not apply — so this
 				// renders the error and nothing else.
-				const auto joined = text::join(m_load_errors, " ");
-				auto* const message = add_paragraph(
-				  m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
+				const auto  joined = text::join(m_load_errors, " ");
+				auto* const message =
+				  add_paragraph(m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("people-load-error");
 				return;
 			}
@@ -644,7 +642,7 @@ namespace admin
 
 			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
 			{
-				const auto& person    = m_document.staff[i];
+				const auto& person     = m_document.staff[i];
 				const auto  index_text = std::to_string(i);
 				const auto  row_label  = "staff row " + std::to_string(i + 1);
 				// Captured now, as this row is rendered, and carried into every
@@ -685,9 +683,10 @@ namespace admin
 				auto asset_field = add_form_field(row, "staff-asset-" + index_text, "Photo for " + row_label,
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				                        [this](const std::string& message) { announce(message); }, std::nullopt,
-				                        [form_id] { ui::mark_changed(form_id); });
+				add_choose_image_button(
+				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
+				  [this](const std::string& message) { announce(message); }, std::nullopt,
+				  [form_id] { ui::mark_changed(form_id); });
 				// The photo's words on this person's row: the place is the
 				// person, so a change of name or role keeps them.
 				const auto place =
@@ -695,17 +694,18 @@ namespace admin
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
-				const bool  may_delete = may_edit_content(m_session);
-				const auto  choice     = may_delete ? add_photo_choice(row, "staff", index_text, row_label, person.asset_key)
-				                                    : photo_choice{};
-				auto* const photo_box   = choice.delete_box;
-				auto* const replace_box = choice.replace_box;
+				const bool may_delete = may_edit_content(m_session);
+				const auto choice =
+				  may_delete ? add_photo_choice(row, "staff", index_text, row_label, person.asset_key) : photo_choice{};
+				auto* const photo_box           = choice.delete_box;
+				auto* const replace_box         = choice.replace_box;
 				const auto  offered_replace_key = replace_box != nullptr ? person.asset_key : std::string{};
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
+				auto* const save_button =
+				  ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
 				// A key typed and left is judged by the fields, so one typed
 				// back is no change; a picked photo is marked by the picker
@@ -715,23 +715,23 @@ namespace admin
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
 				auto* const asset_control   = asset_field.control;
-				save_button->clicked().connect(
-				  [this, index = i, identity_name, identity_role, name_field, role_control, email_control,
-				   ordinal_control, asset_control, place, replace_box, offered_replace_key]
-				  {
-					  save_staff(index, identity_name, identity_role, name_field, role_control, email_control,
-					             ordinal_control, asset_control, place, replace_box, offered_replace_key);
-				  });
+				save_button->clicked().connect([this, index = i, identity_name, identity_role, name_field, role_control,
+				                                email_control, ordinal_control, asset_control, place, replace_box,
+				                                offered_replace_key] {
+					save_staff(index, identity_name, identity_role, name_field, role_control, email_control, ordinal_control,
+					           asset_control, place, replace_box, offered_replace_key);
+				});
 
 				// Published toggles both ways through the one button: its id
 				// and label follow the row's current state, so "Unpublish"
 				// only ever appears on a published row and vice versa.
-				const auto  next_published   = !person.published;
-				auto* const publish_button   = ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
-				                                              (person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
-				publish_button->clicked().connect(
-				  [this, index = i, identity_name, identity_role, next_published]
-				  { set_staff_published(index, identity_name, identity_role, next_published); });
+				const auto  next_published = !person.published;
+				auto* const publish_button =
+				  ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
+				                 (person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
+				publish_button->clicked().connect([this, index = i, identity_name, identity_role, next_published] {
+					set_staff_published(index, identity_name, identity_role, next_published);
+				});
 
 				// Not offered at all to a session that may no longer edit this
 				// site's content. Only the DELETE: Publish/Unpublish beside it
@@ -743,17 +743,16 @@ namespace admin
 					continue;
 				}
 
-				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "staff-delete-" + index_text);
+				auto* const delete_button =
+				  ui::add_button(actions, "Delete", ui::button_kind::destructive, "staff-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
-				delete_button->clicked().connect(
-				  [this, row, actions, delete_button, index = i, index_text, identity_name, identity_role, photo_box,
-				   offered_key]
-				  {
-					  ask_delete(row, actions, delete_button, "staff-delete-confirm-" + index_text, identity_name,
-					             photo_box, true,
-					             [this, index, identity_name, identity_role, offered_key](bool with_photo)
-					             { delete_staff(index, identity_name, identity_role, with_photo, offered_key); });
-				  });
+				delete_button->clicked().connect([this, row, actions, delete_button, index = i, index_text, identity_name,
+				                                  identity_role, photo_box, offered_key] {
+					ask_delete(row, actions, delete_button, "staff-delete-confirm-" + index_text, identity_name, photo_box,
+					           true, [this, index, identity_name, identity_role, offered_key](bool with_photo) {
+						           delete_staff(index, identity_name, identity_role, with_photo, offered_key);
+					           });
+				});
 			}
 		}
 
@@ -764,7 +763,7 @@ namespace admin
 
 			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
 			{
-				const auto& person    = m_document.alumni[i];
+				const auto& person     = m_document.alumni[i];
 				const auto  index_text = std::to_string(i);
 				const auto  row_label  = "alumni row " + std::to_string(i + 1);
 				// Same reasoning as build_staff's identity_name/identity_role.
@@ -782,9 +781,8 @@ namespace admin
 				                                 std::make_unique<Wt::WLineEdit>(), true);
 				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
 
-				auto year_field =
-				  add_form_field(row, "alumni-year-" + index_text, "Graduation year for " + row_label,
-				                 std::make_unique<Wt::WLineEdit>(), false);
+				auto year_field = add_form_field(row, "alumni-year-" + index_text, "Graduation year for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), false);
 				year_field.control->setValueText(std::to_string(person.grad_year));
 				year_field.control->setAttributeValue("type", "number");
 
@@ -799,25 +797,27 @@ namespace admin
 				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Photo for " + row_label,
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				                        [this](const std::string& message) { announce(message); }, std::nullopt,
-				                        [form_id] { ui::mark_changed(form_id); });
+				add_choose_image_button(
+				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
+				  [this](const std::string& message) { announce(message); }, std::nullopt,
+				  [form_id] { ui::mark_changed(form_id); });
 				// The photo's words on this person's row: the place is the
 				// person, so a change of name or role keeps them.
 				const auto place =
 				  add_photo_place(row, "alumni-photo-" + index_text, asset_field.control, person.asset_key, person.words);
 
-				const bool  may_delete = may_edit_content(m_session);
-				const auto  choice     = may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key)
-				                                    : photo_choice{};
-				auto* const photo_box   = choice.delete_box;
-				auto* const replace_box = choice.replace_box;
+				const bool may_delete = may_edit_content(m_session);
+				const auto choice =
+				  may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key) : photo_choice{};
+				auto* const photo_box           = choice.delete_box;
+				auto* const replace_box         = choice.replace_box;
 				const auto  offered_replace_key = replace_box != nullptr ? person.asset_key : std::string{};
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
-				auto* const save_button = ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
+				auto* const save_button =
+				  ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
 				// A key typed and left is judged by the fields, so one typed
 				// back is no change; a picked photo is marked by the picker
@@ -827,21 +827,20 @@ namespace admin
 				auto* const role_control  = role_field.control;
 				auto* const note_control  = note_field.control;
 				auto* const asset_control = asset_field.control;
-				save_button->clicked().connect(
-				  [this, index = i, identity_name, identity_grad_year, name_field, year_control, role_control,
-				   note_control, asset_control, place, replace_box, offered_replace_key]
-				  {
-					  save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
-					              note_control, asset_control, place, replace_box, offered_replace_key);
-				  });
+				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field,
+				                                year_control, role_control, note_control, asset_control, place,
+				                                replace_box, offered_replace_key] {
+					save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
+					            note_control, asset_control, place, replace_box, offered_replace_key);
+				});
 
 				const auto  next_published = !person.published;
-				auto* const publish_button = ui::add_button(actions, person.published ? "Unpublish" : "Publish",
-				                                            ui::button_kind::secondary,
-				                                            (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
-				publish_button->clicked().connect(
-				  [this, index = i, identity_name, identity_grad_year, next_published]
-				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });
+				auto* const publish_button =
+				  ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
+				                 (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
+				publish_button->clicked().connect([this, index = i, identity_name, identity_grad_year, next_published] {
+					set_alumni_published(index, identity_name, identity_grad_year, next_published);
+				});
 
 				// Not offered at all to a session that may no longer edit this
 				// site's content. Only the DELETE: Publish/Unpublish beside it
@@ -853,17 +852,16 @@ namespace admin
 					continue;
 				}
 
-				auto* const delete_button = ui::add_button(actions, "Delete", ui::button_kind::destructive, "alumni-delete-" + index_text);
+				auto* const delete_button =
+				  ui::add_button(actions, "Delete", ui::button_kind::destructive, "alumni-delete-" + index_text);
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
-				delete_button->clicked().connect(
-				  [this, row, actions, delete_button, index = i, index_text, identity_name, identity_grad_year,
-				   photo_box, offered_key]
-				  {
-					  ask_delete(row, actions, delete_button, "alumni-delete-confirm-" + index_text, identity_name,
-					             photo_box, false,
-					             [this, index, identity_name, identity_grad_year, offered_key](bool with_photo)
-					             { delete_alumni(index, identity_name, identity_grad_year, with_photo, offered_key); });
-				  });
+				delete_button->clicked().connect([this, row, actions, delete_button, index = i, index_text, identity_name,
+				                                  identity_grad_year, photo_box, offered_key] {
+					ask_delete(row, actions, delete_button, "alumni-delete-confirm-" + index_text, identity_name, photo_box,
+					           false, [this, index, identity_name, identity_grad_year, offered_key](bool with_photo) {
+						           delete_alumni(index, identity_name, identity_grad_year, with_photo, offered_key);
+					           });
+				});
 			}
 		}
 
@@ -899,8 +897,8 @@ namespace admin
 				return;
 			}
 
-			const auto role         = trim(role_control->valueText().toUTF8());
-			const auto email        = trim(email_control->valueText().toUTF8());
+			const auto role  = trim(role_control->valueText().toUTF8());
+			const auto email = trim(email_control->valueText().toUTF8());
 			// Read as raw text, not parsed yet: parse_int's fallback has to
 			// be the value actually on disk at save time, not the one this
 			// screen rendered with, so parsing waits until the freshly
@@ -926,12 +924,11 @@ namespace admin
 			// an upload under the freed key could publish img/<same file>
 			// before remove_unnamed_file ran, checked against this screen's
 			// copy of the manifest, and deleted the new upload's file.
-			const auto held = m_manifest.hold_writes();
-			m_saving_form = "staff-form-" + std::to_string(index);
-			const auto     outcome = apply(
+			const auto held    = m_manifest.hold_writes();
+			m_saving_form      = "staff-form-" + std::to_string(index);
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_role, name, role, email, ordinal_text, asset_key, with_photo,
-			   &offered_key, &photo, &words](media::manifest_document& document) -> bool
-			  {
+			   &offered_key, &photo, &words](media::manifest_document& document) -> bool {
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
@@ -951,7 +948,7 @@ namespace admin
 				  auto& person = document.staff[index];
 				  // Before the new key is written: the person's own row is the
 				  // one use of the previous photo the check expects.
-				  photo = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
+				  photo            = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
 				  person.name      = name;
 				  person.role      = role;
 				  person.email     = email;
@@ -1022,8 +1019,7 @@ namespace admin
 				return;
 			}
 			apply(
-			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
-			  {
+			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool {
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
@@ -1038,10 +1034,9 @@ namespace admin
 				  document.staff[index].published = published;
 				  return true;
 			  },
-			  [published]
-			  {
+			  [published] {
 				  return published ? std::string{"Published. They are visible on the site again."}
-				                    : std::string{"Unpublished. They are hidden from the site, but still listed here."};
+				                   : std::string{"Unpublished. They are hidden from the site, but still listed here."};
 			  });
 		}
 
@@ -1052,11 +1047,11 @@ namespace admin
 		{
 			// Read NOW, as the question is asked: it says whether the photo
 			// goes too, so the answer acts on what it said.
-			const bool with_photo = photo_box != nullptr && photo_box->isChecked();
+			const bool       with_photo = photo_box != nullptr && photo_box->isChecked();
 			ui::confirmation c{
-			  .question     = "Delete " + name + "?",
-			  .explanation  = std::string{"This removes their name, role and note from the site at once and cannot "
-			                              "be undone."} +
+			  .question    = "Delete " + name + "?",
+			  .explanation = std::string{"This removes their name, role and note from the site at once and cannot "
+			                             "be undone."} +
 			                 (with_photo ? " Their photo is deleted too." : ""),
 			  .safe_label   = "Cancel",
 			  .action_label = "Delete",
@@ -1073,15 +1068,16 @@ namespace admin
 			// (and every press posts it), so the answer checks it again: a box
 			// changed since asks again with the words it says now, and nothing
 			// is removed against what the person sees.
-			const auto box_changed = [photo_box, with_photo]
-			{ return (photo_box != nullptr && photo_box->isChecked()) != with_photo; };
-			const auto ask_again = [this, row, actions, opener, confirm_id, name, photo_box, staff, perform]
-			{ ask_delete(row, actions, opener, confirm_id, name, photo_box, staff, perform); };
+			const auto box_changed = [photo_box, with_photo] {
+				return (photo_box != nullptr && photo_box->isChecked()) != with_photo;
+			};
+			const auto ask_again = [this, row, actions, opener, confirm_id, name, photo_box, staff, perform] {
+				ask_delete(row, actions, opener, confirm_id, name, photo_box, staff, perform);
+			};
 
 			if(Wt::WApplication::instance()->environment().ajax())
 			{
-				c.on_confirm = [this, perform, with_photo, staff, box_changed, ask_again](const std::string&)
-				{
+				c.on_confirm = [this, perform, with_photo, staff, box_changed, ask_again](const std::string&) {
 					if(box_changed())
 					{
 						// Asked from inside the answer: the popup stays open
@@ -1103,13 +1099,11 @@ namespace admin
 			auto box = std::make_shared<Wt::WContainerWidget*>(nullptr);
 			// The question goes and the row's buttons come back. Kept alive in
 			// m_retired_question: its own button's click is what is running.
-			const auto put_back = [this, row, actions, box]
-			{
+			const auto put_back = [this, row, actions, box] {
 				m_retired_question = row->removeWidget(*box);
 				actions->show();
 			};
-			c.on_confirm = [this, perform, with_photo, box_changed, ask_again, put_back](const std::string&)
-			{
+			c.on_confirm = [this, perform, with_photo, box_changed, ask_again, put_back](const std::string&) {
 				if(box_changed())
 				{
 					put_back();
@@ -1131,8 +1125,8 @@ namespace admin
 			*box = ui::add_inline_confirmation(row, std::move(c), ui::inline_focus::safe);
 		}
 
-		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
-		                                        bool with_photo, std::string offered_key)
+		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name,
+		                                        std::string identity_role, bool with_photo, std::string offered_key)
 		{
 			// The actor's ROW, re-read here and nowhere earlier, and this is
 			// the delete on this site that needs it most: apply() rewrites the
@@ -1142,8 +1136,7 @@ namespace admin
 			// No revision, no soft delete, no undo — and the data is minors'
 			// and staff PII. "removed", not "deleted", because that is the
 			// word every other message on this screen uses.
-			if(const auto refusal =
-			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
 			   !refusal.empty())
 			{
 				// report() clears the live region itself — an EARLIER press on
@@ -1159,11 +1152,10 @@ namespace admin
 
 			photo_takedown photo;
 			// Through the file removal too: see save_staff.
-			const auto held = m_manifest.hold_writes();
-			const auto     outcome = apply(
+			const auto held    = m_manifest.hold_writes();
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_role, with_photo, &offered_key,
-			   &photo](media::manifest_document& document) -> bool
-			  {
+			   &photo](media::manifest_document& document) -> bool {
 				  // Unlike media_editor_screen::delete_asset, a missing/mismatched
 				  // row here is NEVER treated as "already done" — an index cannot
 				  // tell an already-deleted row apart from a different row that now
@@ -1232,14 +1224,15 @@ namespace admin
 					// from img/, so the takedown is not finished and must not
 					// be announced as though it were.
 					const auto other = media::entry_naming(m_document, m_ctx.media_dir, *photo.path);
-					file_failure = "Removed " + name + ", but their photo's file is also used by " +
+					file_failure     = "Removed " + name + ", but their photo's file is also used by " +
 					               (other.has_value() ? "the image " + *other : std::string{"another image"}) +
 					               ", so it was kept. Delete or replace that image on /admin/media to finish the "
 					               "takedown.";
 				}
 			}
-			const auto with_file_failure = [&file_failure](const std::string& sentence)
-			{ return file_failure.empty() ? sentence : file_failure + " " + sentence; };
+			const auto with_file_failure = [&file_failure](const std::string& sentence) {
+				return file_failure.empty() ? sentence : file_failure + " " + sentence;
+			};
 
 			if(outcome.rescan_incomplete)
 			{
@@ -1294,9 +1287,8 @@ namespace admin
 			}
 		}
 
-		people_editor_screen::photo_takedown people_editor_screen::detach_person_photo(media::manifest_document& document,
-		                                                                               const std::string&        key,
-		                                                                               const std::string&        offered_key)
+		people_editor_screen::photo_takedown people_editor_screen::detach_person_photo(
+		  media::manifest_document& document, const std::string& key, const std::string& offered_key)
 		{
 			photo_takedown photo;
 			photo.key = key;
@@ -1351,8 +1343,8 @@ namespace admin
 			}
 			if(!photo.kept_for_drafts.empty())
 			{
-				return "Removed " + name + ". Their photo was kept because a draft uses it: " +
-				       text::join(photo.kept_for_drafts, "; ") + ".";
+				return "Removed " + name +
+				       ". Their photo was kept because a draft uses it: " + text::join(photo.kept_for_drafts, "; ") + ".";
 			}
 			return "Removed. Their details are gone from the site and from every backup.";
 		}
@@ -1365,8 +1357,9 @@ namespace admin
 		{
 			// A key naming nothing in the image list has no photo to delete:
 			// it is on the dashboard's Missing list, not this row's business.
-			if(asset_key.empty() ||
-			   std::ranges::none_of(m_document.assets, [&asset_key](const asset_entry& a) { return a.key == asset_key; }))
+			if(asset_key.empty() || std::ranges::none_of(m_document.assets, [&asset_key](const asset_entry& a) {
+				   return a.key == asset_key;
+			   }))
 			{
 				return {};
 			}
@@ -1377,9 +1370,10 @@ namespace admin
 				const auto drafts = drafts_using(refs, asset_key);
 				const bool only_drafts =
 				  !drafts.empty() && photo_used_only_by_its_person(live_references(refs), asset_key);
-				auto* const kept = add_paragraph(row, only_drafts ? "Their photo is used in a draft (" +
-				                                                      text::join(drafts, "; ") + "), so it will be kept."
-				                                                  : "Their photo is also used elsewhere, so it will be kept.");
+				auto* const kept =
+				  add_paragraph(row, only_drafts ? "Their photo is used in a draft (" + text::join(drafts, "; ") +
+				                                     "), so it will be kept."
+				                                 : "Their photo is also used elsewhere, so it will be kept.");
 				kept->setId(prefix + "-photo-kept-" + index_text);
 				return {};
 			}
@@ -1390,14 +1384,14 @@ namespace admin
 			// a Save without JavaScript must honour it too. It acts only when
 			// the Save changes the key (see detach_previous_photo). Its label
 			// carries the row label hidden, for the reason given below.
-			const auto replace_id = prefix + "-replace-photo-" + index_text;
-			auto       replace    = add_form_field(row, replace_id,
-			                                       "Also delete their previous photo if you change it<span "
-			                                       "class=\"visually-hidden\"> (" + row_label + ")</span>",
-			                                       std::make_unique<ui::form_checkbox>(), false);
-			auto* const help =
-			  add_paragraph(row, "The previous photo stays in the image list's backups until a takedown purges them.",
-			                "field-help");
+			const auto  replace_id = prefix + "-replace-photo-" + index_text;
+			auto        replace    = add_form_field(row, replace_id,
+			                                        "Also delete their previous photo if you change it<span "
+			                                                  "class=\"visually-hidden\"> (" +
+			                                          row_label + ")</span>",
+			                                        std::make_unique<ui::form_checkbox>(), false);
+			auto* const help       = add_paragraph(
+        row, "The previous photo stays in the image list's backups until a takedown purges them.", "field-help");
 			help->setId(replace_id + "-help");
 			// add_form_field already pointed aria-describedby at the error
 			// element; both ids have to be listed or naming the help text
@@ -1414,18 +1408,18 @@ namespace admin
 			// add_form_field's label is XHTML (see form_field.cpp), and
 			// row_label is this screen's own "staff row N", never a person's
 			// name or anything else typed in, so the markup is ours alone.
-			auto field = add_form_field(row, prefix + "-delete-photo-" + index_text,
-			                            "Also delete their photo<span class=\"visually-hidden\"> (" + row_label +
-			                              ")</span>",
-			                            std::make_unique<ui::form_checkbox>(), false);
+			auto field =
+			  add_form_field(row, prefix + "-delete-photo-" + index_text,
+			                 "Also delete their photo<span class=\"visually-hidden\"> (" + row_label + ")</span>",
+			                 std::make_unique<ui::form_checkbox>(), false);
 			choice.delete_box = dynamic_cast<Wt::WCheckBox*>(field.control);
 			choice.delete_box->setChecked(true);
 			return choice;
 		}
 
 		people_editor_screen::photo_takedown people_editor_screen::detach_previous_photo(
-		  media::manifest_document& document, const std::string& saved_key, const std::string& new_key, bool with_photo,
-		  const std::string& offered_key)
+		  media::manifest_document& document, const std::string& saved_key, const std::string& new_key,
+		  bool with_photo, const std::string& offered_key)
 		{
 			if(!with_photo || saved_key == new_key)
 			{
@@ -1504,7 +1498,7 @@ namespace admin
 				// As in finish_takedown: still served from img/, so not
 				// announced as deleted.
 				const auto other = media::entry_naming(m_document, m_ctx.media_dir, *photo.path);
-				file_failure = "Saved, but their previous photo's file is also used by " +
+				file_failure     = "Saved, but their previous photo's file is also used by " +
 				               (other.has_value() ? "the image " + *other : std::string{"another image"}) +
 				               ", so it was kept. Delete or replace that image on /admin/media to finish removing it.";
 			}
@@ -1573,12 +1567,11 @@ namespace admin
 
 			photo_takedown photo;
 			// Through the file removal too: see save_staff.
-			const auto held = m_manifest.hold_writes();
-			m_saving_form = "alumni-form-" + std::to_string(index);
-			const auto     outcome = apply(
+			const auto held    = m_manifest.hold_writes();
+			m_saving_form      = "alumni-form-" + std::to_string(index);
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
-			   &offered_key, &photo, &words](media::manifest_document& document) -> bool
-			  {
+			   &offered_key, &photo, &words](media::manifest_document& document) -> bool {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
@@ -1592,7 +1585,7 @@ namespace admin
 				  }
 				  auto& person = document.alumni[index];
 				  // See save_staff: before the new key is written.
-				  photo = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
+				  photo            = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
 				  person.name      = name;
 				  person.grad_year = parse_int(year_text, person.grad_year);
 				  person.team_role = role;
@@ -1624,8 +1617,7 @@ namespace admin
 				return;
 			}
 			apply(
-			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
-			  {
+			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
@@ -1640,10 +1632,9 @@ namespace admin
 				  document.alumni[index].published = published;
 				  return true;
 			  },
-			  [published]
-			  {
+			  [published] {
 				  return published ? std::string{"Published. They are visible on the site again."}
-				                    : std::string{"Unpublished. They are hidden from the site, but still listed here."};
+				                   : std::string{"Unpublished. They are hidden from the site, but still listed here."};
 			  });
 		}
 
@@ -1652,8 +1643,7 @@ namespace admin
 		{
 			// See delete_staff's comment on this same guard — same
 			// purge_backups() in finish_takedown, same absence of any undo.
-			if(const auto refusal =
-			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
 			   !refusal.empty())
 			{
 				// The live region is cleared first: an EARLIER press on this
@@ -1668,11 +1658,10 @@ namespace admin
 
 			photo_takedown photo;
 			// Through the file removal too: see save_staff.
-			const auto held = m_manifest.hold_writes();
-			const auto     outcome = apply(
+			const auto held    = m_manifest.hold_writes();
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_grad_year, with_photo, &offered_key,
-			   &photo](media::manifest_document& document) -> bool
-			  {
+			   &photo](media::manifest_document& document) -> bool {
 				  // See delete_staff's comment: a mismatch here is refused, never
 				  // treated as an already-completed delete.
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))

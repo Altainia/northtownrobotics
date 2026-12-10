@@ -6,8 +6,7 @@
 
 namespace mail
 {
-	message compose_password_reset(const std::string& to, const std::string& raw_token,
-	                               const std::string& site_url)
+	message compose_password_reset(const std::string& to, const std::string& raw_token, const std::string& site_url)
 	{
 		message m;
 		m.to      = to;
@@ -24,9 +23,7 @@ namespace mail
 		                     "The link works once and expires in 7 days.\n\n"
 		                     "If you did not ask for this, ignore this message. Nothing changes unless "
 		                     "the link is opened, and your current password still works.\n",
-		                     site_url,
-		                     paths::claim_prefix,
-		                     raw_token);
+		                     site_url, paths::claim_prefix, raw_token);
 
 		return m;
 	}

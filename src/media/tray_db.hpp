@@ -19,11 +19,11 @@ namespace media
 	// draft, in media/tray/, listed nowhere public.
 	struct tray_photo
 	{
-		long long     id{0};
+		long long id{0};
 		// Neutral: "photo.<date>-<n>", never derived from the uploaded name.
-		std::string   key;
+		std::string key;
 		// The file under media/tray/, "<date>-<n>.<ext>".
-		std::string   file;
+		std::string file;
 		// Kept only for the Photos tab; it may name a person and goes no
 		// further than this row.
 		std::string   original_name;
@@ -83,7 +83,7 @@ namespace media
 		// timeout among them) throws Wt::Dbo::Exception before `before` runs,
 		// or after it with the row kept, rolled back first so the session
 		// holds nothing queued for its next transaction.
-		std::optional<std::string> remove_after(long long                                         id,
+		std::optional<std::string> remove_after(long long                                            id,
 		                                        const std::function<std::string(const tray_photo&)>& before);
 
 		// Keys "photo.<date>-<n>" for that date.

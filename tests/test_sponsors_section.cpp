@@ -54,7 +54,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honouring NEEDS-INPUT, empty tier intact")
+TEST_CASE(
+  "sponsors render grouped by tier in order, logos resolved, links honouring NEEDS-INPUT, empty tier intact")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -68,7 +69,8 @@ TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honou
 	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png"});
 	media.upsert_asset({.key = "sponsor.gene", .path = "img/gene.png"});
 
-	const auto add_sponsor = [&db](const char* name, const char* tier, const char* url, const char* logo_key, int sort_order) {
+	const auto add_sponsor = [&db](const char* name, const char* tier, const char* url, const char* logo_key,
+	                               int sort_order) {
 		sponsor_entry s;
 		s.name           = name;
 		s.tier           = tier;
@@ -93,7 +95,8 @@ TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honou
 	// An external sponsor link is marked (icon, hidden text, tooltip) inside the
 	// anchor, after the name: the name is what must lead, and the marking must
 	// be there. widgets/external_links.hpp owns the markup itself.
-	const auto atlas = std::ranges::find_if(got, [](const std::string& s) { return s.starts_with("span:Atlas Co"); });
+	const auto atlas =
+	  std::ranges::find_if(got, [](const std::string& s) { return s.starts_with("span:Atlas Co"); });
 	REQUIRE(atlas != got.end());
 	CHECK(atlas->find("(opens in a new tab)") != std::string::npos);
 	*atlas = "span:Atlas Co";
@@ -177,7 +180,9 @@ TEST_CASE("every sponsor logo sits on its own plaque")
 	with_logo.tier           = "Business";
 	with_logo.logo_asset_key = "sponsor.atlas";
 	const auto with_logo_id  = db.add_sponsor(with_logo);
-	media.upsert_place({.key = {.kind = media::place_kind::sponsor, .id = with_logo_id}, .image_key = "sponsor.atlas", .words = {.alt_text = "Atlas Co logo"}});
+	media.upsert_place({.key       = {.kind = media::place_kind::sponsor, .id = with_logo_id},
+	                    .image_key = "sponsor.atlas",
+	                    .words     = {.alt_text = "Atlas Co logo"}});
 
 	sponsor_entry without_logo;
 	without_logo.name = "No Logo Co";
@@ -212,14 +217,17 @@ TEST_CASE("a sponsor whose logo key names nothing has no plaque, and keeps its n
 
 	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
 
-	std::vector<Wt::WWidget*> plaques;
-	std::vector<Wt::WWidget*> names;
+	std::vector<Wt::WWidget*>         plaques;
+	std::vector<Wt::WWidget*>         names;
 	std::function<void(Wt::WWidget*)> walk = [&](Wt::WWidget* w) {
-		if(w->hasStyleClass("sponsor-logo-plaque")) plaques.push_back(w);
-		if(w->hasStyleClass("sponsor-name")) names.push_back(w);
+		if(w->hasStyleClass("sponsor-logo-plaque"))
+			plaques.push_back(w);
+		if(w->hasStyleClass("sponsor-name"))
+			names.push_back(w);
 		if(auto* const c = dynamic_cast<Wt::WContainerWidget*>(w))
 		{
-			for(int i = 0; i < c->count(); ++i) walk(c->widget(i));
+			for(int i = 0; i < c->count(); ++i)
+				walk(c->widget(i));
 		}
 	};
 	walk(widget.get());
@@ -249,8 +257,8 @@ TEST_CASE("a sponsor named with a marker is not listed")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	content_db db{":memory:"};
-	media_db   media{":memory:"};
+	content_db    db{":memory:"};
+	media_db      media{":memory:"};
 	sponsor_entry gap;
 	gap.name = "NEEDS-INPUT: name not published";
 	gap.tier = "Business";
@@ -261,7 +269,8 @@ TEST_CASE("a sponsor named with a marker is not listed")
 
 	std::vector<std::string> got;
 	collect_content(widget.get(), got);
-	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line.find("NEEDS-INPUT") != std::string::npos; }));
+	CHECK(std::ranges::none_of(
+	  got, [](const std::string& line) { return line.find("NEEDS-INPUT") != std::string::npos; }));
 	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line == "href=https://example.org/"; }));
 	// The tier is left with nobody, so it says so.
 	CHECK(got.at(2) == "div:No sponsors listed yet.");
@@ -314,7 +323,8 @@ TEST_CASE("a sponsor that is Not on site is not listed")
 
 	std::vector<std::string> got;
 	collect_content(widget.get(), got);
-	CHECK(std::ranges::none_of(got, [](const std::string& line) { return line.find("Untitled sponsor") != std::string::npos; }));
+	CHECK(std::ranges::none_of(
+	  got, [](const std::string& line) { return line.find("Untitled sponsor") != std::string::npos; }));
 	CHECK(got.at(2) == "div:No sponsors listed yet.");
 }
 
@@ -329,8 +339,8 @@ TEST_CASE("sponsors section with an override shows the draft's name and logo")
 	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png"});
 	media.upsert_asset({.key = "sponsor.new", .path = "img/new.png"});
 
-	const auto add_sponsor = [&db](const char* name, const char* tier, const char* logo_key, int sort_order, bool published)
-	{
+	const auto add_sponsor = [&db](const char* name, const char* tier, const char* logo_key, int sort_order,
+	                               bool published) {
 		sponsor_entry s;
 		s.name           = name;
 		s.tier           = tier;
@@ -380,7 +390,8 @@ TEST_CASE("sponsors section with an override shows the draft's name and logo")
 	CHECK(html.str().find("Atlas Co logo") == std::string::npos);
 
 	// A sponsor that is Not on site is added in its tier.
-	const auto with_hidden = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", hidden);
+	const auto with_hidden =
+	  make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", hidden);
 	got.clear();
 	collect_content(with_hidden.get(), got);
 	CHECK(got.back() == "div:Hidden Co");
@@ -397,8 +408,7 @@ TEST_CASE("two sponsors showing one logo each draw their own place's words", "[s
 	media::tray_db tray{test_support::unique_temp_path("sponsors-shared-tray").string() + ".sqlite3"};
 	media.upsert_asset({.key = "sponsor.shared", .path = "img/shared.png"});
 
-	const auto add = [&](const char* name, int sort_order)
-	{
+	const auto add = [&](const char* name, int sort_order) {
 		sponsor_entry s;
 		s.name           = name;
 		s.tier           = "Business";
@@ -407,16 +417,17 @@ TEST_CASE("two sponsors showing one logo each draw their own place's words", "[s
 		s.id             = db.add_sponsor(s);
 		return s;
 	};
-	const auto atlas = add("Atlas Co", 1);
-	const auto bolt  = add("Bolt Co", 2);
-	const auto cog   = add("Cog Co", 3);
-	const auto place_of = [](const sponsor_entry& s) { return media::place_key{.kind = media::place_kind::sponsor, .id = s.id}; };
+	const auto atlas    = add("Atlas Co", 1);
+	const auto bolt     = add("Bolt Co", 2);
+	const auto cog      = add("Cog Co", 3);
+	const auto place_of = [](const sponsor_entry& s) {
+		return media::place_key{.kind = media::place_kind::sponsor, .id = s.id};
+	};
 	media.upsert_place({.key = place_of(atlas), .image_key = "sponsor.shared", .words = {.alt_text = "Atlas Co"}});
 	media.upsert_place({.key = place_of(bolt), .image_key = "sponsor.shared", .words = {.decorative = true}});
 	// Cog Co's place has no words: its logo is not drawn, and its name stays.
 
-	const auto alts = [](Wt::WWidget* root)
-	{
+	const auto alts = [](Wt::WWidget* root) {
 		std::vector<Wt::WImage*> found;
 		collect_images(root, found);
 		std::vector<std::string> out;
@@ -443,11 +454,12 @@ TEST_CASE("two sponsors showing one logo each draw their own place's words", "[s
 	payload.placements.push_back(logo);
 	live_images  live{media};
 	draft_images images{live, tray, payload, place_of(bolt)};
-	const auto   preview = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", bolt);
+	const auto preview = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", bolt);
 	CHECK(alts(preview.get()) == std::vector<std::string>{"Atlas Co", "Bolt Co, drafted"});
 }
 
-TEST_CASE("a sponsor draft that changes its logo with no placement does not draw the old logo's words", "[sponsors_section]")
+TEST_CASE("a sponsor draft that changes its logo with no placement does not draw the old logo's words",
+          "[sponsors_section]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -470,8 +482,8 @@ TEST_CASE("a sponsor draft that changes its logo with no placement does not draw
 	admin::draft_payload payload;
 	live_images          live{media};
 	draft_images         images{live, tray, payload, place};
-	const auto           widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", atlas);
-	std::stringstream    html;
+	const auto widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", atlas);
+	std::stringstream html;
 	widget->htmlText(html);
 	CHECK(html.str().find("The old logo's words") == std::string::npos);
 	CHECK(html.str().find("img/new.png") == std::string::npos);

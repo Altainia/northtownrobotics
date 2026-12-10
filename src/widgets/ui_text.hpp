@@ -91,7 +91,8 @@ namespace ui
 	// renders a <div>, not a <p>: the tag has to be named as well, and a
 	// paragraph of prose emitted as a bare <div> is not what a screen
 	// reader's "next paragraph" command moves to.
-	inline Wt::WText* add_paragraph(Wt::WContainerWidget* parent, std::string_view value, std::string_view style = {})
+	inline Wt::WText* add_paragraph(Wt::WContainerWidget* parent, std::string_view value,
+	                                std::string_view style = {})
 	{
 		auto* const text = detail::styled(parent->addNew<Wt::WText>(), style);
 		text->setHtmlTagName("p");
@@ -102,10 +103,8 @@ namespace ui
 
 	// A block element of a named tag, carrying plain text. The general form:
 	// <dt>, <dd>, <li>, <figcaption> and the headings below all go through it.
-	inline Wt::WText* add_tagged(Wt::WContainerWidget* parent,
-	                             std::string_view      tag,
-	                             std::string_view      value,
-	                             std::string_view      style = {})
+	inline Wt::WText* add_tagged(Wt::WContainerWidget* parent, std::string_view tag, std::string_view value,
+	                             std::string_view style = {})
 	{
 		auto* const text = detail::styled(parent->addNew<Wt::WText>(), style);
 		text->setHtmlTagName(std::string{tag});
@@ -121,10 +120,8 @@ namespace ui
 	//
 	// Same mechanics as add_tagged; a separate name because "which heading
 	// level is this" is a question worth being asked at the call site.
-	inline Wt::WText* add_heading(Wt::WContainerWidget* parent,
-	                              std::string_view      tag,
-	                              std::string_view      value,
-	                              std::string_view      style = {})
+	inline Wt::WText* add_heading(Wt::WContainerWidget* parent, std::string_view tag, std::string_view value,
+	                              std::string_view style = {})
 	{
 		return add_tagged(parent, tag, value, style);
 	}
@@ -199,8 +196,7 @@ namespace ui
 	// only known at render time (the timeline draws one column per day in a
 	// window the viewer chooses). Every fixed-column table wants the overload
 	// below instead.
-	inline Wt::WContainerWidget* add_table(Wt::WContainerWidget*  parent,
-	                                       std::string_view       caption_text,
+	inline Wt::WContainerWidget* add_table(Wt::WContainerWidget* parent, std::string_view caption_text,
 	                                       Wt::WContainerWidget** header_row_out,
 	                                       std::string_view       style = "admin-table")
 	{
@@ -225,8 +221,7 @@ namespace ui
 	}
 
 	// The form nearly every table wants: fixed columns, named here.
-	inline Wt::WContainerWidget* add_table(Wt::WContainerWidget*                    parent,
-	                                       std::string_view                         caption_text,
+	inline Wt::WContainerWidget* add_table(Wt::WContainerWidget* parent, std::string_view caption_text,
 	                                       std::initializer_list<const char* const> headers,
 	                                       std::string_view                         style = "admin-table")
 	{

@@ -108,7 +108,7 @@ namespace mail
 		std::vector<queued_message> failures();
 
 		std::optional<Wt::WDateTime> digest_watermark(const std::string& recipient);
-		void set_digest_watermark(const std::string& recipient, const Wt::WDateTime& when);
+		void                         set_digest_watermark(const std::string& recipient, const Wt::WDateTime& when);
 
 		// A digest and the watermark that says it was sent, in ONE
 		// transaction: both, or (on a throw) neither. As two, a failure

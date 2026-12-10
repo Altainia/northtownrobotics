@@ -80,7 +80,8 @@ namespace ui
 			}
 
 			const std::string_view href{html.data() + href_begin, href_end - href_begin};
-			if(!(links::is_external(href, site_url) || (own == own_links::new_tab && links::is_own_page(href, site_url))))
+			if(!(links::is_external(href, site_url) ||
+			     (own == own_links::new_tab && links::is_own_page(href, site_url))))
 			{
 				out.append(html, at, end + close.size() - at);
 				at = end + close.size();

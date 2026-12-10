@@ -136,8 +136,8 @@ namespace admin
 		return auth::name_or_username(user.display_name, user.username);
 	}
 
-	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
-	                        const display::date_format& formats, const std::chrono::time_zone* zone)
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user, const display::date_format& formats,
+	                        const std::chrono::time_zone* zone)
 	{
 		if(user.has_password)
 		{
@@ -192,8 +192,7 @@ namespace admin
 		// Neutral about which act produced the link: creation and re-issue
 		// both land here, and the status above says which happened and for
 		// whom.
-		ui::set_plain_text(link,
-		                   "Give this link to the member — it works once and expires in 7 days: " + claim_url);
+		ui::set_plain_text(link, "Give this link to the member — it works once and expires in 7 days: " + claim_url);
 		// Announced, because it appears without a page change and is the one
 		// piece of text here that cannot be recovered if missed; focusable,
 		// so focus can be put on it once the control that made it is gone.
@@ -234,8 +233,7 @@ namespace admin
 
 			// Visible, not only an aria-label: a coach who has never seen
 			// this needs telling what the square is for.
-			auto* const caption =
-			  code->addNew<Wt::WText>("Scan this code to open the same link on the member's phone.");
+			auto* const caption = code->addNew<Wt::WText>("Scan this code to open the same link on the member's phone.");
 			caption->setInline(false);
 			caption->setStyleClass("claim-qr-caption");
 		}
@@ -253,10 +251,7 @@ namespace admin
 	}
 
 	account_manage::account_manage(account_deps deps, long long user_id, account_mode mode, hooks on):
-	  m_deps{std::move(deps)},
-	  m_user_id{user_id},
-	  m_mode{mode},
-	  m_on{std::move(on)}
+	  m_deps{std::move(deps)}, m_user_id{user_id}, m_mode{mode}, m_on{std::move(on)}
 	{
 		setStyleClass("account-manage");
 
@@ -490,16 +485,18 @@ namespace admin
 		  .current = account_name(*user),
 		  // The rules, the actor's authority and the history row are
 		  // set_display_name's, re-read from the actor's row at the press.
-		  .submit = [this](std::string typed) {
-			  return m_deps.users.set_display_name(auth::actor::user(m_deps.session.user_id), m_user_id, typed);
-		  },
+		  .submit =
+		    [this](std::string typed) {
+			    return m_deps.users.set_display_name(auth::actor::user(m_deps.session.user_id), m_user_id, typed);
+		    },
 		  .stored = [this]() -> std::optional<std::string> {
 			  const auto now = m_deps.users.find_user_by_id(m_user_id);
 			  return now.has_value() ? std::optional{account_name(*now)} : std::nullopt;
 		  },
-		  .signed_in = [this] {
-			  return refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) != actor_state::signed_out;
-		  },
+		  .signed_in =
+		    [this] {
+			    return refresh_actor(m_deps.users, m_deps.session, m_deps.on_signed_out) != actor_state::signed_out;
+		    },
 		  .cancel      = page ? ui::name_form_cancel::link : ui::name_form_cancel::close_dialog,
 		  .cancel_path = account_path(m_user_id),
 		};
@@ -566,8 +563,8 @@ namespace admin
 		// the form (a rebuild of the sections, or the popup's close emptying
 		// it): name_form emits saved() last, so nothing of it runs after.
 		m_status.announce("Changed the display name for '" + m_label + "' to " + stored + ".");
-		const auto opener_id = "manage-name-open-" + std::to_string(m_user_id);
-		auto* const dialog   = m_on.name_dialog;
+		const auto  opener_id = "manage-name-open-" + std::to_string(m_user_id);
+		auto* const dialog    = m_on.name_dialog;
 		if(m_mode == account_mode::popup && dialog != nullptr && dialog->is_open())
 		{
 			if(!build())
@@ -625,7 +622,8 @@ namespace admin
 		}
 		picker->setCurrentIndex(role_index(user.user_role));
 
-		auto* const apply = ui::add_button(add_div(row, "account-manage-action"), "Change role", ui::button_kind::secondary, "apply-role-" + id);
+		auto* const apply = ui::add_button(add_div(row, "account-manage-action"), "Change role",
+		                                   ui::button_kind::secondary, "apply-role-" + id);
 		apply->addStyleClass("apply-role");
 		apply->clicked().connect([this, picker] { change_role(picker->currentIndex()); });
 	}
@@ -709,7 +707,8 @@ namespace admin
 		ui::set_plain_text(label, "Attendance number");
 		label->setStyleClass("attendance-number-label account-manage-label");
 		auto* const edit =
-		  add_div(row, "account-manage-value")->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
+		  add_div(row, "account-manage-value")
+		    ->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
 		edit->setId("attendance-number-" + id);
 		edit->setStyleClass("attendance-number");
 		label->setBuddy(edit);
@@ -719,8 +718,8 @@ namespace admin
 		// saved as somebody's real number. assign_number refuses it with a
 		// sentence instead.
 
-		auto* const save =
-		  ui::add_button(add_div(row, "account-manage-action"), "Save number", ui::button_kind::secondary, "attendance-number-save-" + id);
+		auto* const save = ui::add_button(add_div(row, "account-manage-action"), "Save number",
+		                                  ui::button_kind::secondary, "attendance-number-save-" + id);
 		save->addStyleClass("attendance-number-save");
 		// Disabled by a save while it holds focus, focus goes to the number
 		// (the summary is hidden after a success).
@@ -823,9 +822,9 @@ namespace admin
 		             "account-manage-grant-state")
 		  ->setId("attendance-editor-state-" + id);
 
-		const bool granted = !user.attendance_editor;
-		auto* const toggle =
-		  ui::add_button(add_div(row, "account-manage-action"), "", ui::button_kind::secondary, "attendance-editor-" + id);
+		const bool  granted = !user.attendance_editor;
+		auto* const toggle  = ui::add_button(add_div(row, "account-manage-action"), "", ui::button_kind::secondary,
+		                                     "attendance-editor-" + id);
 		ui::set_button_label(toggle, granted ? "Allow" : "Remove", "attendance editing");
 		toggle->addStyleClass("attendance-editor");
 		toggle->clicked().connect([this, granted] { toggle_grant(granted); });
@@ -886,7 +885,7 @@ namespace admin
 		ui::add_text(add_div(drafting_row, "account-manage-value"), user.content_drafter ? "Yes" : "No",
 		             "account-manage-grant-state")
 		  ->setId("content-drafter-state-" + id);
-		const bool grant_drafting = !user.content_drafter;
+		const bool  grant_drafting  = !user.content_drafter;
 		auto* const drafting_button = ui::add_button(add_div(drafting_row, "account-manage-action"), "",
 		                                             ui::button_kind::secondary, "content-drafter-" + id);
 		ui::set_button_label(drafting_button, grant_drafting ? "Allow" : "Remove", "drafting site content");
@@ -900,7 +899,7 @@ namespace admin
 		auto* const photo_action = add_div(photo_row, "account-manage-action");
 		if(!user.content_drafter)
 		{
-			const bool grant_photos = !user.photo_uploader;
+			const bool  grant_photos = !user.photo_uploader;
 			auto* const photo_button =
 			  ui::add_button(photo_action, "", ui::button_kind::secondary, "photo-uploader-" + id);
 			ui::set_button_label(photo_button, grant_photos ? "Allow" : "Remove", "uploading photos");
@@ -944,10 +943,10 @@ namespace admin
 		// sentences, chosen once.
 		struct person_grant_words
 		{
-			const char* control;   // the button's id stem; the state's adds "state-"
-			const char* label;     // the row's label
-			const char* rest;      // the button's name after "Allow" or "Remove"
-			const char* can;       // after "can now" / "can no longer"
+			const char* control; // the button's id stem; the state's adds "state-"
+			const char* label;   // the row's label
+			const char* rest;    // the button's name after "Allow" or "Remove"
+			const char* can;     // after "can now" / "can no longer"
 		};
 
 		constexpr person_grant_words name_words{"name-self-service-", "Changing their own name",
@@ -975,8 +974,8 @@ namespace admin
 			ui::add_text(add_div(line, "account-manage-value"), held ? "Yes" : "No", "account-manage-grant-state")
 			  ->setId(std::string{words.control} + "state-" + id);
 			const bool  grant = !held;
-			auto* const button = ui::add_button(add_div(line, "account-manage-action"), "",
-			                                    ui::button_kind::secondary, words.control + id);
+			auto* const button =
+			  ui::add_button(add_div(line, "account-manage-action"), "", ui::button_kind::secondary, words.control + id);
 			ui::set_button_label(button, grant ? "Allow" : "Remove", words.rest);
 			button->clicked().connect([this, tasks, grant] { toggle_person_grant(tasks, grant); });
 		};
@@ -1064,16 +1063,16 @@ namespace admin
 		}
 		else if(!m_deps.users.has_usable_credential(user.id))
 		{
-			auto* const reclaim =
-			  ui::add_button(claim_row, "New claim link (with QR code)", ui::button_kind::secondary, "new-claim-link-" + id);
+			auto* const reclaim = ui::add_button(claim_row, "New claim link (with QR code)", ui::button_kind::secondary,
+			                                     "new-claim-link-" + id);
 			reclaim->addStyleClass("new-claim-link");
 			reclaim->clicked().connect([this] { mint_link(); });
 		}
 		else if(m_mode == account_mode::page)
 		{
 			// Without a popup the confirmation is a page of its own.
-			auto* const reclaim = claim_row->addNew<Wt::WAnchor>(ui::page_link(
-			  std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/claim-link"));
+			auto* const reclaim = claim_row->addNew<Wt::WAnchor>(
+			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/claim-link"));
 			ui::set_plain_text(reclaim, "New claim link…");
 			reclaim->setId("new-claim-link-" + id);
 			ui::style_as_button(reclaim, ui::button_kind::secondary);
@@ -1137,20 +1136,21 @@ namespace admin
 		// Names who, and what the link can do, so the wrong row is caught
 		// here rather than by its holder. Secondary, not destructive: nothing
 		// is deleted.
-		ask(ui::confirmation{
-		      .question     = "Make a new claim link?",
-		      .explanation  = "Anyone with this link can set a new password for " + account_name(*user) + " (" +
-		                     user->username +
-		                     ") and sign them out everywhere. Their current password keeps working until then.",
-		      .safe_label   = "Cancel",
-		      .action_label = "Make a new link",
-		      .action_kind  = ui::button_kind::secondary,
-		      .id           = "account-claim",
-		      .must_type    = std::nullopt,
-		      .on_confirm   = [this](const std::string&) { perform_mint(); },
-		      .on_cancel    = {},
-		    },
-		    "new-claim-link-" + std::to_string(m_user_id));
+		ask(
+		  ui::confirmation{
+		    .question    = "Make a new claim link?",
+		    .explanation = "Anyone with this link can set a new password for " + account_name(*user) + " (" +
+		                   user->username +
+		                   ") and sign them out everywhere. Their current password keeps working until then.",
+		    .safe_label   = "Cancel",
+		    .action_label = "Make a new link",
+		    .action_kind  = ui::button_kind::secondary,
+		    .id           = "account-claim",
+		    .must_type    = std::nullopt,
+		    .on_confirm   = [this](const std::string&) { perform_mint(); },
+		    .on_cancel    = {},
+		  },
+		  "new-claim-link-" + std::to_string(m_user_id));
 	}
 
 	void account_manage::ask(ui::confirmation c, const std::string& opener_id)
@@ -1170,24 +1170,24 @@ namespace admin
 		// back to its sections.
 		const bool page = m_mode == account_mode::page;
 		c.on_cancel     = [this, opener_id, page] {
-			m_status.clear();
-			const auto path = std::string{paths::accounts_path} + "/" + std::to_string(m_user_id);
-			refresh(opener_id);
-			if(!page)
-			{
-				return;
-			}
-			auto* const app = Wt::WApplication::instance();
-			if(app->environment().ajax())
-			{
-				// The sections are already back: only the address follows.
-				app->setInternalPath(path, false);
-			}
-			else
-			{
-				// Absolute: bookmarkUrl is relative to this page.
-				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
-			}
+      m_status.clear();
+      const auto path = std::string{paths::accounts_path} + "/" + std::to_string(m_user_id);
+      refresh(opener_id);
+      if(!page)
+      {
+        return;
+      }
+      auto* const app = Wt::WApplication::instance();
+      if(app->environment().ajax())
+      {
+        // The sections are already back: only the address follows.
+        app->setInternalPath(path, false);
+      }
+      else
+      {
+        // Absolute: bookmarkUrl is relative to this page.
+        app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
+      }
 		};
 		m_body->clear();
 		// A page puts the reader at its top; in Manage, the safe button
@@ -1308,19 +1308,20 @@ namespace admin
 		// Manage body shows — so the confirmation is never a bare "Are you
 		// sure?"; and the username typed, so the wrong row is not deleted
 		// by a click meant for another.
-		ask(ui::confirmation{
-		      .question     = "Delete this account?",
-		      .explanation  = "Delete " + account_name(*user) + " (" + user->username + ")? " +
-		                     std::string{delete_account_sentence} + " This cannot be undone.",
-		      .safe_label   = "Cancel",
-		      .action_label = "Delete account",
-		      .action_kind  = ui::button_kind::destructive,
-		      .id           = "delete-account",
-		      .must_type    = user->username,
-		      .on_confirm   = [this](const std::string& typed) { perform_delete(typed); },
-		      .on_cancel    = {},
-		    },
-		    "delete-user-" + std::to_string(m_user_id));
+		ask(
+		  ui::confirmation{
+		    .question    = "Delete this account?",
+		    .explanation = "Delete " + account_name(*user) + " (" + user->username + ")? " +
+		                   std::string{delete_account_sentence} + " This cannot be undone.",
+		    .safe_label   = "Cancel",
+		    .action_label = "Delete account",
+		    .action_kind  = ui::button_kind::destructive,
+		    .id           = "delete-account",
+		    .must_type    = user->username,
+		    .on_confirm   = [this](const std::string& typed) { perform_delete(typed); },
+		    .on_cancel    = {},
+		  },
+		  "delete-user-" + std::to_string(m_user_id));
 	}
 
 	void account_manage::perform_delete(const std::string& typed)
@@ -1461,9 +1462,7 @@ namespace admin
 	// ── Create ────────────────────────────────────────────────────────────
 
 	account_create::account_create(account_deps deps, account_mode mode, std::function<void()> created):
-	  m_deps{std::move(deps)},
-	  m_mode{mode},
-	  m_created{std::move(created)}
+	  m_deps{std::move(deps)}, m_mode{mode}, m_created{std::move(created)}
 	{
 		setStyleClass("account-create");
 		if(m_mode == account_mode::page)
@@ -1482,8 +1481,7 @@ namespace admin
 		m_body->clear();
 		auto* const form = add_div(m_body, "members-form create-user-form");
 
-		m_username =
-		  add_form_field(form, "new-user-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
+		m_username = add_form_field(form, "new-user-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
 		m_display_name =
 		  add_form_field(form, "new-user-display-name", "Display name", std::make_unique<Wt::WLineEdit>(), false);
 
@@ -1522,17 +1520,16 @@ namespace admin
 		clear_field_error(m_username);
 		clear_field_error(m_display_name);
 
-		const auto typed  = m_username.control->valueText().toUTF8();
+		const auto typed = m_username.control->valueText().toUTF8();
 		// The display name is optional here, as it always was: left blank,
 		// the account is named after its username, as --create-admin names
 		// one. Either way create_user applies the name rules.
 		const auto typed_name = m_display_name.control->valueText().toUTF8();
 		const auto name       = text::is_blank(typed_name) ? typed : typed_name;
-		const auto index  = dynamic_cast<Wt::WComboBox*>(m_role.control)->currentIndex();
-		const auto chosen = role_at(index);
+		const auto index      = dynamic_cast<Wt::WComboBox*>(m_role.control)->currentIndex();
+		const auto chosen     = role_at(index);
 
-		const auto created =
-		  m_deps.users.create_user(typed, name, chosen, auth::actor::user(m_deps.session.user_id));
+		const auto created = m_deps.users.create_user(typed, name, chosen, auth::actor::user(m_deps.session.user_id));
 
 		if(!created.has_value())
 		{
@@ -1564,14 +1561,15 @@ namespace admin
 				m_status.report("You cannot create that account.");
 				break;
 			case auth::create_error::invalid_display_name:
-			case auth::create_error::display_name_taken: {
+			case auth::create_error::display_name_taken:
+			{
 				// A name left blank was the username: the refusal is about
 				// what the coach never typed, so it says where it came from.
 				// On the Display name field either way, where a name fixes it.
-				const auto sentence = text::is_blank(typed_name)
-				                        ? "The display name was left blank, so the username was used: " +
-				                            created.error().sentence
-				                        : created.error().sentence;
+				const auto sentence =
+				  text::is_blank(typed_name)
+				    ? "The display name was left blank, so the username was used: " + created.error().sentence
+				    : created.error().sentence;
 				set_field_error(m_display_name, sentence);
 				m_status.report(sentence);
 				break;

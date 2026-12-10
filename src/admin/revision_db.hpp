@@ -17,11 +17,11 @@ namespace admin
 {
 	struct revision_entry
 	{
-		long long     id{0};
-		entity_kind   kind{entity_kind::page};
-		long long     entity_id{0};
-		int           revision_no{0};
-		std::string   snapshot_json;
+		long long   id{0};
+		entity_kind kind{entity_kind::page};
+		long long   entity_id{0};
+		int         revision_no{0};
+		std::string snapshot_json;
 		// The user who saved it, by id only — never a name, matching
 		// auth_event. A removed account leaves revisions that say what
 		// happened without saying who it was.
@@ -71,11 +71,8 @@ namespace admin
 		// read the same max and commit the same number: the second caller's
 		// BEGIN IMMEDIATE blocks until the first's entire transaction —
 		// read, write and commit — has finished, rather than racing it.
-		long long record(entity_kind        kind,
-		                  long long          entity_id,
-		                  const std::string& snapshot_json,
-		                  long long          actor_id,
-		                  const std::string& summary);
+		long long record(entity_kind kind, long long entity_id, const std::string& snapshot_json, long long actor_id,
+		                 const std::string& summary);
 
 		// Newest first.
 		std::vector<revision_entry> history_for(entity_kind kind, long long entity_id);

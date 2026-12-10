@@ -33,10 +33,7 @@ namespace admin
 
 		// Where the screen's own content goes. The shell has already emitted
 		// the <h1>, so a screen's own headings start at <h2>.
-		Wt::WContainerWidget* body()
-		{
-			return m_body;
-		}
+		Wt::WContainerWidget* body() { return m_body; }
 
 		// The Inbox tab's count: "Inbox" and a badge holding N, with
 		// " unhandled" after it for a screen reader only, so the tab is
@@ -93,8 +90,8 @@ namespace admin
 		// Each tab's <li>, in admin_screens order, so set_viewer can take
 		// one out; null for a content tab when the second row is not drawn.
 		std::array<Wt::WContainerWidget*, admin_screens.size()> m_tabs{};
-		Wt::WAnchor*          m_inbox_link{nullptr};
-		status_region         m_status;
+		Wt::WAnchor*                                            m_inbox_link{nullptr};
+		status_region                                           m_status;
 	};
 
 	// Resolves an /admin path to a rendered screen, or nullptr if no screen

@@ -44,17 +44,17 @@ namespace admin
 	const item_editor_words& item_words<event_entry>()
 	{
 		static const item_editor_words words{.shell_title  = "Edit event",
-		  .publish_live = "Publish this draft? The schedule and Upcoming Events "
-		                  "change at once.",
-		  .publish_new  = "Publish this event? It goes on the schedule and "
-		                  "Upcoming Events at once.",
-		  .off_where    = "the schedule",
-		  .unpublished  = "Unpublished. The event is off the schedule and "
-		                  "Upcoming Events; it stays here, with its draft, and "
-		                  "can be published again.",
-		  .publish      = publish_event_draft,
-		  .unpublish    = unpublish_event,
-		  .describe     = describe_event_publish};
+		                                     .publish_live = "Publish this draft? The schedule and Upcoming Events "
+		                                                     "change at once.",
+		                                     .publish_new  = "Publish this event? It goes on the schedule and "
+		                                                     "Upcoming Events at once.",
+		                                     .off_where    = "the schedule",
+		                                     .unpublished  = "Unpublished. The event is off the schedule and "
+		                                                     "Upcoming Events; it stays here, with its draft, and "
+		                                                     "can be published again.",
+		                                     .publish      = publish_event_draft,
+		                                     .unpublish    = unpublish_event,
+		                                     .describe     = describe_event_publish};
 		return words;
 	}
 
@@ -146,8 +146,8 @@ namespace admin
 			void build();
 			void create_event();
 
-			content_db&           m_content;
-			draft_db&             m_drafts;
+			content_db& m_content;
+			draft_db&   m_drafts;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -164,7 +164,7 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("event-list-summary", /*with_live_region=*/false);
-			m_body    = body()->addNew<Wt::WContainerWidget>();
+			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
@@ -225,7 +225,8 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New event", ui::button_kind::primary, "new-event");
 			create->clicked().connect([this] { create_event(); });
 
-			auto* const rows = ui::add_scrolling_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind", "On the site"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All events",
+			                                           {"Title", "Starts", "Ends", "Season", "Kind", "On the site"});
 
 			// load_events_all(), never load_upcoming_events(). /upcoming-events
 			// filters to the future; an editor that did the same would make an
@@ -239,8 +240,7 @@ namespace admin
 				auto* const title_cell = row->addNew<Wt::WContainerWidget>();
 				title_cell->setHtmlTagName("td");
 
-				auto* const link =
-				  title_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(event.id)));
+				auto* const link = title_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(event.id)));
 				// Format before text: an event title is person-typed.
 				set_plain_text(link, event.title);
 				// The visible text stays inside the accessible name, as WCAG
@@ -272,12 +272,12 @@ namespace admin
 			event_editor_screen(const event_entry& event, const render_context& ctx);
 
 		private:
-			void reset_fields() override;
-			void build_fields(Wt::WContainerWidget* parent) override;
-			event_entry form_state() const override;
+			void                   reset_fields() override;
+			void                   build_fields(Wt::WContainerWidget* parent) override;
+			event_entry            form_state() const override;
 			std::vector<placement> form_placements(const event_entry& state) const override;
-			bool valid(event_entry& state, const std::string& refused) override;
-			bool previewable(const event_entry& state, const std::string& refused) override;
+			bool                   valid(event_entry& state, const std::string& refused) override;
+			bool                   previewable(const event_entry& state, const std::string& refused) override;
 			std::map<std::string, std::string> raw_fields_now() const override;
 			void restore_raw_fields(const std::map<std::string, std::string>& raw) override;
 
@@ -289,7 +289,7 @@ namespace admin
 			void clear_time_errors();
 
 			static std::string text_of(const form_field& field) { return trim(field.control->valueText().toUTF8()); }
-			bool all_day() const { return m_all_day->isChecked(); }
+			bool               all_day() const { return m_all_day->isChecked(); }
 			// A part whose box is unticked is ignored, whatever its field
 			// holds: without JavaScript every field shows, and nothing clears
 			// one when its box is unticked.
@@ -304,15 +304,14 @@ namespace admin
 			form_field         m_end_time;
 			ui::form_checkbox* m_ends_later_day{nullptr};
 			form_field         m_end_date;
-			form_field m_location;
-			form_field m_description;
-			form_field m_season;
-			form_field m_kind;
+			form_field         m_location;
+			form_field         m_description;
+			form_field         m_season;
+			form_field         m_kind;
 		};
 
 		event_editor_screen::event_editor_screen(const event_entry& event, const render_context& ctx):
-		  draft_item_editor{event.id, ctx,
-		                    item_words<event_entry>()}
+		  draft_item_editor{event.id, ctx, item_words<event_entry>()}
 		{
 			load();
 			build();
@@ -320,8 +319,8 @@ namespace admin
 
 		void event_editor_screen::reset_fields()
 		{
-			m_title = m_date = m_start_time = m_end_time = m_end_date = m_location = m_description = m_season = m_kind =
-			  {};
+			m_title = m_date = m_start_time = m_end_time = m_end_date = m_location = m_description = m_season =
+			  m_kind                                                                               = {};
 			m_all_day = m_has_end_time = m_ends_later_day = nullptr;
 		}
 
@@ -389,15 +388,16 @@ namespace admin
 			const bool has_end_time = event.has_end_time && !event.all_day && event.ends_at.isValid();
 			const bool has_end_date = event.has_end_date && event.ends_at.isValid();
 
-			m_date = add_picker(when, "event-date", "Date", "date", true, date_text(event.starts_at));
+			m_date    = add_picker(when, "event-date", "Date", "date", true, date_text(event.starts_at));
 			m_all_day = add_box(when, "event-all-day", "All day", event.all_day,
 			                    "event-start-time event-has-end-time event-end-time", true, "event-start-time");
 
 			auto* const times = when->addNew<Wt::WContainerWidget>();
 			times->setStyleClass("event-part event-times");
-			m_start_time =
-			  add_picker(times, "event-start-time", "Starts at", "time", false, event.all_day ? "" : time_text(event.starts_at));
-			m_has_end_time = add_box(times, "event-has-end-time", "Has an end time", has_end_time, "event-end-time", false);
+			m_start_time = add_picker(times, "event-start-time", "Starts at", "time", false,
+			                          event.all_day ? "" : time_text(event.starts_at));
+			m_has_end_time =
+			  add_box(times, "event-has-end-time", "Has an end time", has_end_time, "event-end-time", false);
 			auto* const end_time_part = times->addNew<Wt::WContainerWidget>();
 			end_time_part->setStyleClass("event-part event-end-time-part");
 			m_end_time = add_picker(end_time_part, "event-end-time", "Ends at", "time", false,
@@ -450,7 +450,7 @@ namespace admin
 			state.ends_at      = (state.has_end_date || state.has_end_time) && end_day && end_at
 			                       ? Wt::WDateTime{*end_day, *end_at}
 			                       : Wt::WDateTime{};
-			state.location  = trim(m_location.control->valueText().toUTF8());
+			state.location     = trim(m_location.control->valueText().toUTF8());
 			// Prose, so leading whitespace may be deliberate and NEEDS-INPUT
 			// markers stay verbatim.
 			state.description = m_description.control->valueText().toUTF8();
@@ -569,13 +569,12 @@ namespace admin
 			// What each picker would show again from the entry the form holds
 			// (build_fields' own rule): a picker whose typing differs from it
 			// is typing the entry could not hold, kept as written.
-			const auto  state         = form_state();
-			const bool  has_end_time  = state.has_end_time && !state.all_day && state.ends_at.isValid();
-			const bool  has_end_date  = state.has_end_date && state.ends_at.isValid();
+			const auto state        = form_state();
+			const bool has_end_time = state.has_end_time && !state.all_day && state.ends_at.isValid();
+			const bool has_end_date = state.has_end_date && state.ends_at.isValid();
 			// Only a part that is on: a field whose box is off is ignored, as
 			// form_state() ignores it.
-			const auto  keep          = [&raw](const form_field& field, bool on, const std::string& shown)
-			{
+			const auto keep = [&raw](const form_field& field, bool on, const std::string& shown) {
 				const auto typed = text_of(field);
 				if(on && !typed.empty() && typed != shown)
 				{
@@ -616,7 +615,7 @@ namespace admin
 	} // namespace
 
 	std::string describe_event_change(const event_entry& before, const event_entry& after,
-	                             const std::vector<std::string>& also)
+	                                  const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 

@@ -44,8 +44,7 @@ namespace tasks
 		m_reason.control->setAttributeValue("aria-describedby", "archive-reason-help archive-reason-error");
 		// Posted as a comment, so written as one: the same toolbar and preview.
 		auto* const reason = dynamic_cast<Wt::WTextArea*>(m_reason.control);
-		ui::add_md_editor(reason, "archive-reason", std::move(site_url))
-		  ->set_own_links(own);
+		ui::add_md_editor(reason, "archive-reason", std::move(site_url))->set_own_links(own);
 		// A mention in it reaches someone, so it suggests names as the comment
 		// box does.
 		reason->setAttributeValue("data-mention-roster", mention_roster);
@@ -88,10 +87,13 @@ namespace tasks
 		dynamic_cast<Wt::WTextArea*>(m_reason.control)->setText(Wt::WString::fromUTF8(reason));
 	}
 
-	Wt::WWidget* archive_form::first_control() const { return m_reason.control; }
+	Wt::WWidget* archive_form::first_control() const
+	{
+		return m_reason.control;
+	}
 
-	archive_task_page::archive_task_page(task_db& db, auth::user_db& users, long long task_id,
-	                                     ui::actor_check check, long long viewer_id, std::string site_url):
+	archive_task_page::archive_task_page(task_db& db, auth::user_db& users, long long task_id, ui::actor_check check,
+	                                     long long viewer_id, std::string site_url):
 	  m_db{db},
 	  m_users{users},
 	  m_task_id{task_id},
@@ -117,9 +119,9 @@ namespace tasks
 			return;
 		}
 		m_version = task->version;
-		m_form    = addNew<archive_form>(m_task_id, task->title, archive_form_mode::page, [this] { confirm(); },
-		                                    m_site_url, ui::own_links::same_tab,
-		                                    mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
+		m_form    = addNew<archive_form>(
+      m_task_id, task->title, archive_form_mode::page, [this] { confirm(); }, m_site_url, ui::own_links::same_tab,
+      mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 	}
 
 	void archive_task_page::set_reason_for_test(const std::string& reason)
@@ -130,7 +132,10 @@ namespace tasks
 		}
 	}
 
-	std::string archive_task_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+	std::string archive_task_page::summary_for_test() const
+	{
+		return m_status.summary()->text().toUTF8();
+	}
 
 	void archive_task_page::confirm()
 	{
@@ -154,8 +159,8 @@ namespace tasks
 			return;
 		}
 
-		const auto result =
-		  m_db.archive_task(m_task_id, m_version, m_viewer_id, archive_note_for(m_users, m_viewer_id, m_form->reason()));
+		const auto result = m_db.archive_task(m_task_id, m_version, m_viewer_id,
+		                                      archive_note_for(m_users, m_viewer_id, m_form->reason()));
 		if(result.has_value())
 		{
 			// To the task, which now says it is archived. A redirect, so the

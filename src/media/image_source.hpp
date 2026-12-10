@@ -38,28 +38,24 @@ public:
 	// a History revert, a re-point, a changed image) are none: they describe
 	// a picture the place no longer shows. Pure, so a decorator cannot forget
 	// to forward it.
-	virtual std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) = 0;
+	virtual std::optional<media::place_words> words_for(const media::place_key& place,
+	                                                    const std::string&      image_key) = 0;
 
 	// The section about to be rendered (render_section calls it), so a tray
 	// photo a draft places in one section resolves there and nowhere else.
 	// The live site ignores it.
-	virtual void begin_section(long long /*section_id*/)
-	{}
+	virtual void begin_section(long long /*section_id*/) {}
 
 	// The image about to be drawn outside any section: a robot's hero
 	// ("robot-hero") or a sponsor's logo ("sponsor-logo"), the placement
 	// `where` its editor writes. Like begin_section, only a draft's overlay
 	// reads it.
-	virtual void begin_item(const std::string& /*where*/)
-	{}
+	virtual void begin_item(const std::string& /*where*/) {}
 
 	// Words drawn in place of the image `key` names, for a viewer who may not
 	// see it (withholding_images); nullopt to draw it as usual. A withheld
 	// image is not missing: make_asset_image draws the words and logs nothing.
-	virtual std::optional<std::string> withheld(const std::string& /*key*/)
-	{
-		return std::nullopt;
-	}
+	virtual std::optional<std::string> withheld(const std::string& /*key*/) { return std::nullopt; }
 };
 
 // The image list as visitors see it: media_db, addressed under
@@ -74,7 +70,8 @@ public:
 	std::string                   url_for(const asset_entry& a) override;
 	// The image list's words for the place (media_db::find_place), when
 	// they were written for `image_key`.
-	std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) override;
+	std::optional<media::place_words> words_for(const media::place_key& place,
+	                                            const std::string&      image_key) override;
 
 private:
 	media_db& m_media;
@@ -108,28 +105,29 @@ public:
 	draft_images(image_source& base, media::tray_db& tray, const admin::draft_payload& payload,
 	             std::optional<media::place_key> item = std::nullopt);
 
-	std::optional<asset_entry>    find_asset(const std::string& key) override;
-	std::vector<media_item_entry> load_album(const std::string& album) override;
-	std::string                   url_for(const asset_entry& a) override;
-	std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) override;
-	void                          begin_section(long long section_id) override;
+	std::optional<asset_entry>        find_asset(const std::string& key) override;
+	std::vector<media_item_entry>     load_album(const std::string& album) override;
+	std::string                       url_for(const asset_entry& a) override;
+	std::optional<media::place_words> words_for(const media::place_key& place,
+	                                            const std::string&      image_key) override;
+	void                              begin_section(long long section_id) override;
 	// Sets the current place to `where` in place of a section: a renderer
 	// calls it before a robot's hero or a sponsor's logo.
-	void                          begin_item(const std::string& where) override;
+	void begin_item(const std::string& where) override;
 
 private:
 	const admin::placement* placement_for(const std::string& key) const;
 	bool                    draft_uses(const std::string& key) const;
 
-	image_source&               m_base;
-	media::tray_db&             m_tray;
-	const admin::draft_payload& m_payload;
+	image_source&                   m_base;
+	media::tray_db&                 m_tray;
+	const admin::draft_payload&     m_payload;
 	std::optional<media::place_key> m_item_place;
-	std::optional<long long>    m_section;
+	std::optional<long long>        m_section;
 	// The item begin_item named, while no section or album has replaced it.
-	std::optional<std::string>  m_item;
+	std::optional<std::string> m_item;
 	// The album load_album last returned within the current section or item.
-	std::optional<std::string>  m_album;
+	std::optional<std::string> m_album;
 };
 
 // `base` for a viewer who may see only the keys in `shown` (a drafter's
@@ -144,13 +142,14 @@ class withholding_images final: public image_source
 public:
 	withholding_images(image_source& base, std::set<std::string> shown, std::string words);
 
-	std::optional<asset_entry>    find_asset(const std::string& key) override;
-	std::vector<media_item_entry> load_album(const std::string& album) override;
-	std::string                   url_for(const asset_entry& a) override;
-	std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) override;
-	void                          begin_section(long long section_id) override;
-	void                          begin_item(const std::string& where) override;
-	std::optional<std::string>    withheld(const std::string& key) override;
+	std::optional<asset_entry>        find_asset(const std::string& key) override;
+	std::vector<media_item_entry>     load_album(const std::string& album) override;
+	std::string                       url_for(const asset_entry& a) override;
+	std::optional<media::place_words> words_for(const media::place_key& place,
+	                                            const std::string&      image_key) override;
+	void                              begin_section(long long section_id) override;
+	void                              begin_item(const std::string& where) override;
+	std::optional<std::string>        withheld(const std::string& key) override;
 
 private:
 	image_source&         m_base;

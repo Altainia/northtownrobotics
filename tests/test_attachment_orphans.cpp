@@ -43,10 +43,10 @@ namespace
 
 		orphan_fixture(): media_root{file.path() + "-media"}, db{file.path()}
 		{
-			const auto canonical_temp = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path());
+			const auto canonical_temp  = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path());
 			const auto canonical_media = std::filesystem::weakly_canonical(media_root);
-			const auto mismatch_at     = std::mismatch(canonical_temp.begin(), canonical_temp.end(),
-			                                           canonical_media.begin(), canonical_media.end());
+			const auto mismatch_at = std::mismatch(canonical_temp.begin(), canonical_temp.end(), canonical_media.begin(),
+			                                       canonical_media.end());
 			REQUIRE(mismatch_at.first == canonical_temp.end());
 
 			task_id = db.create_task(minimal_task("Rebuild the intake"), /*actor_id=*/1);
@@ -70,7 +70,7 @@ namespace
 		long long add_row(const std::string& display_name, const std::string& kind = "jpeg")
 		{
 			const tasks::accepted_attachment accepted{kind, "fake-bytes", display_name};
-			const auto id = db.add_attachment(task_id, /*uploader_id=*/2, accepted, "");
+			const auto                       id = db.add_attachment(task_id, /*uploader_id=*/2, accepted, "");
 			REQUIRE(id != 0);
 			return id;
 		}
@@ -79,7 +79,7 @@ namespace
 		std::filesystem::path write_file(const std::string& name, const std::string& bytes = "fake-bytes")
 		{
 			std::filesystem::create_directories(media_root / "tasks");
-			const auto path = media_root / "tasks" / name;
+			const auto    path = media_root / "tasks" / name;
 			std::ofstream out{path, std::ios::binary};
 			out << bytes;
 			out.close();
@@ -125,8 +125,8 @@ namespace
 
 	bool names_unrecognised(const tasks::attachment_orphan_report& report, const std::string& name)
 	{
-		return std::find(report.unrecognised_files.begin(), report.unrecognised_files.end(), name)
-		       != report.unrecognised_files.end();
+		return std::find(report.unrecognised_files.begin(), report.unrecognised_files.end(), name) !=
+		       report.unrecognised_files.end();
 	}
 } // namespace
 
@@ -206,8 +206,8 @@ TEST_CASE("a row whose file is missing is found, and the row is left alone", "[a
 	CHECK(report.rows_without_files.front().task_id == f.task_id);
 	CHECK(report.rows_without_files.front().display_name == "lost.jpg");
 	CHECK(report.rows_without_files.front().stored_name == std::to_string(broken) + ".jpeg");
-	CHECK(report.rows_without_files.front().expected_path
-	      == f.media_root / "tasks" / (std::to_string(broken) + ".jpeg"));
+	CHECK(report.rows_without_files.front().expected_path ==
+	      f.media_root / "tasks" / (std::to_string(broken) + ".jpeg"));
 	CHECK(report.files_without_rows.empty());
 	CHECK_FALSE(names_row(report, healthy));
 
@@ -355,7 +355,7 @@ TEST_CASE("orphans on an archived task's attachment are found too", "[attachment
 	// reaches. An orphan check that stopped at live tasks would miss exactly
 	// the ones that matter most.
 	orphan_fixture f;
-	const auto     id = f.add_row("old-photo.jpg");
+	const auto     id   = f.add_row("old-photo.jpg");
 	const auto     task = f.db.find_task(f.task_id);
 	REQUIRE(task.has_value());
 	REQUIRE(f.db.archive_task(f.task_id, task->version, /*actor_id=*/1).has_value());
@@ -377,9 +377,9 @@ TEST_CASE("many orphan files come back sorted", "[attachment_orphans]")
 	const auto report = f.scan();
 
 	REQUIRE(report.files_without_rows.size() == 3);
-	CHECK(std::is_sorted(report.files_without_rows.begin(), report.files_without_rows.end(),
-	                     [](const tasks::orphan_file& a, const tasks::orphan_file& b)
-	                     { return a.stored_name < b.stored_name; }));
+	CHECK(std::is_sorted(
+	  report.files_without_rows.begin(), report.files_without_rows.end(),
+	  [](const tasks::orphan_file& a, const tasks::orphan_file& b) { return a.stored_name < b.stored_name; }));
 }
 
 TEST_CASE("something that is not a regular file at a row's stored name does not make the row look healthy",
@@ -418,7 +418,7 @@ TEST_CASE("a dangling symlink at a row's stored name is the same broken row", "[
 	const auto     id = f.add_row("photo.jpg", "jpeg");
 	std::filesystem::create_directories(f.media_root / "tasks");
 	std::error_code ec;
-	std::filesystem::create_symlink(f.media_root / "tasks" / "nothing-here", 
+	std::filesystem::create_symlink(f.media_root / "tasks" / "nothing-here",
 	                                f.media_root / "tasks" / (std::to_string(id) + ".jpeg"), ec);
 	REQUIRE_FALSE(ec);
 

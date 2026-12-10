@@ -21,5 +21,6 @@ namespace mail
 	// them. After a removed password the account signs in only with Google,
 	// where "Forgot your password?" cannot help, so that mail sends them to a
 	// coach for a new link instead.
-	message compose_sign_in_changed(const std::string& to, auth::sign_in_change change, const std::string& when_text);
+	message compose_sign_in_changed(const std::string& to, auth::sign_in_change change,
+	                                const std::string& when_text);
 } // namespace mail

@@ -25,7 +25,7 @@ namespace mail
 	class transport
 	{
 	public:
-		virtual ~transport() = default;
+		virtual ~transport()                       = default;
 		virtual send_result send(const message& m) = 0;
 	};
 } // namespace mail

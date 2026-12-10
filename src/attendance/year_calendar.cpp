@@ -147,10 +147,10 @@ namespace attendance
 
 			calendar_year year{.name = season.name, .first = year_month_day{start}, .last = year_month_day{end}};
 			std::optional<std::chrono::month> labelled;
-			const auto monday = start - (std::chrono::weekday{start} - std::chrono::Monday);
+			const auto                        monday = start - (std::chrono::weekday{start} - std::chrono::Monday);
 			for(auto week = monday; week <= end; week += days{7})
 			{
-				std::array<calendar_day, 7> squares;
+				std::array<calendar_day, 7>       squares;
 				std::optional<std::chrono::month> first_month;
 				for(int i = 0; i < 7; ++i)
 				{
@@ -202,9 +202,9 @@ namespace attendance
 	}
 
 	void add_calendar(Wt::WContainerWidget* parent, std::string_view labelled_by,
-	                  const std::vector<calendar_year>& years,
+	                  const std::vector<calendar_year>&                       years,
 	                  const std::function<std::string(const calendar_year&)>& range_for,
-	                  const std::function<std::string(year_month_day)>&        href_for)
+	                  const std::function<std::string(year_month_day)>&       href_for)
 	{
 		for(std::size_t index = 0; index < years.size(); ++index)
 		{
@@ -219,7 +219,7 @@ namespace attendance
 			}
 			// The tooltips are placed against this frame, outside the box
 			// that scrolls, so they are never clipped by it.
-			auto* const frame  = add_box(holder, "div", "cal-frame");
+			auto* const frame = add_box(holder, "div", "cal-frame");
 			// Named by the heading(s) AND the calendar's own sentence (the
 			// group's aria-label, which aria-labelledby reads): the section
 			// the heading names is a region too, and two regions of one name
@@ -231,9 +231,8 @@ namespace attendance
 			auto* const calendar = add_box(scroll, "div", "cal");
 			calendar->setId(group_id);
 			calendar->setAttributeValue("role", "group");
-			calendar->setAttributeValue(
-			  "aria-label",
-			  Wt::WString::fromUTF8(calendar_description(range_for(year), year.days_attended, year.unknown_days)));
+			calendar->setAttributeValue("aria-label", Wt::WString::fromUTF8(calendar_description(
+			                                            range_for(year), year.days_attended, year.unknown_days)));
 
 			auto* const weekdays = add_hidden(calendar, "div", "cal-weekdays");
 			for(const char* name: {"", "Mon", "", "Wed", "", "Fri", "", ""})
@@ -258,8 +257,8 @@ namespace attendance
 					const auto style = "cal-square " + state_class(day.state);
 					if(day.link)
 					{
-						auto* const link = ui::add_tooltip_link(grid, Wt::WLink{Wt::LinkType::Url, href_for(day.day)},
-						                                        day.label);
+						auto* const link =
+						  ui::add_tooltip_link(grid, Wt::WLink{Wt::LinkType::Url, href_for(day.day)}, day.label);
 						link->addStyleClass(style);
 						continue;
 					}

@@ -28,17 +28,21 @@ namespace mail
 		//
 		// A prefix rather than a second table, so this stays a change of key
 		// and needs no `email` migration.
-		std::string task_watermark_key(const std::string& address) { return "task:" + address; }
+		std::string task_watermark_key(const std::string& address)
+		{
+			return "task:" + address;
+		}
 	} // namespace
 
 	service::service(config cfg, std::string db_path, std::string site_url):
-	  m_config{std::move(cfg)},
-	  m_db_path{std::move(db_path)},
-	  m_site_url{std::move(site_url)}
+	  m_config{std::move(cfg)}, m_db_path{std::move(db_path)}, m_site_url{std::move(site_url)}
 	{
 	}
 
-	service::~service() { stop(); }
+	service::~service()
+	{
+		stop();
+	}
 
 	void service::start()
 	{
@@ -242,16 +246,14 @@ namespace mail
 				// not copyable; what keeps that safe is the contract on
 				// digest_due_predicate (called on this thread, during this
 				// call, never stored), not the capture list.
-				const digest_due_predicate due = [&q, now_local, zone](const std::string& address,
-				                                                       int                digest_at_minutes) {
+				const digest_due_predicate due = [&q, now_local, zone](const std::string& address, int digest_at_minutes) {
 					const auto stored = q.digest_watermark(task_watermark_key(address));
 					// Stored as a UTC instant, compared as local: is_due takes a
 					// wall-clock time of day, and handing it a raw UTC watermark
 					// against a local `now` is exactly the mix that let a digest
 					// re-report what the previous one already covered.
 					const std::optional<Wt::WDateTime> watermark_local =
-					  stored.has_value() ? std::optional<Wt::WDateTime>{to_local(*stored, zone)}
-					                     : std::nullopt;
+					  stored.has_value() ? std::optional<Wt::WDateTime>{to_local(*stored, zone)} : std::nullopt;
 					return is_due(now_local, digest_at_minutes, watermark_local);
 				};
 

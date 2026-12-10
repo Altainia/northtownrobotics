@@ -19,8 +19,8 @@ namespace
 TEST_CASE("a press gets a fresh handle and nonce each time")
 {
 	auth::google_returns returns;
-	const auto           a = returns.begin("http://localhost/members?wtd=one", "http://localhost/?wtd=w1&resource=r1");
-	const auto           b = returns.begin("http://localhost/members?wtd=two", "http://localhost/?wtd=w2&resource=r2");
+	const auto a = returns.begin("http://localhost/members?wtd=one", "http://localhost/?wtd=w1&resource=r1");
+	const auto b = returns.begin("http://localhost/members?wtd=two", "http://localhost/?wtd=w2&resource=r2");
 	CHECK(a.handle.size() == 16);
 	CHECK(a.nonce.size() == 64);
 	CHECK(a.handle != b.handle);
@@ -106,8 +106,8 @@ TEST_CASE("a notice is told once")
 TEST_CASE("a notice carries the pressing tab's return page, once")
 {
 	auth::google_returns returns;
-	const auto token = returns.tell(auth::google_returns::notice::failed, {"/tasks/timeline", 7});
-	const auto heard = returns.told(token);
+	const auto           token = returns.tell(auth::google_returns::notice::failed, {"/tasks/timeline", 7});
+	const auto           heard = returns.told(token);
 	REQUIRE(heard.has_value());
 	CHECK(heard->what == auth::google_returns::notice::failed);
 	CHECK(heard->back.path == "/tasks/timeline");

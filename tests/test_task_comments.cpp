@@ -49,7 +49,7 @@ TEST_CASE("comments come back oldest first, with their author and body", "[comme
 	temp_db        file{"tasks-comment-list"};
 	tasks::task_db db{file.path()};
 
-	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto id     = db.create_task(minimal_task("Chassis mount"), 7);
 	const auto first  = db.post_comment(id, 9, "Bolt pattern looks off", {});
 	const auto second = db.post_comment(id, 11, "Agreed, remeasuring", {});
 
@@ -159,12 +159,12 @@ TEST_CASE("deleting a comment keeps the row and clears the body", "[comments]")
 	REQUIRE(db.delete_comment(comment_id, 9, {}));
 
 	const auto thread = db.comments_for(task_id);
-	REQUIRE(thread.size() == 2);          // the row STAYS
+	REQUIRE(thread.size() == 2); // the row STAYS
 	CHECK(thread[0].is_deleted);
 	CHECK(thread[0].body.empty());
 	CHECK_FALSE(thread[1].is_deleted);
 
-	CHECK_FALSE(db.delete_comment(comment_id, 9, {}));   // already gone
+	CHECK_FALSE(db.delete_comment(comment_id, 9, {})); // already gone
 }
 
 TEST_CASE("the comment audit records what was said before an edit", "[comments]")
@@ -185,23 +185,22 @@ TEST_CASE("the comment audit records what was said before an edit", "[comments]"
 	CHECK(events[0].new_body == "original");
 
 	CHECK(events[1].event_type == "edited");
-	CHECK(events[1].old_body == "original");   // "who changed what they said"
+	CHECK(events[1].old_body == "original"); // "who changed what they said"
 	CHECK(events[1].new_body == "revised");
 
 	CHECK(events[2].event_type == "deleted");
-	CHECK(events[2].actor_id == 3);            // a coach, not the author
+	CHECK(events[2].actor_id == 3); // a coach, not the author
 	CHECK(events[2].old_body == "revised");
 }
 
 TEST_CASE("a mention is stored and watches the mentioned member", "[comments][mentions]")
 {
-	temp_db        file{"tasks-comment-mention"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-comment-mention"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}, {2, "Ben Okoro"}};
 
-	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto comment_id =
-	  db.post_comment(task_id, 9, "@Alice Nguyen can you measure this?", roster);
+	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment_id = db.post_comment(task_id, 9, "@Alice Nguyen can you measure this?", roster);
 	REQUIRE(comment_id != 0);
 
 	CHECK(db.mentioned_in(comment_id) == std::vector<long long>{1});
@@ -223,8 +222,8 @@ TEST_CASE("a mention overturns an explicit unwatch", "[comments][mentions]")
 	// The sticky-unwatch exception, end to end. Without it a mention aimed
 	// at someone who had unwatched would go nowhere, and the sender would
 	// get no signal it was ignored.
-	temp_db        file{"tasks-comment-mention-reengage"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-comment-mention-reengage"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
 
 	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -239,8 +238,8 @@ TEST_CASE("an ordinary comment does not overturn someone else's unwatch", "[comm
 {
 	// The other half: only a MENTION re-engages a third party. An unrelated
 	// comment must leave the opt-out standing.
-	temp_db        file{"tasks-comment-no-reengage"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-comment-no-reengage"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
 
 	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -252,8 +251,8 @@ TEST_CASE("an ordinary comment does not overturn someone else's unwatch", "[comm
 
 TEST_CASE("an unresolved mention stores nothing", "[comments][mentions]")
 {
-	temp_db        file{"tasks-comment-mention-miss"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-comment-mention-miss"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
 
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);

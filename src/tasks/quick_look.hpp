@@ -69,7 +69,7 @@ namespace tasks
 		// or null when the page no longer shows it.
 		std::function<Wt::WWidget*(long long task_id)> link_for;
 		// Where focus goes when there is no link to return to.
-		std::function<const Wt::WWidget&()> fallback_focus;
+		std::function<const Wt::WWidget&()>     fallback_focus;
 		std::function<void(const std::string&)> announce;
 		// The re-check's result, at each open and close (the board adopts it
 		// as the capabilities its New task form is drawn for).
@@ -109,7 +109,7 @@ namespace tasks
 		// from inside the editor.
 		void release_retired();
 		// The open quick look's editor; null when none is showing.
-		task_editor*       editor() const { return m_editor; }
+		task_editor* editor() const { return m_editor; }
 		// The open task's title, following a save that renames it.
 		const std::string& title() const { return m_title; }
 

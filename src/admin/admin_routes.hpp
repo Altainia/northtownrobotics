@@ -48,8 +48,8 @@ namespace admin
 		// routing and Part B agree on their paths from the start, but a
 		// sub-nav link to a screen that 404s is worse than no link, so the
 		// shell filters on this.
-		bool             implemented;
-		tab_group        group;
+		bool      implemented;
+		tab_group group;
 	};
 
 	// The tab bar's order: Overview, then the content group in its row's
@@ -214,56 +214,56 @@ namespace admin
 	{
 		switch(access)
 		{
-			case admin_access::none:
-			{
-				return false;
-			}
-			case admin_access::full:
+		case admin_access::none:
+		{
+			return false;
+		}
+		case admin_access::full:
+		{
+			return true;
+		}
+		case admin_access::uploader:
+		{
+			return path == "/admin/photos";
+		}
+		case admin_access::drafter:
+		{
+			if(path == "/admin" || path == "/admin/photos" || path == "/admin/worklists/drafts")
 			{
 				return true;
 			}
-			case admin_access::uploader:
+			// The four content screens, each list and each item's editor
+			// and preview: an item's slug or id, optionally followed by
+			// /preview (their own working copy, else the draft) or
+			// /preview/draft (the shared draft) and nothing else.
+			// Publish, unpublish and delete
+			// stay with administer_site (each editor asks publish_refusal
+			// at the press as well).
+			constexpr std::array<std::string_view, 4> lists{"/admin/pages", "/admin/robots", "/admin/sponsors",
+			                                                "/admin/events"};
+			for(const auto list: lists)
 			{
-				return path == "/admin/photos";
-			}
-			case admin_access::drafter:
-			{
-				if(path == "/admin" || path == "/admin/photos" || path == "/admin/worklists/drafts")
+				if(path == list)
 				{
 					return true;
 				}
-				// The four content screens, each list and each item's editor
-				// and preview: an item's slug or id, optionally followed by
-				// /preview (their own working copy, else the draft) or
-				// /preview/draft (the shared draft) and nothing else.
-				// Publish, unpublish and delete
-				// stay with administer_site (each editor asks publish_refusal
-				// at the press as well).
-				constexpr std::array<std::string_view, 4> lists{"/admin/pages", "/admin/robots", "/admin/sponsors",
-				                                                "/admin/events"};
-				for(const auto list: lists)
+				if(!path.starts_with(list) || path.size() <= list.size() || path[list.size()] != '/')
 				{
-					if(path == list)
-					{
-						return true;
-					}
-					if(!path.starts_with(list) || path.size() <= list.size() || path[list.size()] != '/')
-					{
-						continue;
-					}
-					auto rest = path.substr(list.size() + 1);
-					if(rest.empty())
-					{
-						return false;
-					}
-					if(const auto slash = rest.find('/'); slash != std::string_view::npos)
-					{
-						return slash != 0 && (rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft");
-					}
-					return true;
+					continue;
 				}
-				return false;
+				auto rest = path.substr(list.size() + 1);
+				if(rest.empty())
+				{
+					return false;
+				}
+				if(const auto slash = rest.find('/'); slash != std::string_view::npos)
+				{
+					return slash != 0 && (rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft");
+				}
+				return true;
 			}
+			return false;
+		}
 		}
 		return false;
 	}

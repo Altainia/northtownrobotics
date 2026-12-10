@@ -16,8 +16,8 @@ namespace qr
 				int x = 1;
 				for(int i = 0; i < 255; ++i)
 				{
-					exp[static_cast<std::size_t>(i)]                       = static_cast<std::uint8_t>(x);
-					log[static_cast<std::size_t>(x)]                       = static_cast<std::uint8_t>(i);
+					exp[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(x);
+					log[static_cast<std::size_t>(x)] = static_cast<std::uint8_t>(i);
 					x <<= 1;
 					if(x & 0x100)
 					{
@@ -41,7 +41,7 @@ namespace qr
 			std::vector<std::uint8_t> g{1};
 			for(std::size_t i = 0; i < degree; ++i)
 			{
-				const auto root = field().exp[i % 255];
+				const auto                root = field().exp[i % 255];
 				std::vector<std::uint8_t> next(g.size() + 1, 0);
 				for(std::size_t j = 0; j < g.size(); ++j)
 				{

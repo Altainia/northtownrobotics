@@ -32,7 +32,7 @@ namespace
 	{
 		void*       data{nullptr};
 		std::size_t size{0};
-		vips_buffer() = default;
+		vips_buffer()                              = default;
 		vips_buffer(const vips_buffer&)            = delete;
 		vips_buffer& operator=(const vips_buffer&) = delete;
 		~vips_buffer()
@@ -70,55 +70,55 @@ namespace media
 		// and the format's own save with no metadata.
 		shrink_result resize_raster(std::string_view bytes, int long_side)
 		{
-		try
-		{
-			init_vips();
-
-			const auto kind = sniff(bytes);
-			if(!kind.has_value() || *kind == image_kind::svg)
+			try
 			{
-				return refused("Only a JPEG, PNG or WebP photograph can be resized.");
-			}
+				init_vips();
 
-			// Header only: the loader reads the dimensions and decodes nothing
-			// until a pixel is asked for.
-			int width  = 0;
-			int height = 0;
-			{
-				vips_ref header{vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access",
-				                                           VIPS_ACCESS_SEQUENTIAL, nullptr)};
-				if(header.object == nullptr)
+				const auto kind = sniff(bytes);
+				if(!kind.has_value() || *kind == image_kind::svg)
+				{
+					return refused("Only a JPEG, PNG or WebP photograph can be resized.");
+				}
+
+				// Header only: the loader reads the dimensions and decodes nothing
+				// until a pixel is asked for.
+				int width  = 0;
+				int height = 0;
+				{
+					vips_ref header{
+					  vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access", VIPS_ACCESS_SEQUENTIAL, nullptr)};
+					if(header.object == nullptr)
+					{
+						vips_error_clear();
+						return refused(unreadable);
+					}
+					width  = vips_image_get_width(static_cast<VipsImage*>(header.object));
+					height = vips_image_get_height(static_cast<VipsImage*>(header.object));
+				}
+				if(width <= 0 || height <= 0 ||
+				   static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) > max_pixels)
+				{
+					return refused("That image is larger than 100 megapixels, which is more than the site can resize. "
+					               "Nothing was uploaded.");
+				}
+
+				// thumbnail applies the orientation tag, converts to sRGB when the file
+				// carries a profile, and scales down only (VIPS_SIZE_DOWN), all while
+				// streaming the decode.
+				VipsImage* resized = nullptr;
+				if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, long_side, "height",
+				                         long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb", nullptr) != 0 ||
+				   resized == nullptr)
 				{
 					vips_error_clear();
 					return refused(unreadable);
 				}
-				width  = vips_image_get_width(static_cast<VipsImage*>(header.object));
-				height = vips_image_get_height(static_cast<VipsImage*>(header.object));
-			}
-			if(width <= 0 || height <= 0 || static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) > max_pixels)
-			{
-				return refused("That image is larger than 100 megapixels, which is more than the site can resize. "
-				               "Nothing was uploaded.");
-			}
+				vips_ref image{resized};
 
-			// thumbnail applies the orientation tag, converts to sRGB when the file
-			// carries a profile, and scales down only (VIPS_SIZE_DOWN), all while
-			// streaming the decode.
-			VipsImage* resized = nullptr;
-			if(vips_thumbnail_buffer(const_cast<char*>(bytes.data()), bytes.size(), &resized, long_side,
-			                         "height", long_side, "size", VIPS_SIZE_DOWN, "export_profile", "srgb",
-			                         nullptr) != 0
-			   || resized == nullptr)
-			{
-				vips_error_clear();
-				return refused(unreadable);
-			}
-			vips_ref image{resized};
-
-			vips_buffer out;
-			int         saved = -1;
-			switch(*kind)
-			{
+				vips_buffer out;
+				int         saved = -1;
+				switch(*kind)
+				{
 				case image_kind::jpeg:
 					saved = vips_jpegsave_buffer(resized, &out.data, &out.size, "Q", 85, "strip", TRUE, nullptr);
 					break;
@@ -130,23 +130,23 @@ namespace media
 					break;
 				case image_kind::svg:
 					break;
+				}
+				if(saved != 0 || out.data == nullptr)
+				{
+					vips_error_clear();
+					return refused(unreadable);
+				}
+
+				shrink_result result;
+				result.bytes.assign(static_cast<const char*>(out.data), out.size);
+				result.width  = vips_image_get_width(resized);
+				result.height = vips_image_get_height(resized);
+				return result;
 			}
-			if(saved != 0 || out.data == nullptr)
+			catch(...)
 			{
-				vips_error_clear();
 				return refused(unreadable);
 			}
-
-			shrink_result result;
-			result.bytes.assign(static_cast<const char*>(out.data), out.size);
-			result.width  = vips_image_get_width(resized);
-			result.height = vips_image_get_height(resized);
-			return result;
-		}
-		catch(...)
-		{
-			return refused(unreadable);
-		}
 		}
 	} // namespace
 
@@ -170,14 +170,14 @@ namespace media
 			{
 				return std::nullopt;
 			}
-			vips_ref header{vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access",
-			                                           VIPS_ACCESS_SEQUENTIAL, nullptr)};
+			vips_ref header{
+			  vips_image_new_from_buffer(bytes.data(), bytes.size(), "", "access", VIPS_ACCESS_SEQUENTIAL, nullptr)};
 			if(header.object == nullptr)
 			{
 				vips_error_clear();
 				return std::nullopt;
 			}
-			auto* const image = static_cast<VipsImage*>(header.object);
+			auto* const      image = static_cast<VipsImage*>(header.object);
 			image_dimensions out{vips_image_get_width(image), vips_image_get_height(image)};
 			if(out.width <= 0 || out.height <= 0)
 			{
@@ -235,7 +235,7 @@ namespace media
 		}
 		// What is stored is shrink's re-encode of the ORIGINAL bytes: the
 		// stripped ones lost the orientation and profile it needs.
-		gated = {};
+		gated       = {};
 		auto shrunk = shrink_image(bytes);
 		if(!shrunk.error.empty())
 		{

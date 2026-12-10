@@ -73,7 +73,7 @@ namespace
 
 TEST_CASE("a fresh auth database is stamped at the baseline")
 {
-	const auto path = test_support::unique_temp_path("auth-fresh");
+	const auto    path = test_support::unique_temp_path("auth-fresh");
 	auth::user_db db{path.string()};
 	CHECK(db.schema_version() == db::migrator::baseline_version);
 }
@@ -101,10 +101,10 @@ TEST_CASE("a fresh auth_user has every column the account record writes")
 	}
 	reader     r{path.string()};
 	const auto columns = r.columns("auth_user");
-	for(const char* column: {"username", "display_name", "password_hash", "role_name", "created_at", "email",
-	                         "email_verified_at", "attendance_editor", "photo_uploader", "content_drafter",
-	                         "clock_24h", "date_order", "display_name_key", "name_self_service", "task_creator",
-	                         "google_sub", "google_email"})
+	for(const char* column:
+	    {"username", "display_name", "password_hash", "role_name", "created_at", "email", "email_verified_at",
+	     "attendance_editor", "photo_uploader", "content_drafter", "clock_24h", "date_order", "display_name_key",
+	     "name_self_service", "task_creator", "google_sub", "google_email"})
 	{
 		INFO(column);
 		CHECK(columns.contains(column));

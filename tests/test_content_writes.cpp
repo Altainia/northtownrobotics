@@ -170,11 +170,11 @@ TEST_CASE("robots, sponsors and events round-trip through their updates")
 	content_db db{":memory:"};
 
 	robot_entry r;
-	r.year        = 2025;
-	r.name        = "Unnamed Robot";
-	r.slug        = "unnamed-robot-2025";
-	r.season      = "2025";
-	r.description = "NEEDS-INPUT";
+	r.year              = 2025;
+	r.name              = "Unnamed Robot";
+	r.slug              = "unnamed-robot-2025";
+	r.season            = "2025";
+	r.description       = "NEEDS-INPUT";
 	const auto robot_id = db.add_robot(r);
 
 	auto robot = db.find_robot_by_id(robot_id);
@@ -186,9 +186,9 @@ TEST_CASE("robots, sponsors and events round-trip through their updates")
 	CHECK(db.find_robot_by_id(robot_id)->specs == "Swerve drive.");
 
 	sponsor_entry s;
-	s.name = "Example Foundation";
-	s.tier = "Foundations";
-	s.url  = "https://example.org";
+	s.name                = "Example Foundation";
+	s.tier                = "Foundations";
+	s.url                 = "https://example.org";
 	const auto sponsor_id = db.add_sponsor(s);
 
 	auto sponsor = db.find_sponsor_by_id(sponsor_id);
@@ -198,10 +198,10 @@ TEST_CASE("robots, sponsors and events round-trip through their updates")
 	CHECK(db.find_sponsor_by_id(sponsor_id)->tier == "Business");
 
 	event_entry e;
-	e.title     = "Kickoff";
-	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
-	e.season    = 2026;
-	e.kind      = "competition";
+	e.title             = "Kickoff";
+	e.starts_at         = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	e.season            = 2026;
+	e.kind              = "competition";
 	const auto event_id = db.add_event(e);
 
 	auto event = db.find_event_by_id(event_id);
@@ -283,9 +283,9 @@ TEST_CASE("a transaction_scope that commits keeps every write in it")
 	p.id    = db.add_page(p);
 
 	section_entry s;
-	s.page_id = p.id;
-	s.ordinal = 1;
-	s.type    = "text";
+	s.page_id             = p.id;
+	s.ordinal             = 1;
+	s.type                = "text";
 	const auto section_id = db.add_section(s);
 
 	{
@@ -516,17 +516,17 @@ TEST_CASE("a content update outside a scope waits for another session's write lo
 	bool              updated = false;
 	std::string       what;
 	std::thread       editor{[&] {
-        started.store(true, std::memory_order_release);
-        try
-        {
-            updated = db.update_page(*page);
-        }
-        catch(const std::exception& e)
-        {
-            threw = true;
-            what  = e.what();
-        }
-    }};
+    started.store(true, std::memory_order_release);
+    try
+    {
+      updated = db.update_page(*page);
+    }
+    catch(const std::exception& e)
+    {
+      threw = true;
+      what  = e.what();
+    }
+  }};
 	while(!started.load(std::memory_order_acquire))
 	{
 		std::this_thread::yield();

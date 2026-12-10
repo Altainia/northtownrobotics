@@ -66,7 +66,7 @@ namespace contact
 	// switch off the only volume cap on the site's one unauthenticated form.
 	struct resolved_rate_limit
 	{
-		int                        max_per_hour;
+		int max_per_hour;
 		// One line for the operator's terminal, or nothing.
 		std::optional<std::string> message;
 	};

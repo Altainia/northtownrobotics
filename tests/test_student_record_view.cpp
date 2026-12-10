@@ -24,9 +24,10 @@
 // edit_attendance can make — refused at the press, not just hidden, for anyone
 // who does not hold it at that moment (Review Focus 4).
 
-TEST_CASE("a student's record shows visits, forgot to sign out with unknown hours, and voided entries struck through "
-          "with their reason",
-          "[student_record_view]")
+TEST_CASE(
+  "a student's record shows visits, forgot to sign out with unknown hours, and voided entries struck through "
+  "with their reason",
+  "[student_record_view]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -84,7 +85,7 @@ TEST_CASE("a record follows the reader's date order and clock", "[student_record
 	record_fixture             f;
 	f.seed();
 	f.fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
-	auto widget = f.open_sam();
+	auto widget       = f.open_sam();
 
 	const auto monday = html_of(*widget, "day-2026-11-16");
 	CHECK(monday.find("Monday 16 November 2026") != std::string::npos);
@@ -143,7 +144,8 @@ TEST_CASE("a record leads with three figures and the calendar, its day list and 
 	// The calendar links the days in the list, opening it at that day.
 	// (The test environment has no deployment path, so Wt leaves the href
 	// relative to it; the server's starts "/attendance/".)
-	CHECK(html.find("attendance/student/" + std::to_string(f.sam) + R"(/days#day-2026-11-16")") != std::string::npos);
+	CHECK(html.find("attendance/student/" + std::to_string(f.sam) + R"(/days#day-2026-11-16")") !=
+	      std::string::npos);
 	CHECK(html.find("Calendar of the 2026–27 school year, August 1, 2026 to July 31, 2027: 2 days attended, 1 with "
 	                "unknown hours.") != std::string::npos);
 
@@ -331,7 +333,8 @@ TEST_CASE("an adult with no attendance has no record, which routing makes a 404;
 	record_fixture             f;
 	f.grant(f.coach);
 	f.sign_in(f.coach, auth::role::coach);
-	const auto parent = f.fixture.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::user(f.root))->user_id;
+	const auto parent =
+	  f.fixture.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::user(f.root))->user_id;
 
 	for(const auto who: {f.root, f.coach, parent})
 	{
@@ -343,7 +346,8 @@ TEST_CASE("an adult with no attendance has no record, which routing makes a 404;
 	// correction is added), and one who has since become a mentor keeps it.
 	CHECK(f.open("/attendance/student/" + std::to_string(f.ria)) != nullptr);
 	f.seed();
-	REQUIRE(f.fixture.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.root)) == auth::admin_error::none);
+	REQUIRE(f.fixture.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.root)) ==
+	        auth::admin_error::none);
 	CHECK(f.open("/attendance/student/" + std::to_string(f.sam)) != nullptr);
 }
 
@@ -412,8 +416,9 @@ TEST_CASE("a student viewing their own record marks every forgotten day it shows
 	}
 }
 
-TEST_CASE("a forgotten sign-out yesterday gives one Attendance notice with the exact sentence and a link to that day",
-          "[student_record_view][notice]")
+TEST_CASE(
+  "a forgotten sign-out yesterday gives one Attendance notice with the exact sentence and a link to that day",
+  "[student_record_view][notice]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};

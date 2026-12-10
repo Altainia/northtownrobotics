@@ -27,8 +27,9 @@ namespace
 		terminals_fixture()
 		{
 			attendance::set_team_zone_name("America/Chicago");
-			root_id   = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
-			viewer_id = fixture.users.create_user("avery", "Avery Admin", auth::role::admin, auth::actor::user(root_id))->user_id;
+			root_id = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+			viewer_id =
+			  fixture.users.create_user("avery", "Avery Admin", auth::role::admin, auth::actor::user(root_id))->user_id;
 			fixture.session.logged_in    = true;
 			fixture.session.user_id      = viewer_id;
 			fixture.session.display_name = "Avery Admin";
@@ -170,7 +171,8 @@ TEST_CASE("an admin demoted while the screen is open is refused at the press", "
 	// Revoke pressed while still an admin; then another admin demotes them
 	// to coach before they confirm.
 	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
-	REQUIRE(f.fixture.users.change_role(f.viewer_id, auth::role::coach, auth::actor::user(f.root_id)) == auth::admin_error::none);
+	REQUIRE(f.fixture.users.change_role(f.viewer_id, auth::role::coach, auth::actor::user(f.root_id)) ==
+	        auth::admin_error::none);
 	click(*widget, "terminal-revoke-action");
 	CHECK(f.store.terminal_for_key(registered.plaintext_key).has_value());
 	CHECK(render(*widget).find("you are no longer permitted to manage attendance terminals") != std::string::npos);
@@ -187,11 +189,11 @@ TEST_CASE("refused entries are listed with a sentence for each reason", "[termin
 	Wt::WApplication           app{environment};
 	terminals_fixture          f;
 	const auto                 registered = f.store.register_terminal("Front door");
-	const auto                 now        = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+	const auto now = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
 	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000001", "5555", now, now,
 	               *attendance::team_zone());
-	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000002", "5555", attendance::sys_seconds{std::chrono::seconds{7}}, now,
-	               *attendance::team_zone());
+	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000002", "5555",
+	               attendance::sys_seconds{std::chrono::seconds{7}}, now, *attendance::team_zone());
 
 	const auto html = render(*f.open());
 	CHECK(html.find("Refused entries, newest first") != std::string::npos);

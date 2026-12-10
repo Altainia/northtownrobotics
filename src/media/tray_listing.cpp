@@ -81,10 +81,8 @@ namespace media
 		}
 	} // namespace
 
-	std::string list_tray_photo(manifest_writer&             writer,
-	                            const std::filesystem::path& media_dir,
-	                            tray_db&                     tray,
-	                            const tray_photo&            photo)
+	std::string list_tray_photo(manifest_writer& writer, const std::filesystem::path& media_dir, tray_db& tray,
+	                            const tray_photo& photo)
 	{
 		// Key-free sentences: a tray key is neutral, but these reach a log
 		// beside messages that are not.
@@ -99,8 +97,7 @@ namespace media
 			return "A photo this draft places is no longer in the tray (someone deleted it), so nothing was "
 			       "published.";
 		}
-		const auto source =
-		  resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
+		const auto source = resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
 		if(!source.has_value())
 		{
 			return "A photo this draft places has lost its file in the tray, so nothing was published.";
@@ -143,10 +140,10 @@ namespace media
 		// Step 2 of media_store.hpp's sequence: the entry, naming pending/,
 		// which nothing serves.
 		asset_entry entry;
-		entry.key      = photo.key;
-		entry.path     = staged_relative;
-		entry.width    = photo.width;
-		entry.height   = photo.height;
+		entry.key    = photo.key;
+		entry.path   = staged_relative;
+		entry.width  = photo.width;
+		entry.height = photo.height;
 		loaded.document.assets.push_back(entry);
 		// No rescan: the flip below rescans.
 		const auto saved = writer.save(loaded.document, loaded.on_disk_text, rescan_after::skip);
@@ -174,9 +171,8 @@ namespace media
 		return "A photo from the tray could not be put on the site (" + unfinished + "), so nothing was published.";
 	}
 
-	std::string unlist_tray_photo(manifest_writer&             writer,
-	                              const std::filesystem::path& media_dir,
-	                              const tray_photo&            photo)
+	std::string unlist_tray_photo(manifest_writer& writer, const std::filesystem::path& media_dir,
+	                              const tray_photo& photo)
 	{
 		const auto held   = writer.hold_writes();
 		auto       loaded = writer.load();
@@ -184,9 +180,9 @@ namespace media
 		{
 			return "The image list could not be read, so a photo could not be put back in the tray.";
 		}
-		auto& assets = loaded.document.assets;
-		const auto entry = std::ranges::find(assets, photo.key, &asset_entry::key);
-		const auto tray_dir = media_dir / tray_dirname;
+		auto&           assets   = loaded.document.assets;
+		const auto      entry    = std::ranges::find(assets, photo.key, &asset_entry::key);
+		const auto      tray_dir = media_dir / tray_dirname;
 		std::error_code ec;
 		std::filesystem::create_directories(tray_dir, ec);
 

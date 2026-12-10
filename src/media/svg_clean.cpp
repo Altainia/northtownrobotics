@@ -415,8 +415,8 @@ namespace media
 						i = after;
 						continue;
 					}
-					else if(name.ends_with("image-set") || name == "image" || name == "cross-fade" ||
-					        name == "element" || name == "expression")
+					else if(name.ends_with("image-set") || name == "image" || name == "cross-fade" || name == "element" ||
+					        name == "expression")
 					{
 						return true;
 					}
@@ -676,29 +676,165 @@ namespace media
 		//     <img>.
 		bool is_kept_attribute(std::string_view name)
 		{
-			static const std::unordered_set<std::string_view> kept{
-			  "alignment-baseline", "amplitude", "azimuth", "baseFrequency", "baseline-shift", "bias", "class",
-			  "clip", "clip-path", "clip-rule", "clipPathUnits", "color", "color-interpolation",
-			  "color-interpolation-filters", "color-rendering", "cx", "cy", "d", "diffuseConstant", "direction",
-			  "display", "divisor", "dominant-baseline", "dx", "dy", "edgeMode", "elevation", "enable-background",
-			  "exponent", "fill", "fill-opacity", "fill-rule", "filter", "filterUnits", "flood-color",
-			  "flood-opacity", "font-family", "font-size", "font-size-adjust", "font-stretch", "font-style",
-			  "font-variant", "font-weight", "fr", "fx", "fy", "gradientTransform", "gradientUnits", "height", "id",
-			  "image-rendering", "in", "in2", "intercept", "isolation", "k1", "k2", "k3", "k4", "kernelMatrix",
-			  "kernelUnitLength", "lang", "lengthAdjust", "letter-spacing", "lighting-color", "limitingConeAngle",
-			  "marker-end", "marker-mid", "marker-start", "markerHeight", "markerUnits", "markerWidth", "mask",
-			  "maskContentUnits", "maskUnits", "media", "method", "mix-blend-mode", "mode", "numOctaves", "offset",
-			  "opacity", "operator", "order", "orient", "overflow", "paint-order", "path", "pathLength",
-			  "patternContentUnits", "patternTransform", "patternUnits", "points", "pointsAtX", "pointsAtY",
-			  "pointsAtZ", "preserveAlpha", "preserveAspectRatio", "primitiveUnits", "r", "radius", "refX", "refY",
-			  "result", "rotate", "rx", "ry", "scale", "seed", "shape-rendering", "side", "slope", "spacing",
-			  "specularConstant", "specularExponent", "spreadMethod", "startOffset", "stdDeviation", "stitchTiles",
-			  "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
-			  "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "style", "surfaceScale",
-			  "systemLanguage", "tableValues", "targetX", "targetY", "text-anchor", "text-decoration",
-			  "text-rendering", "textLength", "transform", "transform-origin", "type", "values", "vector-effect",
-			  "version", "viewBox", "visibility", "width", "word-spacing", "writing-mode", "x", "x1", "x2",
-			  "xChannelSelector", "y", "y1", "y2", "yChannelSelector", "z"};
+			static const std::unordered_set<std::string_view> kept{"alignment-baseline",
+			                                                       "amplitude",
+			                                                       "azimuth",
+			                                                       "baseFrequency",
+			                                                       "baseline-shift",
+			                                                       "bias",
+			                                                       "class",
+			                                                       "clip",
+			                                                       "clip-path",
+			                                                       "clip-rule",
+			                                                       "clipPathUnits",
+			                                                       "color",
+			                                                       "color-interpolation",
+			                                                       "color-interpolation-filters",
+			                                                       "color-rendering",
+			                                                       "cx",
+			                                                       "cy",
+			                                                       "d",
+			                                                       "diffuseConstant",
+			                                                       "direction",
+			                                                       "display",
+			                                                       "divisor",
+			                                                       "dominant-baseline",
+			                                                       "dx",
+			                                                       "dy",
+			                                                       "edgeMode",
+			                                                       "elevation",
+			                                                       "enable-background",
+			                                                       "exponent",
+			                                                       "fill",
+			                                                       "fill-opacity",
+			                                                       "fill-rule",
+			                                                       "filter",
+			                                                       "filterUnits",
+			                                                       "flood-color",
+			                                                       "flood-opacity",
+			                                                       "font-family",
+			                                                       "font-size",
+			                                                       "font-size-adjust",
+			                                                       "font-stretch",
+			                                                       "font-style",
+			                                                       "font-variant",
+			                                                       "font-weight",
+			                                                       "fr",
+			                                                       "fx",
+			                                                       "fy",
+			                                                       "gradientTransform",
+			                                                       "gradientUnits",
+			                                                       "height",
+			                                                       "id",
+			                                                       "image-rendering",
+			                                                       "in",
+			                                                       "in2",
+			                                                       "intercept",
+			                                                       "isolation",
+			                                                       "k1",
+			                                                       "k2",
+			                                                       "k3",
+			                                                       "k4",
+			                                                       "kernelMatrix",
+			                                                       "kernelUnitLength",
+			                                                       "lang",
+			                                                       "lengthAdjust",
+			                                                       "letter-spacing",
+			                                                       "lighting-color",
+			                                                       "limitingConeAngle",
+			                                                       "marker-end",
+			                                                       "marker-mid",
+			                                                       "marker-start",
+			                                                       "markerHeight",
+			                                                       "markerUnits",
+			                                                       "markerWidth",
+			                                                       "mask",
+			                                                       "maskContentUnits",
+			                                                       "maskUnits",
+			                                                       "media",
+			                                                       "method",
+			                                                       "mix-blend-mode",
+			                                                       "mode",
+			                                                       "numOctaves",
+			                                                       "offset",
+			                                                       "opacity",
+			                                                       "operator",
+			                                                       "order",
+			                                                       "orient",
+			                                                       "overflow",
+			                                                       "paint-order",
+			                                                       "path",
+			                                                       "pathLength",
+			                                                       "patternContentUnits",
+			                                                       "patternTransform",
+			                                                       "patternUnits",
+			                                                       "points",
+			                                                       "pointsAtX",
+			                                                       "pointsAtY",
+			                                                       "pointsAtZ",
+			                                                       "preserveAlpha",
+			                                                       "preserveAspectRatio",
+			                                                       "primitiveUnits",
+			                                                       "r",
+			                                                       "radius",
+			                                                       "refX",
+			                                                       "refY",
+			                                                       "result",
+			                                                       "rotate",
+			                                                       "rx",
+			                                                       "ry",
+			                                                       "scale",
+			                                                       "seed",
+			                                                       "shape-rendering",
+			                                                       "side",
+			                                                       "slope",
+			                                                       "spacing",
+			                                                       "specularConstant",
+			                                                       "specularExponent",
+			                                                       "spreadMethod",
+			                                                       "startOffset",
+			                                                       "stdDeviation",
+			                                                       "stitchTiles",
+			                                                       "stop-color",
+			                                                       "stop-opacity",
+			                                                       "stroke",
+			                                                       "stroke-dasharray",
+			                                                       "stroke-dashoffset",
+			                                                       "stroke-linecap",
+			                                                       "stroke-linejoin",
+			                                                       "stroke-miterlimit",
+			                                                       "stroke-opacity",
+			                                                       "stroke-width",
+			                                                       "style",
+			                                                       "surfaceScale",
+			                                                       "systemLanguage",
+			                                                       "tableValues",
+			                                                       "targetX",
+			                                                       "targetY",
+			                                                       "text-anchor",
+			                                                       "text-decoration",
+			                                                       "text-rendering",
+			                                                       "textLength",
+			                                                       "transform",
+			                                                       "transform-origin",
+			                                                       "type",
+			                                                       "values",
+			                                                       "vector-effect",
+			                                                       "version",
+			                                                       "viewBox",
+			                                                       "visibility",
+			                                                       "width",
+			                                                       "word-spacing",
+			                                                       "writing-mode",
+			                                                       "x",
+			                                                       "x1",
+			                                                       "x2",
+			                                                       "xChannelSelector",
+			                                                       "y",
+			                                                       "y1",
+			                                                       "y2",
+			                                                       "yChannelSelector",
+			                                                       "z"};
 			return kept.contains(name);
 		}
 
@@ -707,15 +843,15 @@ namespace media
 		bool is_reference_only(std::string_view name)
 		{
 			static const std::unordered_set<std::string_view> names{
-			  "defs", "symbol", "clipPath", "mask", "pattern", "marker", "linearGradient", "radialGradient",
-			  "filter", "style", "title", "desc"};
+			  "defs",           "symbol",         "clipPath", "mask",  "pattern", "marker",
+			  "linearGradient", "radialGradient", "filter",   "style", "title",   "desc"};
 			return names.contains(name);
 		}
 
 		bool is_shape(std::string_view name)
 		{
-			static const std::unordered_set<std::string_view> names{
-			  "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"};
+			static const std::unordered_set<std::string_view> names{"path", "rect",     "circle", "ellipse",
+			                                                        "line", "polyline", "polygon"};
 			return names.contains(name);
 		}
 
@@ -889,7 +1025,7 @@ namespace media
 					references_something = copy_attribute(attribute, node) || references_something;
 				}
 
-				context inner = within;
+				context inner        = within;
 				inner.reference_only = within.reference_only || is_reference_only(name);
 				inner.in_text        = within.in_text || name == "text";
 				if(!inner.reference_only && (is_shape(name) || (name == "use" && references_something)))
@@ -991,8 +1127,7 @@ namespace media
 					// xml:space decides whether text keeps its spaces.
 					if(name == "space" || name == "lang")
 					{
-						xmlNewNsProp(node, xmlSearchNsByHref(m_out, node, xml(xml_namespace)), attribute->name,
-						             xml(value));
+						xmlNewNsProp(node, xmlSearchNsByHref(m_out, node, xml(xml_namespace)), attribute->name, xml(value));
 					}
 					return false;
 				}
@@ -1057,16 +1192,14 @@ namespace media
 		public:
 			captured_errors()
 			{
-				xmlSetStructuredErrorFunc(&m_errors,
-				                          [](void* sink, auto* error)
-				                          {
-					                          auto* const errors = static_cast<parse_errors*>(sink);
-					                          if(error != nullptr && error->level >= XML_ERR_ERROR && !errors->any)
-					                          {
-						                          errors->any        = true;
-						                          errors->first_line = error->line;
-					                          }
-				                          });
+				xmlSetStructuredErrorFunc(&m_errors, [](void* sink, auto* error) {
+					auto* const errors = static_cast<parse_errors*>(sink);
+					if(error != nullptr && error->level >= XML_ERR_ERROR && !errors->any)
+					{
+						errors->any        = true;
+						errors->first_line = error->line;
+					}
+				});
 			}
 			~captured_errors() { xmlSetStructuredErrorFunc(nullptr, nullptr); }
 			captured_errors(const captured_errors&)            = delete;
@@ -1137,8 +1270,8 @@ namespace media
 		// XML_PARSE_HUGE (which lifts the parser's own depth and size
 		// limits). Not XML_PARSE_NOBLANKS either: whitespace inside <text>
 		// and <tspan> is drawn.
-		const doc_ptr parsed{xmlReadMemory(input.data(), static_cast<int>(input.size()), nullptr, nullptr,
-		                                   XML_PARSE_NONET)};
+		const doc_ptr parsed{
+		  xmlReadMemory(input.data(), static_cast<int>(input.size()), nullptr, nullptr, XML_PARSE_NONET)};
 		if(parsed == nullptr || capture.errors().any)
 		{
 			const auto line = std::max(capture.errors().first_line, 1);

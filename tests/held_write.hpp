@@ -30,9 +30,8 @@ struct held_write_outcome
 	std::string what;
 };
 
-inline held_write_outcome run_under_held_write(const std::string&           db_path,
-                                               const std::function<void()>& write,
-                                               std::chrono::milliseconds    hold = std::chrono::milliseconds{200})
+inline held_write_outcome run_under_held_write(const std::string& db_path, const std::function<void()>& write,
+                                               std::chrono::milliseconds hold = std::chrono::milliseconds{200})
 {
 	Wt::Dbo::Session other;
 	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
@@ -43,22 +42,22 @@ inline held_write_outcome run_under_held_write(const std::string&           db_p
 	held_write_outcome outcome;
 	std::atomic<bool>  started{false};
 	std::thread        writer{[&] {
-		started.store(true, std::memory_order_release);
-		try
-		{
-			write();
-		}
-		catch(const std::exception& e)
-		{
-			outcome.threw = true;
-			outcome.what  = e.what();
-		}
-		catch(...)
-		{
-			outcome.threw = true;
-			outcome.what  = "non-std::exception";
-		}
-	}};
+    started.store(true, std::memory_order_release);
+    try
+    {
+      write();
+    }
+    catch(const std::exception& e)
+    {
+      outcome.threw = true;
+      outcome.what  = e.what();
+    }
+    catch(...)
+    {
+      outcome.threw = true;
+      outcome.what  = "non-std::exception";
+    }
+  }};
 	while(!started.load(std::memory_order_acquire))
 	{
 		std::this_thread::yield();
@@ -76,9 +75,8 @@ inline held_write_outcome run_under_held_write(const std::string&           db_p
 // db::busy_timeout_ms the COMMIT fails with SQLITE_BUSY after every statement
 // of the write has run. That is a failure at commit, not at BEGIN, which is
 // the case where the session already holds flushed changes.
-inline held_write_outcome run_under_held_read(const std::string&           db_path,
-                                              const std::function<void()>& write,
-                                              std::chrono::milliseconds    hold)
+inline held_write_outcome run_under_held_read(const std::string& db_path, const std::function<void()>& write,
+                                              std::chrono::milliseconds hold)
 {
 	Wt::Dbo::Session other;
 	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
@@ -88,22 +86,22 @@ inline held_write_outcome run_under_held_read(const std::string&           db_pa
 	held_write_outcome outcome;
 	std::atomic<bool>  started{false};
 	std::thread        writer{[&] {
-		started.store(true, std::memory_order_release);
-		try
-		{
-			write();
-		}
-		catch(const std::exception& e)
-		{
-			outcome.threw = true;
-			outcome.what  = e.what();
-		}
-		catch(...)
-		{
-			outcome.threw = true;
-			outcome.what  = "non-std::exception";
-		}
-	}};
+    started.store(true, std::memory_order_release);
+    try
+    {
+      write();
+    }
+    catch(const std::exception& e)
+    {
+      outcome.threw = true;
+      outcome.what  = e.what();
+    }
+    catch(...)
+    {
+      outcome.threw = true;
+      outcome.what  = "non-std::exception";
+    }
+  }};
 	while(!started.load(std::memory_order_acquire))
 	{
 		std::this_thread::yield();

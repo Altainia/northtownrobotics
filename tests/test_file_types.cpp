@@ -32,7 +32,8 @@ TEST_CASE("mime_for_kind", "[file_types]")
 {
 	CHECK(media::mime_for_kind("docx") == "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 	CHECK(media::mime_for_kind("xlsx") == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-	CHECK(media::mime_for_kind("pptx") == "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+	CHECK(media::mime_for_kind("pptx") ==
+	      "application/vnd.openxmlformats-officedocument.presentationml.presentation");
 	CHECK(media::mime_for_kind("pdf") == "application/pdf");
 	CHECK(media::mime_for_kind("csv") == "text/csv");
 	CHECK(media::mime_for_kind("txt") == "text/plain");

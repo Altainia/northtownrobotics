@@ -4,13 +4,17 @@
 
 namespace tasks
 {
-	Wt::WDate week_start(const Wt::WDate& today) { return today.addDays(-(today.dayOfWeek() - 1)); }
+	Wt::WDate week_start(const Wt::WDate& today)
+	{
+		return today.addDays(-(today.dayOfWeek() - 1));
+	}
 
 	Wt::WDate today_in(const std::chrono::time_zone* zone, std::chrono::sys_seconds now)
 	{
-		namespace chr = std::chrono;
-		const auto local = zone != nullptr ? chr::local_days{chr::floor<chr::days>(zone->to_local(now).time_since_epoch())}
-		                                   : chr::local_days{chr::floor<chr::days>(now.time_since_epoch())};
+		namespace chr                   = std::chrono;
+		const auto                local = zone != nullptr
+		                                    ? chr::local_days{chr::floor<chr::days>(zone->to_local(now).time_since_epoch())}
+		                                    : chr::local_days{chr::floor<chr::days>(now.time_since_epoch())};
 		const chr::year_month_day ymd{local};
 		return Wt::WDate{static_cast<int>(ymd.year()), static_cast<int>(static_cast<unsigned>(ymd.month())),
 		                 static_cast<int>(static_cast<unsigned>(ymd.day()))};
@@ -23,13 +27,19 @@ namespace tasks
 
 	bool timeline_matches(const task_entry& task, const timeline_filter& filter, long long viewer_id)
 	{
-		const auto holds = [&](long long id) { return std::ranges::find(task.assignee_ids, id) != task.assignee_ids.end(); };
+		const auto holds = [&](long long id) {
+			return std::ranges::find(task.assignee_ids, id) != task.assignee_ids.end();
+		};
 		switch(filter.who)
 		{
-			case timeline_filter::mine: return holds(viewer_id);
-			case timeline_filter::unassigned: return task.assignee_ids.empty();
-			case timeline_filter::person: return holds(filter.person_id);
-			case timeline_filter::all: break;
+		case timeline_filter::mine:
+			return holds(viewer_id);
+		case timeline_filter::unassigned:
+			return task.assignee_ids.empty();
+		case timeline_filter::person:
+			return holds(filter.person_id);
+		case timeline_filter::all:
+			break;
 		}
 		return true;
 	}
@@ -95,9 +105,8 @@ namespace tasks
 			row.real_start    = first;
 			row.real_end      = last;
 
-			auto target = std::ranges::find_if(out.groups, [&](const timeline_group& g) {
-				return g.type_id.has_value() && *g.type_id == task.type_id;
-			});
+			auto target = std::ranges::find_if(
+			  out.groups, [&](const timeline_group& g) { return g.type_id.has_value() && *g.type_id == task.type_id; });
 			if(target == out.groups.end())
 			{
 				target = out.groups.end() - 1; // No type

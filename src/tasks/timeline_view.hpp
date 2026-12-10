@@ -36,19 +36,19 @@ namespace tasks
 	struct timeline_options
 	{
 		// The view, as its path spells it (timeline_spec_from).
-		timeline_spec                 spec{};
-		display::date_format          formats{};
+		timeline_spec        spec{};
+		display::date_format formats{};
 		// The team's zone, for which day is today and the default window's
 		// Monday; nullptr reads both in UTC.
 		const std::chrono::time_zone* zone{nullptr};
 		// A test's today; unset, today_in(zone).
-		std::optional<Wt::WDate>      today;
+		std::optional<Wt::WDate> today;
 		// For the quick look's task editor, as the task page passes them.
-		std::filesystem::path         media_dir;
-		std::string                   site_url;
+		std::filesystem::path media_dir;
+		std::string           site_url;
 		// Run each time the quick look opens on a task, after it has marked
 		// the viewer's notifications on it read (quick_look_deps::on_viewed).
-		std::function<void()>         on_viewed;
+		std::function<void()> on_viewed;
 	};
 
 	// The build-season timeline: a real <table>, never an SVG.
@@ -77,11 +77,11 @@ namespace tasks
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// As a plain click on a task's name.
-		void               open_quick_look_for_test(long long task_id);
+		void open_quick_look_for_test(long long task_id);
 		// The open quick look's editor; null when none is showing.
-		task_editor*       quick_look_for_test() const;
+		task_editor* quick_look_for_test() const;
 		// As the browser's close (Escape, Close, an outside click).
-		void               close_dialog_for_test();
+		void close_dialog_for_test();
 		// The DOM id the last close sent focus to.
 		const std::string& focus_returned_to_for_test() const;
 
@@ -93,12 +93,12 @@ namespace tasks
 		timeline_options m_options;
 		Wt::WDate        m_today;
 		// The window's first day: spec.from, or this week's Monday.
-		Wt::WDate        m_from;
+		Wt::WDate m_from;
 		// The caption's ", <name>'s tasks" for a person view.
-		std::string      m_person_name;
+		std::string m_person_name;
 
-		status_region         m_status;
-		Wt::WAnchor*          m_today_link{nullptr};
+		status_region m_status;
+		Wt::WAnchor*  m_today_link{nullptr};
 		// Everything below the controls: the table and the undated note,
 		// rebuilt inside a fresh container on every redraw.
 		Wt::WContainerWidget* m_region{nullptr};
@@ -107,9 +107,9 @@ namespace tasks
 		std::map<long long, Wt::WAnchor*> m_name_links;
 		std::map<long long, std::string>  m_titles;
 
-		ui::modal_dialog*           m_dialog{nullptr};
+		ui::modal_dialog* m_dialog{nullptr};
 		// The quick look's confirmation popup (quick_look_deps::confirm).
-		ui::confirm_popup* m_confirm{nullptr};
+		ui::confirm_popup*          m_confirm{nullptr};
 		std::unique_ptr<quick_look> m_quick_look;
 
 		void build_controls(const std::vector<auth::capability_holder>& board_users);

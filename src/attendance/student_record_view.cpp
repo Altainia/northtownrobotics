@@ -32,7 +32,10 @@
 
 namespace attendance
 {
-	std::string day_anchor(year_month_day day) { return "day-" + iso_day(day); }
+	std::string day_anchor(year_month_day day)
+	{
+		return "day-" + iso_day(day);
+	}
 
 	std::string forgotten_sign_out_sentence(year_month_day day, const display::date_format& formats)
 	{
@@ -169,13 +172,12 @@ namespace attendance
 			{
 				m_host->clear();
 				m_correct_buttons.clear();
-				m_add_missing = nullptr;
+				m_add_missing   = nullptr;
 				const auto zone = team_zone();
 				add_heading(m_host, "h2", own_record() ? "Your attendance" : m_name);
 				if(may_view_team(m_session))
 				{
-					auto* const back = m_host->addNew<Wt::WAnchor>(
-					  ui::page_link(table_path(usable_range(m_range))));
+					auto* const back = m_host->addNew<Wt::WAnchor>(ui::page_link(table_path(usable_range(m_range))));
 					back->setId("record-back");
 					ui::set_plain_text(back, "All students");
 				}
@@ -192,8 +194,8 @@ namespace attendance
 					return record_path(student, chosen);
 				});
 
-				const auto [from, to] = range_bounds(range, m_zone);
-				const auto entries    = m_store.entries_for(m_student, from, to);
+				const auto [from, to]                    = range_bounds(range, m_zone);
+				const auto                       entries = m_store.entries_for(m_student, from, to);
 				std::map<long long, std::string> reasons;
 				for(const auto& v: m_store.voids_for(m_student, from, to))
 				{
@@ -209,7 +211,7 @@ namespace attendance
 						added_by.emplace(logged.entry_id, person_name(m_users, logged.actor_id));
 					}
 				}
-				auto days = derive_days(entries, now, m_zone);
+				auto       days  = derive_days(entries, now, m_zone);
 				const auto total = sum(days);
 				if(own_record())
 				{
@@ -219,8 +221,7 @@ namespace attendance
 				// The three totals, as figures.
 				auto* const totals = add_tag(m_host, "ul", "record-totals");
 				totals->setId("record-totals");
-				const auto figure = [totals](const std::string& label, const std::string& value,
-				                             const std::string& id) {
+				const auto figure = [totals](const std::string& label, const std::string& value, const std::string& id) {
 					auto* const li = add_tag(totals, "li", "record-figure");
 					ui::add_text(li, label, "record-figure-label");
 					ui::add_text(li, value, "record-figure-value")->setId(id);
@@ -240,9 +241,9 @@ namespace attendance
 					// "Show each day": closed unless the path asked for it
 					// (the /days form, which every link to one day uses) or
 					// a correction was just made here.
-					auto* const list = ui::add_disclosure(m_host, "record-day-list", "record-days",
-					                                      "Show each day (" + std::to_string(days.size()) + ")",
-					                                      m_days_open);
+					auto* const list =
+					  ui::add_disclosure(m_host, "record-day-list", "record-days",
+					                     "Show each day (" + std::to_string(days.size()) + ")", m_days_open);
 					std::ranges::reverse(days);
 					for(const auto& day: days)
 					{
@@ -263,7 +264,7 @@ namespace attendance
 			void build_calendar_section(const resolved_range& range, const std::vector<day_record>& days,
 			                            sys_seconds now)
 			{
-				const auto years = build_calendar(range.first, range.last, days, local_day(now, m_zone), m_formats);
+				const auto  years   = build_calendar(range.first, range.last, days, local_day(now, m_zone), m_formats);
 				auto* const section = add_tag(m_host, "section", "record-calendar");
 				section->setId("record-calendar");
 				const auto heading = years.size() > 1 ? std::string{"Each day, by school year"}
@@ -272,15 +273,15 @@ namespace attendance
 				ui::add_heading(section, "h3", heading)->setId("record-calendar-heading");
 				section->setAttributeValue("aria-labelledby", "record-calendar-heading");
 
-				const bool several = years.size() > 1;
+				const bool several   = years.size() > 1;
 				const auto range_for = [this, &range, several](const calendar_year& year) {
 					if(!several)
 					{
 						return range.label;
 					}
-					return year.first == year.last ? short_day(year.first, m_formats)
-					                               : short_day(year.first, m_formats) + " to " +
-					                                   short_day(year.last, m_formats);
+					return year.first == year.last
+					         ? short_day(year.first, m_formats)
+					         : short_day(year.first, m_formats) + " to " + short_day(year.last, m_formats);
 				};
 				const auto days_url = ui::bookmark_url(record_days_path(m_student, range.carried));
 				add_calendar(section, "record-calendar-heading", years, range_for,
@@ -319,9 +320,7 @@ namespace attendance
 				}
 			}
 
-			void build_day(Wt::WContainerWidget*                   parent,
-			               const day_record&                       day,
-			               const std::vector<entry_view>&          all,
+			void build_day(Wt::WContainerWidget* parent, const day_record& day, const std::vector<entry_view>& all,
 			               const std::map<long long, std::string>& added_by,
 			               const std::map<long long, std::string>& reasons)
 			{
@@ -348,7 +347,7 @@ namespace attendance
 					auto* const li = add_tag(list, "li", "record-entry");
 					li->setId("entry-" + std::to_string(e.id));
 					const auto time   = clock_time(e.at, m_zone, m_formats);
-					const auto source = !e.correction       ? std::string{", door terminal"}
+					const auto source = !e.correction        ? std::string{", door terminal"}
 					                    : e.added_by.empty() ? std::string{", correction"}
 					                                         : ", added by " + e.added_by;
 					switch(e.kind)
@@ -384,23 +383,23 @@ namespace attendance
 				const auto id = "correct-" + iso_day(day);
 				// The scripted half may run later, on the Ajax upgrade, so it
 				// records its button itself rather than through a local.
-				section->addNew<ui::scripted_slot>(
-				         [this, day, id](Wt::WContainerWidget* slot) {
-					         auto* const press = ui::add_button(slot, "Correct this day", ui::button_kind::secondary, id);
-					         press->addStyleClass("record-correct");
-					         press->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
-					         press->clicked().connect([this, day] { open_correction(day); });
-					         m_correct_buttons[day] = press;
-				         },
-				         [this, day, id](Wt::WContainerWidget* slot) {
-					         auto* const link =
-					           slot->addNew<Wt::WAnchor>(ui::page_link(day_page_path(m_student, day)));
-					         ui::set_plain_text(link, "Correct this day");
-					         link->setId(id);
-					         ui::style_as_button(link, ui::button_kind::secondary);
-					         link->addStyleClass("record-correct");
-					         link->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
-				         })
+				section
+				  ->addNew<ui::scripted_slot>(
+				    [this, day, id](Wt::WContainerWidget* slot) {
+					    auto* const press = ui::add_button(slot, "Correct this day", ui::button_kind::secondary, id);
+					    press->addStyleClass("record-correct");
+					    press->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+					    press->clicked().connect([this, day] { open_correction(day); });
+					    m_correct_buttons[day] = press;
+				    },
+				    [this, day, id](Wt::WContainerWidget* slot) {
+					    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(day_page_path(m_student, day)));
+					    ui::set_plain_text(link, "Correct this day");
+					    link->setId(id);
+					    ui::style_as_button(link, ui::button_kind::secondary);
+					    link->addStyleClass("record-correct");
+					    link->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+				    })
 				  ->setStyleClass("record-correct-slot");
 			}
 
@@ -421,7 +420,7 @@ namespace attendance
 				{
 					const auto& v       = day.visits[i];
 					const auto  arrived = clock_time(v.arrived, m_zone, m_formats);
-					const auto  text    = v.left.has_value()  ? arrived + " to " + clock_time(*v.left, m_zone, m_formats)
+					const auto  text    = v.left.has_value()    ? arrived + " to " + clock_time(*v.left, m_zone, m_formats)
 					                      : day.forgot_sign_out ? "Signed in " + arrived + ", never signed out"
 					                                            : "Signed in " + arrived + ", still signed in";
 					ui::add_text(said, i == 0 ? text : ", " + text, "record-visit");
@@ -455,13 +454,13 @@ namespace attendance
 				              "For a day not listed above, such as one a student came in and never signed in at all.");
 				section->addNew<ui::scripted_slot>(
 				  [this](Wt::WContainerWidget* slot) {
-					  auto* const press = ui::add_button(slot, "Choose the day", ui::button_kind::secondary, "add-missing-day");
+					  auto* const press =
+					    ui::add_button(slot, "Choose the day", ui::button_kind::secondary, "add-missing-day");
 					  press->clicked().connect([this] { open_correction(std::nullopt); });
 					  m_add_missing = press;
 				  },
 				  [this](Wt::WContainerWidget* slot) {
-					  auto* const link = slot->addNew<Wt::WAnchor>(
-					    ui::page_link(day_page_path(m_student, std::nullopt)));
+					  auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(day_page_path(m_student, std::nullopt)));
 					  ui::set_plain_text(link, "Choose the day");
 					  link->setId("add-missing-day");
 					  ui::style_as_button(link, ui::button_kind::secondary);
@@ -517,11 +516,10 @@ namespace attendance
 
 			void build_log()
 			{
-				const auto  log     = m_store.log_for(m_student);
-				auto* const section = ui::add_disclosure(m_host, "correction-log", "record-log",
-				                                         "Corrections to this record (" +
-				                                           std::to_string(log.size()) + ")",
-				                                         false);
+				const auto  log = m_store.log_for(m_student);
+				auto* const section =
+				  ui::add_disclosure(m_host, "correction-log", "record-log",
+				                     "Corrections to this record (" + std::to_string(log.size()) + ")", false);
 				if(log.empty())
 				{
 					add_paragraph(section, "Nobody has corrected this record.");
@@ -532,9 +530,8 @@ namespace attendance
 				// inside its own region, which a keyboard can reach (it holds
 				// nothing focusable) and its caption names.
 				Wt::WContainerWidget* header = nullptr;
-				auto* const           rows =
-				  ui::add_scrolling_table(section, "Corrections to " + m_name + "'s record, newest first", &header,
-				                          "admin-table", "record-log-scroll");
+				auto* const rows = ui::add_scrolling_table(section, "Corrections to " + m_name + "'s record, newest first",
+				                                           &header, "admin-table", "record-log-scroll");
 				for(const char* label: {"When", "By", "What", "Day", "Reason"})
 				{
 					ui::add_header_cell(header, label);
@@ -552,13 +549,13 @@ namespace attendance
 				}
 			}
 
-			attendance_db&            m_store;
-			auth::user_db&            m_users;
+			attendance_db& m_store;
+			auth::user_db& m_users;
 			// The live session, by reference: refresh_actor writes through it
 			// before every press is honoured.
-			auth::session_data&       m_session;
-			std::function<void()>     m_on_signed_out;
-			std::function<void()>     m_refresh_notifications;
+			auth::session_data&   m_session;
+			std::function<void()> m_on_signed_out;
+			std::function<void()> m_refresh_notifications;
 			// A copy: the screen is rebuilt on every navigation, and a saved
 			// setting reaches the next one.
 			display::date_format      m_formats;
@@ -566,18 +563,18 @@ namespace attendance
 			std::string               m_name;
 			std::optional<range_text> m_range;
 			// Whether "Show each day" is drawn open.
-			bool                      m_days_open{false};
-			now_fn                    m_now;
-			const time_zone*          m_zone{nullptr};
-			Wt::WContainerWidget*     m_host{nullptr};
+			bool                  m_days_open{false};
+			now_fn                m_now;
+			const time_zone*      m_zone{nullptr};
+			Wt::WContainerWidget* m_host{nullptr};
 			// The one popup (only for a holder of edit_attendance), and the
 			// status its refusals are said on.
-			ui::modal_dialog*         m_dialog{nullptr};
-			status_region             m_dialog_status;
+			ui::modal_dialog* m_dialog{nullptr};
+			status_region     m_dialog_status;
 			// Each day's "Correct this day" as last drawn, for focus to go
 			// back to after a save; and "Add a missing day"'s.
 			std::map<year_month_day, Wt::WWidget*> m_correct_buttons;
-			Wt::WWidget*              m_add_missing{nullptr};
+			Wt::WWidget*                           m_add_missing{nullptr};
 		};
 	} // namespace
 
@@ -592,8 +589,7 @@ namespace attendance
 		// record at all, so the path is the ordinary 404 — not an empty page
 		// a coach could start correcting an adult's attendance from.
 		const auto user = ctx.users.find_user_by_id(r.student_id);
-		if(!user.has_value() ||
-		   (user->user_role != auth::role::student && !ctx.attendance->has_entries(r.student_id)))
+		if(!user.has_value() || (user->user_role != auth::role::student && !ctx.attendance->has_entries(r.student_id)))
 		{
 			return nullptr;
 		}

@@ -221,7 +221,8 @@ TEST_CASE("enqueue_digest queues the message and moves the watermark together")
 	mail::queue q{path};
 	const auto  when = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
 
-	const auto outcome = run_under_held_write(path, [&] { q.enqueue_digest(make_message("a@example.org", "Digest"), "task:a@example.org", when); });
+	const auto outcome = run_under_held_write(
+	  path, [&] { q.enqueue_digest(make_message("a@example.org", "Digest"), "task:a@example.org", when); });
 	INFO(outcome.what);
 	CHECK_FALSE(outcome.threw);
 
@@ -234,7 +235,7 @@ TEST_CASE("enqueue_digest queues the message and moves the watermark together")
 
 TEST_CASE("an enqueue_digest whose watermark fails leaves neither half, now or at the next write")
 {
-	const auto  path   = fresh_db("ntr-test-mail-digest-neither");
+	const auto  path = fresh_db("ntr-test-mail-digest-neither");
 	mail::queue q{path};
 	const auto  before = Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{7, 0}};
 	const auto  after  = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};

@@ -58,6 +58,7 @@ namespace ui
 	// Previous and Next say they move through. `id_prefix` makes the ids
 	// (`<id_prefix>-track`). Draws nothing for no photos. Returns the strip's
 	// region, or null when the gallery never scrolls (or has no photos).
-	Wt::WContainerWidget* add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos, content::gallery_display display,
-	                 std::string_view id_prefix, std::string_view labelled_by, std::string_view name);
+	Wt::WContainerWidget* add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos,
+	                                  content::gallery_display display, std::string_view id_prefix,
+	                                  std::string_view labelled_by, std::string_view name);
 } // namespace ui

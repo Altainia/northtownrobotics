@@ -33,18 +33,19 @@ namespace
 
 		std::vector<std::string> found;
 		const std::string        source{svg};
-		for(auto it = std::sregex_iterator{source.begin(), source.end(), attribute}; it != std::sregex_iterator{}; ++it)
+		for(auto it = std::sregex_iterator{source.begin(), source.end(), attribute}; it != std::sregex_iterator{};
+		    ++it)
 		{
 			found.push_back((*it)[0].str());
 		}
 		return found;
 	}
 
-	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell,
-	                                   ui::icon::external_link, ui::icon::close, ui::icon::ellipsis,
-	                                   ui::icon::person, ui::icon::bold, ui::icon::italic, ui::icon::link,
-	                                   ui::icon::heading, ui::icon::bulleted_list, ui::icon::numbered_list,
-	                                   ui::icon::quote, ui::icon::code};
+	constexpr ui::icon all_icons[] = {
+	  ui::icon::envelope,      ui::icon::eye,           ui::icon::eye_off,  ui::icon::bell,
+	  ui::icon::external_link, ui::icon::close,         ui::icon::ellipsis, ui::icon::person,
+	  ui::icon::bold,          ui::icon::italic,        ui::icon::link,     ui::icon::heading,
+	  ui::icon::bulleted_list, ui::icon::numbered_list, ui::icon::quote,    ui::icon::code};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")
@@ -189,7 +190,8 @@ TEST_CASE("an icon link's tooltip can differ from its name", "[icons]")
 	Wt::WApplication           app{env};
 	Wt::WContainerWidget       c;
 
-	auto* const link = ui::add_icon_link(&c, Wt::WLink{"mailto:a@b.org"}, ui::icon::envelope, "Email Ann", "a@b.org");
+	auto* const link =
+	  ui::add_icon_link(&c, Wt::WLink{"mailto:a@b.org"}, ui::icon::envelope, "Email Ann", "a@b.org");
 	CHECK(link->hasStyleClass("icon-link"));
 
 	const auto html = render(c);
@@ -218,11 +220,12 @@ TEST_CASE("tooltip text is focusable, described by its tooltip, and has no title
 	// Reachable by keyboard, so :focus-visible can show the tooltip.
 	CHECK(html.find(R"(tabindex="0")") != std::string::npos);
 	// The tooltip is hidden from the name and offered as the description.
-	CHECK(html.find(R"(aria-hidden="true" class="icon-tooltip">Whether &lt;this&gt; &amp; that<)") != std::string::npos);
+	CHECK(html.find(R"(aria-hidden="true" class="icon-tooltip">Whether &lt;this&gt; &amp; that<)") !=
+	      std::string::npos);
 	const auto described = html.find("aria-describedby=\"");
 	REQUIRE(described != std::string::npos);
-	const auto start   = described + std::string_view{"aria-describedby=\""}.size();
-	const auto tip_id  = html.substr(start, html.find('"', start) - start);
+	const auto start  = described + std::string_view{"aria-describedby=\""}.size();
+	const auto tip_id = html.substr(start, html.find('"', start) - start);
 	CHECK_FALSE(tip_id.empty());
 	CHECK(html.find("id=\"" + tip_id + "\"") != std::string::npos);
 	CHECK(html.find("title=") == std::string::npos);

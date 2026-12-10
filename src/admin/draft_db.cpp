@@ -57,7 +57,7 @@ namespace admin
 namespace Wt::Dbo
 {
 	template<>
-	struct dbo_traits<admin::copy_counter_record> : public dbo_default_traits
+	struct dbo_traits<admin::copy_counter_record>: public dbo_default_traits
 	{
 		static const char* versionField() { return nullptr; }
 	};
@@ -65,7 +65,7 @@ namespace Wt::Dbo
 	// No optimistic-locking column: raise_item_revision_locked's raw upsert
 	// is the only writer.
 	template<>
-	struct dbo_traits<admin::item_revision_record> : public dbo_default_traits
+	struct dbo_traits<admin::item_revision_record>: public dbo_default_traits
 	{
 		static const char* versionField() { return nullptr; }
 	};
@@ -86,18 +86,18 @@ namespace admin
 			}
 
 			draft_entry e;
-			e.id                         = row.id();
-			e.kind                       = *kind;
-			e.entity_id                  = row->entity_id;
-			e.payload.snapshot_json      = row->snapshot_json;
-			e.payload.placements         = placements_from_json(row->placements_json);
-			e.payload.album_changes      = album_changes_from_json(row->album_changes_json);
-			e.based_on_revision          = row->based_on_revision;
-			e.created_by                 = row->created_by;
-			e.created_at                 = row->created_at;
-			e.saved_by                   = row->saved_by;
-			e.saved_at                   = row->saved_at;
-			e.version                    = row->version;
+			e.id                    = row.id();
+			e.kind                  = *kind;
+			e.entity_id             = row->entity_id;
+			e.payload.snapshot_json = row->snapshot_json;
+			e.payload.placements    = placements_from_json(row->placements_json);
+			e.payload.album_changes = album_changes_from_json(row->album_changes_json);
+			e.based_on_revision     = row->based_on_revision;
+			e.created_by            = row->created_by;
+			e.created_at            = row->created_at;
+			e.saved_by              = row->saved_by;
+			e.saved_at              = row->saved_at;
+			e.version               = row->version;
 			return e;
 		}
 
@@ -117,11 +117,11 @@ namespace admin
 			c.payload.snapshot_json = row->snapshot_json;
 			c.payload.placements    = placements_from_json(row->placements_json);
 			c.payload.album_changes = album_changes_from_json(row->album_changes_json);
-			c.payload.raw_fields  = raw_fields_from_json(row->raw_fields_json);
-			c.saved_at            = row->saved_at;
-			c.photo_removed       = row->photo_removed;
-			c.copy_version        = row->copy_version;
-			c.base_item_revision  = row->base_item_revision;
+			c.payload.raw_fields    = raw_fields_from_json(row->raw_fields_json);
+			c.saved_at              = row->saved_at;
+			c.photo_removed         = row->photo_removed;
+			c.copy_version          = row->copy_version;
+			c.base_item_revision    = row->base_item_revision;
 			return c;
 		}
 
@@ -163,12 +163,12 @@ namespace admin
 		{
 			const std::string kind_name{to_string(kind)};
 			const int         issued = session
-			                       .query<int>("select coalesce(max(last_version), 0) from copy_counter where "
-			                                   "owner_id = ? and entity_kind = ? and entity_id = ?")
-			                       .bind(owner)
-			                       .bind(kind_name)
-			                       .bind(entity_id)
-			                       .resultValue();
+			                     .query<int>("select coalesce(max(last_version), 0) from copy_counter where "
+			                                 "owner_id = ? and entity_kind = ? and entity_id = ?")
+			                     .bind(owner)
+			                     .bind(kind_name)
+			                     .bind(entity_id)
+			                     .resultValue();
 			const int next = std::max(issued, current) + 1;
 			session
 			  .execute("insert into copy_counter (owner_id, entity_kind, entity_id, last_version) values (?, ?, ?, ?) "
@@ -262,14 +262,12 @@ namespace admin
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		db::open_domain(
-		  m_dbo, std::move(conn), "draft",
-		  [](Wt::Dbo::Session& session) {
-			  session.mapClass<draft_record>("content_draft");
-			  session.mapClass<unsaved_copy_record>("unsaved_copy");
-			  session.mapClass<item_revision_record>("item_revision");
-			  session.mapClass<copy_counter_record>("copy_counter");
-		  });
+		db::open_domain(m_dbo, std::move(conn), "draft", [](Wt::Dbo::Session& session) {
+			session.mapClass<draft_record>("content_draft");
+			session.mapClass<unsaved_copy_record>("unsaved_copy");
+			session.mapClass<item_revision_record>("item_revision");
+			session.mapClass<copy_counter_record>("copy_counter");
+		});
 
 		// One revision row per item, which raise_item_revision_locked's
 		// upsert relies on. Nothing can have written a duplicate (the upsert
@@ -307,11 +305,11 @@ namespace admin
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		const auto           row = m_dbo.find<draft_record>()
-		                     .where("entity_kind = ?")
-		                     .bind(std::string{to_string(kind)})
-		                     .where("entity_id = ?")
-		                     .bind(entity_id)
-		                     .resultValue();
+		                   .where("entity_kind = ?")
+		                   .bind(std::string{to_string(kind)})
+		                   .where("entity_id = ?")
+		                   .bind(entity_id)
+		                   .resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -379,14 +377,14 @@ namespace admin
 				{
 					return draft_save::stale;
 				}
-				auto m                 = row.modify();
-				m->snapshot_json       = payload.snapshot_json;
-				m->placements_json     = placements_to_json(payload.placements);
-				m->album_changes_json  = album_changes_to_json(payload.album_changes);
-				m->based_on_revision   = based_on_revision;
-				m->saved_by            = actor;
-				m->saved_at            = now;
-				m->version             = *expected_version + 1;
+				auto m                = row.modify();
+				m->snapshot_json      = payload.snapshot_json;
+				m->placements_json    = placements_to_json(payload.placements);
+				m->album_changes_json = album_changes_to_json(payload.album_changes);
+				m->based_on_revision  = based_on_revision;
+				m->saved_by           = actor;
+				m->saved_at           = now;
+				m->version            = *expected_version + 1;
 				m_dbo.flush();
 			}
 			raise_item_revision_locked(m_dbo, kind, entity_id);
@@ -533,8 +531,7 @@ namespace admin
 				{
 					// A takedown moved it on (and no store has since): the tab
 					// is told that, not that another tab is editing.
-					return {row->photo_removed ? store_outcome::photo_removed : store_outcome::other_tab,
-					        row->copy_version};
+					return {row->photo_removed ? store_outcome::photo_removed : store_outcome::other_tab, row->copy_version};
 				}
 				const auto stored = to_copy(row);
 				if(stored.has_value() && stored->payload == payload)
@@ -553,22 +550,21 @@ namespace admin
 			// Whole milliseconds (all the database keeps), and always later
 			// than the copy it replaces, even for two stores in one
 			// millisecond: the editor's note says when the copy was stored.
-			auto stamp = Wt::WDateTime{std::chrono::time_point_cast<std::chrono::milliseconds>(
-			  Wt::WDateTime::currentDateTime().toTimePoint())};
+			auto stamp = Wt::WDateTime{
+			  std::chrono::time_point_cast<std::chrono::milliseconds>(Wt::WDateTime::currentDateTime().toTimePoint())};
 			if(row && stamp <= row->saved_at)
 			{
 				stamp = row->saved_at.addMSecs(1);
 			}
-			const int version = next_copy_version(m_dbo, owner, kind, entity_id, row ? row->copy_version : 0);
-			const auto fill   = [&](unsaved_copy_record& r)
-			{
-				r.snapshot_json      = payload.snapshot_json;
-				r.placements_json    = placements_to_json(payload.placements);
-				r.album_changes_json = album_changes_to_json(payload.album_changes);
-				r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
-				r.saved_at           = stamp;
-				r.photo_removed      = false;
-				r.copy_version       = version;
+			const int  version = next_copy_version(m_dbo, owner, kind, entity_id, row ? row->copy_version : 0);
+			const auto fill    = [&](unsaved_copy_record& r) {
+        r.snapshot_json      = payload.snapshot_json;
+        r.placements_json    = placements_to_json(payload.placements);
+        r.album_changes_json = album_changes_to_json(payload.album_changes);
+        r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
+        r.saved_at           = stamp;
+        r.photo_removed      = false;
+        r.copy_version       = version;
 			};
 			if(row)
 			{
@@ -649,13 +645,13 @@ namespace admin
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		const auto           row = m_dbo.find<unsaved_copy_record>()
-		                     .where("owner_id = ?")
-		                     .bind(owner)
-		                     .where("entity_kind = ?")
-		                     .bind(std::string{to_string(kind)})
-		                     .where("entity_id = ?")
-		                     .bind(entity_id)
-		                     .resultValue();
+		                   .where("owner_id = ?")
+		                   .bind(owner)
+		                   .where("entity_kind = ?")
+		                   .bind(std::string{to_string(kind)})
+		                   .where("entity_id = ?")
+		                   .bind(entity_id)
+		                   .resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -769,7 +765,7 @@ namespace admin
 	std::vector<unsaved_copy> draft_db::all_unsaved()
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		const auto rows = m_dbo.find<unsaved_copy_record>().orderBy("saved_at desc, id desc").resultList();
+		const auto           rows = m_dbo.find<unsaved_copy_record>().orderBy("saved_at desc, id desc").resultList();
 
 		std::vector<unsaved_copy> out;
 		for(const auto& row: rows)
@@ -795,37 +791,36 @@ namespace admin
 	{
 		switch(kind)
 		{
-			case entity_kind::page:
-				if(auto snap = page_from_json(payload.snapshot_json); snap.has_value())
+		case entity_kind::page:
+			if(auto snap = page_from_json(payload.snapshot_json); snap.has_value())
+			{
+				for(auto& section: snap->sections)
 				{
-					for(auto& section: snap->sections)
+					if(section.asset_key == key && content::section_asset_key_is_image(section.type))
 					{
-						if(section.asset_key == key && content::section_asset_key_is_image(section.type))
-						{
-							section.asset_key.clear();
-						}
+						section.asset_key.clear();
 					}
-					payload.snapshot_json = to_json(*snap);
 				}
-				break;
-			case entity_kind::robot:
-				if(auto robot = robot_from_json(payload.snapshot_json);
-				   robot.has_value() && robot->hero_asset_key == key)
-				{
-					robot->hero_asset_key.clear();
-					payload.snapshot_json = to_json(*robot);
-				}
-				break;
-			case entity_kind::sponsor:
-				if(auto sponsor = sponsor_from_json(payload.snapshot_json);
-				   sponsor.has_value() && sponsor->logo_asset_key == key)
-				{
-					sponsor->logo_asset_key.clear();
-					payload.snapshot_json = to_json(*sponsor);
-				}
-				break;
-			case entity_kind::event:
-				break;
+				payload.snapshot_json = to_json(*snap);
+			}
+			break;
+		case entity_kind::robot:
+			if(auto robot = robot_from_json(payload.snapshot_json); robot.has_value() && robot->hero_asset_key == key)
+			{
+				robot->hero_asset_key.clear();
+				payload.snapshot_json = to_json(*robot);
+			}
+			break;
+		case entity_kind::sponsor:
+			if(auto sponsor = sponsor_from_json(payload.snapshot_json);
+			   sponsor.has_value() && sponsor->logo_asset_key == key)
+			{
+				sponsor->logo_asset_key.clear();
+				payload.snapshot_json = to_json(*sponsor);
+			}
+			break;
+		case entity_kind::event:
+			break;
 		}
 		std::erase_if(payload.placements, [&key](const placement& p) { return p.key == key; });
 		std::erase_if(payload.album_changes, [&key](const album_change& c) { return c.add && c.key == key; });

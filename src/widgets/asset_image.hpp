@@ -22,7 +22,7 @@ struct resolved_image
 	int         small_width{0};
 	// The key names an image, but the place has no words for it: not drawn,
 	// and not a missing image either (nothing is logged).
-	bool        undescribed{false};
+	bool undescribed{false};
 };
 
 // Look up an asset key, to be drawn with a place's words (media/place.hpp):

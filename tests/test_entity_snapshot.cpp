@@ -200,9 +200,7 @@ TEST_CASE("malformed JSON yields nothing rather than a default entity")
 
 TEST_CASE("entity kinds round-trip through their stored strings")
 {
-	for(const auto kind: {admin::entity_kind::page,
-	                      admin::entity_kind::robot,
-	                      admin::entity_kind::sponsor,
+	for(const auto kind: {admin::entity_kind::page, admin::entity_kind::robot, admin::entity_kind::sponsor,
 	                      admin::entity_kind::event})
 	{
 		const auto text = admin::to_string(kind);
@@ -301,7 +299,8 @@ TEST_CASE("page_from_json reads section ids when present and 0 when absent")
 	CHECK(without->sections[0].id == 0);
 }
 
-TEST_CASE("entity_snapshot: robot, sponsor and event json without \"published\" reads as published; with false reads false")
+TEST_CASE(
+  "entity_snapshot: robot, sponsor and event json without \"published\" reads as published; with false reads false")
 {
 	// Every snapshot in the history was written before the column existed,
 	// and described a row that was on the site.

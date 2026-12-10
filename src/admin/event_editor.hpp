@@ -29,5 +29,5 @@ namespace admin
 	// `also`: what changed besides the fields (a publish's "gallery"),
 	// named after them.
 	std::string describe_event_change(const event_entry& before, const event_entry& after,
-	                             const std::vector<std::string>& also = {});
+	                                  const std::vector<std::string>& also = {});
 } // namespace admin

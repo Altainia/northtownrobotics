@@ -60,9 +60,7 @@ namespace admin
 	// `notes_out`, when given, receives strip_result::notes on success: what
 	// the SVG cleaner removed that a person would see is missing. Every
 	// success announcement shows them, through notes_sentence.
-	std::string accept_upload(const render_context&     ctx,
-	                          const std::string&        asset_key,
-	                          const std::string&        file_bytes,
+	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& file_bytes,
 	                          existing_key              on_existing = existing_key::replace,
 	                          std::vector<std::string>* notes_out   = nullptr);
 
@@ -112,10 +110,8 @@ namespace admin
 	// copy in img/, which is served. It belonged to that entry alone (a
 	// re-upload's previous image, or the upload's own copy), so it goes too
 	// — unless, again, another entry names it.
-	file_fate remove_unnamed_file(const render_context&           ctx,
-	                              const media::manifest_document& doc,
-	                              const std::string&              relative_path,
-	                              const std::string&              except_key);
+	file_fate remove_unnamed_file(const render_context& ctx, const media::manifest_document& doc,
+	                              const std::string& relative_path, const std::string& except_key);
 
 	// ── The dashboard's review actions (admin/media_review.hpp) ────────────
 	//
@@ -148,10 +144,8 @@ namespace admin
 	// delete_unlisted_file apply first.
 	//
 	// `notes_out` is accept_upload's: the strip's notes, on success.
-	std::string adopt_unlisted_file(const render_context&     ctx,
-	                                const std::string&        relative_path,
-	                                const std::string&        key,
-	                                std::vector<std::string>* notes_out = nullptr);
+	std::string adopt_unlisted_file(const render_context& ctx, const std::string& relative_path,
+	                                const std::string& key, std::vector<std::string>* notes_out = nullptr);
 
 	// Whether the file at `relative_path` could be adopted, asked when the
 	// review popup opens, so a file that can only be deleted says so before

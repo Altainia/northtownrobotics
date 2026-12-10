@@ -24,9 +24,9 @@ namespace
 		Wt::Dbo::Transaction  t{s};
 		std::set<std::string> out;
 		for(const auto& row: s.query<std::string>("select name || ' ' || type || ' ' || \"notnull\" "
-		                                           "from pragma_table_info('" +
-		                                           table + "')")
-		                        .resultList())
+		                                          "from pragma_table_info('" +
+		                                          table + "')")
+		                       .resultList())
 		{
 			out.insert(row);
 		}
@@ -58,10 +58,10 @@ TEST_CASE("a fresh tasks database has every task table")
 	{
 		tasks::task_db store{file.path()};
 	}
-	for(const char* table: {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
-	                        "task_settings_event", "task_comment", "task_comment_event", "task_watch",
-	                        "task_mention", "task_user_prefs", "task_attachment", "task_blocker",
-	                        "task_notification"})
+	for(const char* table:
+	    {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
+	     "task_settings_event", "task_comment", "task_comment_event", "task_watch", "task_mention",
+	     "task_user_prefs", "task_attachment", "task_blocker", "task_notification"})
 	{
 		INFO(table);
 		CHECK(exists(file.path(), "table", table));

@@ -37,7 +37,9 @@ TEST_CASE("a place key is written the way it is read", "[place]")
 
 TEST_CASE("a malformed place key is refused", "[place]")
 {
-	for(const auto* const text: {"section:", "section:-1", "x:1", "section:1a", "", ":1", "section", "section:+1", "Section:1", "section: 1", "section:1 ", "section:0", "section:012", "section:99999999999999999999"})
+	for(const auto* const text:
+	    {"section:", "section:-1", "x:1", "section:1a", "", ":1", "section", "section:+1", "Section:1", "section: 1",
+	     "section:1 ", "section:0", "section:012", "section:99999999999999999999"})
 	{
 		INFO(text);
 		CHECK_FALSE(media::parse_place_key(text).has_value());

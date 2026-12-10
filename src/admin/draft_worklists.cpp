@@ -24,8 +24,9 @@ namespace admin
 	{
 		void sort_references(std::vector<image_reference>& refs)
 		{
-			std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b)
-			                         { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
+			std::ranges::stable_sort(refs, [](const image_reference& a, const image_reference& b) {
+				return std::tie(a.key, a.label) < std::tie(b.key, b.label);
+			});
 		}
 
 	} // namespace
@@ -76,27 +77,25 @@ namespace admin
 		// read once, and only when some copy's owner needs it.
 		std::map<long long, bool>            sees_all;
 		std::optional<std::set<std::string>> visible;
-		const auto                           may_see = [&](long long owner, const std::string& key)
-		{
-			auto it = sees_all.find(owner);
-			if(it == sees_all.end())
-			{
-				const auto user = ctx.users.find_user_by_id(owner);
-				it              = sees_all
-				       .emplace(owner, user.has_value() &&
-				                         auth::can(auth::capabilities_for(user->user_role),
-				                                   auth::capability::administer_site))
-				       .first;
-			}
-			if(it->second)
-			{
-				return true;
-			}
-			if(!visible.has_value())
-			{
-				visible = drafter_visible_keys(ctx);
-			}
-			return visible->contains(key);
+		const auto                           may_see = [&](long long owner, const std::string& key) {
+      auto it = sees_all.find(owner);
+      if(it == sees_all.end())
+      {
+        const auto user = ctx.users.find_user_by_id(owner);
+        it              = sees_all
+               .emplace(owner, user.has_value() && auth::can(auth::capabilities_for(user->user_role),
+				                                                                               auth::capability::administer_site))
+               .first;
+      }
+      if(it->second)
+      {
+        return true;
+      }
+      if(!visible.has_value())
+      {
+        visible = drafter_visible_keys(ctx);
+      }
+      return visible->contains(key);
 		};
 		for(const auto& copy: drafts.all_unsaved())
 		{
@@ -107,8 +106,7 @@ namespace admin
 			}
 			for(const auto& key: image_keys_of(copy))
 			{
-				if(in_tray.contains(key) || copied.contains({copy.kind, copy.entity_id, key}) ||
-				   !may_see(copy.owner, key))
+				if(in_tray.contains(key) || copied.contains({copy.kind, copy.entity_id, key}) || !may_see(copy.owner, key))
 				{
 					continue;
 				}
@@ -141,13 +139,15 @@ namespace admin
 
 	bool copies_use(const std::vector<image_reference>& refs, const std::string& key)
 	{
-		return std::ranges::any_of(refs, [&key](const image_reference& ref) { return ref.unsaved_copy && ref.key == key; });
+		return std::ranges::any_of(refs,
+		                           [&key](const image_reference& ref) { return ref.unsaved_copy && ref.key == key; });
 	}
 
 	std::vector<image_reference> without_copies(const std::vector<image_reference>& refs)
 	{
 		std::vector<image_reference> kept;
-		std::ranges::copy_if(refs, std::back_inserter(kept), [](const image_reference& ref) { return !ref.unsaved_copy; });
+		std::ranges::copy_if(refs, std::back_inserter(kept),
+		                     [](const image_reference& ref) { return !ref.unsaved_copy; });
 		return kept;
 	}
 
@@ -159,7 +159,8 @@ namespace admin
 		return live;
 	}
 
-	std::vector<image_reference> collect_image_references(const render_context& ctx, const media::manifest_document& doc)
+	std::vector<image_reference> collect_image_references(const render_context&           ctx,
+	                                                      const media::manifest_document& doc)
 	{
 		auto refs = collect_image_references(ctx.content, doc);
 		auto more = collect_draft_references(ctx);

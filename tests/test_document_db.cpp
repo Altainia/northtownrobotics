@@ -30,7 +30,10 @@ namespace
 		return {.heading_id = heading, .title = title, .description = "", .roles = roles};
 	}
 
-	std::string db_path(const std::string& stem) { return test_support::unique_temp_path(stem).string() + ".sqlite3"; }
+	std::string db_path(const std::string& stem)
+	{
+		return test_support::unique_temp_path(stem).string() + ".sqlite3";
+	}
 
 	constexpr auto students = documents::role_bit(auth::role::student);
 	constexpr auto parents  = documents::role_bit(auth::role::parent);
@@ -71,8 +74,8 @@ TEST_CASE("visible_to_line names the roles in order", "[documents]")
 	CHECK(documents::visible_to_line(students | parents) == "Visible to: Students and Parents");
 	CHECK(documents::visible_to_line(documents::role_set(0x1F)) ==
 	      "Visible to: Students, Parents, Mentors, Coaches and Admins");
-	CHECK(documents::visible_to_line(documents::role_bit(auth::role::admin) | documents::role_bit(auth::role::mentor)) ==
-	      "Visible to: Mentors and Admins");
+	CHECK(documents::visible_to_line(documents::role_bit(auth::role::admin) |
+	                                 documents::role_bit(auth::role::mentor)) == "Visible to: Mentors and Admins");
 }
 
 TEST_CASE("sentence_for says the plan's exact copy", "[documents]")
@@ -226,7 +229,8 @@ TEST_CASE("update_document trims, refuses, and lands last under a new heading", 
 
 	CHECK(db.insert_document(fields(one, " ", students), "x.pdf", "pdf", 1, 1).error() ==
 	      documents::document_error::empty_title);
-	CHECK(db.insert_document(fields(one, "X", 0), "x.pdf", "pdf", 1, 1).error() == documents::document_error::no_roles);
+	CHECK(db.insert_document(fields(one, "X", 0), "x.pdf", "pdf", 1, 1).error() ==
+	      documents::document_error::no_roles);
 	CHECK(db.insert_document(fields(9999, "X", students), "x.pdf", "pdf", 1, 1).error() ==
 	      documents::document_error::heading_not_found);
 	CHECK(db.documents().size() == 3);
@@ -273,9 +277,9 @@ TEST_CASE("a write leaves nothing dirty: another coach's later change survives t
 	// transaction would write its stale copy again over the other coach's.
 	const auto             path = db_path("documents-no-dirty-after-commit");
 	documents::document_db first{path};
-	const auto             h   = *first.add_heading("H");
-	const auto             h2  = *first.add_heading("H2");
-	const auto             doc = *first.insert_document(fields(h, "Original", students), "a.pdf", "pdf", 1, 1);
+	const auto             h     = *first.add_heading("H");
+	const auto             h2    = *first.add_heading("H2");
+	const auto             doc   = *first.insert_document(fields(h, "Original", students), "a.pdf", "pdf", 1, 1);
 	const auto             other = *first.insert_document(fields(h, "Other", students), "b.pdf", "pdf", 1, 1);
 
 	// Every method that changes an existing row, on the first instance. Any
@@ -286,8 +290,7 @@ TEST_CASE("a write leaves nothing dirty: another coach's later change survives t
 			documents::document_db second{path};
 			change(second);
 		}
-		std::expected<long long, documents::document_error> added =
-		  std::unexpected{documents::document_error::busy};
+		std::expected<long long, documents::document_error> added = std::unexpected{documents::document_error::busy};
 		CHECK_NOTHROW(added = first.add_heading("Later"));
 		CHECK(added.has_value());
 	};
@@ -299,8 +302,9 @@ TEST_CASE("a write leaves nothing dirty: another coach's later change survives t
 	second_then_write([&](auto& second) { REQUIRE(second.rename_heading(h2, "Second's H2").has_value()); });
 
 	REQUIRE(first.move_document(other, documents::move::up).has_value());
-	second_then_write(
-	  [&](auto& second) { REQUIRE(second.update_document(other, fields(h, "Second's other", parents)).has_value()); });
+	second_then_write([&](auto& second) {
+		REQUIRE(second.update_document(other, fields(h, "Second's other", parents)).has_value());
+	});
 
 	REQUIRE(first.update_document(doc, fields(h, "First coach", students)).has_value());
 
@@ -337,24 +341,22 @@ namespace
 	// queues, and would end the session with SQLITE_BUSY or land the write
 	// reported as failed), and leave the instance usable.
 	template<class Write>
-	void check_refused_at_commit(const std::string&                                    path,
-	                             documents::document_db&                               db,
-	                             Write&&                                               write,
+	void check_refused_at_commit(const std::string& path, documents::document_db& db, Write&& write,
 	                             const std::function<void(documents::document_db&)>& unchanged)
 	{
 		std::optional<documents::document_error> error;
 		bool                                     answered = false;
 		const auto                               outcome  = run_under_held_read(
-          path,
-          [&] {
-	          const auto result = write();
-	          answered          = true;
-	          if(!result)
-	          {
-		          error = result.error();
-	          }
-          },
-          std::chrono::milliseconds{db::busy_timeout_ms + 1000});
+      path,
+      [&] {
+        const auto result = write();
+        answered          = true;
+        if(!result)
+        {
+          error = result.error();
+        }
+      },
+      std::chrono::milliseconds{db::busy_timeout_ms + 1000});
 		INFO(outcome.what);
 		CHECK_FALSE(outcome.threw);
 		CHECK(answered);
@@ -403,11 +405,12 @@ TEST_CASE("rename_heading refused at commit answers busy and is never applied la
 	const auto             path = db_path("documents-commit-rename");
 	documents::document_db db{path};
 	const auto             h = *db.add_heading("Original");
-	check_refused_at_commit(path, db, [&] { return db.rename_heading(h, "Changed"); },
-	                        [&](documents::document_db& d) {
-		                        CHECK(has_heading(d, "Original"));
-		                        CHECK_FALSE(has_heading(d, "Changed"));
-	                        });
+	check_refused_at_commit(
+	  path, db, [&] { return db.rename_heading(h, "Changed"); },
+	  [&](documents::document_db& d) {
+		  CHECK(has_heading(d, "Original"));
+		  CHECK_FALSE(has_heading(d, "Changed"));
+	  });
 }
 
 TEST_CASE("move_heading refused at commit answers busy and is never applied later", "[documents]")
@@ -416,13 +419,14 @@ TEST_CASE("move_heading refused at commit answers busy and is never applied late
 	documents::document_db db{path};
 	const auto             a = *db.add_heading("A");
 	const auto             b = *db.add_heading("B");
-	check_refused_at_commit(path, db, [&] { return db.move_heading(b, documents::move::up); },
-	                        [&](documents::document_db& d) {
-		                        const auto heads = d.headings();
-		                        REQUIRE(heads.size() >= 2);
-		                        CHECK(heads[0].id == a);
-		                        CHECK(heads[1].id == b);
-	                        });
+	check_refused_at_commit(
+	  path, db, [&] { return db.move_heading(b, documents::move::up); },
+	  [&](documents::document_db& d) {
+		  const auto heads = d.headings();
+		  REQUIRE(heads.size() >= 2);
+		  CHECK(heads[0].id == a);
+		  CHECK(heads[1].id == b);
+	  });
 }
 
 TEST_CASE("delete_heading refused at commit answers busy and is never applied later", "[documents]")
@@ -431,8 +435,9 @@ TEST_CASE("delete_heading refused at commit answers busy and is never applied la
 	documents::document_db db{path};
 	db.add_heading("Kept");
 	const auto h = *db.add_heading("Empty");
-	check_refused_at_commit(path, db, [&] { return db.delete_heading(h); },
-	                        [&](documents::document_db& d) { CHECK(has_heading(d, "Empty")); });
+	check_refused_at_commit(
+	  path, db, [&] { return db.delete_heading(h); },
+	  [&](documents::document_db& d) { CHECK(has_heading(d, "Empty")); });
 }
 
 TEST_CASE("move_document refused at commit answers busy and is never applied later", "[documents]")
@@ -442,13 +447,14 @@ TEST_CASE("move_document refused at commit answers busy and is never applied lat
 	const auto             h = *db.add_heading("H");
 	const auto             a = *db.insert_document(fields(h, "A", students), "a.pdf", "pdf", 1, 1);
 	const auto             b = *db.insert_document(fields(h, "B", students), "b.pdf", "pdf", 1, 1);
-	check_refused_at_commit(path, db, [&] { return db.move_document(b, documents::move::up); },
-	                        [&](documents::document_db& d) {
-		                        const auto docs = d.documents();
-		                        REQUIRE(docs.size() == 2);
-		                        CHECK(docs[0].id == a);
-		                        CHECK(docs[1].id == b);
-	                        });
+	check_refused_at_commit(
+	  path, db, [&] { return db.move_document(b, documents::move::up); },
+	  [&](documents::document_db& d) {
+		  const auto docs = d.documents();
+		  REQUIRE(docs.size() == 2);
+		  CHECK(docs[0].id == a);
+		  CHECK(docs[1].id == b);
+	  });
 }
 
 TEST_CASE("add_heading refused at commit answers busy and is never applied later", "[documents]")
@@ -456,8 +462,9 @@ TEST_CASE("add_heading refused at commit answers busy and is never applied later
 	const auto             path = db_path("documents-commit-add-heading");
 	documents::document_db db{path};
 	db.add_heading("H");
-	check_refused_at_commit(path, db, [&] { return db.add_heading("Added"); },
-	                        [&](documents::document_db& d) { CHECK_FALSE(has_heading(d, "Added")); });
+	check_refused_at_commit(
+	  path, db, [&] { return db.add_heading("Added"); },
+	  [&](documents::document_db& d) { CHECK_FALSE(has_heading(d, "Added")); });
 }
 
 TEST_CASE("insert_document refused at commit answers busy and is never applied later", "[documents]")
@@ -465,8 +472,9 @@ TEST_CASE("insert_document refused at commit answers busy and is never applied l
 	const auto             path = db_path("documents-commit-insert");
 	documents::document_db db{path};
 	const auto             h = *db.add_heading("H");
-	check_refused_at_commit(path, db, [&] { return db.insert_document(fields(h, "Added", students), "a.pdf", "pdf", 1, 1); },
-	                        [&](documents::document_db& d) { CHECK(d.documents().empty()); });
+	check_refused_at_commit(
+	  path, db, [&] { return db.insert_document(fields(h, "Added", students), "a.pdf", "pdf", 1, 1); },
+	  [&](documents::document_db& d) { CHECK(d.documents().empty()); });
 }
 
 TEST_CASE("a write failing for anything but the lock answers failed, not busy, and throws nothing", "[documents]")

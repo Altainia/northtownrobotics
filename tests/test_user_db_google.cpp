@@ -30,7 +30,7 @@ namespace
 
 	struct fixture
 	{
-		auth::user_db                  db{":memory:"};
+		auth::user_db                     db{":memory:"};
 		std::vector<auth::sign_in_notice> notices;
 
 		fixture()
@@ -52,8 +52,7 @@ namespace
 		{
 			const auto created = db.create_user(username, name, auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
-			REQUIRE(db.redeem_claim_with_google(created->claim_token, {sub, username + "@school.example"},
-			                                    std::nullopt)
+			REQUIRE(db.redeem_claim_with_google(created->claim_token, {sub, username + "@school.example"}, std::nullopt)
 			          .error == auth::claim_error::none);
 			return created->user_id;
 		}
@@ -89,9 +88,9 @@ namespace
 		auth::session_data signed_in(long long id, const std::string& browser)
 		{
 			auth::session_data s;
-			s.user_id    = id;
-			s.browser_id = browser;
-			const auto raw = db.create_session_token(s);
+			s.user_id              = id;
+			s.browser_id           = browser;
+			const auto         raw = db.create_session_token(s);
 			auth::session_data out;
 			REQUIRE(db.verify_session_token(raw, out));
 			out.browser_id = browser;
@@ -335,9 +334,9 @@ TEST_CASE("link_google refuses an account already linked, and nothing changes")
 
 TEST_CASE("an answer naming no Google account says so, everywhere")
 {
-	fixture         f;
-	const auto      pw      = f.password_user("bob", "Bob");
-	constexpr auto  missing = "Google didn't say which account signed in. Nothing was changed.";
+	fixture        f;
+	const auto     pw      = f.password_user("bob", "Bob");
+	constexpr auto missing = "Google didn't say which account signed in. Nothing was changed.";
 
 	const auto linked = f.db.link_google(pw, password, {"", "x@school.example"});
 	CHECK(linked.error == auth::credential_error::google_missing);
@@ -353,7 +352,7 @@ TEST_CASE("an answer naming no Google account says so, everywhere")
 
 TEST_CASE("each change to an account that is gone is not_found")
 {
-	fixture        f;
+	fixture             f;
 	constexpr long long gone = 999;
 
 	const auto linked = f.db.link_google(gone, password, {"sub-x", "x@school.example"});
@@ -419,10 +418,9 @@ TEST_CASE("each change queues one notice to a verified address, and none without
 	REQUIRE(f.db.remove_password(id, "", "", password).error == auth::credential_error::none);
 
 	REQUIRE(f.notices.size() == 4);
-	const std::vector<auth::sign_in_change> expected{auth::sign_in_change::google_linked,
-	                                                 auth::sign_in_change::google_unlinked,
-	                                                 auth::sign_in_change::google_linked,
-	                                                 auth::sign_in_change::password_removed};
+	const std::vector<auth::sign_in_change> expected{
+	  auth::sign_in_change::google_linked, auth::sign_in_change::google_unlinked,
+	  auth::sign_in_change::google_linked, auth::sign_in_change::password_removed};
 	for(std::size_t i = 0; i < 4; ++i)
 	{
 		CHECK(f.notices[i].user_id == id);
@@ -454,13 +452,12 @@ TEST_CASE("the words for each change")
 
 TEST_CASE("a notice written by the writer reaches the outbox in the change's transaction")
 {
-	const auto path = test_support::unique_temp_path("google-notice").string() + ".sqlite3";
+	const auto  path = test_support::unique_temp_path("google-notice").string() + ".sqlite3";
 	mail::queue outbox{path};
 	{
 		auth::user_db db{path};
 		db.set_sign_in_notice_writer([](Wt::Dbo::Session& session, const auth::sign_in_notice& n) {
-			mail::enqueue_on(session,
-			                 mail::compose_sign_in_changed(n.address, n.change, "Dec 8"));
+			mail::enqueue_on(session, mail::compose_sign_in_changed(n.address, n.change, "Dec 8"));
 		});
 		const auto created = db.create_user("alice", "Alice", auth::role::mentor, auth::actor::system());
 		REQUIRE(created.has_value());
@@ -471,8 +468,7 @@ TEST_CASE("a notice written by the writer reaches the outbox in the change's tra
 		REQUIRE(token.has_value());
 		REQUIRE(db.redeem_verification(*token));
 
-		REQUIRE(db.link_google(id, password, {"sub-alice", "a@school.example"}).error ==
-		        auth::credential_error::none);
+		REQUIRE(db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
 	}
 	const auto pending = outbox.pending(10);
 	REQUIRE(pending.size() == 1);
@@ -508,7 +504,7 @@ TEST_CASE("after Remove password the notice says the account now signs in only w
 
 TEST_CASE("after a Google link or unlink the notice keeps its wording")
 {
-	for(const auto change : {auth::sign_in_change::google_linked, auth::sign_in_change::google_unlinked})
+	for(const auto change: {auth::sign_in_change::google_linked, auth::sign_in_change::google_unlinked})
 	{
 		const auto m = mail::compose_sign_in_changed("ada@example.org", change, "Dec 8");
 		CHECK(m.body == "On Dec 8, you " + std::string{auth::sign_in_change_words(change)} +
@@ -558,13 +554,13 @@ TEST_CASE("redeem_claim_with_google clears an old password and the account's sig
 
 TEST_CASE("redeem_claim_with_google refuses a Google account linked elsewhere and leaves the token unspent")
 {
-	fixture    f;
+	fixture f;
 	(void)f.google_user("alice", "Alice", "sub-shared");
 	const auto created = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 
-	const auto r = f.db.redeem_claim_with_google(created->claim_token, {"sub-shared", "x@school.example"},
-	                                             std::string{"Bobby"});
+	const auto r =
+	  f.db.redeem_claim_with_google(created->claim_token, {"sub-shared", "x@school.example"}, std::string{"Bobby"});
 	CHECK(r.error == auth::claim_error::google_taken);
 	CHECK_FALSE(r.sentence.empty());
 	CHECK(r.sentence.find("alice") == std::string::npos);
@@ -748,7 +744,7 @@ TEST_CASE("verify_password answers only the account's current password, and neve
 TEST_CASE("prove_password answers the stored hash it matched, and nothing for a wrong password")
 {
 	fixture    f;
-	const auto id = f.password_user("alice", "Alice");
+	const auto id    = f.password_user("alice", "Alice");
 	const auto proof = f.db.prove_password(id, password);
 	REQUIRE(proof.has_value());
 	CHECK_FALSE(proof->empty());
@@ -764,14 +760,17 @@ TEST_CASE("each proved change goes through with a fresh proof")
 	fixture    f;
 	const auto id   = f.password_user("alice", "Alice");
 	const auto keep = f.signed_in(id, "browser-1");
-	CHECK(f.db.link_google_proved(id, keep.token_hash, *f.db.prove_password(id, password),
-	                              {"sub-alice", "a@school.example"})
+	CHECK(f.db
+	        .link_google_proved(id, keep.token_hash, *f.db.prove_password(id, password),
+	                            {"sub-alice", "a@school.example"})
 	        .error == auth::credential_error::none);
-	CHECK(f.db.unlink_google_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password)).error ==
-	      auth::credential_error::none);
+	CHECK(
+	  f.db.unlink_google_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password)).error ==
+	  auth::credential_error::none);
 	REQUIRE(f.db.link_google(id, password, {"sub-alice", "a@school.example"}).error == auth::credential_error::none);
-	CHECK(f.db.remove_password_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password))
-	        .error == auth::credential_error::none);
+	CHECK(
+	  f.db.remove_password_proved(id, keep.token_hash, keep.browser_id, *f.db.prove_password(id, password)).error ==
+	  auth::credential_error::none);
 	CHECK_FALSE(f.db.find_user_by_id(id)->password_set);
 }
 
@@ -784,7 +783,7 @@ TEST_CASE("a proof made before the password changed is refused by every proved c
 	REQUIRE(f.db.change_password(id, "", "", password, "another-fine-passphrase").error ==
 	        auth::change_password_error::none);
 
-	const auto keep  = f.signed_in(id, "browser-1");
+	const auto keep   = f.signed_in(id, "browser-1");
 	const auto linked = f.db.link_google_proved(id, keep.token_hash, *proof, {"sub-alice", "a@school.example"});
 	CHECK(linked.error == auth::credential_error::stale_proof);
 	CHECK_FALSE(linked.sentence.empty());

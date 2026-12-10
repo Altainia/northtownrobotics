@@ -32,7 +32,7 @@ namespace tasks
 		// shell filters its sub-nav on this, because a nav link to something
 		// that 404s is worse than no link — the same rule admin_routes.hpp's
 		// `implemented` flag encodes.
-		bool             requires_manage;
+		bool requires_manage;
 	};
 
 	// Notifications are not here: they are a page of their own,
@@ -103,13 +103,19 @@ namespace tasks
 
 	// A task's page: "/tasks/<id>". Built here so every link to one is
 	// spelled once.
-	inline std::string task_path(long long id) { return std::string{paths::tasks_prefix} + std::to_string(id); }
+	inline std::string task_path(long long id)
+	{
+		return std::string{paths::tasks_prefix} + std::to_string(id);
+	}
 
 	// "Archive this task…" without JavaScript: "/tasks/<id>/archive", the
 	// task page's popup as a page of its own (archive_form.hpp).
 	inline constexpr std::string_view archive_suffix = "/archive";
 
-	inline std::string archive_task_path(long long id) { return task_path(id) + std::string{archive_suffix}; }
+	inline std::string archive_task_path(long long id)
+	{
+		return task_path(id) + std::string{archive_suffix};
+	}
 
 	// The id in "/tasks/<id>/archive", or 0 for anything that is not exactly
 	// that — task_id_from_path's strictness, for its reason.
@@ -272,9 +278,9 @@ namespace tasks
 
 	struct timeline_spec
 	{
-		timeline_filter                          filter{};
+		timeline_filter                            filter{};
 		std::optional<std::chrono::year_month_day> from; // nullopt: this week's Monday
-		int                                      days{14};
+		int                                        days{14};
 
 		friend bool operator==(const timeline_spec&, const timeline_spec&) = default;
 	};
@@ -284,17 +290,22 @@ namespace tasks
 		std::string path{timeline_root};
 		switch(spec.filter.who)
 		{
-			case timeline_filter::mine: path += "/mine"; break;
-			case timeline_filter::unassigned: path += "/unassigned"; break;
-			case timeline_filter::person: path += "/person/" + std::to_string(spec.filter.person_id); break;
-			case timeline_filter::all: break;
+		case timeline_filter::mine:
+			path += "/mine";
+			break;
+		case timeline_filter::unassigned:
+			path += "/unassigned";
+			break;
+		case timeline_filter::person:
+			path += "/person/" + std::to_string(spec.filter.person_id);
+			break;
+		case timeline_filter::all:
+			break;
 		}
 		if(spec.from.has_value())
 		{
-			path += std::format("/from/{:04}-{:02}-{:02}",
-			                    static_cast<int>(spec.from->year()),
-			                    static_cast<unsigned>(spec.from->month()),
-			                    static_cast<unsigned>(spec.from->day()));
+			path += std::format("/from/{:04}-{:02}-{:02}", static_cast<int>(spec.from->year()),
+			                    static_cast<unsigned>(spec.from->month()), static_cast<unsigned>(spec.from->day()));
 		}
 		if(spec.days != 14)
 		{
@@ -366,9 +377,8 @@ namespace tasks
 			{
 				return std::nullopt;
 			}
-			const auto d = segments[i + 1];
-			const auto digits = [&](std::size_t from, std::size_t count)
-			{
+			const auto d      = segments[i + 1];
+			const auto digits = [&](std::size_t from, std::size_t count) {
 				int value = 0;
 				for(std::size_t k = from; k < from + count; ++k)
 				{
@@ -384,15 +394,14 @@ namespace tasks
 			{
 				return std::nullopt;
 			}
-			const int y = digits(0, 4);
-			const int m = digits(5, 2);
+			const int y  = digits(0, 4);
+			const int m  = digits(5, 2);
 			const int dd = digits(8, 2);
 			if(y < 0 || m < 0 || dd < 0)
 			{
 				return std::nullopt;
 			}
-			const std::chrono::year_month_day ymd{std::chrono::year{y},
-			                                      std::chrono::month{static_cast<unsigned>(m)},
+			const std::chrono::year_month_day ymd{std::chrono::year{y}, std::chrono::month{static_cast<unsigned>(m)},
 			                                      std::chrono::day{static_cast<unsigned>(dd)}};
 			if(!ymd.ok())
 			{
@@ -470,11 +479,20 @@ namespace tasks
 	// (manage_settings) refuses all three with the site's 404.
 	inline constexpr std::string_view type_settings_prefix = "/tasks/settings/types/";
 
-	inline std::string new_type_path() { return std::string{type_settings_prefix} + "new"; }
+	inline std::string new_type_path()
+	{
+		return std::string{type_settings_prefix} + "new";
+	}
 
-	inline std::string edit_type_path(long long id) { return std::string{type_settings_prefix} + std::to_string(id); }
+	inline std::string edit_type_path(long long id)
+	{
+		return std::string{type_settings_prefix} + std::to_string(id);
+	}
 
-	inline std::string delete_type_path(long long id) { return edit_type_path(id) + "/delete"; }
+	inline std::string delete_type_path(long long id)
+	{
+		return edit_type_path(id) + "/delete";
+	}
 
 	struct type_route
 	{

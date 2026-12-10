@@ -29,10 +29,8 @@ namespace admin
 		// "<key> — <where used>", then "Another key…". A prefill naming a
 		// missing key selects it; any other non-empty prefill selects
 		// "Another key…" with the field filled; empty selects the placeholder.
-		key_chooser(Wt::WContainerWidget*           parent,
-		            const std::string&              id_prefix,
-		            const std::vector<missing_image>& missing,
-		            const std::string&              prefill);
+		key_chooser(Wt::WContainerWidget* parent, const std::string& id_prefix,
+		            const std::vector<missing_image>& missing, const std::string& prefill);
 
 		// The chosen key, trimmed; "" when the placeholder is selected, or
 		// "Another key…" with an empty field.

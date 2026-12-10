@@ -89,9 +89,11 @@ TEST_CASE("set_member_active marks the member link for the current path", "[site
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
-	auto* const tasks = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/tasks"}, "Tasks");
-	auto* const admin = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/admin"}, "Admin");
+	site_shell  shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
+	auto* const tasks =
+	  shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/tasks"}, "Tasks");
+	auto* const admin =
+	  shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/admin"}, "Admin");
 	// A non-link child (the notification badge, in the real header) is skipped.
 	shell.member_area()->addNew<Wt::WContainerWidget>();
 
@@ -120,8 +122,8 @@ TEST_CASE("a member link whose target ends in a slash marks the paths beneath it
 	Wt::WApplication           app{env};
 
 	site_shell  shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
-	auto* const attendance = shell.member_area()->addNew<Wt::WAnchor>(
-	  Wt::WLink{Wt::LinkType::InternalPath, "/attendance/"}, "Attendance");
+	auto* const attendance =
+	  shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/attendance/"}, "Attendance");
 
 	shell.set_member_active("/attendance/");
 	CHECK(attendance->attributeValue("aria-current") == "page");
@@ -163,7 +165,8 @@ TEST_CASE("set_nav_label relabels one nav link in place, and restores the page's
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}, {"members", "Team <b>login</b>"}}, theme::choice::auto_};
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}, {"members", "Team <b>login</b>"}},
+	                 theme::choice::auto_};
 
 	shell.set_nav_label("members", std::string{"My account"});
 	auto html = render(shell);
@@ -196,8 +199,8 @@ TEST_CASE("set_items replaces the nav links and keeps the active marker", "[site
 
 	shell.set_items({{"home", "Home"}, {"outreach", "Outreach"}, {"frc", "FRC Team"}, {"members", "Members"}});
 	const auto html = render(shell);
-	const auto nav  = html.substr(html.find("id=\"site-nav\""), html.find("</nav>", html.find("id=\"site-nav\"")) -
-	                                                               html.find("id=\"site-nav\""));
+	const auto nav  = html.substr(html.find("id=\"site-nav\""),
+	                              html.find("</nav>", html.find("id=\"site-nav\"")) - html.find("id=\"site-nav\""));
 
 	CHECK(nav.find(">Outreach<") != std::string::npos);
 	CHECK(nav.find(">FRC Team<") != std::string::npos);
@@ -209,7 +212,8 @@ TEST_CASE("set_items replaces the nav links and keeps the active marker", "[site
 	const auto tag = nav.substr(frc, nav.find('>', frc) - frc);
 	CHECK(tag.find("aria-current=\"page\"") != std::string::npos);
 	const auto outreach = nav.rfind("<a", nav.find(">Outreach<"));
-	CHECK(nav.substr(outreach, nav.find('>', outreach) - outreach).find("aria-current=\"page\"") == std::string::npos);
+	CHECK(nav.substr(outreach, nav.find('>', outreach) - outreach).find("aria-current=\"page\"") ==
+	      std::string::npos);
 	// The member area's label survives the rebuild.
 	CHECK(nav.find(">My account<") != std::string::npos);
 

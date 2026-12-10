@@ -627,45 +627,6 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
   publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
   entry is worth.
-### `clang-format`
-
-**`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
-tree-wide pass was investigated and deliberately not run: the drift is real, but the pass is not the
-fix, and the measurement says why.
-
-`.clang-format` sets **`ColumnLimit: 0`**. That does not mean "leave lines alone" — it means
-there is no limit, so clang-format **joins every hand-wrapped line it can**. This codebase is
-hand-wrapped to about 110 columns throughout, including the long explanatory comments and the
-wrapped ternaries and argument lists. Measured against `src/` with clang-format 21.1.8:
-
-| | committed | after a tree-wide pass |
-|---|---|---|
-| lines over 120 characters | 16 | **143** |
-| longest line | 184 | **307** |
-| changed lines | — | ~3,200 across 87 files |
-
-So the pass does not normalise this repo toward its config; it un-wraps it. The 3,200 lines are
-overwhelmingly *joins*, not whitespace fixes.
-
-Two smaller mismatches were found and are worth knowing, because both make the committed style
-look like drift when it is not: bare `AlignConsecutiveAssignments: true` /
-`AlignConsecutiveDeclarations: true` no longer align **across a comment** in current
-clang-format (the enum forms `AcrossComments` do, and that IS this repo's style, so the tool
-would *strip* alignment the code has), and `BraceWrapping` sets neither `AfterCaseLabel` nor
-`BeforeLambdaBody`, both of which this codebase writes Allman-style. Correcting all three
-changes the diff by under a hundred lines out of 3,200 — they are real, and they are not the
-problem.
-
-**The config describes a style this repository has never followed**, and the gap is not
-closeable by tweaking options: any `ColumnLimit` large enough to preserve the current wrapping
-would still reflow every line differently, and `0` guarantees the un-wrapping above.
-
-Of the two honest choices, **(b) was taken** (2026-11-30): clang-format is not usable on this
-codebase as configured, and `.clang-format` says so at its top. **(a)** — choose a real
-`ColumnLimit`, reflow the tree in one commit on a quiet branch, and format automatically from then
-on — is agreed future work for when the repository gets its own remote (`docs/future-work.md`).
-Until then, what must NOT happen is reformatting a file at a time inside unrelated branches, which
-mixes formatting with substance and drags the tree toward a style nobody chose.
 
 ## Hand checks before release
 

@@ -92,10 +92,8 @@ namespace admin
 			}
 			if(const auto found = needs_input_in_draft(draft); found > 0)
 			{
-				hits.push_back({.where       = subject->label,
-				                .editor_path = subject->editor_path,
-				                .count       = found,
-				                .in_draft    = true});
+				hits.push_back(
+				  {.where = subject->label, .editor_path = subject->editor_path, .count = found, .in_draft = true});
 			}
 		}
 		return hits;
@@ -106,19 +104,20 @@ namespace admin
 		// The text an export would write for the item the draft holds, as
 		// every live hit is counted; its own text when it will not parse,
 		// so a damaged draft's markers are not lost from the count.
-		const auto& raw = draft.payload.snapshot_json;
-		const auto  as_written = [&](const auto& parsed) -> std::string
-		{ return parsed.has_value() ? to_json(*parsed) : raw; };
+		const auto& raw        = draft.payload.snapshot_json;
+		const auto  as_written = [&](const auto& parsed) -> std::string {
+      return parsed.has_value() ? to_json(*parsed) : raw;
+		};
 		switch(draft.kind)
 		{
-			case entity_kind::page:
-				return count_needs_input(as_written(page_from_json(raw)));
-			case entity_kind::robot:
-				return count_needs_input(as_written(robot_from_json(raw)));
-			case entity_kind::sponsor:
-				return count_needs_input(as_written(sponsor_from_json(raw)));
-			case entity_kind::event:
-				return count_needs_input(as_written(event_from_json(raw)));
+		case entity_kind::page:
+			return count_needs_input(as_written(page_from_json(raw)));
+		case entity_kind::robot:
+			return count_needs_input(as_written(robot_from_json(raw)));
+		case entity_kind::sponsor:
+			return count_needs_input(as_written(sponsor_from_json(raw)));
+		case entity_kind::event:
+			return count_needs_input(as_written(event_from_json(raw)));
 		}
 		return count_needs_input(raw);
 	}

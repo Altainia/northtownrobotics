@@ -81,11 +81,10 @@ TEST_CASE("adding the first blocker records blocker_added and blocked", "[task_t
 	REQUIRE(blocked[0].changes[0].new_value == "Print the bracket");
 }
 
-TEST_CASE("a second blocker records blocker_added but not a second blocked",
-          "[task_transitions]")
+TEST_CASE("a second blocker records blocker_added but not a second blocked", "[task_transitions]")
 {
 	transition_fixture f;
-	const auto c = f.store.create_task(minimal_task("Order the belts"), transition_fixture::actor);
+	const auto         c = f.store.create_task(minimal_task("Order the belts"), transition_fixture::actor);
 	REQUIRE(f.store.add_blocker(f.a, c, transition_fixture::actor).has_value());
 
 	REQUIRE(f.events_of(f.a, "blocker_added").size() == 2);
@@ -125,8 +124,7 @@ TEST_CASE("archiving the blocker unblocks, unarchiving re-blocks", "[task_transi
 	REQUIRE(f.events_of(f.a, "blocked").size() == 2);
 }
 
-TEST_CASE("moving a blocker between two unfinished columns changes nothing",
-          "[task_transitions]")
+TEST_CASE("moving a blocker between two unfinished columns changes nothing", "[task_transitions]")
 {
 	transition_fixture f;
 	f.move_to(f.b, tasks::status::in_progress);
@@ -136,8 +134,7 @@ TEST_CASE("moving a blocker between two unfinished columns changes nothing",
 	REQUIRE(f.events_of(f.a, "blocked").size() == 1);
 }
 
-TEST_CASE("removing the last blocker records blocker_removed and unblocked",
-          "[task_transitions]")
+TEST_CASE("removing the last blocker records blocker_removed and unblocked", "[task_transitions]")
 {
 	transition_fixture f;
 	REQUIRE(f.store.remove_blocker(f.a, f.b, transition_fixture::actor).has_value());
@@ -151,7 +148,7 @@ TEST_CASE("removing the last blocker records blocker_removed and unblocked",
 TEST_CASE("removing one of two blockers records no unblocked", "[task_transitions]")
 {
 	transition_fixture f;
-	const auto c = f.store.create_task(minimal_task("Order the belts"), transition_fixture::actor);
+	const auto         c = f.store.create_task(minimal_task("Order the belts"), transition_fixture::actor);
 	REQUIRE(f.store.add_blocker(f.a, c, transition_fixture::actor).has_value());
 
 	REQUIRE(f.store.remove_blocker(f.a, f.b, transition_fixture::actor).has_value());
@@ -171,8 +168,7 @@ TEST_CASE("an archived dependent gets no transition events", "[task_transitions]
 	REQUIRE(f.events_of(f.a, "unblocked").size() == before);
 }
 
-TEST_CASE("the blocker's own timeline records nothing about blocking",
-          "[task_transitions]")
+TEST_CASE("the blocker's own timeline records nothing about blocking", "[task_transitions]")
 {
 	transition_fixture f;
 	f.move_to(f.b, tasks::status::done);

@@ -32,9 +32,8 @@ namespace tasks
 		}
 	} // namespace
 
-	std::vector<long long> parse_mentions(std::string_view                 body,
-	                                      const std::vector<roster_entry>& roster,
-	                                      long long                        author_id)
+	std::vector<long long> parse_mentions(std::string_view body, const std::vector<roster_entry>& roster,
+	                                      long long author_id)
 	{
 		std::vector<long long> out;
 

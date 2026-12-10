@@ -28,9 +28,9 @@ namespace mail
 	// on tasks/. The adapter that resolves ids lives at the wiring site.
 	struct digest_item
 	{
-		long long     task_id{0};
-		std::string   task_title;
-		std::string   actor_name;
+		long long   task_id{0};
+		std::string task_title;
+		std::string actor_name;
 		// Already an English verb phrase, not a raw event token -- see
 		// tasks::digest_verb (digest_source.cpp), the only place that fills
 		// this in. Its own set of kinds is tasks::notification_entry::kind
@@ -59,7 +59,7 @@ namespace mail
 		// The member's saved Dates and times; display::date_format{} (month
 		// first, 12-hour) for one who never chose, since an email has no
 		// browser to take an order from.
-		display::date_format     formats{};
+		display::date_format formats{};
 	};
 
 	// "Is this member owed a digest right now?", asked of the caller that owns
@@ -100,9 +100,7 @@ namespace mail
 	// `display_zone` is an IANA zone name: each occurred_at (stored UTC) goes
 	// through mail::to_local before printing, so a Chicago team reads Chicago
 	// times.
-	std::optional<message> compose_task_digest(const std::vector<digest_item>& items,
-	                                            const std::string&              to,
-	                                            const std::string&              site_url,
-	                                            const std::string&              display_zone,
-	                                            const display::date_format&     formats);
+	std::optional<message> compose_task_digest(const std::vector<digest_item>& items, const std::string& to,
+	                                           const std::string& site_url, const std::string& display_zone,
+	                                           const display::date_format& formats);
 } // namespace mail

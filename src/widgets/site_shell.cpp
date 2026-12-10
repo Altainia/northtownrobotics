@@ -24,8 +24,7 @@ namespace
 	}
 } // namespace
 
-site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
-  m_items{std::move(items)}
+site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice): m_items{std::move(items)}
 {
 	setStyleClass("site");
 
@@ -43,7 +42,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 
 	auto* const header = add_landmark(this, "header", "site-header");
 
-	auto* const brand = header->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/"}, "Northtown Robotics");
+	auto* const brand =
+	  header->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/"}, "Northtown Robotics");
 	brand->setStyleClass("site-brand");
 
 	// The toggle is inert without JavaScript; resources/js/nav.js marks the nav
@@ -136,7 +136,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// string (Wt's internal paths carry none), so there is none to preserve.
 	auto* const app = Wt::WApplication::instance();
 	m_theme_switch  = footer->addWidget(ui::make_theme_switch(theme_choice, app->internalPath()));
-	app->internalPathChanged().connect(this, [this, app] { ui::set_theme_return(m_theme_switch, app->internalPath()); });
+	app->internalPathChanged().connect(this,
+	                                   [this, app] { ui::set_theme_return(m_theme_switch, app->internalPath()); });
 
 	// First, before anything can set an internal path: Wt's history push
 	// leaves a '?', '#' or '\' of one unencoded in the address bar

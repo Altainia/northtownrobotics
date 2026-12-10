@@ -21,11 +21,8 @@ struct form_field
 	Wt::WText*       error{nullptr};
 };
 
-form_field add_form_field(Wt::WContainerWidget*            parent,
-                          const std::string&               id,
-                          const std::string&               label_text,
-                          std::unique_ptr<Wt::WFormWidget> control,
-                          bool                             required);
+form_field add_form_field(Wt::WContainerWidget* parent, const std::string& id, const std::string& label_text,
+                          std::unique_ptr<Wt::WFormWidget> control, bool required);
 
 // A password field: add_form_field's wiring, a WPasswordEdit, and a real
 // "Show password" button that toggles it.
@@ -51,11 +48,8 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
 //
 // `autocomplete` is "current-password" or "new-password", so a password
 // manager offers or saves the right credential.
-form_field add_password_field(Wt::WContainerWidget* parent,
-                              const std::string&    id,
-                              const std::string&    label_text,
-                              const std::string&    autocomplete,
-                              bool                  required);
+form_field add_password_field(Wt::WContainerWidget* parent, const std::string& id, const std::string& label_text,
+                              const std::string& autocomplete, bool required);
 
 // Both helpers below return a WText already set to TextFormat::Plain. That is
 // a safety default, not a formatting preference: WText sanitises inside

@@ -73,11 +73,10 @@ namespace ui
 	public:
 		static constexpr std::string_view success_message =
 		  "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
-		static constexpr std::string_view mismatch_message    = "The new passwords don't match.";
+		static constexpr std::string_view mismatch_message      = "The new passwords don't match.";
 		static constexpr std::string_view wrong_current_message = "That isn't your current password.";
-		static constexpr std::string_view rate_limited_message = "Too many attempts. Try again later.";
-		static constexpr std::string_view busy_message =
-		  "Your password wasn't changed. Try again in a moment.";
+		static constexpr std::string_view rate_limited_message  = "Too many attempts. Try again later.";
+		static constexpr std::string_view busy_message = "Your password wasn't changed. Try again in a moment.";
 		static constexpr std::string_view no_password_message =
 		  "This account has no password to change. Ask a coach for a new claim link.";
 

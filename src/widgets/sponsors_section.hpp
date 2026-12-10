@@ -23,8 +23,8 @@
 // "NEEDS-INPUT" — a content gap recorded in content/sponsors.json, not a
 // real link (see README.md's "Content gaps" section) — in which case the
 // name renders as plain text instead.
-std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
-                                                      const std::string& site_url);
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
+                                                   media_db& media, const std::string& site_url);
 // The logos through `images` (a draft's preview). Each logo is drawn after
 // images.begin_item("sponsor-logo"), the placement its editor writes.
 //
@@ -33,5 +33,5 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 // listed row has its id (a sponsor that is Not on site). It is drawn
 // whether or not it is published: it is the sponsor being previewed.
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
-                                                      image_source& images, const std::string& site_url,
-                                                      std::optional<sponsor_entry> replacement = {});
+                                                   image_source& images, const std::string& site_url,
+                                                   std::optional<sponsor_entry> replacement = {});

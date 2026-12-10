@@ -137,7 +137,7 @@ namespace admin
 		for(const auto& row: rows)
 		{
 			// The kind as well as the id: a page and a robot may share an id.
-			const auto id = std::format("{}-{}", to_string(row.kind), row.entity_id);
+			const auto  id = std::format("{}-{}", to_string(row.kind), row.entity_id);
 			auto* const tr = ui::add_row(body);
 			tr->setId("draft-row-" + id);
 
@@ -150,7 +150,7 @@ namespace admin
 			add_text(link, row.title);
 
 			// What it is, in a word: a page and a robot may share a title.
-			auto kind = std::string{to_string(row.kind)};
+			auto kind    = std::string{to_string(row.kind)};
 			kind.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(kind.front())));
 			ui::add_cell(tr, kind)->setId("draft-kind-" + id);
 
@@ -173,7 +173,8 @@ namespace admin
 		}
 	}
 
-	void add_image_list_problems(Wt::WContainerWidget* parent, bool unreadable, const std::vector<std::string>& errors)
+	void add_image_list_problems(Wt::WContainerWidget* parent, bool unreadable,
+	                             const std::vector<std::string>& errors)
 	{
 		auto* const section = add_section(parent, "dashboard-problems", "The image list");
 		if(unreadable)

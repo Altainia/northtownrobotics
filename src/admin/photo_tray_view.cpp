@@ -57,17 +57,17 @@ namespace admin
 			void build_card(Wt::WContainerWidget* list, const media::tray_photo& photo, std::size_t position,
 			                const std::map<std::string, std::string>& used_by);
 
-			void handle_uploaded();
-			void ask_to_delete(long long id, const Wt::WWidget& opener);
+			void             handle_uploaded();
+			void             ask_to_delete(long long id, const Wt::WWidget& opener);
 			ui::confirmation delete_question(long long id);
-			void delete_now(long long id);
+			void             delete_now(long long id);
 
 			// Each draft's use of a tray key, as the page title it sits on.
 			// Each used key's label; `copy_only`, when given, gets the keys
 			// only someone's working copy uses (no saved draft).
 			std::map<std::string, std::string> draft_uses(std::set<std::string>* copy_only = nullptr);
-			bool may_delete(const media::tray_photo& photo) const;
-			std::set<std::string> taken_keys();
+			bool                               may_delete(const media::tray_photo& photo) const;
+			std::set<std::string>              taken_keys();
 
 			media::tray_db&               m_tray;
 			draft_db&                     m_drafts;
@@ -80,7 +80,7 @@ namespace admin
 			std::function<void()>         m_on_signed_out;
 			const std::chrono::time_zone* m_zone{nullptr};
 
-			Wt::WFileUpload*      m_file{nullptr};
+			Wt::WFileUpload* m_file{nullptr};
 			// The <label> holding m_file, where a fresh one replaces it after
 			// an upload, and whether this is the scripted (several files) form.
 			Wt::WContainerWidget* m_file_group{nullptr};
@@ -88,7 +88,7 @@ namespace admin
 			// The chosen files' preview (scripted only).
 			Wt::WContainerWidget* m_preview{nullptr};
 			// While the files are sent (scripted only).
-			ui::upload_progress*  m_progress{nullptr};
+			ui::upload_progress* m_progress{nullptr};
 			// The control just replaced: it is still emitting uploaded() when
 			// it is taken out, so it is kept until the next replacement.
 			std::unique_ptr<Wt::WWidget> m_retired_file;
@@ -96,7 +96,7 @@ namespace admin
 			void add_file_control();
 			// After an upload: an empty control, so Upload adds nothing more
 			// until files are chosen again, and no preview of what went up.
-			void reset_file_control();
+			void                  reset_file_control();
 			Wt::WContainerWidget* m_list_host{nullptr};
 			Wt::WText*            m_list_heading{nullptr};
 			ui::confirm_popup*    m_confirm{nullptr};
@@ -123,11 +123,13 @@ namespace admin
 			// Two limits, said apart: each photo's (what every image upload
 			// states, media::stated_upload_limit_bytes), and the one request
 			// all the photos chosen at once are sent in.
-			ui::add_paragraph(body(),
-			                  "Photos uploaded here wait until a page that uses them is published. Each photo can be up "
-			                  "to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
-			                  ", and large photos are made smaller. The photos you choose at once are sent together, up "
-			                  "to " + media::request_limit_text(media::stated_request_limit_bytes()) + " in all.")
+			ui::add_paragraph(
+			  body(), "Photos uploaded here wait until a page that uses them is published. Each photo can be up "
+			          "to " +
+			            media::request_limit_text(media::stated_upload_limit_bytes()) +
+			            ", and large photos are made smaller. The photos you choose at once are sent together, up "
+			            "to " +
+			            media::request_limit_text(media::stated_request_limit_bytes()) + " in all.")
 			  ->setId("photo-tray-rules");
 
 			// Built once, here: a <dialog> cannot be created in an Ajax update.
@@ -142,8 +144,7 @@ namespace admin
 		void photo_tray_screen::build_upload()
 		{
 			auto* const slot = body()->addNew<ui::scripted_slot>(
-			  [this](Wt::WContainerWidget* const parent)
-			  {
+			  [this](Wt::WContainerWidget* const parent) {
 				  auto* const host = parent->addNew<Wt::WContainerWidget>();
 				  host->setStyleClass("admin-form");
 				  auto* const group = host->addNew<Wt::WContainerWidget>();
@@ -156,9 +157,8 @@ namespace admin
 				  add_file_control();
 				  m_preview = add_upload_preview(host, group, "photo-tray");
 
-				  auto* const submit =
-				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
-				  m_progress = host->addNew<ui::upload_progress>("photo-tray");
+				  auto* const submit = ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  m_progress         = host->addNew<ui::upload_progress>("photo-tray");
 				  m_progress->follow(m_file);
 				  ui::shrink_before_upload(group, submit, m_progress);
 				  submit->clicked().connect([this] {
@@ -166,8 +166,7 @@ namespace admin
 					  m_file->upload();
 				  });
 			  },
-			  [this](Wt::WContainerWidget* const parent)
-			  {
+			  [this](Wt::WContainerWidget* const parent) {
 				  // Without JavaScript, Wt posts the whole page as a multipart
 				  // form on the button press and uploaded() fires on the
 				  // server: one file at a time.
@@ -181,8 +180,7 @@ namespace admin
 				  m_file_group = group;
 				  m_scripted   = false;
 				  add_file_control();
-				  auto* const submit =
-				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  auto* const submit = ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  submit->clicked().connect([this] { m_file->upload(); });
 				  ui::add_paragraph(host, "Without JavaScript, photos are added one at a time.", "script-needed");
 			  });
@@ -206,15 +204,13 @@ namespace admin
 				}
 				handle_uploaded();
 			});
-			m_file->fileTooLarge().connect(
-			  [this](::int64_t)
-			  {
-				  if(m_progress != nullptr)
-				  {
-					  m_progress->finish(false);
-				  }
-				  report(media::server_refused_sentence("uploaded"));
-			  });
+			m_file->fileTooLarge().connect([this](::int64_t) {
+				if(m_progress != nullptr)
+				{
+					m_progress->finish(false);
+				}
+				report(media::server_refused_sentence("uploaded"));
+			});
 			if(m_progress != nullptr)
 			{
 				m_progress->follow(m_file);
@@ -292,8 +288,8 @@ namespace admin
 			{
 				return true;
 			}
-			return photo.uploaded_by == m_session.user_id && m_session.user_id != 0
-			       && upload_refusal(m_session, "deleted").empty();
+			return photo.uploaded_by == m_session.user_id && m_session.user_id != 0 &&
+			       upload_refusal(m_session, "deleted").empty();
 		}
 
 		std::set<std::string> photo_tray_screen::taken_keys()
@@ -318,8 +314,8 @@ namespace admin
 				return;
 			}
 
-			const auto used_by = draft_uses();
-			auto* const list   = m_list_host->addNew<Wt::WContainerWidget>();
+			const auto  used_by = draft_uses();
+			auto* const list    = m_list_host->addNew<Wt::WContainerWidget>();
 			list->setHtmlTagName("ul");
 			list->setStyleClass("photo-tray-grid");
 			std::size_t position = 1;
@@ -330,11 +326,10 @@ namespace admin
 		}
 
 		void photo_tray_screen::build_card(Wt::WContainerWidget* list, const media::tray_photo& photo,
-		                                   std::size_t position,
-		                                   const std::map<std::string, std::string>& used_by)
+		                                   std::size_t position, const std::map<std::string, std::string>& used_by)
 		{
-			const auto id_text = std::to_string(photo.id);
-			auto* const card   = list->addNew<Wt::WContainerWidget>();
+			const auto  id_text = std::to_string(photo.id);
+			auto* const card    = list->addNew<Wt::WContainerWidget>();
 			card->setHtmlTagName("li");
 			card->setStyleClass("photo-tray-card");
 			card->setId("photo-card-" + id_text);
@@ -359,8 +354,7 @@ namespace admin
 			ui::add_block(card, ui::short_when(photo.uploaded_at, m_formats, m_zone), "photo-tray-date");
 
 			const auto used = used_by.find(photo.key);
-			ui::add_block(card, used == used_by.end() ? std::string{"Not used in a draft"}
-			                                          : "Used in " + used->second,
+			ui::add_block(card, used == used_by.end() ? std::string{"Not used in a draft"} : "Used in " + used->second,
 			              "photo-tray-uses")
 			  ->setId("photo-uses-" + id_text);
 
@@ -372,8 +366,7 @@ namespace admin
 			if(m_confirming == photo.id)
 			{
 				auto c      = delete_question(photo.id);
-				c.on_cancel = [this]
-				{
+				c.on_cancel = [this] {
 					m_confirming.reset();
 					build_list();
 				};
@@ -417,8 +410,7 @@ namespace admin
 		void photo_tray_screen::delete_now(long long id)
 		{
 			m_confirming.reset();
-			const auto finish = [this](bool refused, const std::string& message)
-			{
+			const auto finish = [this](bool refused, const std::string& message) {
 				build_list();
 				if(refused)
 				{
@@ -499,7 +491,7 @@ namespace admin
 			std::size_t              added = 0;
 			std::vector<std::string> refusals;
 			// A copy: the control that holds them is replaced below.
-			const auto               files = m_file->uploadedFiles();
+			const auto files = m_file->uploadedFiles();
 			reset_file_control();
 			if(files.empty())
 			{

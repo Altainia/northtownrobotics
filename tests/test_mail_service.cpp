@@ -115,10 +115,18 @@ namespace
 	// implies.
 	std::string morning_zone()
 	{
-		static const char* const candidates[] = {
-		  "UTC",           "America/Chicago",    "Asia/Tokyo",       "Europe/Berlin",
-		  "Pacific/Auckland", "America/Los_Angeles", "Asia/Kolkata",  "Pacific/Kiritimati",
-		  "Pacific/Midway", "America/Sao_Paulo",  "Asia/Dubai",      "Australia/Adelaide"};
+		static const char* const candidates[] = {"UTC",
+		                                         "America/Chicago",
+		                                         "Asia/Tokyo",
+		                                         "Europe/Berlin",
+		                                         "Pacific/Auckland",
+		                                         "America/Los_Angeles",
+		                                         "Asia/Kolkata",
+		                                         "Pacific/Kiritimati",
+		                                         "Pacific/Midway",
+		                                         "America/Sao_Paulo",
+		                                         "Asia/Dubai",
+		                                         "Australia/Adelaide"};
 		for(const char* const zone: candidates)
 		{
 			const auto local   = mail::local_now(zone);
@@ -197,7 +205,7 @@ TEST_CASE("an unconfigured service does not start, and says so rather than throw
 	// That makes this a behavioural check, not just a check of the running()
 	// flag: if the unconfigured guard at the top of tick_now() were ever
 	// removed, tick_now() would try to open this path.
-	mail::config cfg; // no smtp_host
+	mail::config  cfg; // no smtp_host
 	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db", "https://northtownrobotics.com"};
 
 	CHECK_NOTHROW(service.start());
@@ -211,7 +219,7 @@ TEST_CASE("an unconfigured service does not start, and says so rather than throw
 	// so capture stderr around the call and require it stayed silent — that
 	// is the one difference the guard's removal would actually produce.
 	std::ostringstream captured;
-	auto* const         old_buf = std::cerr.rdbuf(captured.rdbuf());
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
 	CHECK_NOTHROW(service.tick_now());
 	std::cerr.rdbuf(old_buf);
 	CHECK(captured.str().empty());
@@ -262,7 +270,7 @@ TEST_CASE("tick_now() called directly actually drains the queue, not just enqueu
 	std::filesystem::remove(db_path);
 
 	{
-		mail::queue seed{db_path.string()};
+		mail::queue   seed{db_path.string()};
 		mail::message m;
 		m.to      = "someone@example.org";
 		m.subject = "direct drain test";
@@ -451,8 +459,7 @@ TEST_CASE("an unconfigured service ignores send_now without throwing")
 	// Same rule as everything else in this class: with no SMTP host there is
 	// no thread, no database, and nothing for a caller to guard against.
 	mail::config  cfg; // no smtp_host
-	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db",
-	                      "https://northtownrobotics.com"};
+	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db", "https://northtownrobotics.com"};
 
 	mail::message m;
 	m.to      = "member@example.org";
@@ -529,7 +536,7 @@ TEST_CASE("send_now returns promptly even while the loop is mid-drain on a slow 
 		// Queued before the service ever starts, so the loop's very first
 		// tick has something to drain against our slow fake server right
 		// away.
-		mail::queue seed{db_path.string()};
+		mail::queue   seed{db_path.string()};
 		mail::message m;
 		m.to      = "someone@example.org";
 		m.subject = "queued before start";
@@ -577,8 +584,8 @@ TEST_CASE("a due recipient with unread activity is sent a digest")
 	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-due");
 	std::filesystem::remove(db_path);
 
-	auto cfg              = configured_digest_cfg(""); // contact digest off: this is about tasks
-	cfg.digest_timezone   = morning_zone();
+	auto cfg            = configured_digest_cfg(""); // contact digest off: this is about tasks
+	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([](const mail::digest_due_predicate&) {
@@ -804,8 +811,7 @@ TEST_CASE("with mail unconfigured the task digest source is never even asked")
 	// source anyway would run two database queries on every tick of a site
 	// that has no mail at all — today's production.
 	mail::config  cfg; // no smtp_host
-	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db",
-	                      "https://northtownrobotics.com"};
+	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db", "https://northtownrobotics.com"};
 
 	bool asked = false;
 	service.set_task_digest_source([&asked](const mail::digest_due_predicate&) {
@@ -853,7 +859,7 @@ TEST_CASE("one recipient's failure does not stop the next")
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([](const mail::digest_due_predicate&) {
 		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org"),
-		                                                         due_recipient("bob@example.org")};
+		                                                due_recipient("bob@example.org")};
 	});
 
 	// The failure is logged, not thrown; keep it out of the test's output.
@@ -955,8 +961,8 @@ TEST_CASE("a throwing task digest source costs the digest, not the drain")
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source(
 	  [](const mail::digest_due_predicate&) -> std::vector<mail::task_digest_recipient> {
-		throw std::runtime_error{"the digest list could not be built"};
-	});
+		  throw std::runtime_error{"the digest list could not be built"};
+	  });
 
 	std::ostringstream captured;
 	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());

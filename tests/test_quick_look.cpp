@@ -33,25 +33,25 @@ namespace
 			anchor->setId("task-name");
 			fallback = root.addNew<Wt::WAnchor>();
 			fallback->setId("today-link");
-			look     = std::make_unique<tasks::quick_look>(
-              *dialog,
-              tasks::quick_look_deps{.db         = db,
-			                             .users      = users,
-			                             .check      = std::move(check),
-			                             .viewer_id  = 1,
-			                             .media_dir  = {},
-			                             .site_url   = {},
-			                             .formats    = {},
-			                             .zone       = nullptr,
-			                             .on_viewed  = [this] { ++viewed; }},
-              tasks::quick_look_host{
-                .where          = where_text,
-                .redraw         = [this] { ++redraws; },
-                .link_for       = [this](long long) -> Wt::WWidget* { return link_shown ? anchor : nullptr; },
-                .fallback_focus = [this]() -> const Wt::WWidget& { return *fallback; },
-                .announce       = [this](const std::string& words) { announced.push_back(words); },
-                .held           = [this](const auth::capability_set&) { ++held_calls; },
-              });
+			look = std::make_unique<tasks::quick_look>(
+			  *dialog,
+			  tasks::quick_look_deps{.db        = db,
+			                         .users     = users,
+			                         .check     = std::move(check),
+			                         .viewer_id = 1,
+			                         .media_dir = {},
+			                         .site_url  = {},
+			                         .formats   = {},
+			                         .zone      = nullptr,
+			                         .on_viewed = [this] { ++viewed; }},
+			  tasks::quick_look_host{
+			    .where          = where_text,
+			    .redraw         = [this] { ++redraws; },
+			    .link_for       = [this](long long) -> Wt::WWidget* { return link_shown ? anchor : nullptr; },
+			    .fallback_focus = [this]() -> const Wt::WWidget& { return *fallback; },
+			    .announce       = [this](const std::string& words) { announced.push_back(words); },
+			    .held           = [this](const auth::capability_set&) { ++held_calls; },
+			  });
 		}
 
 		void browser_close() { dialog->browser_closed().emit(dialog->open_serial()); }
@@ -69,7 +69,10 @@ namespace
 		std::vector<std::string>           announced;
 	};
 
-	ui::actor_check coach() { return fixed_actor(auth::capabilities_for(auth::role::coach)); }
+	ui::actor_check coach()
+	{
+		return fixed_actor(auth::capabilities_for(auth::role::coach));
+	}
 } // namespace
 
 TEST_CASE("opening marks the task viewed and calls on_viewed")

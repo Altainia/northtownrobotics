@@ -69,11 +69,10 @@ namespace db
 	// this constructor is the one place it is set.
 	inline constexpr int busy_timeout_ms = 5000;
 
-	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
+	class immediate_sqlite3 final: public Wt::Dbo::backend::Sqlite3
 	{
 	public:
-		explicit immediate_sqlite3(const std::string& db):
-		  Wt::Dbo::backend::Sqlite3(db)
+		explicit immediate_sqlite3(const std::string& db): Wt::Dbo::backend::Sqlite3(db)
 		{
 			executeSql("pragma busy_timeout = " + std::to_string(busy_timeout_ms));
 		}
@@ -138,9 +137,9 @@ namespace db
 		long long transactions_opened() const { return m_transactions_opened; }
 
 	private:
-		bool m_next_is_immediate{false};
-		bool m_last_was_immediate{false};
-		bool m_in_transaction{false};
+		bool      m_next_is_immediate{false};
+		bool      m_last_was_immediate{false};
+		bool      m_in_transaction{false};
 		long long m_transactions_opened{0};
 	};
 } // namespace db

@@ -41,8 +41,8 @@ namespace
 	{
 		fx.write_media_file("img/robot-hero.png");
 		media::manifest_document doc;
-		doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png",
-		                                 .width = 0, .height = 0});
+		doc.assets.push_back(
+		  asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .width = 0, .height = 0});
 		REQUIRE(fx.seed_manifest(doc).ok);
 	}
 
@@ -60,12 +60,8 @@ namespace
 
 	admin::placement hero_placement(const std::string& key, const std::string& alt, bool from_tray)
 	{
-		return admin::placement{.where     = "robot-hero",
-		                        .key       = key,
-		                        .alt_text  = alt,
-		                        .credit    = "Ava",
-		                        .caption   = {},
-		                        .from_tray = from_tray};
+		return admin::placement{
+		  .where = "robot-hero", .key = key, .alt_text = alt, .credit = "Ava", .caption = {}, .from_tray = from_tray};
 	}
 
 	long long sign_in_coach(editor_fixture& fx)
@@ -80,38 +76,33 @@ namespace
 	// string the test holds, and whose hero is a tray photo.
 	struct fake_kind
 	{
-		long long                      id{42};
-		admin::draft_entry             draft;
-		std::string                    live{"before"};
-		std::function<void()>          on_write;
-		std::vector<std::string>       calls;
+		long long                id{42};
+		admin::draft_entry       draft;
+		std::string              live{"before"};
+		std::function<void()>    on_write;
+		std::vector<std::string> calls;
 
 		admin::publish_kind_ops ops(const std::string& hero_key)
 		{
 			admin::publish_kind_ops o;
-			o.read = [this](std::string&) -> std::optional<admin::publish_source>
-			{
+			o.read = [this](std::string&) -> std::optional<admin::publish_source> {
 				calls.emplace_back("read");
 				return admin::publish_source{.draft = draft, .from_live = false};
 			};
-			o.field_refusal = [this]
-			{
+			o.field_refusal = [this] {
 				calls.emplace_back("field_refusal");
 				return std::string{};
 			};
-			o.used_keys = [this, hero_key]
-			{
+			o.used_keys = [this, hero_key] {
 				calls.emplace_back("used_keys");
 				return std::set<std::string>{hero_key};
 			};
-			o.history = [this]
-			{
+			o.history = [this] {
 				calls.emplace_back("history");
 				return admin::publish_history{.before_json = "{\"live\":\"" + live + "\"}",
 				                              .summary     = "Published the robot"};
 			};
-			o.write_content = [this](const admin::publish_hooks& hooks)
-			{
+			o.write_content = [this](const admin::publish_hooks& hooks) {
 				calls.emplace_back("write_content");
 				if(on_write)
 				{
@@ -123,9 +114,8 @@ namespace
 				}
 				live = "after";
 			};
-			o.live_json = [this] { return "{\"live\":\"" + live + "\"}"; };
-			o.after_content = [this]
-			{
+			o.live_json     = [this] { return "{\"live\":\"" + live + "\"}"; };
+			o.after_content = [this] {
 				calls.emplace_back("after_content");
 				return std::string{};
 			};
@@ -141,7 +131,7 @@ namespace
 	// A robot draft placing tray photo `photo` as its hero.
 	fake_kind make_kind(editor_fixture& fx, const media::tray_photo& photo, long long by)
 	{
-		fake_kind k;
+		fake_kind            k;
 		admin::draft_payload payload;
 		payload.snapshot_json = "{}";
 		payload.placements    = {hero_placement(photo.key, "The robot at the pit", true)};
@@ -219,12 +209,15 @@ TEST_CASE("write_place_words writes only the places it is given")
 	auto                       ctx = fx.context();
 
 	{
-		REQUIRE(fx.seed_described(
-		            {"robot.hero"},
-		            {{.key = other, .image_key = "robot.hero", .words = {.alt_text = "Other's", .credit = {}, .decorative = false}},
-		             {.key = gone, .image_key = "robot.hero", .words = {.alt_text = "Gone's", .credit = {}, .decorative = false}}})
-		          .ok);
-		std::vector<admin::place_write> previous;
+		REQUIRE(
+		  fx.seed_described({"robot.hero"}, {{.key       = other,
+		                                      .image_key = "robot.hero",
+		                                      .words     = {.alt_text = "Other's", .credit = {}, .decorative = false}},
+		                                     {.key       = gone,
+		                                      .image_key = "robot.hero",
+		                                      .words     = {.alt_text = "Gone's", .credit = {}, .decorative = false}}})
+		    .ok);
+		std::vector<admin::place_write>       previous;
 		const std::vector<admin::place_write> writes{
 		  {mine, "robot.hero", {.alt_text = {}, .credit = "Ava", .decorative = true}}, {gone, {}, {}}};
 		REQUIRE(admin::write_place_words(ctx, writes, &previous).empty());
@@ -233,9 +226,9 @@ TEST_CASE("write_place_words writes only the places it is given")
 		CHECK(std::ranges::find(places, other, &media::place_entry::key)->words.alt_text == "Other's");
 		CHECK(std::ranges::find(places, mine, &media::place_entry::key)->words.decorative);
 		CHECK(std::ranges::find(places, gone, &media::place_entry::key) == places.end());
-		CHECK(previous == std::vector<admin::place_write>{
-		                    {mine, {}, {}},
-		                    {gone, "robot.hero", {.alt_text = "Gone's", .credit = {}, .decorative = false}}});
+		CHECK(previous ==
+		      std::vector<admin::place_write>{
+		        {mine, {}, {}}, {gone, "robot.hero", {.alt_text = "Gone's", .credit = {}, .decorative = false}}});
 	}
 }
 
@@ -245,10 +238,12 @@ TEST_CASE("places_after_revert gives a removed place's words only to the one res
 	// image moves to the restored section showing that image, unless two
 	// restored sections show it, when which one it described cannot be told.
 	media::manifest_document doc;
-	doc.assets.push_back(asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .width = 0, .height = 0});
+	doc.assets.push_back(
+	  asset_entry{.id = 0, .key = "robot.hero", .path = "img/robot-hero.png", .width = 0, .height = 0});
 	const media::place_key old_place{.kind = media::place_kind::section, .id = 7};
-	doc.places.push_back({.key = old_place, .image_key = "robot.hero",
-	                      .words = {.alt_text = "The pit", .credit = {}, .decorative = false}});
+	doc.places.push_back({.key       = old_place,
+	                      .image_key = "robot.hero",
+	                      .words     = {.alt_text = "The pit", .credit = {}, .decorative = false}});
 	const auto image_section = [](long long id) {
 		section_entry s;
 		s.id        = id;
@@ -263,11 +258,10 @@ TEST_CASE("places_after_revert gives a removed place's words only to the one res
 		const auto planned = admin::places_after_revert(doc, {7}, {image_section(20)});
 		CHECK(planned.undescribed == 0);
 		CHECK(planned.writes ==
-		      std::vector<admin::place_write>{
-		        {old_place, {}, {}},
-		        {{.kind = media::place_kind::section, .id = 20},
-		         "robot.hero",
-		         {.alt_text = "The pit", .credit = {}, .decorative = false}}});
+		      std::vector<admin::place_write>{{old_place, {}, {}},
+		                                      {{.kind = media::place_kind::section, .id = 20},
+		                                       "robot.hero",
+		                                       {.alt_text = "The pit", .credit = {}, .decorative = false}}});
 	}
 	SECTION("two restored sections on the one image: neither takes them, both are undescribed")
 	{
@@ -289,11 +283,10 @@ TEST_CASE("run_publish records History before writing content")
 
 	bool recorded_first = false;
 	bool listed_first   = false;
-	kind.on_write       = [&]
-	{
-		const auto history = fx.revisions.history_for(admin::entity_kind::robot, kind.id);
-		recorded_first     = history.size() == 1 && history.front().summary == "Published the robot";
-		listed_first       = listed(fx.manifest.load(), photo.key) != nullptr;
+	kind.on_write       = [&] {
+    const auto history = fx.revisions.history_for(admin::entity_kind::robot, kind.id);
+    recorded_first     = history.size() == 1 && history.front().summary == "Published the robot";
+    listed_first       = listed(fx.manifest.load(), photo.key) != nullptr;
 	};
 
 	const auto result =
@@ -322,7 +315,8 @@ TEST_CASE("run_publish undoes media when write_content throws")
 
 	kind.on_write = [] { throw std::runtime_error{"the robot row was not updated"}; };
 
-	const auto result = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, kind.ops(photo.key));
+	const auto result =
+	  admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, kind.ops(photo.key));
 	REQUIRE(result.outcome == admin::publish_outcome::content_failed);
 	CHECK(result.message == "content failed");
 	CHECK(kind.live == "before");
@@ -347,14 +341,14 @@ TEST_CASE("run_publish refuses a draft saved again since the confirmation, befor
 	auto                       kind  = make_kind(fx, photo, coach);
 	auto                       ctx   = fx.context();
 
-	auto stale = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, kind.draft.version + 1, {},
-	                                kind.ops(photo.key));
+	auto stale =
+	  admin::run_publish(ctx, admin::entity_kind::robot, kind.id, kind.draft.version + 1, {}, kind.ops(photo.key));
 	CHECK(stale.outcome == admin::publish_outcome::refused);
 	CHECK(stale.message == "Someone saved this draft again after you asked to publish it, so nothing was published. "
 	                       "Look it over, then publish again.");
 
-	auto none = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, admin::expect_no_draft, {},
-	                               kind.ops(photo.key));
+	auto none =
+	  admin::run_publish(ctx, admin::entity_kind::robot, kind.id, admin::expect_no_draft, {}, kind.ops(photo.key));
 	CHECK(none.outcome == admin::publish_outcome::refused);
 	CHECK(none.message == "saved since");
 
@@ -376,14 +370,13 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
 	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
-	payload.placements    = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
+	payload.placements = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
 
 	auto ops          = kind.ops("robot.hero");
-	ops.after_content = [&kind]
-	{
+	ops.after_content = [&kind] {
 		kind.calls.emplace_back("after_content");
 		return std::string{"The gallery moved to rex."};
 	};
@@ -391,8 +384,9 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	  ctx, admin::entity_kind::robot, kind.id, std::nullopt,
 	  {.during_content = {}, .before_albums = [] { throw std::runtime_error{"disk full"}; }}, ops);
 	REQUIRE(result.outcome == admin::publish_outcome::albums_failed);
-	CHECK(result.message == "albums failed: something went wrong saving the image list. The draft now holds only the "
-	                        "gallery change; publish it again. The gallery moved to rex.");
+	CHECK(result.message ==
+	      "albums failed: something went wrong saving the image list. The draft now holds only the "
+	      "gallery change; publish it again. The gallery moved to rex.");
 	CHECK(kind.calls.back() == "after_content");
 	// The draft holds the live item and the album change only.
 	const auto kept = fx.drafts.find(admin::entity_kind::robot, kind.id);
@@ -416,19 +410,19 @@ TEST_CASE("run_publish runs after_content before the album step")
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
 	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
-	payload.placements    = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
+	payload.placements = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
 
 	// A robot draft's album changes name its new slug: the album must have
 	// moved there before they are applied.
-	bool moved_first = false;
-	const auto result = admin::run_publish(
-	  ctx, admin::entity_kind::robot, kind.id, std::nullopt,
-	  {.during_content = {},
-	   .before_albums  = [&] { moved_first = std::ranges::find(kind.calls, "after_content") != kind.calls.end(); }},
-	  kind.ops("robot.hero"));
+	bool       moved_first = false;
+	const auto result      = admin::run_publish(
+    ctx, admin::entity_kind::robot, kind.id, std::nullopt,
+    {.during_content = {},
+	        .before_albums  = [&] { moved_first = std::ranges::find(kind.calls, "after_content") != kind.calls.end(); }},
+    kind.ops("robot.hero"));
 	REQUIRE(result.outcome == admin::publish_outcome::published);
 	CHECK(moved_first);
 }

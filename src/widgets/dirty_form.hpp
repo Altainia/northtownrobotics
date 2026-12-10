@@ -54,8 +54,8 @@ namespace ui
 			bool plain = !form_id.empty();
 			for(const char c: form_id)
 			{
-				plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-				                  c == '_' || c == '-');
+				plain = plain && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+				                  c == '-');
 			}
 			if(!plain)
 			{
@@ -104,10 +104,8 @@ namespace ui
 	// `control`'s text follows the form: `dirty_label` while it holds unsaved
 	// typing, `clean_label` otherwise. The server should render
 	// `clean_label` as the control's own text.
-	inline void follow_dirty_label(Wt::WWebWidget*    control,
-	                               const std::string& form_id,
-	                               std::string_view   dirty_label,
-	                               std::string_view   clean_label)
+	inline void follow_dirty_label(Wt::WWebWidget* control, const std::string& form_id, std::string_view dirty_label,
+	                               std::string_view clean_label)
 	{
 		control->setAttributeValue("data-dirty-for", detail::checked_form_id(form_id));
 		control->setAttributeValue("data-dirty-label", detail::utf8(dirty_label));
@@ -126,11 +124,8 @@ namespace ui
 
 	// A Save button: `label` while the form is dirty, and while it is clean
 	// disabled and reading `label`, or saved_label when `just_saved`.
-	inline void follow_dirty(Wt::WPushButton*   save,
-	                         const std::string& form_id,
-	                         std::string_view   label,
-	                         std::string_view   focus_id,
-	                         bool               just_saved = false)
+	inline void follow_dirty(Wt::WPushButton* save, const std::string& form_id, std::string_view label,
+	                         std::string_view focus_id, bool just_saved = false)
 	{
 		follow_dirty_label(save, form_id, label, just_saved ? saved_label : label);
 		disable_when_clean(save, focus_id);

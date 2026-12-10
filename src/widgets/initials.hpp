@@ -29,7 +29,10 @@ namespace ui
 		// valid UTF-8.
 		using decoded = text::utf8_unit;
 
-		inline constexpr decoded decode(std::string_view name, std::size_t at) { return text::decode_utf8(name, at); }
+		inline constexpr decoded decode(std::string_view name, std::size_t at)
+		{
+			return text::decode_utf8(name, at);
+		}
 
 		inline bool is_space(char32_t c)
 		{
@@ -92,16 +95,16 @@ namespace ui
 		// Everything that extends the character before it, whatever it is.
 		inline bool is_extending(char32_t c)
 		{
-			return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0483 && c <= 0x0489) ||  // Latin, Greek, Cyrillic marks
+			return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0483 && c <= 0x0489) || // Latin, Greek, Cyrillic marks
 			       (c >= 0x0591 && c <= 0x05BD) || c == 0x05BF || c == 0x05C1 || c == 0x05C2 || c == 0x05C4 ||
-			       c == 0x05C5 || c == 0x05C7 ||                                     // Hebrew points
+			       c == 0x05C5 || c == 0x05C7 || // Hebrew points
 			       (c >= 0x0610 && c <= 0x061A) || (c >= 0x064B && c <= 0x065F) || c == 0x0670 ||
 			       (c >= 0x06D6 && c <= 0x06DC) || (c >= 0x06DF && c <= 0x06E4) || c == 0x06E7 || c == 0x06E8 ||
-			       (c >= 0x06EA && c <= 0x06ED) ||                                   // Arabic marks
-			       is_indic_mark(c) ||                                               // Indic vowel signs, viramas
+			       (c >= 0x06EA && c <= 0x06ED) || // Arabic marks
+			       is_indic_mark(c) ||             // Indic vowel signs, viramas
 			       c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E) || // Thai marks
 			       (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) ||
-			       (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F) ||  // more combining marks
+			       (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F) ||   // more combining marks
 			       (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF) || // variation selectors
 			       (c >= 0x1F3FB && c <= 0x1F3FF) ||                                 // emoji modifiers
 			       (c >= 0xE0020 && c <= 0xE007F);                                   // emoji tags
@@ -148,16 +151,16 @@ namespace ui
 		{
 			switch(before)
 			{
-				case jamo::l:
-					return next == jamo::l || next == jamo::v || next == jamo::lv || next == jamo::lvt;
-				case jamo::v:
-				case jamo::lv:
-					return next == jamo::v || next == jamo::t;
-				case jamo::t:
-				case jamo::lvt:
-					return next == jamo::t;
-				case jamo::none:
-					return false;
+			case jamo::l:
+				return next == jamo::l || next == jamo::v || next == jamo::lv || next == jamo::lvt;
+			case jamo::v:
+			case jamo::lv:
+				return next == jamo::v || next == jamo::t;
+			case jamo::t:
+			case jamo::lvt:
+				return next == jamo::t;
+			case jamo::none:
+				return false;
 			}
 			return false;
 		}
@@ -218,10 +221,10 @@ namespace ui
 					continue;
 				}
 				const auto next_jamo = jamo_of(next.code);
-				const bool joins     = is_extending(next.code) ||
-				                   (is_indic_virama(prev) && is_indic_consonant(next.code) &&
-				                    (prev & ~0x7FU) == (next.code & ~0x7FU)) ||
-				                   jamo_continues(hangul, next_jamo);
+				const bool joins =
+				  is_extending(next.code) ||
+				  (is_indic_virama(prev) && is_indic_consonant(next.code) && (prev & ~0x7FU) == (next.code & ~0x7FU)) ||
+				  jamo_continues(hangul, next_jamo);
 				if(!joins)
 				{
 					break;
@@ -259,22 +262,22 @@ namespace ui
 			{
 				return false; // multiplication and division signs
 			}
-			return (c <= 0x024F) ||                   // Latin-1 letters, Latin Extended-A and -B
-			       (c >= 0x0370 && c <= 0x03FF) ||    // Greek
+			return (c <= 0x024F) ||                // Latin-1 letters, Latin Extended-A and -B
+			       (c >= 0x0370 && c <= 0x03FF) || // Greek
 			       (c >= 0x0400 && c <= 0x0482) || (c >= 0x048A && c <= 0x052F) || // Cyrillic, not its marks
-			       (c >= 0x0531 && c <= 0x0587) ||    // Armenian
-			       (c >= 0x05D0 && c <= 0x05EA) ||    // Hebrew
-			       (c >= 0x0620 && c <= 0x064A) ||    // Arabic
-			       is_indic_letter(c) ||              // Devanagari to Malayalam, never a mark
-			       (c >= 0x0E01 && c <= 0x0E2E) ||    // Thai consonants
-			       (c >= 0x10A0 && c <= 0x10FF) ||    // Georgian
-			       jamo_of(c) == jamo::l ||           // a leading Hangul jamo
-			       (c >= 0x1E00 && c <= 0x1FFF) ||    // Latin Extended Additional, Greek Extended
-			       (c >= 0x3041 && c <= 0x3096) ||    // Hiragana
-			       (c >= 0x30A1 && c <= 0x30FA) ||    // Katakana
-			       (c >= 0x3400 && c <= 0x4DBF) ||    // CJK Extension A
-			       (c >= 0x4E00 && c <= 0x9FFF) ||    // CJK Unified Ideographs
-			       (c >= 0xAC00 && c <= 0xD7A3);      // Hangul syllables
+			       (c >= 0x0531 && c <= 0x0587) ||                                 // Armenian
+			       (c >= 0x05D0 && c <= 0x05EA) ||                                 // Hebrew
+			       (c >= 0x0620 && c <= 0x064A) ||                                 // Arabic
+			       is_indic_letter(c) ||           // Devanagari to Malayalam, never a mark
+			       (c >= 0x0E01 && c <= 0x0E2E) || // Thai consonants
+			       (c >= 0x10A0 && c <= 0x10FF) || // Georgian
+			       jamo_of(c) == jamo::l ||        // a leading Hangul jamo
+			       (c >= 0x1E00 && c <= 0x1FFF) || // Latin Extended Additional, Greek Extended
+			       (c >= 0x3041 && c <= 0x3096) || // Hiragana
+			       (c >= 0x30A1 && c <= 0x30FA) || // Katakana
+			       (c >= 0x3400 && c <= 0x4DBF) || // CJK Extension A
+			       (c >= 0x4E00 && c <= 0x9FFF) || // CJK Unified Ideographs
+			       (c >= 0xAC00 && c <= 0xD7A3);   // Hangul syllables
 		}
 
 		inline bool opens_aside(char32_t c)

@@ -12,22 +12,16 @@ content_page::content_page(const page_entry& page, const render_context& ctx, st
 	build(page, ctx.content.load_sections(page.id), ctx, live, admin_notice, render_mode::live);
 }
 
-content_page::content_page(const page_entry&                 page,
-                           const std::vector<section_entry>& sections,
-                           const render_context&             ctx,
-                           image_source&                     images,
-                           std::string_view                  admin_notice,
-                           render_mode                       mode)
+content_page::content_page(const page_entry& page, const std::vector<section_entry>& sections,
+                           const render_context& ctx, image_source& images, std::string_view admin_notice,
+                           render_mode mode)
 {
 	build(page, sections, ctx, images, admin_notice, mode);
 }
 
-void content_page::build(const page_entry&                 page,
-                         const std::vector<section_entry>& sections,
-                         const render_context&             ctx,
-                         image_source&                     images,
-                         std::string_view                  admin_notice,
-                         render_mode                       mode)
+void content_page::build(const page_entry& page, const std::vector<section_entry>& sections,
+                         const render_context& ctx, image_source& images, std::string_view admin_notice,
+                         render_mode mode)
 {
 	// The class the stylesheet centers the title by, in the same column as
 	// the sections (_sections.scss).

@@ -42,10 +42,10 @@ namespace tasks
 
 	struct timeline_group
 	{
-		std::optional<long long> type_id; // nullopt: "No type"
-		std::string              name;
-		std::string              color; // validated, or default_bar_color
-		std::vector<timeline_row> rows; // by start date, then title
+		std::optional<long long>  type_id; // nullopt: "No type"
+		std::string               name;
+		std::string               color; // validated, or default_bar_color
+		std::vector<timeline_row> rows;  // by start date, then title
 	};
 
 	struct timeline_layout

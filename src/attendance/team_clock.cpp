@@ -115,7 +115,10 @@ namespace attendance
 		return day;
 	}
 
-	season_range current_season(sys_seconds now, const time_zone* zone) { return season_of(local_day(now, zone)); }
+	season_range current_season(sys_seconds now, const time_zone* zone)
+	{
+		return season_of(local_day(now, zone));
+	}
 
 	season_range season_of(year_month_day day)
 	{

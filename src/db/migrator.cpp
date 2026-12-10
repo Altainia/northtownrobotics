@@ -13,9 +13,8 @@ namespace db::migrator
 		void ensure_version_table(Wt::Dbo::Session& session)
 		{
 			Wt::Dbo::Transaction t{session};
-			session.execute(
-			  "CREATE TABLE IF NOT EXISTS schema_version ("
-			  "domain text primary key, version integer not null)");
+			session.execute("CREATE TABLE IF NOT EXISTS schema_version ("
+			                "domain text primary key, version integer not null)");
 			t.commit();
 		}
 
@@ -31,9 +30,8 @@ namespace db::migrator
 		{
 			Wt::Dbo::Transaction t{session};
 			session
-			  .execute(
-			    "INSERT INTO schema_version (domain, version) VALUES (?, ?) "
-			    "ON CONFLICT(domain) DO UPDATE SET version = ?")
+			  .execute("INSERT INTO schema_version (domain, version) VALUES (?, ?) "
+			           "ON CONFLICT(domain) DO UPDATE SET version = ?")
 			  .bind(domain)
 			  .bind(version)
 			  .bind(version);
@@ -43,8 +41,8 @@ namespace db::migrator
 
 	migration sql_migration(int version, std::string description, std::string sql)
 	{
-		return migration{
-		  version, std::move(description), [sql = std::move(sql)](Wt::Dbo::Session& session) { session.execute(sql); }};
+		return migration{version, std::move(description),
+		                 [sql = std::move(sql)](Wt::Dbo::Session& session) { session.execute(sql); }};
 	}
 
 	void run(Wt::Dbo::Session& session, const std::string& domain, const std::vector<migration>& migrations)
@@ -87,9 +85,8 @@ namespace db::migrator
 		// migrations for good, so it is refused, loudly, at the first open.
 		if(current > latest)
 		{
-			throw std::runtime_error{"database: the '" + domain + "' schema is at version " +
-			                         std::to_string(current) + ", but this build knows only up to version " +
-			                         std::to_string(latest) +
+			throw std::runtime_error{"database: the '" + domain + "' schema is at version " + std::to_string(current) +
+			                         ", but this build knows only up to version " + std::to_string(latest) +
 			                         ". This database is from an older development build and must be "
 			                         "recreated: move northtown.db aside and start again."};
 		}
@@ -174,8 +171,7 @@ namespace db::migrator
 	{
 		ensure_version_table(session);
 		Wt::Dbo::Transaction t{session};
-		session
-		  .execute("INSERT INTO schema_version (domain, version) VALUES (?, ?) ON CONFLICT(domain) DO NOTHING")
+		session.execute("INSERT INTO schema_version (domain, version) VALUES (?, ?) ON CONFLICT(domain) DO NOTHING")
 		  .bind(domain)
 		  .bind(baseline_version);
 		const int stored = read_version(session, domain);

@@ -2097,3 +2097,11 @@ running the mutated binary — which produces false "KILLED" and false "survived
 alike, breaking the rule above in both directions. Reproduced: a backdated source containing
 literal garbage built with exit 0 and zero files compiled. `docs/known-issues.md` has the
 detail under "Testing traps".
+
+**The C++ is formatted by clang-format 21 with `.clang-format` (`ColumnLimit` 115), and `ctest`'s
+`clang_format_check` fails on any file under `src/` or `tests/` that is not** (`scripts/format.sh
+--check`; skipped, not failed, without clang-format 21). On a branch, format only the lines you change
+(`git clang-format`, or `scripts/format.sh FILE...` on a file the branch adds); never reformat code the
+branch does not otherwise touch. A tree-wide reformat (a new clang-format major, a changed option) is a
+commit of its own with nothing else in it, listed in `.git-blame-ignore-revs`. The pre-commit hook is
+turned on with `git config core.hooksPath .githooks`.

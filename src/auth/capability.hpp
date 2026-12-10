@@ -13,7 +13,7 @@ namespace auth
 	// below.
 	enum class capability : std::uint32_t
 	{
-		manage_users    = 1U << 0,
+		manage_users = 1U << 0,
 		// Editing the site's content: pages, sections, robots, sponsors,
 		// events, the media manifest, and the contact inbox.
 		//
@@ -26,10 +26,10 @@ namespace auth
 		// Seeing the task board and acting on cards, subject to the board's
 		// own settings toggles. Held by students and mentors as well as
 		// coaches and admins — the first capability anyone below coach holds.
-		use_task_board  = 1U << 2,
+		use_task_board = 1U << 2,
 		// Creating, editing, deleting and archiving tasks; editing task types
 		// and the board's settings. A holder is never governed by the toggles.
-		manage_tasks    = 1U << 3,
+		manage_tasks = 1U << 3,
 		// Seeing everyone's attendance: the coach table, any student's
 		// day-by-day record, the team-by-day view. Coach and admin. A
 		// student's access to their OWN record is a rule about the record's
@@ -53,11 +53,11 @@ namespace auth
 		// per-person grant (user_db::set_photo_uploader) OR-ed into the
 		// session by session_capabilities, given by someone holding
 		// manage_users to a student, mentor or parent.
-		upload_photos   = 1U << 6,
+		upload_photos = 1U << 6,
 		// Drafting changes to site content for review (drafts spec §1). A
 		// per-person grant like upload_photos (user_db::set_content_drafter),
 		// and it implies upload_photos in the session set.
-		draft_content   = 1U << 7,
+		draft_content = 1U << 7,
 		// Changing one's own display name (accounts names and task grant
 		// spec, "The two permissions"). A per-person grant held by default:
 		// auth_user.name_self_service, given and removed by someone holding
@@ -69,7 +69,7 @@ namespace auth
 		// held only by a student or mentor (auth::may_hold_task_grant), and
 		// cleared by change_role for any other role. OR-ed into the session,
 		// never from capabilities_for().
-		create_tasks    = 1U << 9,
+		create_tasks = 1U << 9,
 	};
 
 	using capability_set = std::uint32_t;

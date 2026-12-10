@@ -84,8 +84,7 @@ namespace media
 	//
 	// `media_dir` is consulted only to check that each asset's file exists.
 	std::vector<std::string> validate_manifest(const manifest_document&     candidate,
-	                                           const std::filesystem::path& media_dir,
-	                                           manifest_document&           accepted);
+	                                           const std::filesystem::path& media_dir, manifest_document& accepted);
 
 	// The document as JSON, pretty-printed with stable key ordering so that
 	// hand-diffing a backup against the live file stays readable.

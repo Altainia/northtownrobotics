@@ -24,8 +24,8 @@ namespace content
 			return;
 		}
 		const auto flag = [&obj](const char* name) { return obj.get(name).toBool().orIfNull(false); };
-		e.all_day      = flag("all_day");
-		e.has_end_time = flag("has_end_time");
-		e.has_end_date = flag("has_end_date");
+		e.all_day       = flag("all_day");
+		e.has_end_time  = flag("has_end_time");
+		e.has_end_date  = flag("has_end_date");
 	}
 } // namespace content

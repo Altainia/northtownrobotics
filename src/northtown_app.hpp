@@ -48,21 +48,21 @@ protected:
 	void notify(const Wt::WEvent& event) override;
 
 private:
-	std::unique_ptr<content_db>         m_content;
-	std::unique_ptr<media_db>           m_media;
-	std::unique_ptr<contact_db>         m_contact;
-	std::unique_ptr<auth::user_db>      m_users;
+	std::unique_ptr<content_db>    m_content;
+	std::unique_ptr<media_db>      m_media;
+	std::unique_ptr<contact_db>    m_contact;
+	std::unique_ptr<auth::user_db> m_users;
 	// Content history, written by the admin editors and read by the history
 	// screen. Opened here beside the other databases so make_render_context()
 	// can hand out a reference without any renderer owning a connection.
 	std::unique_ptr<admin::revision_db> m_revisions;
 	// The photo tray, beside the other domains on the shared database.
-	std::unique_ptr<media::tray_db>     m_tray;
-	std::unique_ptr<admin::draft_db>    m_drafts;
+	std::unique_ptr<media::tray_db>  m_tray;
+	std::unique_ptr<admin::draft_db> m_drafts;
 	// The tasks store. Opened here, alongside the other databases, so
 	// make_render_context() can hand out a reference the same way it does
 	// for content, media, contact and revisions.
-	std::unique_ptr<tasks::task_db>     m_tasks;
+	std::unique_ptr<tasks::task_db> m_tasks;
 	// Numbers and the roster log; the number field in /admin/accounts' Manage
 	// writes here.
 	// Declared after m_users: its person lookup reads m_users.
@@ -75,31 +75,31 @@ private:
 	// not a mutex. Held as a reference, not a std::unique_ptr, for the same
 	// reason: owning one here would construct a fresh writer (and a fresh
 	// mutex) on every session.
-	media::manifest_writer&             m_manifest;
-	std::filesystem::path               m_media_dir;
+	media::manifest_writer& m_manifest;
+	std::filesystem::path   m_media_dir;
 	// The one process-wide mail sender, constructed once in main() and handed
 	// in by reference for the same reason m_manifest is: a per-session
 	// mail::service would spawn its own background thread and its own
 	// outbox-table connection per browser tab, which defeats the single
 	// sending loop mail::service documents itself as owning.
-	mail::service&                      m_mail;
+	mail::service& m_mail;
 	// The value main.cpp already read once from NORTHTOWN_SITE_URL to build
 	// m_mail. Copied here, not re-read, so make_render_context() can hand it
 	// to members_section without a second std::getenv call anywhere in the
 	// request path.
-	std::string                         m_site_url;
-	auth::session_data                  m_session;
-	std::string                         m_source_ip;
+	std::string        m_site_url;
+	auth::session_data m_session;
+	std::string        m_source_ip;
 	// The browser's Accept-Language, read once at session start: the order a
 	// "Match my browser" date follows (display::date_order_for).
-	std::string                         m_accept_language;
+	std::string m_accept_language;
 	// How this viewer reads dates and times, handed out by reference through
 	// render_context::formats. Recomputed by recompute_formats() whenever
 	// m_session.prefs can have changed: the session restore, sign-in,
 	// sign-out, every navigation (after the authority refresh), and the
 	// /members Dates and times save.
-	display::date_format                m_formats;
-	site_shell*                         m_shell{nullptr};
+	display::date_format m_formats;
+	site_shell*          m_shell{nullptr};
 	// Non-owning: the shell's member area owns it. Kept here, not
 	// discoverable through m_shell, so handle_path can call refresh() on it
 	// every internal path change without teaching site_shell anything about
@@ -109,7 +109,7 @@ private:
 	//
 	// populate_member_area() resets this to nullptr BEFORE it clears the
 	// area, so it never outlives the widget it points at.
-	tasks::notification_badge*          m_notification_badge{nullptr};
+	tasks::notification_badge* m_notification_badge{nullptr};
 	// The id this widget was built for, captured alongside it and never
 	// updated — a different member gets a different widget, built by
 	// populate_member_area. handle_path still compares m_session.user_id
@@ -118,83 +118,84 @@ private:
 	// rebuild, the badge hides rather than showing the ORIGINAL member's
 	// data under someone else's login — see
 	// notification_badge::set_authorized's header comment.
-	long long                           m_notification_badge_owner_id{0};
+	long long m_notification_badge_owner_id{0};
 	// The mail icon beside the bell (contact::mail_badge), non-owning like
 	// the bell's pointer and reset with it by populate_member_area. nullptr
 	// for a session without administer_site. Built whether or not contact
 	// is in use: its refresh() asks contact::contact_in_use (and that the
 	// session is still the member it was built for, holding
 	// administer_site) every time, and hides itself while the answer is no.
-	contact::mail_badge*                m_mail_badge{nullptr};
+	contact::mail_badge* m_mail_badge{nullptr};
 	// Whether the badges above were built in this event, so handle_path's
 	// own refresh would load what their constructors just did: marked by
 	// populate_member_area, forgotten by notify at the next event.
-	ui::member_area_freshness           m_member_area_freshness;
+	ui::member_area_freshness m_member_area_freshness;
 	// The member area's controls as populate_member_area last built them
 	// (each link, the mail icon, the bell), non-owning: the next rebuild
 	// asks which held the focus before it retires them, to give the focus
 	// to the same control in the new header, or the page's heading.
-	std::vector<ui::header_control>     m_member_controls;
+	std::vector<ui::header_control> m_member_controls;
 	// Whom the member area was last built for: the id and the capabilities.
 	// handle_path rebuilds the area when either differs from the session's,
 	// which is how a coach demoted mid-visit loses the "Admin" link at the
 	// next navigation rather than at the next reload.
-	long long                           m_member_area_user_id{0};
-	auth::capability_set                m_member_area_capabilities{0};
+	long long            m_member_area_user_id{0};
+	auth::capability_set m_member_area_capabilities{0};
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
-	std::string                         m_session_token;
-	bool                                m_secure_connection{false};
-	theme::choice                       m_theme{theme::choice::auto_};
+	std::string   m_session_token;
+	bool          m_secure_connection{false};
+	theme::choice m_theme{theme::choice::auto_};
 	// Where a sign-in on /members returns this tab: the path it was on (or
 	// navigating to) when end_sign_in found its sign-in had ended. Empty for
 	// a plain visit to /members, and cleared by a sign-in and by any
 	// navigation elsewhere. Only ever a path this app was itself showing
 	// (paths::is_return_path), never one taken from a URL or a post.
-	std::string                         m_return_path;
+	std::string m_return_path;
 	// The account m_return_path belongs to: a different account signing in
 	// on this tab is not sent to someone else's page.
-	long long                           m_return_user_id{0};
+	long long m_return_user_id{0};
 	// render_context::sign_in_notice: why this tab is on the sign-in page.
 	// Cleared on the same occasions as m_return_path.
-	std::string                         m_sign_in_notice;
+	std::string m_sign_in_notice;
 	// The path the first request asked for when it is answered by a same-site
 	// reload (auth::needs_same_site_reload), else empty. handle_path shows the
 	// "Opening this page…" notice for it once, then clears it.
-	std::string                         m_same_site_reload_path;
+	std::string m_same_site_reload_path;
 	// Said at the top of My account on this session's first page: the
 	// finish step of a claim set up with Google left a one-shot notice.
-	std::string                         m_account_notice;
+	std::string m_account_notice;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
 	// for the same reason the contact limiter is.
-	static contact::rate_limiter&       shared_login_ip_limiter();
+	static contact::rate_limiter& shared_login_ip_limiter();
+
 public:
 	// The contact form's per-IP hourly cap, resolved once by main.cpp from
 	// NORTHTOWN_CONTACT_MAX_PER_HOUR (contact::resolve_max_per_hour) and set
 	// before the server starts. The shared limiter is built on first use, so
 	// a call after any session has opened changes nothing.
-	static void                         set_contact_max_per_hour(int max_per_hour);
+	static void set_contact_max_per_hour(int max_per_hour);
 	// The sign-in per-address hourly cap, the same way, from
 	// NORTHTOWN_SIGNIN_MAX_PER_HOUR (contact::resolve_sign_in_max_per_hour).
-	static void                         set_sign_in_max_per_hour(int max_per_hour);
+	static void set_sign_in_max_per_hour(int max_per_hour);
 	// Signing in with Google, built once by main.cpp from wt_config.xml
 	// (auth::google_sign_in::from_config) and set before the server starts;
 	// null while Google is off. Lives for the server's lifetime, so every
 	// session's render_context::google may point at it.
-	static void                         set_google(const auth::google_sign_in* google);
+	static void set_google(const auth::google_sign_in* google);
 
 private:
-	static contact::rate_limiter&       shared_login_username_limiter();
+	static contact::rate_limiter& shared_login_username_limiter();
 	// The email panel's own budget — see render_context.hpp's own comment on
 	// email_limiter for why it is not one of the two sign-in limiters above.
-	static contact::rate_limiter&       shared_email_limiter();
+	static contact::rate_limiter& shared_email_limiter();
 	// The forgot-password form's own budget — separate from the email panel's
 	// for the reason render_context.hpp's comment on reset_limiter gives.
-	static contact::rate_limiter&       shared_reset_limiter();
+	static contact::rate_limiter& shared_reset_limiter();
 	// Built fresh per render so it always reflects the current session.
-	render_context                      make_render_context();
+	render_context make_render_context();
 
 	// Ends this browser session in place: deletes the stored session-token
 	// row (so a copied cookie dies here rather than at expiry), clears the

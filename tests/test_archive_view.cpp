@@ -96,7 +96,7 @@ TEST_CASE("every archived task links to its own editor", "[archive_view]")
 	const auto archived = db.create_task(minimal_task("Retired jig"), 1);
 	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
-	tasks::archive_view        view{db, users};
+	tasks::archive_view       view{db, users};
 	std::vector<Wt::WAnchor*> anchors;
 	collect<Wt::WAnchor>(&view, anchors);
 

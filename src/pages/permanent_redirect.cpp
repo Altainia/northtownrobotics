@@ -5,9 +5,7 @@
 
 #include <utility>
 
-permanent_redirect::permanent_redirect(std::string target): m_target{std::move(target)}
-{
-}
+permanent_redirect::permanent_redirect(std::string target): m_target{std::move(target)} {}
 
 permanent_redirect::~permanent_redirect()
 {

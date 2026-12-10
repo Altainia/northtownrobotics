@@ -117,10 +117,14 @@ namespace tasks
 		void show_error(task_type_error error);
 
 		// ── Test seams ──────────────────────────────────────────────────
-		void        set_name_for_test(const std::string& name);
-		void        type_hex_for_test(const std::string& hex);
-		void        pick_color_for_test(const std::string& hex);
-		void        save_for_test() { if(m_on_save) m_on_save(); }
+		void set_name_for_test(const std::string& name);
+		void type_hex_for_test(const std::string& hex);
+		void pick_color_for_test(const std::string& hex);
+		void save_for_test()
+		{
+			if(m_on_save)
+				m_on_save();
+		}
 		std::string preview_color_for_test() const { return m_preview_color; }
 		std::string preview_name_for_test() const;
 		std::string hex_for_test() const;
@@ -163,18 +167,17 @@ namespace tasks
 		// `check` is the sign-in re-check every press that writes or opens a
 		// popup runs first; what it reads decides manage_settings there
 		// (ui::actor_check's call-site rule).
-		settings_view(task_db& db, ui::actor_check check, long long actor_id,
-		              actor_lookup resolve_actor = {}, display::date_format formats = {},
-		              const std::chrono::time_zone* zone = nullptr);
+		settings_view(task_db& db, ui::actor_check check, long long actor_id, actor_lookup resolve_actor = {},
+		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// Not const: WWidget::find() is itself non-const.
-		bool        toggle_checked(const std::string& field_name);
-		void        set_toggle_for_test(const std::string& field_name, bool value);
-		void        save_for_test();
-		void        open_add_type_for_test() { open_type_form(std::nullopt); }
-		void        open_edit_type_for_test(long long id) { open_type_form(id); }
-		void        open_delete_type_for_test(long long id) { open_delete(id); }
+		bool toggle_checked(const std::string& field_name);
+		void set_toggle_for_test(const std::string& field_name, bool value);
+		void save_for_test();
+		void open_add_type_for_test() { open_type_form(std::nullopt); }
+		void open_edit_type_for_test(long long id) { open_type_form(id); }
+		void open_delete_type_for_test(long long id) { open_delete(id); }
 		// The question's "Delete type", when it is asking.
 		void        confirm_delete_for_test();
 		type_form*  type_form_for_test() const { return m_type_form; }
@@ -183,7 +186,7 @@ namespace tasks
 		std::string live_message_for_test() const;
 		std::string summary_for_test() const;
 		// Opens Add, fills it and saves: the old add form's seam.
-		void        add_type_for_test(const std::string& name, const std::string& color);
+		void add_type_for_test(const std::string& name, const std::string& color);
 		// The Attachments card's field, as typed, its error line, and its Save.
 		std::string attachment_limit_for_test() const;
 		std::string attachment_limit_error_for_test() const;
@@ -210,22 +213,22 @@ namespace tasks
 		//
 		// The permission boxes. Its max_attachment_mb is never compared (a
 		// permissions save sends it as `seen` sends it).
-		settings_entry   m_shown;
+		settings_entry m_shown;
 		// The limit field.
-		int              m_shown_limit{0};
+		int m_shown_limit{0};
 		// The Attachments card: the board's limit for files that are not
 		// images, saved by its own button (a field, not a box, so not
 		// Save permissions').
 		form_field       m_limit;
 		Wt::WPushButton* m_limit_save{nullptr};
 
-		Wt::WContainerWidget*           m_type_rows{nullptr};
-		Wt::WWidget*                    m_add_button{nullptr};
+		Wt::WContainerWidget*             m_type_rows{nullptr};
+		Wt::WWidget*                      m_add_button{nullptr};
 		std::map<long long, Wt::WWidget*> m_edit_buttons;
 		std::map<long long, Wt::WWidget*> m_delete_buttons;
 
-		ui::modal_dialog*        m_dialog{nullptr};
-		status_region            m_dialog_status;
+		ui::modal_dialog* m_dialog{nullptr};
+		status_region     m_dialog_status;
 		// Delete type's question ("Delete this type?"), its own popup, built
 		// with the screen like m_dialog.
 		ui::confirm_popup*       m_confirm{nullptr};
@@ -289,9 +292,9 @@ namespace tasks
 	private:
 		void confirm();
 
-		task_db&             m_db;
-		ui::actor_check      m_check;
-		long long            m_id{0};
-		status_region        m_status;
+		task_db&        m_db;
+		ui::actor_check m_check;
+		long long       m_id{0};
+		status_region   m_status;
 	};
 } // namespace tasks

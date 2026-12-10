@@ -32,33 +32,50 @@ namespace tasks
 	// though neither function calls the other.
 	std::string digest_verb(const std::string& kind)
 	{
-		if(kind == "created") return "created";
-		if(kind == "edited") return "edited";
-		if(kind == "moved") return "moved";
-		if(kind == "archived") return "archived";
-		if(kind == "unarchived") return "restored";
-		if(kind == "commented") return "commented";
-		if(kind == "mentioned") return "mentioned you";
+		if(kind == "created")
+			return "created";
+		if(kind == "edited")
+			return "edited";
+		if(kind == "moved")
+			return "moved";
+		if(kind == "archived")
+			return "archived";
+		if(kind == "unarchived")
+			return "restored";
+		if(kind == "commented")
+			return "commented";
+		if(kind == "mentioned")
+			return "mentioned you";
 		// The template appends " on \"title\"": "edited your comment on ...".
-		if(kind == "comment_edited") return "edited your comment";
-		if(kind == "comment_deleted") return "deleted your comment";
-		if(kind == "assignee_purged") return "removed a departed assignee";
-		if(kind == "attachment_removed") return "removed an attachment";
+		if(kind == "comment_edited")
+			return "edited your comment";
+		if(kind == "comment_deleted")
+			return "deleted your comment";
+		if(kind == "assignee_purged")
+			return "removed a departed assignee";
+		if(kind == "attachment_removed")
+			return "removed an attachment";
 		// Not the screen's "assigned you to" / "removed you from": the
 		// template appends " on \"title\"", and "assigned you to on
 		// \"Chassis mount\"" is not English. Same root words as the
 		// screen's (assign, remove) all the same.
-		if(kind == "assigned") return "assigned you";
-		if(kind == "unassigned") return "removed you as an assignee";
+		if(kind == "assigned")
+			return "assigned you";
+		if(kind == "unassigned")
+			return "removed you as an assignee";
 		// Not "blocked" / "unblocked" bare -- "Ada blocked on \"Title\""
 		// reads as Ada herself being stuck, the opposite of what
 		// happened. "put a block" / "lifted the block" keep the same
 		// noun notifications_view's sentence uses ("block") without
 		// claiming a direct action on the named task.
-		if(kind == "blocked") return "put a block";
-		if(kind == "unblocked") return "lifted the block";
-		if(kind == "blocker_added") return "added a blocker";
-		if(kind == "blocker_removed") return "removed a blocker";
+		if(kind == "blocked")
+			return "put a block";
+		if(kind == "unblocked")
+			return "lifted the block";
+		if(kind == "blocker_added")
+			return "added a blocker";
+		if(kind == "blocker_removed")
+			return "removed a blocker";
 		// Unreachable through the fixed set task_db writes today, but a
 		// raw token is still nothing to hand someone's inbox if that
 		// set ever grows a kind this chain has not caught up with --
@@ -67,8 +84,7 @@ namespace tasks
 		return "updated";
 	}
 
-	std::vector<mail::task_digest_recipient> digest_recipients(task_db&                          tasks_store,
-	                                                           auth::user_db&                    users,
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users,
 	                                                           const mail::digest_due_predicate& is_due)
 	{
 		std::vector<mail::task_digest_recipient> out;
@@ -104,8 +120,8 @@ namespace tasks
 				// capabilities at all: without this, a student moved to parent
 				// keeps receiving a daily mail of task titles, actor names and
 				// event kinds for a board that now 404s them.
-				if(!member.has_value()
-				   || !auth::can(auth::capabilities_for(member->user_role), auth::capability::use_task_board))
+				if(!member.has_value() ||
+				   !auth::can(auth::capabilities_for(member->user_role), auth::capability::use_task_board))
 				{
 					continue;
 				}
@@ -159,8 +175,8 @@ namespace tasks
 				r.digest_at_minutes = candidate.digest_at_minutes;
 				// The member's own Dates and times. No Accept-Language reaches
 				// a mail, so "the browser's" resolves to the site default.
-				const auto prefs    = users.display_prefs_of(candidate.user_id);
-				r.formats           = display::resolve(prefs.order, prefs.clock_24h, "");
+				const auto prefs = users.display_prefs_of(candidate.user_id);
+				r.formats        = display::resolve(prefs.order, prefs.clock_24h, "");
 
 				// 0 means uncapped: the digest's own entry cap decides what is
 				// listed, and the count in its subject line must be the true
@@ -173,9 +189,9 @@ namespace tasks
 					// The SAME resolution the notifications list, the badge and
 					// the comment thread all use, so a name in a digest never
 					// disagrees with the name on the screen it links to.
-					d.actor_name = auth::display_name_for(users, n.actor_id);
-					d.kind           = digest_verb(n.kind);
-					d.occurred_at    = n.occurred_at;
+					d.actor_name  = auth::display_name_for(users, n.actor_id);
+					d.kind        = digest_verb(n.kind);
+					d.occurred_at = n.occurred_at;
 					r.items.push_back(d);
 				}
 

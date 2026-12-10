@@ -35,7 +35,7 @@ namespace admin
 			// The tray's keys as this check read them: a key a drafter may
 			// use for being one of them is re-checked by the save, under its
 			// lock (draft_refusal::tray_keys).
-			std::set<std::string>                tray;
+			std::set<std::string> tray;
 
 			explicit key_rule(const render_context& ctx): drafter{!may_edit_content(ctx.session)}
 			{
@@ -69,9 +69,9 @@ namespace admin
 			std::vector<image_place> to_describe;
 			for(const auto& place: page_image_places(state))
 			{
-				const auto section = std::ranges::find(state.sections, place.place.id, &section_entry::id);
-				const auto label   = "Section " + std::to_string(section->ordinal);
-				const auto& key    = place.key;
+				const auto  section = std::ranges::find(state.sections, place.place.id, &section_entry::id);
+				const auto  label   = "Section " + std::to_string(section->ordinal);
+				const auto& key     = place.key;
 
 				if(!rule.may_use(key))
 				{
@@ -90,7 +90,7 @@ namespace admin
 						out.marks.push_back(draft_field_mark{.field      = draft_field::image,
 						                                     .section_id = section->id,
 						                                     .message    = not_usable,
-						                                     .sentence = label + "'s image key is not one you can use."});
+						                                     .sentence   = label + "'s image key is not one you can use."});
 					}
 					// Kept: an image they may not see is not theirs to
 					// describe either. Publish asks whoever publishes.
@@ -119,8 +119,8 @@ namespace admin
 		// it is kept; then its description, unless it is a kept image the
 		// drafter may not see.
 		template<typename Entry>
-		draft_refusal item_image(const render_context& ctx, const Entry& state, const std::vector<placement>& placements,
-		                         const item_draft_base<Entry>& base)
+		draft_refusal item_image(const render_context& ctx, const Entry& state,
+		                         const std::vector<placement>& placements, const item_draft_base<Entry>& base)
 		{
 			using traits    = item_traits<Entry>;
 			const auto& key = traits::image_key(state);
@@ -172,8 +172,9 @@ namespace admin
 			// Nothing in the schema enforces slug uniqueness, and find_robot
 			// resolves a slug through resultValue(), which throws on two rows
 			// and takes both robots down with a 500.
-			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != base.live.id && other.slug == slug; }))
+			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other) {
+				   return other.id != base.live.id && other.slug == slug;
+			   }))
 			{
 				return refused(draft_field::slug, "Another robot already uses that slug.",
 				               "another robot already uses the slug '" + slug + "'.");
@@ -246,8 +247,7 @@ namespace admin
 			{
 				if(!state.ends_at.isValid())
 				{
-					return refused(draft_field::ends_at,
-					               "Use the form " + time_example + ", or untick Has an end time.",
+					return refused(draft_field::ends_at, "Use the form " + time_example + ", or untick Has an end time.",
 					               "the end time must read like " + time_example + ".");
 				}
 				if(state.ends_at < state.starts_at)
@@ -303,20 +303,20 @@ namespace admin
 		draft_refusal out;
 		for(const auto& place: places)
 		{
-			const bool described = std::ranges::any_of(placements, [&place](const placement& p)
-			                                           { return p.where == place.where && p.key == place.key &&
-			                                                    p.words().described(); });
+			const bool described = std::ranges::any_of(placements, [&place](const placement& p) {
+				return p.where == place.where && p.key == place.key && p.words().described();
+			});
 			if(described)
 			{
 				continue;
 			}
-			out.marks.push_back(draft_field_mark{
-			  .field          = draft_field::image,
-			  .section_id     = place.place.kind == media::place_kind::section ? place.place.id : 0,
-			  .message        = std::string{undescribed_image},
-			  .sentence       = std::string{undescribed_image},
-			  .needs_alt_text = true,
-			  .stands_alone   = true});
+			out.marks.push_back(
+			  draft_field_mark{.field          = draft_field::image,
+			                   .section_id     = place.place.kind == media::place_kind::section ? place.place.id : 0,
+			                   .message        = std::string{undescribed_image},
+			                   .sentence       = std::string{undescribed_image},
+			                   .needs_alt_text = true,
+			                   .stands_alone   = true});
 		}
 		if(!out.marks.empty())
 		{
@@ -333,12 +333,9 @@ namespace admin
 			return places;
 		}
 		const auto loaded = ctx.manifest.load();
-		std::erase_if(places,
-		              [&](const image_place& place)
-		              {
-			              return !media::has_image_to_describe(loaded, place.key) &&
-			                     !ctx.tray.find_by_key(place.key).has_value();
-		              });
+		std::erase_if(places, [&](const image_place& place) {
+			return !media::has_image_to_describe(loaded, place.key) && !ctx.tray.find_by_key(place.key).has_value();
+		});
 		return places;
 	}
 
@@ -348,8 +345,9 @@ namespace admin
 		live_images live{ctx.media};
 		for(const auto& place: places)
 		{
-			if(place.place.id <= 0 || std::ranges::any_of(placements, [&place](const placement& p)
-			                                              { return p.where == place.where && p.key == place.key; }))
+			if(place.place.id <= 0 || std::ranges::any_of(placements, [&place](const placement& p) {
+				   return p.where == place.where && p.key == place.key;
+			   }))
 			{
 				continue;
 			}
@@ -412,8 +410,9 @@ namespace admin
 		{
 			return refused(draft_field::title, "A page needs a title.", "the page needs a title.");
 		}
-		if(std::ranges::any_of(ctx.content.load_pages(false), [&](const page_entry& other)
-		                       { return other.id != base.page_id && other.slug == slug; }))
+		if(std::ranges::any_of(ctx.content.load_pages(false), [&](const page_entry& other) {
+			   return other.id != base.page_id && other.slug == slug;
+		   }))
 		{
 			return refused(draft_field::slug, "Another page already uses that slug.",
 			               "another page already uses the slug '" + slug + "'.");
@@ -489,13 +488,13 @@ namespace admin
 	template std::vector<image_place> item_image_places(const robot_entry&);
 	template std::vector<image_place> item_image_places(const sponsor_entry&);
 	template std::vector<image_place> item_image_places(const event_entry&);
-	template draft_refusal item_draft_refusal(const render_context&, const robot_entry&, const std::vector<placement>&,
-	                                          const item_draft_base<robot_entry>&);
-	template draft_refusal item_draft_refusal(const render_context&, const sponsor_entry&,
-	                                          const std::vector<placement>&, const item_draft_base<sponsor_entry>&);
-	template draft_refusal item_draft_refusal(const render_context&, const event_entry&, const std::vector<placement>&,
-	                                          const item_draft_base<event_entry>&);
-	template void complete_item_draft(robot_entry&, const item_draft_base<robot_entry>&);
-	template void complete_item_draft(sponsor_entry&, const item_draft_base<sponsor_entry>&);
-	template void complete_item_draft(event_entry&, const item_draft_base<event_entry>&);
+	template draft_refusal            item_draft_refusal(const render_context&, const robot_entry&,
+	                                                     const std::vector<placement>&, const item_draft_base<robot_entry>&);
+	template draft_refusal            item_draft_refusal(const render_context&, const sponsor_entry&,
+	                                                     const std::vector<placement>&, const item_draft_base<sponsor_entry>&);
+	template draft_refusal            item_draft_refusal(const render_context&, const event_entry&,
+	                                                     const std::vector<placement>&, const item_draft_base<event_entry>&);
+	template void                     complete_item_draft(robot_entry&, const item_draft_base<robot_entry>&);
+	template void                     complete_item_draft(sponsor_entry&, const item_draft_base<sponsor_entry>&);
+	template void                     complete_item_draft(event_entry&, const item_draft_base<event_entry>&);
 } // namespace admin

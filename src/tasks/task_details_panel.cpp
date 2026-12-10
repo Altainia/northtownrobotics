@@ -172,14 +172,14 @@ namespace tasks
 
 		// Without JavaScript a select's change reaches nobody: a button
 		// beside it sends it. Never both.
-		parent->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
-		                                  [this](Wt::WContainerWidget* slot) {
-			                                  auto* const apply = ui::add_button(slot, "Move",
-			                                                                     ui::button_kind::secondary,
-			                                                                     "task-status-apply");
-			                                  apply->setAttributeValue("formnovalidate", "formnovalidate");
-			                                  apply->clicked().connect(this, &task_editor::change_status);
-		                                  })
+		parent
+		  ->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+		                              [this](Wt::WContainerWidget* slot) {
+			                              auto* const apply = ui::add_button(slot, "Move", ui::button_kind::secondary,
+			                                                                 "task-status-apply");
+			                              apply->setAttributeValue("formnovalidate", "formnovalidate");
+			                              apply->clicked().connect(this, &task_editor::change_status);
+		                              })
 		  ->setStyleClass("task-status-apply-slot");
 	}
 
@@ -236,8 +236,8 @@ namespace tasks
 
 		// The end of the destination column, as the board's Move puts it
 		// (move_task clamps the index).
-		const auto result = m_db.move_task(m_task_id, destination, std::numeric_limits<int>::max(),
-		                                   m_loaded_version, m_viewer_id);
+		const auto result =
+		  m_db.move_task(m_task_id, destination, std::numeric_limits<int>::max(), m_loaded_version, m_viewer_id);
 		if(result.has_value())
 		{
 			// A move changes only the status and the version, so adopting the
@@ -299,9 +299,8 @@ namespace tasks
 		for(const auto& member:
 		    m_users.list_users_with_capability(auth::actor::user(m_viewer_id), auth::capability::use_task_board))
 		{
-			options.push_back(assignee_option{.id         = member.id,
-			                                  .name       = member.display_name,
-			                                  .may_change = may_change(member.id)});
+			options.push_back(
+			  assignee_option{.id = member.id, .name = member.display_name, .may_change = may_change(member.id)});
 		}
 
 		// A currently-assigned id that use_task_board no longer covers (a
@@ -314,12 +313,12 @@ namespace tasks
 			{
 				continue;
 			}
-			options.push_back(assignee_option{.id         = id,
-			                                  .name       = std::string{auth::removed_member_name},
-			                                  .may_change = may_change(id)});
+			options.push_back(
+			  assignee_option{.id = id, .name = std::string{auth::removed_member_name}, .may_change = may_change(id)});
 		}
 
-		m_assignees = parent->addNew<assignee_picker>("task-editor-assignees", std::move(options), loaded.assignee_ids);
+		m_assignees =
+		  parent->addNew<assignee_picker>("task-editor-assignees", std::move(options), loaded.assignee_ids);
 		m_assignees->addStyleClass("task-side-field");
 		m_assignees->changed().connect(this, &task_editor::refresh_unsaved);
 		// A chip added or removed is a server round trip the browser's own
@@ -352,7 +351,7 @@ namespace tasks
 		// Adding or removing a blocker writes at once: nothing in here is
 		// for Save changes (form_dirty.js).
 		fieldset->setAttributeValue("data-dirty-ignore", "");
-		auto* const legend   = fieldset->addNew<Wt::WText>();
+		auto* const legend = fieldset->addNew<Wt::WText>();
 		legend->setHtmlTagName("legend");
 		ui::set_plain_text(legend, "Blocked by");
 		rebuild_blockers();
@@ -380,9 +379,9 @@ namespace tasks
 
 		for(const auto& blocker: listed)
 		{
-			auto* const row = add_tag(m_blockers_section, "div",
-			                          blocker.satisfied() ? "task-editor-blocker task-editor-blocker-satisfied"
-			                                              : "task-editor-blocker");
+			auto* const row =
+			  add_tag(m_blockers_section, "div",
+			          blocker.satisfied() ? "task-editor-blocker task-editor-blocker-satisfied" : "task-editor-blocker");
 
 			// A link a person may open in a new tab, so a page link. A
 			// finished blocker is struck through AND says so in words beside
@@ -440,8 +439,8 @@ namespace tasks
 		}
 
 		auto* const add_row = add_tag(m_blockers_section, "div", "task-editor-blocker-add");
-		m_blocker_field  = add_form_field(add_row, "blocker-add", "Add a blocker", std::make_unique<Wt::WComboBox>(),
-		                                  false);
+		m_blocker_field =
+		  add_form_field(add_row, "blocker-add", "Add a blocker", std::make_unique<Wt::WComboBox>(), false);
 		m_blocker_picker = dynamic_cast<Wt::WComboBox*>(m_blocker_field.control);
 
 		std::set<long long> already;
@@ -586,7 +585,10 @@ namespace tasks
 
 	// ── Test seams for the side panel ─────────────────────────────────────
 
-	bool task_editor::has_status_select() const { return m_status_select != nullptr; }
+	bool task_editor::has_status_select() const
+	{
+		return m_status_select != nullptr;
+	}
 
 	std::string task_editor::status_text_for_test() const
 	{
@@ -628,7 +630,10 @@ namespace tasks
 		return all_statuses[static_cast<std::size_t>(index)];
 	}
 
-	void task_editor::toggle_details_for_test() { toggle_details(); }
+	void task_editor::toggle_details_for_test()
+	{
+		toggle_details();
+	}
 
 	bool task_editor::assignee_checked_for_test(long long user_id) const
 	{

@@ -52,18 +52,18 @@ TEST_CASE("clock")
 TEST_CASE("date_time")
 {
 	CHECK(display::date_time(std::chrono::year{2026} / 11 / 16, 21h, {}) == "November 16, 2026, 9:00 pm");
-	CHECK(display::date_time(std::chrono::year{2026} / 11 / 16, 21h, {display::date_order::day_first, true})
-	      == "16 November 2026, 21:00");
+	CHECK(display::date_time(std::chrono::year{2026} / 11 / 16, 21h, {display::date_order::day_first, true}) ==
+	      "16 November 2026, 21:00");
 }
 
 TEST_CASE("date_order_for table")
 {
 	using display::date_order;
-	for(const char* tag : {"en-US", "en", "en-PH", "en-AS", "en-GU", "en-MP", "en-PR", "en-UM", "en-VI", "es-US"})
+	for(const char* tag: {"en-US", "en", "en-PH", "en-AS", "en-GU", "en-MP", "en-PR", "en-UM", "en-VI", "es-US"})
 		CHECK(display::date_order_for(tag) == date_order::month_first);
-	for(const char* tag : {"zh", "ja", "ko", "hu", "lt", "mn", "sv", "en-CA", "fr-CA", "eu", "fa", "zh-TW", "ja-JP"})
+	for(const char* tag: {"zh", "ja", "ko", "hu", "lt", "mn", "sv", "en-CA", "fr-CA", "eu", "fa", "zh-TW", "ja-JP"})
 		CHECK(display::date_order_for(tag) == date_order::year_first);
-	for(const char* tag : {"en-GB", "fr", "de", "es", "es-MX", "en-AU", "fr-FR", "pt-BR"})
+	for(const char* tag: {"en-GB", "fr", "de", "es", "es-MX", "en-AU", "fr-FR", "pt-BR"})
 		CHECK(display::date_order_for(tag) == date_order::day_first);
 }
 
@@ -94,7 +94,8 @@ TEST_CASE("resolve and slugs")
 
 	CHECK(display::order_setting_from("nonsense") == order_setting::browser);
 	CHECK(display::order_setting_from("") == order_setting::browser);
-	for(auto s : {order_setting::browser, order_setting::month_first, order_setting::day_first, order_setting::year_first})
+	for(auto s:
+	    {order_setting::browser, order_setting::month_first, order_setting::day_first, order_setting::year_first})
 		CHECK(display::order_setting_from(display::to_slug(s)) == s);
 	CHECK(display::to_slug(order_setting::browser) == "browser");
 	CHECK(display::to_slug(order_setting::month_first) == "month");
@@ -151,16 +152,15 @@ TEST_CASE("short_date_time: a short date and the clock, the year only when it is
 	using namespace std::chrono;
 	const auto at = sys_days{2026y / November / 19} + 18h + 20min;
 	CHECK(display::short_date_time(at, {}, nullptr, 2026y) == "Nov 19, 6:20 pm");
-	CHECK(display::short_date_time(at, {.order = display::date_order::day_first, .clock_24h = true}, nullptr, 2026y) ==
-	      "19 Nov, 18:20");
+	CHECK(display::short_date_time(at, {.order = display::date_order::day_first, .clock_24h = true}, nullptr,
+	                               2026y) == "19 Nov, 18:20");
 	CHECK(display::short_date_time(at, {}, nullptr, 2027y) == "Nov 19, 2026, 6:20 pm");
 	// In the zone given: 18:20 UTC is 12:20 in Chicago.
 	CHECK(display::short_date_time(at, {}, locate_zone("America/Chicago"), 2026y) == "Nov 19, 12:20 pm");
 	// The day itself moves with the zone: 03:00 UTC is the evening before.
-	CHECK(display::short_date_time(sys_days{2026y / November / 20} + 3h, {}, locate_zone("America/Chicago"), 2026y) ==
-	      "Nov 19, 9:00 pm");
-	CHECK(display::current_year(nullptr) ==
-	      year_month_day{floor<days>(system_clock::now())}.year());
+	CHECK(display::short_date_time(sys_days{2026y / November / 20} + 3h, {}, locate_zone("America/Chicago"),
+	                               2026y) == "Nov 19, 9:00 pm");
+	CHECK(display::current_year(nullptr) == year_month_day{floor<days>(system_clock::now())}.year());
 }
 
 TEST_CASE("short_weekday_name is three letters")
@@ -281,5 +281,6 @@ TEST_CASE("event_when: December into January gives the year to the day outside t
 	CHECK(display::event_when(e, month_12, std::chrono::year{2027}) == "Thu, Dec 31, 2026 – Sat, Jan 2");
 
 	const auto timed = event_at({2026, 12, 31}, Wt::WTime{20, 0}, Wt::WTime{1, 0}, Wt::WDate{2027, 1, 1});
-	CHECK(display::event_when(timed, month_12, std::chrono::year{2026}) == "Thu, Dec 31, 8:00 pm – Fri, Jan 1, 2027, 1:00 am");
+	CHECK(display::event_when(timed, month_12, std::chrono::year{2026}) ==
+	      "Thu, Dec 31, 8:00 pm – Fri, Jan 1, 2027, 1:00 am");
 }

@@ -36,7 +36,7 @@ namespace admin
 			page_snapshot snap;
 			// No draft: a page not on the site, published as it stands (an
 			// Unpublish is undone this way). `draft` is then empty.
-			bool          from_live{false};
+			bool from_live{false};
 		};
 
 		// nullopt with `why` set when there is nothing publishable.
@@ -161,8 +161,8 @@ namespace admin
 		                                  bool live, const draft_entry& draft,
 		                                  const std::function<std::string(const std::vector<std::string>&)>& describe)
 		{
-			const auto also    = draft.payload.album_changes.empty() ? std::vector<std::string>{}
-			                                                         : std::vector<std::string>{"gallery"};
+			const auto also =
+			  draft.payload.album_changes.empty() ? std::vector<std::string>{} : std::vector<std::string>{"gallery"};
 			const auto changed = describe(also);
 			const bool none    = changed == describe_changes({});
 			const auto by      = draft.saved_by != ctx.session.user_id
@@ -170,9 +170,8 @@ namespace admin
 			                       : std::nullopt;
 			if(!live)
 			{
-				auto out = by.has_value()
-				             ? "Published " + *by + "'s draft of the " + std::string{noun} + " '" + name + "'"
-				             : "Published the " + std::string{noun} + " '" + name + "'";
+				auto out = by.has_value() ? "Published " + *by + "'s draft of the " + std::string{noun} + " '" + name + "'"
+				                          : "Published the " + std::string{noun} + " '" + name + "'";
 				return none ? out : out + ": " + lower_first(changed);
 			}
 			if(by.has_value())
@@ -188,12 +187,10 @@ namespace admin
 		bool links_to_robot(const std::string& markdown, const std::string& slug)
 		{
 			bool found = false;
-			content::keep_link_items(markdown,
-			                         [&](std::string_view url)
-			                         {
-				                         found = found || paths::robot_slug_in(url) == std::optional{std::string_view{slug}};
-				                         return true;
-			                         });
+			content::keep_link_items(markdown, [&](std::string_view url) {
+				found = found || paths::robot_slug_in(url) == std::optional{std::string_view{slug}};
+				return true;
+			});
 			return found;
 		}
 
@@ -217,8 +214,7 @@ namespace admin
 				return "Published the page '" + after.page.slug + "'";
 			}
 			return draft_publish_summary(ctx, "page", after.page.slug, pd.live.published, pd.draft,
-			                             [&](const std::vector<std::string>& also)
-			                             {
+			                             [&](const std::vector<std::string>& also) {
 				                             // Whether it goes live is said first, not as a field.
 				                             auto as_was           = after;
 				                             as_was.page.published = before.page.published;
@@ -247,7 +243,7 @@ namespace admin
 		void write_content(const render_context& ctx, long long page_id, const page_snapshot& after,
 		                   const publish_hooks& hooks, section_ids& ids)
 		{
-			section_ids done;
+			section_ids                   done;
 			content_db::transaction_scope scope{ctx.content};
 
 			const auto locked = ctx.content.find_page_by_id(page_id);
@@ -257,8 +253,9 @@ namespace admin
 			}
 			// Under the write lock: another page cannot take the slug between
 			// this check and the update.
-			if(std::ranges::any_of(ctx.content.load_pages(false), [&](const page_entry& other)
-			                       { return other.id != page_id && other.slug == after.page.slug; }))
+			if(std::ranges::any_of(ctx.content.load_pages(false), [&](const page_entry& other) {
+				   return other.id != page_id && other.slug == after.page.slug;
+			   }))
 			{
 				throw std::runtime_error{"the slug was taken"};
 			}
@@ -275,8 +272,8 @@ namespace admin
 			// entry, so a section id that is not on this page must never
 			// reach it — skipped, never re-parented, and never turned into an
 			// insert. Only a draft-only (negative) id is inserted.
-			const auto           stored = ctx.content.load_sections(page_id);
-			std::set<long long>  kept;
+			const auto          stored = ctx.content.load_sections(page_id);
+			std::set<long long> kept;
 			for(auto section: after.sections)
 			{
 				section.page_id = page_id;
@@ -325,8 +322,7 @@ namespace admin
 		place_step page_places(const page_snapshot& after, const std::vector<placement>& placements,
 		                       const section_ids& ids)
 		{
-			const auto live_id = [&ids](long long id)
-			{
+			const auto live_id = [&ids](long long id) {
 				if(id > 0)
 				{
 					return id;
@@ -340,8 +336,8 @@ namespace admin
 				auto kept = p;
 				if(p.where.starts_with("section:"))
 				{
-					const auto section = std::ranges::find_if(after.sections, [&p](const section_entry& s)
-					                                          { return placement_where(s.id) == p.where; });
+					const auto section = std::ranges::find_if(
+					  after.sections, [&p](const section_entry& s) { return placement_where(s.id) == p.where; });
 					if(section == after.sections.end() || live_id(section->id) == 0)
 					{
 						continue;
@@ -358,10 +354,10 @@ namespace admin
 					continue;
 				}
 				const media::place_key key{.kind = media::place_kind::section, .id = id};
-				const bool image = !section.asset_key.empty() && content::section_asset_key_is_image(section.type);
-				const auto placed = std::ranges::find_if(placements, [&](const placement& p)
-				                                         { return image && p.where == placement_where(section.id) &&
-				                                                  p.key == section.asset_key; });
+				const bool image  = !section.asset_key.empty() && content::section_asset_key_is_image(section.type);
+				const auto placed = std::ranges::find_if(placements, [&](const placement& p) {
+					return image && p.where == placement_where(section.id) && p.key == section.asset_key;
+				});
 				if(placed != placements.end())
 				{
 					step.writes.push_back({key, section.asset_key, placed->words()});
@@ -401,8 +397,8 @@ namespace admin
 			{
 				return "The draft was not published: a slug may contain lowercase letters, digits and hyphens only.";
 			}
-			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != live.id && other.slug == slug; }))
+			if(std::ranges::any_of(ctx.content.load_robots(),
+			                       [&](const robot_entry& other) { return other.id != live.id && other.slug == slug; }))
 			{
 				return "The draft was not published: another robot already uses the slug '" + slug + "'.";
 			}
@@ -421,8 +417,9 @@ namespace admin
 			{
 				throw std::runtime_error{"the robot was deleted"};
 			}
-			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other)
-			                       { return other.id != after.id && other.slug == after.slug; }))
+			if(std::ranges::any_of(ctx.content.load_robots(), [&](const robot_entry& other) {
+				   return other.id != after.id && other.slug == after.slug;
+			   }))
 			{
 				throw std::runtime_error{"the slug was taken"};
 			}
@@ -479,8 +476,7 @@ namespace admin
 					return "The draft was not published: the end date is not after the start date.";
 				}
 			}
-			else if(snap.has_end_time && !snap.all_day &&
-			        (!snap.ends_at.isValid() || snap.ends_at < snap.starts_at))
+			else if(snap.has_end_time && !snap.all_day && (!snap.ends_at.isValid() || snap.ends_at < snap.starts_at))
 			{
 				return "The draft was not published: the event would end before it starts.";
 			}
@@ -498,9 +494,9 @@ namespace admin
 		// The confirmation's new photos, from the media step's plan for
 		// `payload` (what the publish will do), each with the words its place
 		// gets. The image list as read, or nullopt when it could not be.
-		std::optional<media::loaded_manifest>
-		describe_media(const render_context& ctx, publish_preview& preview, const draft_payload& payload,
-		               const std::set<std::string>& used_keys)
+		std::optional<media::loaded_manifest> describe_media(const render_context& ctx, publish_preview& preview,
+		                                                     const draft_payload&         payload,
+		                                                     const std::set<std::string>& used_keys)
 		{
 			auto loaded = ctx.manifest.load();
 			if(loaded.parse_failed)
@@ -527,7 +523,7 @@ namespace admin
 			Entry       snap;
 			// No draft: an item not on the site, published as it stands (an
 			// Unpublish is undone this way). `draft` is then empty.
-			bool        from_live{false};
+			bool from_live{false};
 		};
 
 		template<typename Entry>
@@ -609,9 +605,9 @@ namespace admin
 			{
 				return "Published the " + noun + " '" + traits::name(after) + "'";
 			}
-			return draft_publish_summary(ctx, noun, traits::name(after), read.live.published, read.draft,
-			                             [&](const std::vector<std::string>& also)
-			                             { return traits::describe_change(read.live, after, also); });
+			return draft_publish_summary(
+			  ctx, noun, traits::name(after), read.live.published, read.draft,
+			  [&](const std::vector<std::string>& also) { return traits::describe_change(read.live, after, also); });
 		}
 
 		// What a kind adds to the one sequence: its field refusals, its
@@ -620,8 +616,8 @@ namespace admin
 		template<typename Entry>
 		struct item_publish_ops
 		{
-			std::function<std::string(const Entry& live, const Entry& snap)> field_refusal;
-			std::function<void(const Entry& after)>                         write;
+			std::function<std::string(const Entry& live, const Entry& snap)>  field_refusal;
+			std::function<void(const Entry& after)>                           write;
 			std::function<std::string(const Entry& live, const Entry& after)> after_content{};
 			// The published message, and what leads an album failure's.
 			std::string published;
@@ -630,20 +626,16 @@ namespace admin
 		};
 
 		template<typename Entry>
-		publish_result publish_item_draft(const render_context&        ctx,
-		                                  long long                    id,
-		                                  const publish_hooks&         hooks,
-		                                  std::optional<int>           expected_version,
-		                                  const item_publish_ops<Entry>& item)
+		publish_result publish_item_draft(const render_context& ctx, long long id, const publish_hooks& hooks,
+		                                  std::optional<int> expected_version, const item_publish_ops<Entry>& item)
 		{
-			using traits    = item_traits<Entry>;
-			const auto noun = noun_of<Entry>();
+			using traits                          = item_traits<Entry>;
+			const auto                       noun = noun_of<Entry>();
 			std::optional<item_draft<Entry>> read;
 			std::optional<Entry>             after;
 
 			publish_kind_ops ops;
-			ops.read = [&](std::string& why) -> std::optional<publish_source>
-			{
+			ops.read = [&](std::string& why) -> std::optional<publish_source> {
 				read = read_item_draft<Entry>(ctx, id, why);
 				if(!read.has_value())
 				{
@@ -653,14 +645,12 @@ namespace admin
 			};
 			ops.field_refusal = [&] { return item.field_refusal(read->live, read->snap); };
 			ops.used_keys     = [&] { return item_image_keys(read->snap); };
-			ops.history       = [&]
-			{
-				after = item_published_state(*read);
-				return publish_history{.before_json = to_json(read->live),
-				                       .summary     = item_publish_summary(ctx, *read, *after)};
+			ops.history       = [&] {
+        after = item_published_state(*read);
+        return publish_history{.before_json = to_json(read->live),
+				                             .summary     = item_publish_summary(ctx, *read, *after)};
 			};
-			ops.write_content = [&](const publish_hooks& h)
-			{
+			ops.write_content = [&](const publish_hooks& h) {
 				content_db::transaction_scope scope{ctx.content};
 				item.write(*after);
 				if(h.during_content)
@@ -676,24 +666,23 @@ namespace admin
 				// Its own place only, robot:<id> or sponsor:<id>: never
 				// another item's showing the same image.
 				ops.planned_places = [&] { return ops.places().writes; };
-				ops.places = [&]
-				{
-					place_step       step{.writes = {}, .placements = read->draft.payload.placements};
-					const media::place_key key{.kind = traits::place_kind, .id = id};
-					const auto&      image = traits::image_key(read->snap);
-					if(image.empty())
-					{
-						step.writes.push_back({key, {}, {}});
-						return step;
-					}
-					const auto where  = std::string{traits::image_where};
-					const auto placed = std::ranges::find_if(step.placements, [&](const placement& p)
-					                                         { return p.where == where && p.key == image; });
-					if(placed != step.placements.end())
-					{
-						step.writes.push_back({key, image, placed->words()});
-					}
-					return step;
+				ops.places         = [&] {
+          place_step             step{.writes = {}, .placements = read->draft.payload.placements};
+          const media::place_key key{.kind = traits::place_kind, .id = id};
+          const auto&            image = traits::image_key(read->snap);
+          if(image.empty())
+          {
+            step.writes.push_back({key, {}, {}});
+            return step;
+          }
+          const auto where  = std::string{traits::image_where};
+          const auto placed = std::ranges::find_if(
+            step.placements, [&](const placement& p) { return p.where == where && p.key == image; });
+          if(placed != step.placements.end())
+          {
+            step.writes.push_back({key, image, placed->words()});
+          }
+          return step;
 				};
 			}
 			if(item.after_content)
@@ -701,17 +690,17 @@ namespace admin
 				ops.after_content = [&] { return item.after_content(read->live, *after); };
 			}
 			ops.words = {
-			  .draft_saved_since        = "Someone saved a draft of this " + noun +
-			                              " since you opened Publish, so nothing was published. Review it, then "
-			                              "publish again.",
-			  .content_failed           = "The " + noun +
-			                              " could not be published, so nothing changed on the site and the draft is "
-			                              "kept. Try again in a moment.",
+			  .draft_saved_since = "Someone saved a draft of this " + noun +
+			                       " since you opened Publish, so nothing was published. Review it, then "
+			                       "publish again.",
+			  .content_failed = "The " + noun +
+			                    " could not be published, so nothing changed on the site and the draft is "
+			                    "kept. Try again in a moment.",
 			  .content_failed_from_live = "The " + noun +
 			                              " could not be published, so nothing changed on the site. Try again in a "
 			                              "moment.",
-			  .albums_failed_lead       = item.albums_failed_lead,
-			  .published                = item.published,
+			  .albums_failed_lead = item.albums_failed_lead,
+			  .published          = item.published,
 			};
 			if(!item.after_content_failed.empty())
 			{
@@ -727,34 +716,29 @@ namespace admin
 			using traits = item_traits<Entry>;
 			// The row read is the row written: nothing else changes with it.
 			std::optional<Entry> live;
-			return run_unpublish(
-			  ctx, traits::kind, id,
-			  {.read =
-			     [&]() -> std::optional<unpublish_target>
-			   {
-				   live = traits::find(ctx.content, id);
-				   if(!live.has_value())
-				   {
-					   return std::nullopt;
-				   }
-				   return unpublish_target{.live        = live->published,
-				                           .before_json = to_json(*live),
-				                           .summary     = "Unpublished the " + noun_of<Entry>() + " '" +
-				                                      traits::name(*live) + "'"};
-			   },
-			   .take_off =
-			     [&]
-			   {
-				   auto entry      = *live;
-				   entry.published = false;
-				   return traits::update(ctx.content, entry);
-			   },
-			   .is_off_now =
-			     [&]
-			   {
-				   const auto now = traits::find(ctx.content, id);
-				   return now.has_value() && !now->published;
-			   }});
+			return run_unpublish(ctx, traits::kind, id,
+			                     {.read = [&]() -> std::optional<unpublish_target> {
+				                      live = traits::find(ctx.content, id);
+				                      if(!live.has_value())
+				                      {
+					                      return std::nullopt;
+				                      }
+				                      return unpublish_target{.live        = live->published,
+				                                              .before_json = to_json(*live),
+				                                              .summary     = "Unpublished the " + noun_of<Entry>() + " '" +
+				                                                         traits::name(*live) + "'"};
+			                      },
+			                      .take_off =
+			                        [&] {
+				                        auto entry      = *live;
+				                        entry.published = false;
+				                        return traits::update(ctx.content, entry);
+			                        },
+			                      .is_off_now =
+			                        [&] {
+				                        const auto now = traits::find(ctx.content, id);
+				                        return now.has_value() && !now->published;
+			                        }});
 		}
 
 		// The confirmation for an item: the summary, what `extra` adds (its
@@ -769,9 +753,10 @@ namespace admin
 		};
 
 		template<typename Entry>
-		publish_preview describe_item(const render_context& ctx, long long id, const draft_payload* pending,
-		                              const std::optional<item_image_words>& image,
-		                              const std::function<void(const item_draft<Entry>&, const Entry&, publish_preview&)>& extra)
+		publish_preview describe_item(
+		  const render_context& ctx, long long id, const draft_payload* pending,
+		  const std::optional<item_image_words>&                                               image,
+		  const std::function<void(const item_draft<Entry>&, const Entry&, publish_preview&)>& extra)
 		{
 			publish_preview preview;
 			std::string     why;
@@ -789,8 +774,8 @@ namespace admin
 				return preview;
 			}
 
-			const auto loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after));
-			const auto& key = item_traits<Entry>::image_key(after);
+			const auto  loaded = describe_media(ctx, preview, read->draft.payload, item_image_keys(after));
+			const auto& key    = item_traits<Entry>::image_key(after);
 			if(loaded.has_value() && !key.empty() && key != item_traits<Entry>::image_key(read->live) &&
 			   !image_list_holds(loaded->document, key) && !ctx.tray.find_by_key(key).has_value())
 			{
@@ -800,10 +785,8 @@ namespace admin
 		}
 	} // namespace
 
-	publish_result publish_page_draft(const render_context& ctx,
-	                                  long long             page_id,
-	                                  const publish_hooks&  hooks,
-	                                  std::optional<int>    expected_version)
+	publish_result publish_page_draft(const render_context& ctx, long long page_id, const publish_hooks& hooks,
+	                                  std::optional<int> expected_version)
 	{
 		// The page's part of the one sequence; `pd` and `after` are
 		// filled as run_publish reaches each step.
@@ -811,8 +794,7 @@ namespace admin
 		std::optional<page_snapshot> after;
 
 		publish_kind_ops ops;
-		ops.read = [&](std::string& why) -> std::optional<publish_source>
-		{
+		ops.read = [&](std::string& why) -> std::optional<publish_source> {
 			pd = read_page_draft(ctx, page_id, why);
 			if(!pd.has_value())
 			{
@@ -822,11 +804,10 @@ namespace admin
 		};
 		ops.field_refusal = [&] { return field_refusal(ctx.content, pd->snap, page_id); };
 		ops.used_keys     = [&] { return section_image_keys(pd->snap); };
-		ops.history       = [&]
-		{
-			const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
-			after = published_state(*pd);
-			return publish_history{.before_json = to_json(before), .summary = publish_summary(ctx, *pd, before, *after)};
+		ops.history       = [&] {
+      const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
+      after = published_state(*pd);
+      return publish_history{.before_json = to_json(before), .summary = publish_summary(ctx, *pd, before, *after)};
 		};
 		section_ids ids;
 		ops.write_content = [&](const publish_hooks& h) { write_content(ctx, page_id, *after, h, ids); };
@@ -835,8 +816,7 @@ namespace admin
 		// Before the content step: the live sections the draft drops are the
 		// ones it will delete; a new section has no place yet (and counts
 		// as a change on its own).
-		ops.planned_places = [&]
-		{
+		ops.planned_places = [&] {
 			section_ids planned;
 			for(const auto& live: ctx.content.load_sections(page_id))
 			{
@@ -847,8 +827,7 @@ namespace admin
 			}
 			return page_places(pd->snap, pd->draft.payload.placements, planned).writes;
 		};
-		ops.live_json     = [&]
-		{
+		ops.live_json = [&] {
 			const auto live_now = ctx.content.find_page_by_id(page_id);
 			return to_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
 		};
@@ -869,34 +848,29 @@ namespace admin
 	{
 		// The row read is the row written: nothing else changes with it.
 		std::optional<page_entry> live;
-		return run_unpublish(
-		  ctx, entity_kind::page, page_id,
-		  {.read =
-		     [&]() -> std::optional<unpublish_target>
-		   {
-			   live = ctx.content.find_page_by_id(page_id);
-			   if(!live.has_value())
-			   {
-				   return std::nullopt;
-			   }
-			   return unpublish_target{
-			     .live        = live->published,
-			     .before_json = to_json(page_snapshot{*live, ctx.content.load_sections(page_id)}),
-			     .summary     = "Unpublished the page '" + live->slug + "'"};
-		   },
-		   .take_off =
-		     [&]
-		   {
-			   auto page      = *live;
-			   page.published = false;
-			   return ctx.content.update_page(page);
-		   },
-		   .is_off_now =
-		     [&]
-		   {
-			   const auto now = ctx.content.find_page_by_id(page_id);
-			   return now.has_value() && !now->published;
-		   }});
+		return run_unpublish(ctx, entity_kind::page, page_id,
+		                     {.read = [&]() -> std::optional<unpublish_target> {
+			                      live = ctx.content.find_page_by_id(page_id);
+			                      if(!live.has_value())
+			                      {
+				                      return std::nullopt;
+			                      }
+			                      return unpublish_target{
+			                        .live        = live->published,
+			                        .before_json = to_json(page_snapshot{*live, ctx.content.load_sections(page_id)}),
+			                        .summary     = "Unpublished the page '" + live->slug + "'"};
+		                      },
+		                      .take_off =
+		                        [&] {
+			                        auto page      = *live;
+			                        page.published = false;
+			                        return ctx.content.update_page(page);
+		                        },
+		                      .is_off_now =
+		                        [&] {
+			                        const auto now = ctx.content.find_page_by_id(page_id);
+			                        return now.has_value() && !now->published;
+		                        }});
 	}
 
 	publish_preview describe_publish(const render_context& ctx, long long page_id, const draft_payload* pending)
@@ -954,8 +928,9 @@ namespace admin
 					continue;
 				}
 				const auto sections = ctx.content.load_sections(other.id);
-				if(std::ranges::any_of(sections, [&](const section_entry& s)
-				                       { return s.type == "gallery" && albums.contains(s.asset_key); }))
+				if(std::ranges::any_of(sections, [&](const section_entry& s) {
+					   return s.type == "gallery" && albums.contains(s.asset_key);
+				   }))
 				{
 					preview.other_pages_with_album.push_back(other.title);
 				}
@@ -982,20 +957,18 @@ namespace admin
 		return preview;
 	}
 
-	publish_result publish_robot_draft(const render_context& ctx,
-	                                   long long             robot_id,
-	                                   const publish_hooks&  hooks,
-	                                   std::optional<int>    expected_version)
+	publish_result publish_robot_draft(const render_context& ctx, long long robot_id, const publish_hooks& hooks,
+	                                   std::optional<int> expected_version)
 	{
 		return publish_item_draft<robot_entry>(
 		  ctx, robot_id, hooks, expected_version,
-		  {.field_refusal = [&ctx](const robot_entry& live, const robot_entry& snap)
-		   { return robot_field_refusal(ctx, live, snap); },
-		   .write = [&ctx](const robot_entry& after) { write_robot(ctx, after); },
+		  {.field_refusal = [&ctx](const robot_entry& live,
+		                           const robot_entry& snap) { return robot_field_refusal(ctx, live, snap); },
+		   .write         = [&ctx](const robot_entry& after) { write_robot(ctx, after); },
 		   // The gallery is the album named by the slug: a new slug takes it
 		   // along, before the album step applies the draft's changes to it.
-		   .after_content = [&ctx](const robot_entry& live, const robot_entry& after)
-		   { return move_robot_album(ctx, live.slug, after.slug); },
+		   .after_content        = [&ctx](const robot_entry& live,
+                               const robot_entry& after) { return move_robot_album(ctx, live.slug, after.slug); },
 		   .published            = "Published. The robot's page on the site now shows this version.",
 		   .albums_failed_lead   = "The robot is published, but its gallery was not updated: ",
 		   .after_content_failed = "Its gallery photos could not be moved to the new slug; move them on Media."});
@@ -1006,18 +979,17 @@ namespace admin
 		return unpublish_item<robot_entry>(ctx, robot_id);
 	}
 
-	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id, const draft_payload* pending)
+	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id,
+	                                       const draft_payload* pending)
 	{
 		return describe_item<robot_entry>(
 		  ctx, robot_id, pending, item_image_words{"the robot's page shows no hero image until it is added."},
-		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview)
-		  {
+		  [&ctx](const item_draft<robot_entry>& read, const robot_entry& after, publish_preview& preview) {
 			  if(content::is_needs_input(after.name))
 			  {
 				  preview.needs_input.emplace_back("Name: the robot's page will not be found");
 			  }
-			  const auto hidden = [&preview](const std::string& value, const std::string& label)
-			  {
+			  const auto hidden = [&preview](const std::string& value, const std::string& label) {
 				  if(content::is_needs_input(value))
 				  {
 					  preview.needs_input.push_back(label + ": hidden from visitors");
@@ -1036,8 +1008,8 @@ namespace admin
 				  for(const auto& page: ctx.content.load_pages(true))
 				  {
 					  const auto sections = ctx.content.load_sections(page.id);
-					  if(std::ranges::any_of(sections, [&](const section_entry& s)
-					                         { return links_to_robot(s.body, read.live.slug); }))
+					  if(std::ranges::any_of(sections,
+					                         [&](const section_entry& s) { return links_to_robot(s.body, read.live.slug); }))
 					  {
 						  preview.pages_linking_old_address.push_back(page.title);
 					  }
@@ -1050,11 +1022,9 @@ namespace admin
 				  for(const auto& page: ctx.content.load_pages(true))
 				  {
 					  const auto sections = ctx.content.load_sections(page.id);
-					  if(std::ranges::any_of(sections, [&](const section_entry& s)
-					                         {
-						                         return s.type == "gallery" &&
-						                                (s.asset_key == after.slug || s.asset_key == read.live.slug);
-					                         }))
+					  if(std::ranges::any_of(sections, [&](const section_entry& s) {
+						     return s.type == "gallery" && (s.asset_key == after.slug || s.asset_key == read.live.slug);
+					     }))
 					  {
 						  preview.other_pages_with_album.push_back(page.title);
 					  }
@@ -1063,15 +1033,13 @@ namespace admin
 		  });
 	}
 
-	publish_result publish_sponsor_draft(const render_context& ctx,
-	                                     long long             sponsor_id,
-	                                     const publish_hooks&  hooks,
-	                                     std::optional<int>    expected_version)
+	publish_result publish_sponsor_draft(const render_context& ctx, long long sponsor_id, const publish_hooks& hooks,
+	                                     std::optional<int> expected_version)
 	{
 		return publish_item_draft<sponsor_entry>(
 		  ctx, sponsor_id, hooks, expected_version,
-		  {.field_refusal = [](const sponsor_entry& live, const sponsor_entry& snap)
-		   { return sponsor_field_refusal(live, snap); },
+		  {.field_refusal      = [](const sponsor_entry& live,
+                           const sponsor_entry& snap) { return sponsor_field_refusal(live, snap); },
 		   .write              = [&ctx](const sponsor_entry& after) { write_sponsor(ctx, after); },
 		   .published          = "Published. The sponsors page now shows this version.",
 		   .albums_failed_lead = "The sponsor is published, but the image list was not updated: "});
@@ -1082,12 +1050,12 @@ namespace admin
 		return unpublish_item<sponsor_entry>(ctx, sponsor_id);
 	}
 
-	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id, const draft_payload* pending)
+	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id,
+	                                         const draft_payload* pending)
 	{
 		return describe_item<sponsor_entry>(
 		  ctx, sponsor_id, pending, item_image_words{"the sponsor shows no logo until it is added."},
-		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview)
-		  {
+		  [](const item_draft<sponsor_entry>&, const sponsor_entry& after, publish_preview& preview) {
 			  // sponsors_section.cpp's rules: a marker for a name leaves the
 			  // sponsor out, and one for a website leaves the name unlinked.
 			  if(content::is_needs_input(after.name))
@@ -1101,10 +1069,8 @@ namespace admin
 		  });
 	}
 
-	publish_result publish_event_draft(const render_context& ctx,
-	                                   long long             event_id,
-	                                   const publish_hooks&  hooks,
-	                                   std::optional<int>    expected_version)
+	publish_result publish_event_draft(const render_context& ctx, long long event_id, const publish_hooks& hooks,
+	                                   std::optional<int> expected_version)
 	{
 		return publish_item_draft<event_entry>(
 		  ctx, event_id, hooks, expected_version,
@@ -1119,12 +1085,12 @@ namespace admin
 		return unpublish_item<event_entry>(ctx, event_id);
 	}
 
-	publish_preview describe_event_publish(const render_context& ctx, long long event_id, const draft_payload* pending)
+	publish_preview describe_event_publish(const render_context& ctx, long long event_id,
+	                                       const draft_payload* pending)
 	{
 		return describe_item<event_entry>(
 		  ctx, event_id, pending, std::nullopt,
-		  [](const item_draft<event_entry>&, const event_entry& after, publish_preview& preview)
-		  {
+		  [](const item_draft<event_entry>&, const event_entry& after, publish_preview& preview) {
 			  // schedule_section.cpp's rules: a marker for a title leaves the
 			  // event out, and one for a location or description is dropped
 			  // alone.

@@ -20,7 +20,7 @@ struct session_token_record
 	// by a session that had none; an empty id never matches another. It signs nobody in, but it is not
 	// harmless: a row carrying the changing browser's id survives a password
 	// change (see session_cookie.hpp and docs/known-issues.md).
-	std::string   browser_id;
+	std::string browser_id;
 
 	template<class Action>
 	void persist(Action& a)

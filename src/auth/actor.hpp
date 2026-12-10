@@ -41,7 +41,7 @@ namespace auth
 		friend constexpr bool operator==(const actor&, const actor&) = default;
 
 	private:
-		constexpr actor(bool system, long long id) noexcept : m_system{system}, m_id{id} {}
+		constexpr actor(bool system, long long id) noexcept: m_system{system}, m_id{id} {}
 
 		bool      m_system;
 		long long m_id;

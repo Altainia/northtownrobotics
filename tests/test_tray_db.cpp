@@ -67,7 +67,7 @@ TEST_CASE("keys_on lists only that date's keys", "[tray_db]")
 // file was gone). It takes the write lock first and waits its turn instead.
 TEST_CASE("remove waits for another session's write", "[tray_db]")
 {
-	const auto path = test_support::unique_temp_path("tray-db-held").string() + ".sqlite3";
+	const auto     path = test_support::unique_temp_path("tray-db-held").string() + ".sqlite3";
 	media::tray_db db{path};
 	const auto     id = db.add(photo("photo.2026-12-01-1"));
 	REQUIRE(id > 0);

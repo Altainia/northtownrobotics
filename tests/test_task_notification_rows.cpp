@@ -46,8 +46,7 @@ namespace
 		Wt::Dbo::Session s;
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
 		Wt::Dbo::Transaction t{s};
-		const auto n = s.query<long long>("select count(*) from task_notification where " + where)
-		                 .resultValue();
+		const auto n = s.query<long long>("select count(*) from task_notification where " + where).resultValue();
 		t.commit();
 		return n;
 	}
@@ -58,9 +57,9 @@ namespace
 		Wt::Dbo::Session s;
 		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
 		Wt::Dbo::Transaction t{s};
-		auto rows = s.query<std::tuple<long long, long long>>(
-		               "select event_id, comment_id from task_notification where user_id = ? "
-		               "order by id")
+		auto                 rows = s.query<std::tuple<long long, long long>>(
+                   "select event_id, comment_id from task_notification where user_id = ? "
+		                               "order by id")
 		              .bind(user_id)
 		              .resultList();
 		std::vector<std::tuple<long long, long long>> out{rows.begin(), rows.end()};
@@ -122,8 +121,8 @@ TEST_CASE("a watcher gets one row per event and the actor none", "[notification_
 
 TEST_CASE("a mentioned member gets mentioned and never commented as well", "[notification_rows]")
 {
-	temp_db        file{"tasks-notif-rows-mention"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-mention"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alice Nguyen"}, {55, "Bo Park"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -143,8 +142,7 @@ TEST_CASE("a mentioned member gets mentioned and never commented as well", "[not
 	REQUIRE(bo.size() == 1);
 	CHECK(bo.front().kind == "mentioned");
 
-	CHECK(sources_of(file.path(), 99) ==
-	      std::vector<std::tuple<long long, long long>>{{0, comment}});
+	CHECK(sources_of(file.path(), 99) == std::vector<std::tuple<long long, long long>>{{0, comment}});
 	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
@@ -182,8 +180,7 @@ TEST_CASE("creating a task with assignees notifies each assignee and nobody else
 	CHECK(count_where(file.path(), "1 = 1") == 1);
 }
 
-TEST_CASE("an edit that assigns someone gives them assigned and every other watcher edited",
-          "[notification_rows]")
+TEST_CASE("an edit that assigns someone gives them assigned and every other watcher edited", "[notification_rows]")
 {
 	temp_db        file{"tasks-notif-rows-assign"};
 	tasks::task_db db{file.path()};
@@ -207,8 +204,7 @@ TEST_CASE("an edit that assigns someone gives them assigned and every other watc
 	CHECK(std::get<0>(assignee.front()) == std::get<0>(watcher.front()));
 }
 
-TEST_CASE("an edit that removes someone gives them unassigned whether or not they watch",
-          "[notification_rows]")
+TEST_CASE("an edit that removes someone gives them unassigned whether or not they watch", "[notification_rows]")
 {
 	temp_db        file{"tasks-notif-rows-unassign"};
 	tasks::task_db db{file.path()};
@@ -223,8 +219,7 @@ TEST_CASE("an edit that removes someone gives them unassigned whether or not the
 	REQUIRE(db.update_task(id, f, db.find_task(id)->version, 7).has_value());
 
 	// Newest first: the removal, then the creation's assignment. No "edited".
-	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) ==
-	      std::vector<std::string>{"unassigned", "assigned"});
+	CHECK(kinds_of(db.notifications_for(99, true, 0, 0)) == std::vector<std::string>{"unassigned", "assigned"});
 	CHECK_FALSE(db.watch_for(99, id).watching());
 }
 
@@ -255,10 +250,10 @@ TEST_CASE("a refused edit writes no notifications", "[notification_rows]")
 
 	SECTION("a stale update_task")
 	{
-		const auto task = *db.find_task(id);
-		auto       f    = fields_of(task);
-		f.title         = "Something else";
-		f.assignee_ids  = {55};
+		const auto task    = *db.find_task(id);
+		auto       f       = fields_of(task);
+		f.title            = "Something else";
+		f.assignee_ids     = {55};
 		const auto refused = db.update_task(id, f, task.version + 1, 7);
 		REQUIRE_FALSE(refused.has_value());
 		CHECK(refused.error() == tasks::task_error::stale);
@@ -288,7 +283,7 @@ TEST_CASE("blocking, archiving and attachment removal notify watchers", "[notifi
 	REQUIRE(db.add_blocker(blocked, blocker, 7).has_value());
 
 	const tasks::accepted_attachment accepted{"jpeg", "fake-bytes", "arm.jpg"};
-	const auto attachment = db.add_attachment(blocked, 7, accepted, "");
+	const auto                       attachment = db.add_attachment(blocked, 7, accepted, "");
 	REQUIRE(attachment != 0);
 	REQUIRE(db.remove_attachment(attachment, 7, "", /*allow_archived=*/false, {}).row_removed);
 
@@ -364,8 +359,8 @@ TEST_CASE("show_read_notifications round-trips through the preferences", "[notif
 TEST_CASE("an edit adding @Alex Smith notifies Alex Smith once and adds a mention row",
           "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-add"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-add"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}, {55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
@@ -387,8 +382,8 @@ TEST_CASE("an edit adding @Alex Smith notifies Alex Smith once and adds a mentio
 
 TEST_CASE("an edit keeping @Alex Smith notifies no one", "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-keep"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-keep"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
@@ -400,11 +395,10 @@ TEST_CASE("an edit keeping @Alex Smith notifies no one", "[notification_rows][ed
 	CHECK(db.mentioned_in(comment) == std::vector<long long>{99});
 }
 
-TEST_CASE("an edit removing @Alex Smith keeps their row and notification",
-          "[notification_rows][edit_mentions]")
+TEST_CASE("an edit removing @Alex Smith keeps their row and notification", "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-remove"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-remove"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
@@ -420,8 +414,8 @@ TEST_CASE("an edit removing @Alex Smith keeps their row and notification",
 TEST_CASE("a name removed by one edit and typed back by the next notifies nobody again",
           "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-retyped"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-retyped"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
@@ -444,8 +438,8 @@ TEST_CASE("a name removed by one edit and typed back by the next notifies nobody
 TEST_CASE("an edit that newly names someone starts a watch for them, as a post does",
           "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-watch"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-watch"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{99, "Alex Smith"}, {55, "Bo Park"}, {44, "Cam Lee"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
@@ -476,8 +470,8 @@ TEST_CASE("an edit that newly names someone starts a watch for them, as a post d
 TEST_CASE("with Alex Smith and Alex Smithers, an edit adding '@Alex Smith,' notifies only Alex Smith",
           "[notification_rows][edit_mentions]")
 {
-	temp_db        file{"tasks-notif-rows-edit-overlap"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-overlap"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{98, "Alex Smithers"}, {99, "Alex Smith"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 7);
@@ -516,11 +510,10 @@ TEST_CASE("the editor is never notified of their own mention, nor anyone outside
 
 // ── A comment edit by someone else tells the comment's author ───────────────
 
-TEST_CASE("an edit by another person tells the author, once per edit",
-          "[notification_rows][edit_author]")
+TEST_CASE("an edit by another person tells the author, once per edit", "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-author"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-author"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -540,11 +533,10 @@ TEST_CASE("an edit by another person tells the author, once per edit",
 	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
-TEST_CASE("an author editing their own comment is told nothing",
-          "[notification_rows][edit_author]")
+TEST_CASE("an author editing their own comment is told nothing", "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-own"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-own"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -555,11 +547,10 @@ TEST_CASE("an author editing their own comment is told nothing",
 	CHECK(db.notifications_for(55, true, 0, 0).empty());
 }
 
-TEST_CASE("an author no longer on the board is told nothing",
-          "[notification_rows][edit_author]")
+TEST_CASE("an author no longer on the board is told nothing", "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-gone"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-gone"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> before{{7, "Coach Rivera"}, {55, "Bo Park"}};
 	const std::vector<tasks::roster_entry> now{{7, "Coach Rivera"}};
 
@@ -571,11 +562,10 @@ TEST_CASE("an author no longer on the board is told nothing",
 	CHECK(db.notifications_for(55, true, 0, 0).empty());
 }
 
-TEST_CASE("an author the edit also mentions gets one row, the edit's",
-          "[notification_rows][edit_author]")
+TEST_CASE("an author the edit also mentions gets one row, the edit's", "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-author-mention"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-author-mention"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -592,8 +582,8 @@ TEST_CASE("an author the edit also mentions gets one row, the edit's",
 TEST_CASE("a watcher an edit newly mentions has one row from the post and one from the edit",
           "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-watcher-mention"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-watcher-mention"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}, {99, "Alex Smith"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 55);
@@ -617,8 +607,8 @@ TEST_CASE("a watcher an edit newly mentions has one row from the post and one fr
 TEST_CASE("a watcher who starts watching after the post gets only the edit's mention",
           "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-watcher-late"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-watcher-late"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}, {99, "Alex Smith"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -634,8 +624,8 @@ TEST_CASE("a watcher who starts watching after the post gets only the edit's men
 
 TEST_CASE("an edit that changes nothing tells no one", "[notification_rows][edit_author]")
 {
-	temp_db        file{"tasks-notif-rows-edit-nochange"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-edit-nochange"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -651,8 +641,8 @@ TEST_CASE("an edit that changes nothing tells no one", "[notification_rows][edit
 TEST_CASE("a coach deleting a member's comment tells the author, once, without its text",
           "[notification_rows][delete_author]")
 {
-	temp_db        file{"tasks-notif-rows-delete-author"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-delete-author"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -667,11 +657,10 @@ TEST_CASE("a coach deleting a member's comment tells the author, once, without i
 	CHECK(db.notifications_for(7, true, 0, 0).empty());
 }
 
-TEST_CASE("an author deleting their own comment is told nothing",
-          "[notification_rows][delete_author]")
+TEST_CASE("an author deleting their own comment is told nothing", "[notification_rows][delete_author]")
 {
-	temp_db        file{"tasks-notif-rows-delete-own"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-delete-own"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{55, "Bo Park"}};
 
 	const auto id      = db.create_task(minimal_task("Chassis mount"), 55);
@@ -681,11 +670,10 @@ TEST_CASE("an author deleting their own comment is told nothing",
 	CHECK(db.notifications_for(55, true, 0, 0).empty());
 }
 
-TEST_CASE("an author no longer on the board is told nothing of a deletion",
-          "[notification_rows][delete_author]")
+TEST_CASE("an author no longer on the board is told nothing of a deletion", "[notification_rows][delete_author]")
 {
-	temp_db        file{"tasks-notif-rows-delete-gone"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-delete-gone"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> before{{7, "Coach Rivera"}, {55, "Bo Park"}};
 	const std::vector<tasks::roster_entry> now{{7, "Coach Rivera"}};
 
@@ -699,8 +687,8 @@ TEST_CASE("an author no longer on the board is told nothing of a deletion",
 TEST_CASE("an author who also watches the task gets one row of a deletion, the deletion's",
           "[notification_rows][delete_author]")
 {
-	temp_db        file{"tasks-notif-rows-delete-watcher"};
-	tasks::task_db db{file.path()};
+	temp_db                                file{"tasks-notif-rows-delete-watcher"};
+	tasks::task_db                         db{file.path()};
 	const std::vector<tasks::roster_entry> roster{{7, "Coach Rivera"}, {55, "Bo Park"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);

@@ -31,12 +31,12 @@ namespace
 	// an editor's constructor builds them.
 	struct frame_fixture
 	{
-		editor_fixture              fx{"draft-editor-frame"};
-		render_context              ctx{fx.context()};
-		admin::working_form*        form;
-		ui::modal_dialog*           dialog;
+		editor_fixture                             fx{"draft-editor-frame"};
+		render_context                             ctx{fx.context()};
+		admin::working_form*                       form;
+		ui::modal_dialog*                          dialog;
 		std::unique_ptr<admin::draft_editor_frame> frame;
-		int                         previews{0};
+		int                                        previews{0};
 
 		explicit frame_fixture(Wt::WApplication& app, admin::frame_words words = page_words()):
 		  form{app.root()->addNew<admin::working_form>()},
@@ -237,8 +237,8 @@ TEST_CASE("this block for a publisher asks before Unpublish and Delete")
 	frame_fixture              f{app};
 
 	int deleted = 0;
-	f.frame->add_this_block(f.form, f.state(true, false), [] {}, [&deleted] { ++deleted; }, "Unpublish?",
-	                        "Delete the page 'frc'?");
+	f.frame->add_this_block(
+	  f.form, f.state(true, false), [] {}, [&deleted] { ++deleted; }, "Unpublish?", "Delete the page 'frc'?");
 	REQUIRE(find_by_id<Wt::WPushButton>(*f.form, "unpublish-page") != nullptr);
 	REQUIRE(find_by_id<Wt::WPushButton>(*f.form, "delete-page") != nullptr);
 
@@ -252,7 +252,8 @@ TEST_CASE("this block for a publisher asks before Unpublish and Delete")
 	CHECK_FALSE(f.dialog->is_open());
 }
 
-TEST_CASE("a store's re-check is told the press's own verb, and \"saved\" for a store nobody pressed for", "[working]")
+TEST_CASE("a store's re-check is told the press's own verb, and \"saved\" for a store nobody pressed for",
+          "[working]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -261,13 +262,16 @@ TEST_CASE("a store's re-check is told the press's own verb, and \"saved\" for a 
 	auto* const                form   = app.root()->addNew<admin::working_form>();
 	auto* const                dialog = app.root()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 	std::vector<std::string>   asked;
-	admin::draft_editor_frame  frame{form, "page-editor-form", page_words(), *dialog, ctx,
-	                                admin::working_hooks{.owner     = fx.session.user_id,
-	                                                     .may_store = [&](const std::string& verb)
-	                                                     {
-		                                                     asked.push_back(verb);
-		                                                     return false;
-	                                                     }}};
+	admin::draft_editor_frame  frame{
+    form,
+    "page-editor-form",
+    page_words(),
+    *dialog,
+    ctx,
+    admin::working_hooks{.owner = fx.session.user_id, .may_store = [&](const std::string& verb) {
+                           asked.push_back(verb);
+                           return false;
+                         }}};
 
 	// Refused: nothing is stored, and the refusal says what the press was.
 	CHECK_FALSE(frame.store_now(std::nullopt, false, "published").has_value());

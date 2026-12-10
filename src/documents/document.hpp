@@ -20,7 +20,10 @@ namespace documents
 	// column, so a document stays one row.
 	using role_set = std::uint8_t;
 
-	constexpr role_set role_bit(auth::role r) { return static_cast<role_set>(1U << static_cast<unsigned>(r)); }
+	constexpr role_set role_bit(auth::role r)
+	{
+		return static_cast<role_set>(1U << static_cast<unsigned>(r));
+	}
 
 	// Every bit a role can set; anything above is not a role and is dropped.
 	inline constexpr role_set all_roles_mask = 0x1F;
@@ -48,13 +51,13 @@ namespace documents
 
 	struct document_entry
 	{
-		long long     id{0};
-		long long     heading_id{0};
-		std::string   title;
-		std::string   description;
+		long long   id{0};
+		long long   heading_id{0};
+		std::string title;
+		std::string description;
 		// The uploaded file's name, kept only here: the download's suggested
 		// name. The stored file is "<id>.<kind>", never this.
-		std::string   display_name;
+		std::string display_name;
 		// A media::file_kinds or media::image_file_kinds name.
 		std::string   kind;
 		std::int64_t  size_bytes{0};

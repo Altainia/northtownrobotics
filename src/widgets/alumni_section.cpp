@@ -14,7 +14,8 @@ std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, m
 	return make_alumni_section(section, media, live);
 }
 
-std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, media_db& media, image_source& images)
+std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry& section, media_db& media,
+                                                 image_source& images)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");

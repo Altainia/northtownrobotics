@@ -51,8 +51,7 @@ TEST_CASE("with JavaScript, the chosen people are chips, each with a Remove butt
 	CHECK(html.find("<details") == std::string::npos);
 }
 
-TEST_CASE("Add a person… lists the members whose name matches, never one already chosen",
-          "[assignee_picker]")
+TEST_CASE("Add a person… lists the members whose name matches, never one already chosen", "[assignee_picker]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -134,8 +133,8 @@ TEST_CASE("the match count is short enough for one line of a phone-width popup",
 	const auto html  = render(picker);
 	const auto start = html.find("id=\"picker-match-count\"");
 	REQUIRE(start != std::string::npos);
-	const auto open  = html.find('>', start) + 1;
-	const auto text  = html.substr(open, html.find('<', open) - open);
+	const auto open = html.find('>', start) + 1;
+	const auto text = html.substr(open, html.find('<', open) - open);
 	INFO(text);
 	CHECK(text == "12 people match; 8 shown. Type more.");
 	// About 40 characters is one line at 0.875rem in a 390px popup.

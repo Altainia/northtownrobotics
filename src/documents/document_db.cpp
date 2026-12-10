@@ -68,8 +68,8 @@ namespace documents
 		// Wt session with an uncaught SQLITE_BUSY. busy for the lock, failed
 		// for anything else; nothing changed either way.
 		template<class Body>
-		auto write_under_lock(db::immediate_sqlite3& conn, Wt::Dbo::Session& session, std::string_view what, Body&& body)
-		  -> decltype(body())
+		auto write_under_lock(db::immediate_sqlite3& conn, Wt::Dbo::Session& session, std::string_view what,
+		                      Body&& body) -> decltype(body())
 		{
 			db::read_then_write t{conn, session};
 			try
@@ -126,7 +126,7 @@ namespace documents
 
 	std::vector<document_entry> document_db::documents()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction     t{m_dbo};
 		std::map<long long, int> heading_position;
 		for(const auto& h: m_dbo.find<heading_record>().resultList())
 		{
@@ -136,7 +136,7 @@ namespace documents
 		// A document under no heading cannot exist (delete_heading refuses a
 		// heading with any); were one there, it would sort last.
 		const auto key = [&](const document_entry& d) {
-			const auto it = heading_position.find(d.heading_id);
+			const auto it     = heading_position.find(d.heading_id);
 			const bool orphan = it == heading_position.end();
 			return std::tuple{orphan, orphan ? 0 : it->second, d.heading_id, d.position, d.id};
 		};
@@ -163,12 +163,11 @@ namespace documents
 			return std::unexpected{document_error::empty_title};
 		}
 		return write_under_lock(*m_conn, m_dbo, "adding a heading", [&]() -> std::expected<long long, document_error> {
-			const int last =
-			  m_dbo.query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
-			auto row      = std::make_unique<heading_record>();
-			row->title    = std::move(trimmed);
-			row->position = last + 1;
-			auto ptr      = m_dbo.add(std::move(row));
+			const int last = m_dbo.query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
+			auto      row  = std::make_unique<heading_record>();
+			row->title     = std::move(trimmed);
+			row->position  = last + 1;
+			auto ptr       = m_dbo.add(std::move(row));
 			m_dbo.flush();
 			return ptr.id();
 		});
@@ -249,10 +248,8 @@ namespace documents
 			{
 				return std::unexpected{*refused};
 			}
-			const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
-			                             .where("id = ?")
-			                             .bind(f.heading_id)
-			                             .resultValue();
+			const int heading_exists =
+			  m_dbo.query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
 			if(heading_exists == 0)
 			{
 				return std::unexpected{document_error::heading_not_found};
@@ -309,53 +306,51 @@ namespace documents
 		});
 	}
 
-	std::expected<long long, document_error> document_db::insert_document(const document_fields&               f,
-	                                                                      std::string_view                     display_name,
-	                                                                      std::string_view                     kind,
-	                                                                      std::int64_t                         size_bytes,
-	                                                                      long long                            uploaded_by,
-	                                                                      const std::function<bool(long long)>& place_file)
+	std::expected<long long, document_error> document_db::insert_document(
+	  const document_fields& f, std::string_view display_name, std::string_view kind, std::int64_t size_bytes,
+	  long long uploaded_by, const std::function<bool(long long)>& place_file)
 	{
 		auto title = text::trim_copy(f.title);
 		if(const auto refused = field_refusal(title, f.roles))
 		{
 			return std::unexpected{*refused};
 		}
-		return write_under_lock(*m_conn, m_dbo, "adding a document", [&]() -> std::expected<long long, document_error> {
-			const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
-			                             .where("id = ?")
-			                             .bind(f.heading_id)
-			                             .resultValue();
-			if(heading_exists == 0)
-			{
-				return std::unexpected{document_error::heading_not_found};
-			}
-			const int last = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
-			                   .where("heading_id = ?")
-			                   .bind(f.heading_id)
-			                   .resultValue();
+		return write_under_lock(
+		  *m_conn, m_dbo, "adding a document", [&]() -> std::expected<long long, document_error> {
+			  const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
+			                               .where("id = ?")
+			                               .bind(f.heading_id)
+			                               .resultValue();
+			  if(heading_exists == 0)
+			  {
+				  return std::unexpected{document_error::heading_not_found};
+			  }
+			  const int last = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
+			                     .where("heading_id = ?")
+			                     .bind(f.heading_id)
+			                     .resultValue();
 
-			auto row          = std::make_unique<document_record>();
-			row->heading_id   = f.heading_id;
-			row->title        = std::move(title);
-			row->description  = f.description;
-			row->display_name = std::string{display_name};
-			row->kind         = std::string{kind};
-			row->size_bytes   = size_bytes;
-			row->roles        = f.roles & all_roles_mask;
-			row->position     = last + 1;
-			row->uploaded_at  = Wt::WDateTime::currentDateTime();
-			row->uploaded_by  = uploaded_by;
-			auto ptr          = m_dbo.add(std::move(row));
-			m_dbo.flush();
-			const long long id = ptr.id();
-			if(place_file && !place_file(id))
-			{
-				// write_under_lock rolls a refusal back, row included.
-				return std::unexpected{document_error::file_failed};
-			}
-			return id;
-		});
+			  auto row          = std::make_unique<document_record>();
+			  row->heading_id   = f.heading_id;
+			  row->title        = std::move(title);
+			  row->description  = f.description;
+			  row->display_name = std::string{display_name};
+			  row->kind         = std::string{kind};
+			  row->size_bytes   = size_bytes;
+			  row->roles        = f.roles & all_roles_mask;
+			  row->position     = last + 1;
+			  row->uploaded_at  = Wt::WDateTime::currentDateTime();
+			  row->uploaded_by  = uploaded_by;
+			  auto ptr          = m_dbo.add(std::move(row));
+			  m_dbo.flush();
+			  const long long id = ptr.id();
+			  if(place_file && !place_file(id))
+			  {
+				  // write_under_lock rolls a refusal back, row included.
+				  return std::unexpected{document_error::file_failed};
+			  }
+			  return id;
+		  });
 	}
 
 	std::expected<document_entry, document_error> document_db::remove_row(long long id)

@@ -49,10 +49,8 @@ namespace admin
 	// hero, a sponsor its logo, an event nothing); the photos the payload's
 	// album changes add are counted here, and the placements are read from the
 	// payload. A placement whose key is in neither puts nothing on the site.
-	media_plan plan_media(const render_context&           ctx,
-	                      const draft_payload&            payload,
-	                      const std::set<std::string>&    used_keys,
-	                      const media::manifest_document& doc);
+	media_plan plan_media(const render_context& ctx, const draft_payload& payload,
+	                      const std::set<std::string>& used_keys, const media::manifest_document& doc);
 
 	// One content place's words as a publish writes them: `words` for the
 	// image `image_key` at `key`. An empty `image_key` removes the place (a
@@ -77,9 +75,8 @@ namespace admin
 	// `previous` receives what each place held before (an empty image_key
 	// where it had no entry), for an undo. "" on success, else the sentence
 	// to show: the manifest unreadable, or the save refused.
-	std::string write_place_words(const render_context&           ctx,
-	                              const std::vector<place_write>& writes,
-	                              std::vector<place_write>*       previous);
+	std::string write_place_words(const render_context& ctx, const std::vector<place_write>& writes,
+	                              std::vector<place_write>* previous);
 
 	// A deleted page's sections', robot's or sponsor's places, words and all,
 	// out of the image list (alt text per use: deleting a place deletes its
@@ -108,8 +105,8 @@ namespace admin
 		std::vector<place_write> writes;
 		int                      undescribed{0};
 	};
-	revert_places places_after_revert(const media::manifest_document&  doc,
-	                                  const std::vector<long long>&    removed_section_ids,
+	revert_places places_after_revert(const media::manifest_document&   doc,
+	                                  const std::vector<long long>&     removed_section_ids,
 	                                  const std::vector<section_entry>& restored_sections);
 
 	// places_after_revert over a fresh read of the image list, written in one
@@ -119,8 +116,7 @@ namespace admin
 	// no words, so every restored image section the list holds is counted.
 	std::string move_places_after_revert(const render_context&             ctx,
 	                                     const std::vector<long long>&     removed_section_ids,
-	                                     const std::vector<section_entry>& restored_sections,
-	                                     int&                              undescribed);
+	                                     const std::vector<section_entry>& restored_sections, int& undescribed);
 
 	inline constexpr std::string_view places_moved_sentence =
 	  "Its image descriptions could not be moved to the restored sections in the image list.";
@@ -160,7 +156,7 @@ namespace admin
 		// now does ("section:new-1" become "section:<id>"): what a draft
 		// left behind by a failed step holds, so publishing it again
 		// describes the same places.
-		std::vector<placement>   placements;
+		std::vector<placement> placements;
 	};
 
 	// What a kind's read step found to publish.
@@ -170,7 +166,7 @@ namespace admin
 		draft_entry draft;
 		// No draft: an item not on the site, published as it stands (how an
 		// Unpublish is undone).
-		bool        from_live{false};
+		bool from_live{false};
 	};
 
 	// The History entry recorded before the content step.
@@ -263,11 +259,8 @@ namespace admin
 	// After a failure at 8 or 9 the draft is rewritten over ops.live_json to
 	// hold what is left: the placements as the live item names their places,
 	// and the album changes when those failed.
-	publish_result run_publish(const render_context&   ctx,
-	                           entity_kind             kind,
-	                           long long               id,
-	                           std::optional<int>      expected_version,
-	                           const publish_hooks&    hooks,
+	publish_result run_publish(const render_context& ctx, entity_kind kind, long long id,
+	                           std::optional<int> expected_version, const publish_hooks& hooks,
 	                           const publish_kind_ops& ops);
 	// What a kind's unpublish reads first: whether the item is on the site,
 	// and, for the History entry, the item as it is now and the summary

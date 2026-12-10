@@ -46,7 +46,8 @@ TEST_CASE("the page list shows Live, Not on site and Draft as text, not colour")
 
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(alumni), {}});
-	REQUIRE(fx.drafts.save(admin::entity_kind::page, alumni, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+	REQUIRE(fx.drafts.save(admin::entity_kind::page, alumni, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
 	auto       list = admin::make_page_list(ctx);
 	const auto html = render(*list);
 	CHECK(html.find(">Draft<") != std::string::npos);
@@ -220,8 +221,7 @@ namespace
 	// A student holding the "May draft site content" grant, signed in.
 	long long sign_in_drafter(editor_fixture& fx, const std::string& display_name = "Ava Quill")
 	{
-		const auto granter =
-		  fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+		const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
 		REQUIRE(granter.has_value());
 		const auto created = fx.users.create_user("drafter", display_name, auth::role::student, auth::actor::system());
 		REQUIRE(created.has_value());
@@ -245,14 +245,14 @@ namespace
 	// would.
 	void save_draft_as(editor_fixture& fx, long long page_id, const std::string& title, long long by)
 	{
-		auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+		auto snap = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
 		snap.page.title = title;
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
 		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
-		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, 0) ==
-		        admin::draft_save::saved);
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by,
+		                       0) == admin::draft_save::saved);
 	}
 
 	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& name)
@@ -435,8 +435,9 @@ TEST_CASE("Submit for review over a draft saved since says the page changed, and
 	type_into(*ed, "page-title", "My title");
 	click(*ed, "save-draft");
 
-	CHECK(text_of(*ed, "page-editor-summary") ==
-	      "This page changed since you started editing. Discard your changes to start again from the current version.");
+	CHECK(
+	  text_of(*ed, "page-editor-summary") ==
+	  "This page changed since you started editing. Discard your changes to start again from the current version.");
 	CHECK(value_of(*ed, "page-title") == "My title");
 	CHECK(draft_of(fx, page).page.title == "Their title");
 }
@@ -741,8 +742,9 @@ TEST_CASE("Discard draft… says it takes the presser's own changes with it, whe
 	REQUIRE(copy_of(fx, me, page).has_value());
 	click(*ed, "discard-draft");
 	REQUIRE(dialog->is_open());
-	CHECK(text_of(*ed, "editor-confirm-question") ==
-	      "Discard this draft? The live page is not affected. Your changes that aren't submitted are discarded too.");
+	CHECK(
+	  text_of(*ed, "editor-confirm-question") ==
+	  "Discard this draft? The live page is not affected. Your changes that aren't submitted are discarded too.");
 	click(*ed, "discard-draft-confirm");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
@@ -750,7 +752,7 @@ TEST_CASE("Discard draft… says it takes the presser's own changes with it, whe
 
 TEST_CASE("Discard draft… keeps a draft saved again while the question was open")
 {
-	const bool ajax = GENERATE(true, false);
+	const bool                 ajax = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(ajax);
 	Wt::WApplication app{env};
@@ -966,8 +968,8 @@ TEST_CASE("a demotion between the render and the press deletes no page and chang
 	// said admin.
 	fx.session.user_role    = auth::role::admin;
 	fx.session.capabilities = auth::capabilities_for(auth::role::admin);
-	auto ctx2 = fx.context();
-	auto ed2  = admin::make_page_editor("frc", ctx2);
+	auto ctx2               = fx.context();
+	auto ed2                = admin::make_page_editor("frc", ctx2);
 	REQUIRE(ed2 != nullptr);
 	click(*ed2, "delete-page");
 	click(*ed2, "delete-page-confirm");
@@ -980,7 +982,8 @@ TEST_CASE("a demotion between the render and the press deletes no page and chang
 
 // ── Publish and Unpublish (drafts spec §3, §2, §8) ───────────────────────────
 
-TEST_CASE("Publish… asks first, naming what changes and every NEEDS-INPUT field, then publishes and rebuilds the nav")
+TEST_CASE(
+  "Publish… asks first, naming what changes and every NEEDS-INPUT field, then publishes and rebuilds the nav")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -990,8 +993,8 @@ TEST_CASE("Publish… asks first, naming what changes and every NEEDS-INPUT fiel
 	const auto     section = add_filled_section(fx, page, 1, "Our robot");
 	const auto     drafter = sign_in_drafter(fx);
 	{
-		auto snap                  = admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)};
-		snap.page.title            = "FRC, drafted";
+		auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)};
+		snap.page.title = "FRC, drafted";
 		snap.sections.front().body = "NEEDS-INPUT: this year's robot";
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
@@ -1000,8 +1003,8 @@ TEST_CASE("Publish… asks first, naming what changes and every NEEDS-INPUT fiel
 	}
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 
-	int  nav_rebuilds = 0;
-	auto ctx          = fx.context();
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
 	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
 	auto ed            = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
@@ -1211,11 +1214,11 @@ TEST_CASE("a page unpublished with no draft can be published again from the edit
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
-	const auto page = fx.add_page("frc", true);
-	int  nav_rebuilds  = 0;
-	auto ctx           = fx.context();
-	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
-	auto ed            = admin::make_page_editor("frc", ctx);
+	const auto page         = fx.add_page("frc", true);
+	int        nav_rebuilds = 0;
+	auto       ctx          = fx.context();
+	ctx.on_nav_changed      = [&] { ++nav_rebuilds; };
+	auto ed                 = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 	// Live with nothing drafted: nothing to publish.
 	click(*ed, "publish-page");
@@ -1253,7 +1256,8 @@ TEST_CASE("Publish… for a page with no draft refuses a draft saved before the 
 	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
 	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
 	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
-	CHECK(text_of(*ed, "page-editor-summary").starts_with("Someone saved a draft of this page since you opened Publish"));
+	CHECK(text_of(*ed, "page-editor-summary")
+	        .starts_with("Someone saved a draft of this page since you opened Publish"));
 }
 
 // ── Placements across saves (drafts spec §4) ────────────────────────────────
@@ -1280,8 +1284,8 @@ namespace
 	                std::vector<admin::album_change> changes = {})
 	{
 		admin::draft_payload payload;
-		payload.snapshot_json =
-		  admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)});
+		payload.snapshot_json = admin::to_json(
+		  admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)});
 		payload.placements    = std::move(placements);
 		payload.album_changes = std::move(changes);
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) ==
@@ -1303,8 +1307,8 @@ TEST_CASE("Save draft keeps the draft's placements and album changes")
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
-	const auto page = fx.add_page("frc", true);
-	const auto hero = add_image_section(fx, page, 1, "frc.hero");
+	const auto             page = fx.add_page("frc", true);
+	const auto             hero = add_image_section(fx, page, 1, "frc.hero");
 	const admin::placement section_placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "Placed alt"};
 	const admin::placement album_placement{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
 	const admin::album_change change{.album = "2024", .key = "kickoff", .add = true, .caption = "Kickoff"};
@@ -1356,7 +1360,8 @@ TEST_CASE("a section's placement goes when its key is typed over, and stays whil
 	type_into(*ed, prefix + "-alt", "Replaced alt");
 	click(*ed, "save-draft");
 	CHECK(placements_of(fx, page) ==
-	      std::vector<admin::placement>{kept, {.where = where_of(first), .key = "replaced.key", .alt_text = "Replaced alt"}});
+	      std::vector<admin::placement>{
+	        kept, {.where = where_of(first), .key = "replaced.key", .alt_text = "Replaced alt"}});
 }
 
 TEST_CASE("Delete section erases that section's placements and keeps the others")
@@ -1366,9 +1371,9 @@ TEST_CASE("Delete section erases that section's placements and keeps the others"
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
-	const auto page   = fx.add_page("frc", true);
-	const auto doomed = add_image_section(fx, page, 1, "doomed.key");
-	const auto kept   = add_image_section(fx, page, 2, "kept.key");
+	const auto             page   = fx.add_page("frc", true);
+	const auto             doomed = add_image_section(fx, page, 1, "doomed.key");
+	const auto             kept   = add_image_section(fx, page, 2, "kept.key");
 	const admin::placement keep{.where = where_of(kept), .key = "kept.key", .alt_text = "Kept alt"};
 	const admin::placement album{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
 	seed_draft(fx, page, {{.where = where_of(doomed), .key = "doomed.key", .alt_text = "Doomed alt"}, keep, album},
@@ -1398,8 +1403,8 @@ TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a pla
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
-	const auto page = fx.add_page("frc", true);
-	const auto hero = add_image_section(fx, page, 1, "");
+	const auto        page = fx.add_page("frc", true);
+	const auto        hero = add_image_section(fx, page, 1, "");
 	media::tray_photo photo;
 	photo.key         = "photo.2026-12-01-1";
 	photo.file        = "2026-12-01-1.jpg";
@@ -1457,8 +1462,9 @@ TEST_CASE("after a History revert the editor's banner says the draft was started
 	  admin::to_json(admin::page_snapshot{*fx.content.find_page_by_id(page), fx.content.load_sections(page)}), coach,
 	  "Changed title");
 	// A draft started from the page as it is now.
-	save_page_draft(fx, page, [](admin::page_snapshot& snap) { snap.page.title = "Drafted title"; }, {}, {}, coach,
-	                fx.revisions.latest_revision_id(admin::entity_kind::page, page).value_or(0));
+	save_page_draft(
+	  fx, page, [](admin::page_snapshot& snap) { snap.page.title = "Drafted title"; }, {}, {}, coach,
+	  fx.revisions.latest_revision_id(admin::entity_kind::page, page).value_or(0));
 
 	auto ctx = fx.context();
 	{
@@ -1483,7 +1489,7 @@ TEST_CASE("after a History revert the editor's banner says the draft was started
 
 TEST_CASE("the publish confirmation shows each new photo's alt text and credit, and rewrites no image's words")
 {
-	const bool ajax = GENERATE(true, false);
+	const bool                 ajax = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(ajax);
 	Wt::WApplication app{env};
@@ -1492,8 +1498,8 @@ TEST_CASE("the publish confirmation shows each new photo's alt text and credit, 
 	fx.write_media_file("img/frc-hero.png");
 	{
 		media::manifest_document doc;
-		doc.assets.push_back(asset_entry{.id = 0, .key = "frc.hero", .path = "img/frc-hero.png",
-		                                 .width = 0, .height = 0});
+		doc.assets.push_back(
+		  asset_entry{.id = 0, .key = "frc.hero", .path = "img/frc-hero.png", .width = 0, .height = 0});
 		REQUIRE(fx.seed_manifest(doc).ok);
 	}
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
@@ -1508,14 +1514,13 @@ TEST_CASE("the publish confirmation shows each new photo's alt text and credit, 
 	photo.uploaded_by = 1;
 	REQUIRE(fx.tray.add(photo) != 0);
 
-	save_page_draft(
-	  fx, page, [&](admin::page_snapshot& snap) { snap.sections.at(1).asset_key = photo.key; },
-	  {admin::placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "The new hero"},
-	   admin::placement{.where     = where_of(pit),
-	                    .key       = photo.key,
-	                    .alt_text  = "Students at the library",
-	                    .credit    = "Photo: Ava",
-	                    .from_tray = true}});
+	save_page_draft(fx, page, [&](admin::page_snapshot& snap) { snap.sections.at(1).asset_key = photo.key; },
+	                {admin::placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "The new hero"},
+	                 admin::placement{.where     = where_of(pit),
+	                                  .key       = photo.key,
+	                                  .alt_text  = "Students at the library",
+	                                  .credit    = "Photo: Ava",
+	                                  .from_tray = true}});
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1595,17 +1600,18 @@ TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the
 		std::string title;
 		std::string sentence;
 	};
-	const auto [slug, title, sentence] =
-	  GENERATE(typed{"", "Title", "the page needs a slug."}, typed{"admin", "Title", "'admin' is a reserved path prefix."},
-	           typed{"Frc Page", "Title", "a slug may contain lowercase letters, digits and hyphens only."},
-	           typed{"frc", "", "the page needs a title."},
-	           typed{"home", "Title", "another page already uses the slug 'home'."});
+	const auto [slug, title, sentence] = GENERATE(
+	  typed{"", "Title", "the page needs a slug."}, typed{"admin", "Title", "'admin' is a reserved path prefix."},
+	  typed{"Frc Page", "Title", "a slug may contain lowercase letters, digits and hyphens only."},
+	  typed{"frc", "", "the page needs a title."},
+	  typed{"home", "Title", "another page already uses the slug 'home'."});
 
-	auto state       = live_snapshot(fx, page);
-	state.page.slug  = slug;
-	state.page.title = title;
+	auto state         = live_snapshot(fx, page);
+	state.page.slug    = slug;
+	state.page.title   = title;
 	auto       ctx     = fx.context();
-	const auto refusal = admin::page_draft_refusal(ctx, state, {}, admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)});
+	const auto refusal = admin::page_draft_refusal(
+	  ctx, state, {}, admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)});
 	CHECK(refusal.sentence == sentence);
 	REQUIRE_FALSE(refusal.marks.empty());
 	CHECK(refusal.marks.front().field ==
@@ -1614,8 +1620,9 @@ TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the
 	CHECK(editor_refusal(fx, state) == refusal.led("The draft was not saved"));
 
 	// The page's own slug and title, unchanged, are nothing to refuse.
-	CHECK_FALSE(admin::page_draft_refusal(ctx, live_snapshot(fx, page), {},
-	                                      admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)}));
+	CHECK_FALSE(admin::page_draft_refusal(
+	  ctx, live_snapshot(fx, page), {},
+	  admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)}));
 }
 
 TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without alt text as Save draft does")
@@ -1650,7 +1657,7 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		CHECK(editor_refusal(fx, state, section) == refusal.led("The draft was not saved"));
 
 		// A key the readable saved draft already holds there is kept too.
-		auto with_draft = base;
+		auto with_draft           = base;
 		with_draft.draft_sections = state.sections;
 		CHECK_FALSE(admin::page_draft_refusal(ctx, state, {}, with_draft));
 	}
@@ -1769,7 +1776,7 @@ namespace
 {
 	admin::draft_payload page_titled(editor_fixture& fx, long long page_id, const std::string& title)
 	{
-		auto snap       = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
+		auto snap = admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)};
 		snap.page.title = title;
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
@@ -1835,7 +1842,8 @@ TEST_CASE("opening the page editor with a copy loads it and shows the note")
 	CHECK(value_of(*ed, "page-title") == "Kept");
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::page, page);
 	CHECK(text_of(*ed, "unsaved-note-text") ==
-	      "Your changes from " + ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	      "Your changes from " +
+	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
 	        " aren't submitted yet.");
 	// Under the banner, above the form's own fields.
 	const auto html = render(*ed);
@@ -1877,7 +1885,8 @@ TEST_CASE("Submit of a page from a stale copy is refused and keeps the copy; a f
 	// A copy begun on the current draft submits, and goes.
 	REQUIRE(fx.drafts.discard_unsaved(me, admin::entity_kind::page, page));
 	const auto current = fx.drafts.find(admin::entity_kind::page, page)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept again")));
+	REQUIRE(
+	  test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, page_titled(fx, page, "Kept again")));
 	auto ed = admin::make_page_editor("frc", ctx);
 	click(*ed, "save-draft");
 	CHECK(draft_of(fx, page).page.title == "Kept again");
@@ -1910,9 +1919,9 @@ TEST_CASE("a page copy that cannot be read is said so, and Discard my changes re
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	editor_fixture fx;
-	const auto     me   = fx.sign_in_as(auth::role::coach);
-	const auto     page = fx.add_page("frc", true);
+	editor_fixture       fx;
+	const auto           me   = fx.sign_in_as(auth::role::coach);
+	const auto           page = fx.add_page("frc", true);
 	admin::draft_payload broken;
 	broken.snapshot_json = "{not json";
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::page, page, broken));
@@ -1997,7 +2006,8 @@ TEST_CASE("places_refusal asks every image place for a description, and Decorati
 		REQUIRE(refusal);
 		CHECK(refusal.sentence == "Describe this image, or tick Decorative.");
 		CHECK(refusal.stands_alone);
-		CHECK(refusal.led("Nothing was published") == "Nothing was published. Describe this image, or tick Decorative.");
+		CHECK(refusal.led("Nothing was published") ==
+		      "Nothing was published. Describe this image, or tick Decorative.");
 		REQUIRE(refusal.marks.size() == 2);
 		CHECK(refusal.marks.front().section_id == 4);
 		CHECK(refusal.marks.front().needs_alt_text);
@@ -2018,9 +2028,8 @@ TEST_CASE("places_refusal asks every image place for a description, and Decorati
 		REQUIRE(refusal.marks.size() == 1);
 		CHECK(refusal.marks.front().section_id == 4);
 
-		const std::vector<admin::placement> blank{
-		  {.where = "section:4", .key = "frc.hero", .alt_text = "   "},
-		  {.where = "robot-hero", .key = "robot.hero", .decorative = true}};
+		const std::vector<admin::placement> blank{{.where = "section:4", .key = "frc.hero", .alt_text = "   "},
+		                                          {.where = "robot-hero", .key = "robot.hero", .decorative = true}};
 		CHECK(admin::places_refusal(blank, places));
 	}
 }
@@ -2073,12 +2082,12 @@ TEST_CASE("each section's image fields start from its own place's words, never a
 	const auto first = add_image_section(fx, page, 1, "frc.hero");
 	const auto again = add_image_section(fx, page, 2, "frc.hero");
 	const auto moved = add_image_section(fx, page, 3, "other.key");
-	REQUIRE(fx.seed_described({"frc.hero", "other.key"},
-	                          {section_words(first, "frc.hero", "Our team at the regional"),
-	                           section_words(again, "frc.hero", "Tim lifting a crate"),
-	                           // Written for another picture than the one it shows now.
-	                           section_words(moved, "frc.hero", "Words for frc.hero")})
-	          .ok);
+	REQUIRE(
+	  fx.seed_described({"frc.hero", "other.key"}, {section_words(first, "frc.hero", "Our team at the regional"),
+	                                                section_words(again, "frc.hero", "Tim lifting a crate"),
+	                                                // Written for another picture than the one it shows now.
+	                                                section_words(moved, "frc.hero", "Words for frc.hero")})
+	    .ok);
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -2132,7 +2141,8 @@ TEST_CASE("an untouched draft saved before per-place words is no change, and Pub
 	snap.page.title = "FRC, drafted";
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(snap);
-	REQUIRE(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, me, 0) == admin::draft_save::saved);
+	REQUIRE(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, me, 0) ==
+	        admin::draft_save::saved);
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -2297,8 +2307,9 @@ TEST_CASE("Submit for review refuses a copy whose page moved on since, keeping i
 	save_draft_as(fx, page, "Their title", me + 100);
 
 	click(*ed, "save-draft");
-	CHECK(text_of(*ed, "page-editor-summary") ==
-	      "This page changed since you started editing. Discard your changes to start again from the current version.");
+	CHECK(
+	  text_of(*ed, "page-editor-summary") ==
+	  "This page changed since you started editing. Discard your changes to start again from the current version.");
 	CHECK(draft_of(fx, page).page.title == "Their title");
 	CHECK(copy_of(fx, me, page)->page.title == "My title");
 	CHECK(value_of(*ed, "page-title") == "My title");
@@ -2384,8 +2395,9 @@ TEST_CASE("someone else's Submit between Publish…'s press and its confirm is r
 	save_draft_as(fx, page, "Their title", me + 100);
 	click(*ed, "publish-confirm");
 
-	CHECK(text_of(*ed, "page-editor-summary") ==
-	      "This page changed since you started editing. Discard your changes to start again from the current version.");
+	CHECK(
+	  text_of(*ed, "page-editor-summary") ==
+	  "This page changed since you started editing. Discard your changes to start again from the current version.");
 	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
 	CHECK(draft_of(fx, page).page.title == "Their title");
 	CHECK(copy_of(fx, me, page)->page.title == "My title");

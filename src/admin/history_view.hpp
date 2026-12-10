@@ -79,10 +79,7 @@ namespace admin
 	// `reason`, when given, is set on every path — revert_error::none on
 	// success — so a caller can tell the person which of the five refusals
 	// they hit. Optional so the database-level tests can ignore it.
-	bool revert_to(long long   revision_id,
-	               content_db&  content,
-	               revision_db& revisions,
-	               long long    actor_id,
+	bool revert_to(long long revision_id, content_db& content, revision_db& revisions, long long actor_id,
 	               revert_error* reason = nullptr);
 
 	// A revision's entity as History and the Overview's Recent changes both
@@ -95,7 +92,7 @@ namespace admin
 		// restores a deleted entity rather than refusing it, so this flag
 		// chooses the button's LABEL (Restore rather than Revert) instead
 		// of suppressing it.
-		bool        exists{false};
+		bool exists{false};
 	};
 
 	// What the entity is called now ("frc", "Tim", "Alpha Inc"), or

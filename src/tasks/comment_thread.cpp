@@ -79,17 +79,24 @@ namespace tasks
 		// The board's limit right now: Board settings' value, held to what
 		// this server can receive (attachment_limits.hpp). Read at each
 		// upload and each build, never kept.
-		std::size_t board_limit_mb(task_db& db) { return effective_attachment_limit_mb(db.settings().max_attachment_mb); }
+		std::size_t board_limit_mb(task_db& db)
+		{
+			return effective_attachment_limit_mb(db.settings().max_attachment_mb);
+		}
 	} // namespace
 
 	namespace
 	{
 		// The refusals of a press by an account that no longer holds
 		// use_task_board (may_use_board).
-		constexpr const char* no_board_post   = "You no longer have access to the task board, so the comment was not posted.";
-		constexpr const char* no_board_edit   = "You no longer have access to the task board, so your change was not saved.";
-		constexpr const char* no_board_delete = "You no longer have access to the task board, so the comment was not deleted.";
-		constexpr const char* no_board_attach = "You no longer have access to the task board, so nothing was attached.";
+		constexpr const char* no_board_post =
+		  "You no longer have access to the task board, so the comment was not posted.";
+		constexpr const char* no_board_edit =
+		  "You no longer have access to the task board, so your change was not saved.";
+		constexpr const char* no_board_delete =
+		  "You no longer have access to the task board, so the comment was not deleted.";
+		constexpr const char* no_board_attach =
+		  "You no longer have access to the task board, so nothing was attached.";
 	} // namespace
 
 	bool comment_thread::may_use_board() const
@@ -97,9 +104,9 @@ namespace tasks
 		return auth::can(m_viewer_capabilities, auth::capability::use_task_board);
 	}
 
-	comment_thread::comment_thread(task_db& db, long long task_id,
-	                               auth::capability_set viewer_capabilities, ui::actor_check check,
-	                               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	comment_thread::comment_thread(task_db& db, long long task_id, auth::capability_set viewer_capabilities,
+	                               ui::actor_check check, long long viewer_id, auth::user_db& users,
+	                               std::filesystem::path media_dir, std::string site_url,
 	                               display::date_format formats, const std::chrono::time_zone* zone,
 	                               ui::own_links own, ui::confirm_popup* confirm):
 	  m_db{db},
@@ -139,8 +146,7 @@ namespace tasks
 		{
 			return true;
 		}
-		if(m_editing_id.has_value() && m_edit_input != nullptr &&
-		   m_edit_input->text().toUTF8() != m_edit_stored_body)
+		if(m_editing_id.has_value() && m_edit_input != nullptr && m_edit_input->text().toUTF8() != m_edit_stored_body)
 		{
 			return true;
 		}
@@ -179,10 +185,14 @@ namespace tasks
 		// seam. A caller exercising the stale path supplies the version
 		// an ALREADY-OPEN form would still be holding, exactly as
 		// build_edit_form's save button does with expected_version.
-		perform_edit(comment_id, body, expected_version.value_or(find_comment(comment_id).value_or(comment_entry{}).version));
+		perform_edit(comment_id, body,
+		             expected_version.value_or(find_comment(comment_id).value_or(comment_entry{}).version));
 	}
 
-	void comment_thread::perform_delete_for_test(long long comment_id) { perform_delete(comment_id); }
+	void comment_thread::perform_delete_for_test(long long comment_id)
+	{
+		perform_delete(comment_id);
+	}
 
 	std::optional<comment_entry> comment_thread::find_comment(long long comment_id)
 	{
@@ -230,13 +240,13 @@ namespace tasks
 	void comment_thread::rebuild()
 	{
 		clear();
-		m_feed                = nullptr;
-		m_edit_input          = nullptr;
-		m_body_input          = nullptr;
-		m_attachment_error    = nullptr;
-		m_attachment_upload   = nullptr;
-		m_file_chosen         = false;
-		m_summary             = add_error_summary(this, "comment-thread-summary");
+		m_feed              = nullptr;
+		m_edit_input        = nullptr;
+		m_body_input        = nullptr;
+		m_attachment_error  = nullptr;
+		m_attachment_upload = nullptr;
+		m_file_chosen       = false;
+		m_summary           = add_error_summary(this, "comment-thread-summary");
 
 		// Read fresh on every rebuild, never cached from construction: this
 		// widget outlives the request that built it, and a task archived by
@@ -386,9 +396,9 @@ namespace tasks
 			const auto found = type_names.find(id);
 			return found == type_names.end() ? std::string{"a deleted type"} : found->second;
 		};
-		build_byline(item, e.actor_id,
-		             describe_event(e, [this](long long id) { return resolve_name(id); }, m_formats, type_name),
-		             e.occurred_at);
+		build_byline(
+		  item, e.actor_id,
+		  describe_event(e, [this](long long id) { return resolve_name(id); }, m_formats, type_name), e.occurred_at);
 	}
 
 	void comment_thread::build_comment_row(Wt::WContainerWidget* item, const comment_entry& c)
@@ -503,20 +513,20 @@ namespace tasks
 		// quick look's editor.
 		Wt::Core::observing_ptr<comment_thread> self{this};
 		auto                                    question = delete_question(comment_id);
-		question.on_confirm = [self, comment_id](const std::string&) {
-			if(!self)
-			{
-				return;
-			}
-			// The Delete it was asked from is redrawn away: the question's
-			// close sends focus to the comment's item instead. Watched again
-			// after the delete: its settled() may have rebuilt the quick look
-			// that held this thread.
-			auto* const target = self->perform_delete(comment_id);
-			if(self && target != nullptr && self->m_confirm != nullptr)
-			{
-				self->m_confirm->return_focus_to(*target);
-			}
+		question.on_confirm                              = [self, comment_id](const std::string&) {
+      if(!self)
+      {
+        return;
+      }
+      // The Delete it was asked from is redrawn away: the question's
+      // close sends focus to the comment's item instead. Watched again
+      // after the delete: its settled() may have rebuilt the quick look
+      // that held this thread.
+      auto* const target = self->perform_delete(comment_id);
+      if(self && target != nullptr && self->m_confirm != nullptr)
+      {
+        self->m_confirm->return_focus_to(*target);
+      }
 		};
 		m_confirm->ask(std::move(question), opener);
 	}
@@ -528,10 +538,9 @@ namespace tasks
 		const long long comment_id = c.id;
 		auto            question   = delete_question(comment_id);
 		question.on_confirm        = [this, comment_id](const std::string&) { perform_delete(comment_id); };
-		question.on_cancel         = [this, comment_id]
-		{
-			m_confirming_delete_id.reset();
-			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
+		question.on_cancel         = [this, comment_id] {
+      m_confirming_delete_id.reset();
+      rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
 		};
 		ui::add_inline_confirmation(item, std::move(question))->addStyleClass("comment-delete-confirm");
 	}
@@ -546,13 +555,13 @@ namespace tasks
 		auto* const form    = item->addNew<Wt::WContainerWidget>();
 		ui::track_dirty(form, form_id);
 
-		const auto input_id = "comment-edit-input-" + std::to_string(c.id);
-		auto field = add_form_field(form, input_id, "Edit comment", std::make_unique<Wt::WTextArea>(), false);
+		const auto  input_id = "comment-edit-input-" + std::to_string(c.id);
+		auto        field = add_form_field(form, input_id, "Edit comment", std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
 		m_edit_input      = input;
-		ui::add_md_editor(input, input_id, m_site_url)
-		  ->set_own_links(m_own_links);
-		input->setAttributeValue("data-mention-roster", mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
+		ui::add_md_editor(input, input_id, m_site_url)->set_own_links(m_own_links);
+		input->setAttributeValue("data-mention-roster",
+		                         mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 		m_edit_stored_body = c.body;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
@@ -728,12 +737,12 @@ namespace tasks
 		form->setStyleClass("attachment-form comment-attach");
 		ui::add_tagged(form, "legend", "Attach a file");
 		// What may be attached, and how large, before anything is chosen.
-		ui::add_paragraph(form,
-		                  "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
-		                    media::request_limit_text(media::stated_upload_limit_bytes()) +
-		                    ", resized and stripped of camera details. "
-		                    "Other files (" + media::kind_list(media::file_kinds, " or ") + ") up to " +
-		                    std::to_string(board_limit_mb(m_db)) + " MB.")
+		ui::add_paragraph(form, "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
+		                          media::request_limit_text(media::stated_upload_limit_bytes()) +
+		                          ", resized and stripped of camera details. "
+		                          "Other files (" +
+		                          media::kind_list(media::file_kinds, " or ") + ") up to " +
+		                          std::to_string(board_limit_mb(m_db)) + " MB.")
 		  ->setStyleClass("field-help attachment-limits");
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
@@ -797,10 +806,14 @@ namespace tasks
 		// precedent for the identical widget.
 		Wt::WApplication::instance()->doJavaScript(
 		  "(function(){"
-		  "var container=" + file_group->jsRef() + ";"
+		  "var container=" +
+		  file_group->jsRef() +
+		  ";"
 		  "if(!container)return;"
 		  "var patch=function(){"
-		  "var e=document.getElementById('" + m_attachment_upload->id() + "');"
+		  "var e=document.getElementById('" +
+		  m_attachment_upload->id() +
+		  "');"
 		  "var f=e&&e.querySelector&&e.querySelector('iframe');"
 		  "if(!f)return false;"
 		  "f.setAttribute('aria-hidden','true');"
@@ -835,16 +848,14 @@ namespace tasks
 			progress->finish();
 			handle_attachment_uploaded();
 		});
-		m_attachment_upload->fileTooLarge().connect(
-		  [this, progress](::int64_t)
-		  {
-			  progress->finish(false);
-			  // Over max-request-size: Wt refused the request before any
-			  // of it reached the guard (media::server_refused_sentence: the signal
-			  // carries a size and no name, so the server's limit is what it says).
-			  m_attachment_error->setText(media::server_refused_sentence("attached"));
-			  m_attachment_error->show();
-		  });
+		m_attachment_upload->fileTooLarge().connect([this, progress](::int64_t) {
+			progress->finish(false);
+			// Over max-request-size: Wt refused the request before any
+			// of it reached the guard (media::server_refused_sentence: the signal
+			// carries a size and no name, so the server's limit is what it says).
+			m_attachment_error->setText(media::server_refused_sentence("attached"));
+			m_attachment_error->show();
+		});
 	}
 
 	void comment_thread::handle_attachment_uploaded()
@@ -994,7 +1005,7 @@ namespace tasks
 	}
 
 	std::string comment_thread::upload_attachment_for_test(const std::string& client_filename,
-	                                                        const std::string& bytes, const std::string& alt_text)
+	                                                       const std::string& bytes, const std::string& alt_text)
 	{
 		// The press's own re-check first, as handle_attachment_uploaded does.
 		const auto held = m_check();
@@ -1010,7 +1021,10 @@ namespace tasks
 		return finish_attachment(client_filename, bytes, alt_text);
 	}
 
-	void comment_thread::cancel_edit_for_test(long long comment_id) { cancel_edit(comment_id); }
+	void comment_thread::cancel_edit_for_test(long long comment_id)
+	{
+		cancel_edit(comment_id);
+	}
 
 	void comment_thread::build_post_form()
 	{
@@ -1086,11 +1100,11 @@ namespace tasks
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
 		m_body_input->setPlaceholderText("Type @ and a name to mention someone");
-		ui::add_md_editor(m_body_input, "comment-body", m_site_url)
-		  ->set_own_links(m_own_links);
+		ui::add_md_editor(m_body_input, "comment-body", m_site_url)->set_own_links(m_own_links);
 		// The names mention_suggest.js offers: the roster a post is parsed
 		// against, as it stands at this render, less the viewer.
-		m_body_input->setAttributeValue("data-mention-roster", mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
+		m_body_input->setAttributeValue("data-mention-roster",
+		                                mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 
 		build_attachment_form(form);
 
@@ -1129,7 +1143,8 @@ namespace tasks
 			// idea their comment never posted, exactly the failure shape
 			// task_editor::save() refuses for a blank title.
 			const auto task = m_db.find_task(m_task_id);
-			set_field_error(m_body_field, !task.has_value() ? "This task no longer exists, so the comment was not posted."
+			set_field_error(m_body_field, !task.has_value()
+			                                ? "This task no longer exists, so the comment was not posted."
 			                              : task->is_archived ? "This task was archived, so the comment was not posted."
 			                                                  : "A comment can't be empty.");
 			m_settled.emit();
@@ -1186,39 +1201,39 @@ namespace tasks
 			return;
 		}
 
-		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id, board_roster(m_users, m_viewer_id));
+		const auto result =
+		  m_db.edit_comment(comment_id, body, expected_version, m_viewer_id, board_roster(m_users, m_viewer_id));
 		if(!result.has_value())
 		{
 			switch(result.error())
 			{
-				case task_error::blank_body:
-				case task_error::stale:
-					// Refused, but recoverably: keep the edit form open
-					// (m_editing_id stays set), pre-filled with what the
-					// member actually typed rather than the stored body,
-					// and say why. Silently discarding a stale or blank
-					// edit — dropping the write with no message and no
-					// trace of what was typed — is exactly the "your edit
-					// vanished" experience the spec's Part B amendment
-					// refuses to ship; it gives comment edits "the same
-					// 'keep what they typed' recovery the task editor
-					// uses" for its own stale writes.
-					m_pending_edit_body = body;
-					m_pending_edit_error =
-					  result.error() == task_error::blank_body
-					    ? "A comment can't be empty."
-					    : "Someone else edited this comment first. Your change was not saved — "
-					      "review what it says now and edit again if it still applies.";
-					rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
-					m_settled.emit();
-					return;
-				default:
-					// not_found (deleted out from under this edit) or
-					// nested_transaction (should not happen from a
-					// top-level click handler): nothing sensible to keep
-					// open, so close the form exactly as the authority
-					// check above does.
-					break;
+			case task_error::blank_body:
+			case task_error::stale:
+				// Refused, but recoverably: keep the edit form open
+				// (m_editing_id stays set), pre-filled with what the
+				// member actually typed rather than the stored body,
+				// and say why. Silently discarding a stale or blank
+				// edit — dropping the write with no message and no
+				// trace of what was typed — is exactly the "your edit
+				// vanished" experience the spec's Part B amendment
+				// refuses to ship; it gives comment edits "the same
+				// 'keep what they typed' recovery the task editor
+				// uses" for its own stale writes.
+				m_pending_edit_body  = body;
+				m_pending_edit_error = result.error() == task_error::blank_body
+				                         ? "A comment can't be empty."
+				                         : "Someone else edited this comment first. Your change was not saved — "
+				                           "review what it says now and edit again if it still applies.";
+				rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
+				m_settled.emit();
+				return;
+			default:
+				// not_found (deleted out from under this edit) or
+				// nested_transaction (should not happen from a
+				// top-level click handler): nothing sensible to keep
+				// open, so close the form exactly as the authority
+				// check above does.
+				break;
 			}
 		}
 

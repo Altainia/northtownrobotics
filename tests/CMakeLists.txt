@@ -589,6 +589,19 @@ else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()
 
+# clang_format_check — every C++ file under src/ and tests/ is formatted
+# (scripts/format.sh --check). Skipped (exit 77), not failed, when clang-format
+# is missing or is not the major version the tree is formatted with, because
+# another major formats differently.
+find_program(BASH_EXECUTABLE bash)
+if(BASH_EXECUTABLE)
+  add_test(
+    NAME    clang_format_check
+    COMMAND ${BASH_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/format.sh --check
+  )
+  set_tests_properties(clang_format_check PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # test_asset_image — asset key resolution and placeholder behavior
 add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp

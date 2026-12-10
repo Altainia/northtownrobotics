@@ -31,14 +31,15 @@ namespace ui
 	inline Wt::WDateTime wall_clock(std::chrono::sys_seconds now, const std::chrono::time_zone* zone)
 	{
 		using namespace std::chrono;
-		const auto local = zone != nullptr ? zone->to_local(now) : local_seconds{now.time_since_epoch()};
-		const auto day   = floor<days>(local);
+		const auto           local = zone != nullptr ? zone->to_local(now) : local_seconds{now.time_since_epoch()};
+		const auto           day   = floor<days>(local);
 		const year_month_day date{day};
 		const hh_mm_ss       time{local - day};
-		return Wt::WDateTime{Wt::WDate{static_cast<int>(date.year()), static_cast<int>(static_cast<unsigned>(date.month())),
-		                               static_cast<int>(static_cast<unsigned>(date.day()))},
-		                     Wt::WTime{static_cast<int>(time.hours().count()), static_cast<int>(time.minutes().count()),
-		                               static_cast<int>(time.seconds().count())}};
+		return Wt::WDateTime{
+		  Wt::WDate{static_cast<int>(date.year()), static_cast<int>(static_cast<unsigned>(date.month())),
+		            static_cast<int>(static_cast<unsigned>(date.day()))},
+		  Wt::WTime{static_cast<int>(time.hours().count()), static_cast<int>(time.minutes().count()),
+		            static_cast<int>(time.seconds().count())}};
 	}
 
 	// "Nov 19, 7:30 pm" / "19 Nov, 19:30", with the year when it is not this

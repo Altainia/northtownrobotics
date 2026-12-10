@@ -49,25 +49,15 @@ public:
 	// wrong-host verification link rather than as a compile error, and
 	// every call site — production and test alike — has a real value to
 	// hand it.
-	members_section(const section_entry&                      section,
-	                auth::user_db&                            users,
-	                auth::session_data&                       session,
-	                contact::rate_limiter&                    login_ip_limiter,
-	                contact::rate_limiter&                    login_username_limiter,
-	                contact::rate_limiter&                    email_limiter,
-	                contact::rate_limiter&                    reset_limiter,
-	                std::string                               source_ip,
-	                std::function<void(const std::string&)>   on_signed_in,
-	                std::function<void()>                     on_sign_out,
-	                tasks::task_db&                           tasks_store,
-	                mail::service&                            mail_service,
-	                std::string                               site_url,
-	                std::function<void()>                     on_display_prefs_saved = {},
-	                std::string                               sign_in_notice = {},
-	                std::function<void()>                     on_signed_out = {},
-	                const auth::google_sign_in*               google        = nullptr,
-	                std::function<auth::tab_return()>         google_return = {},
-	                std::string                               account_notice = {});
+	members_section(const section_entry& section, auth::user_db& users, auth::session_data& session,
+	                contact::rate_limiter& login_ip_limiter, contact::rate_limiter& login_username_limiter,
+	                contact::rate_limiter& email_limiter, contact::rate_limiter& reset_limiter,
+	                std::string source_ip, std::function<void(const std::string&)> on_signed_in,
+	                std::function<void()> on_sign_out, tasks::task_db& tasks_store, mail::service& mail_service,
+	                std::string site_url, std::function<void()> on_display_prefs_saved = {},
+	                std::string sign_in_notice = {}, std::function<void()> on_signed_out = {},
+	                const auth::google_sign_in*       google        = nullptr,
+	                std::function<auth::tab_return()> google_return = {}, std::string account_notice = {});
 	~members_section() override;
 
 	// The page's own <h1> (content_page's), which reads "My account" while
@@ -119,7 +109,7 @@ private:
 	// m_confirm with JavaScript, and without it drawn in the button's place
 	// in the email card (build_email_remove_question), with the same ids.
 	ui::confirmation email_remove_question(const auth::email_state& state);
-	void build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
+	void             build_email_remove_question(Wt::WContainerWidget* section, const auth::email_state& state);
 	// Remove my email pressed: asks (the popup, or in place after a rebuild).
 	void ask_email_removal();
 	// The question's Remove email; its Keep it.
@@ -148,7 +138,7 @@ private:
 	// form's last act).
 	void method_changed(std::string_view sentence);
 	// What Google's answer to Link Google account came to (m_link).
-	void link_answered(bool linked, std::string_view sentence);
+	void                     link_answered(bool linked, std::string_view sentence);
 	ui::sign_in_methods_deps methods_deps();
 	// Refills m_name_dialog with a ui::name_form and opens it.
 	void open_change_name();
@@ -181,11 +171,11 @@ private:
 	// application through m_on_display_prefs_saved.
 	void build_display_preferences(Wt::WContainerWidget* panel);
 
-	std::string                             m_heading;
-	auth::user_db&                          m_users;
-	auth::session_data&                     m_session;
-	contact::rate_limiter&                  m_login_ip_limiter;
-	contact::rate_limiter&                  m_login_username_limiter;
+	std::string            m_heading;
+	auth::user_db&         m_users;
+	auth::session_data&    m_session;
+	contact::rate_limiter& m_login_ip_limiter;
+	contact::rate_limiter& m_login_username_limiter;
 	// The email panel's own budget, separate from the two sign-in limiters
 	// above: an address save used to spend m_login_username_limiter, so ten
 	// typo'd saves in an hour left the member's next SIGN-IN refused with the
@@ -193,7 +183,7 @@ private:
 	// guishable, from the screen, from an actually wrong password. A cap of
 	// 5/hour, keyed by username the same way sign-in's per-username limiter
 	// is, since this button also sends mail to an address someone typed.
-	contact::rate_limiter&                  m_email_limiter;
+	contact::rate_limiter& m_email_limiter;
 	// The forgot-password form's own budget, separate again from
 	// m_email_limiter. Sharing one instance made the two forms spend each
 	// other's slots, and the two are keyed on different things: this one on
@@ -213,8 +203,8 @@ private:
 	tasks::task_db&                         m_tasks_store;
 	// Taken and stored by reference, exactly as m_tasks_store is — never a
 	// captured render_context, per this class's own header comment.
-	mail::service&                          m_mail;
-	std::string                             m_site_url;
+	mail::service& m_mail;
+	std::string    m_site_url;
 	// True only while this widget instance's own most recent save attempt
 	// minted an address but could not hand a link to m_mail (mint_verification_token
 	// returned no value — a real failure, logged when it happens). Read
@@ -223,7 +213,7 @@ private:
 	// reads as "check your inbox" whenever mail is actually configured: only
 	// THIS instance's own failed attempt, or mail being unconfigured at all,
 	// downgrades the message to "ask a coach".
-	bool                                     m_email_notification_failed{false};
+	bool m_email_notification_failed{false};
 	// "Remove my email"'s open question: when it was asked, and of which
 	// account and which address. Empty while nothing is asked (with
 	// JavaScript the button stays under the popup while it is). It is
@@ -237,105 +227,95 @@ private:
 		long long   user_id{0};
 		std::string address;
 	};
-	std::optional<remove_question>             m_remove_asked;
+	std::optional<remove_question> m_remove_asked;
 	// The Email address field, while the card that holds it exists, and what
 	// was typed into it but not saved, carried across a rebuild the removal
 	// question's buttons cause (keep_email_draft).
-	Wt::WFormWidget*                           m_email_input{nullptr};
-	std::optional<std::string>                 m_email_draft;
-	Wt::JSignal<>                              m_email_removed{this, "emailRemoved"};
+	Wt::WFormWidget*           m_email_input{nullptr};
+	std::optional<std::string> m_email_draft;
+	Wt::JSignal<>              m_email_removed{this, "emailRemoved"};
 	// Called after a Dates and times save, once m_session.prefs holds the new
 	// choice: the application recomputes its date_format from it and redraws
 	// the bell. Empty in most tests.
-	std::function<void()>                   m_on_display_prefs_saved;
+	std::function<void()> m_on_display_prefs_saved;
 	// Shown above the sign-in form while non-empty (render_context's
 	// sign_in_notice). Cleared here once a sign-in succeeds.
-	std::string                             m_sign_in_notice;
+	std::string m_sign_in_notice;
 	// The sign-in re-check every card save runs first (ui::actor_check's
 	// call-site rule), built from m_users, m_session and render_context's
 	// on_signed_out. Sign in, Email me a link and Sign out do not run it:
 	// a signed-out visitor has no sign-in to check.
-	ui::actor_check                         m_check;
+	ui::actor_check m_check;
 	// Signing in with Google (render_context::google); null while Google is
 	// off, and then nothing about Google renders. The attempt exists from
 	// a press of Sign in with Google until the next press or this widget's
 	// end: Wt keeps this session suspended while the person is at Google,
 	// and the attempt answers in it (google_answered).
-	const auth::google_sign_in*             m_google{nullptr};
-	std::unique_ptr<auth::google_attempt>   m_google_attempt;
+	const auth::google_sign_in*           m_google{nullptr};
+	std::unique_ptr<auth::google_attempt> m_google_attempt;
 	// The tab's return page for a Google press (render_context::google_return);
 	// empty in most tests, which land on /members.
-	std::function<auth::tab_return()>       m_google_return;
+	std::function<auth::tab_return()> m_google_return;
 	// Said at the top of My account once (render_context::account_notice).
-	std::string                             m_account_notice;
+	std::string m_account_notice;
 	// The sign-in form's error summary, where Google's refusal is said;
 	// null while signed in. Reset by every rebuild, which destroys it.
-	Wt::WText*                              m_signin_summary{nullptr};
+	Wt::WText* m_signin_summary{nullptr};
 	// The Signing in card's own status: a password change announces here,
 	// outside the popup, so the confirmation survives the popup closing.
-	status_region                           m_signin_status;
-	status_region                           m_display_status;
-	status_region                           m_task_status;
-	Wt::WContainerWidget*                   m_body{nullptr};
+	status_region         m_signin_status;
+	status_region         m_display_status;
+	status_region         m_task_status;
+	Wt::WContainerWidget* m_body{nullptr};
 	// The screen's one popup, Change password, signed in only. Built with
 	// the account panel (see build_account_panel for why that is safe in an
 	// Ajax update) and reset by every rebuild, which destroys it.
-	ui::modal_dialog*                       m_password_dialog{nullptr};
+	ui::modal_dialog* m_password_dialog{nullptr};
 	// Change name's popup, built in the constructor and outside m_body, as
 	// m_confirm is, so no rebuild ever creates a <dialog> in an Ajax update.
 	// Emptied on every close, and closed by a rebuild.
-	ui::modal_dialog*                       m_name_dialog{nullptr};
+	ui::modal_dialog* m_name_dialog{nullptr};
 	// The ways-in popup (Link Google account, Unlink Google…, Remove
 	// password…), built in the constructor and outside m_body like
 	// m_name_dialog. Emptied on every close, and closed by a rebuild.
-	ui::modal_dialog*                       m_methods_dialog{nullptr};
+	ui::modal_dialog* m_methods_dialog{nullptr};
 	// Linking with Google: holds the proved password while the person is at
 	// Google, and answers in this session. Outside m_body, so its answer may
 	// rebuild the card.
 	std::unique_ptr<ui::google_link_runner> m_link;
 	// The card's list of ways in, its heading and the header card's summary
 	// line, refilled after a change. Reset by every rebuild.
-	Wt::WContainerWidget*                   m_methods{nullptr};
-	Wt::WText*                              m_signin_heading{nullptr};
-	Wt::WText*                              m_account_summary{nullptr};
+	Wt::WContainerWidget* m_methods{nullptr};
+	Wt::WText*            m_signin_heading{nullptr};
+	Wt::WText*            m_account_summary{nullptr};
 	// What a saved name rewrites in place, so the opener keeps its focus: the
 	// header card's heading and badge and the Signing in card's name. Reset
 	// by every rebuild, which destroys them.
-	Wt::WText*                              m_identity{nullptr};
-	Wt::WContainerWidget*                   m_badge{nullptr};
-	Wt::WText*                              m_signin_name{nullptr};
+	Wt::WText*            m_identity{nullptr};
+	Wt::WContainerWidget* m_badge{nullptr};
+	Wt::WText*            m_signin_name{nullptr};
 	// My account's confirmation popup (Remove my email), built with the
 	// section and outside m_body, so a rebuild never destroys it: the
 	// removal rebuilds the card from inside the popup's own action.
-	ui::confirm_popup*                      m_confirm{nullptr};
+	ui::confirm_popup* m_confirm{nullptr};
 	// The card's Remove my email, the popup's opener; null while the card
 	// has none. Reset by every rebuild, which destroys it.
-	Wt::WWidget*                            m_email_remove_button{nullptr};
+	Wt::WWidget* m_email_remove_button{nullptr};
 	// content_page's <h1>, when bound; see bind_page_heading.
-	Wt::WText*                              m_page_heading{nullptr};
-	std::string                             m_signed_out_title;
+	Wt::WText*  m_page_heading{nullptr};
+	std::string m_signed_out_title;
 	// The digest select and its index-to-minutes table, null when it is not
 	// rendered. Reset by every rebuild, which destroys the select.
-	Wt::WComboBox*                          m_digest_select{nullptr};
-	std::vector<int>                        m_digest_offered;
+	Wt::WComboBox*   m_digest_select{nullptr};
+	std::vector<int> m_digest_offered;
 };
 
-std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
-                                                  auth::user_db&                          users,
-                                                  auth::session_data&                     session,
-                                                  contact::rate_limiter&                  login_ip_limiter,
-                                                  contact::rate_limiter&                  login_username_limiter,
-                                                  contact::rate_limiter&                  email_limiter,
-                                                  contact::rate_limiter&                  reset_limiter,
-                                                  std::string                             source_ip,
-                                                  std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_sign_out,
-                                                  tasks::task_db&                         tasks_store,
-                                                  mail::service&                          mail_service,
-                                                  std::string                             site_url,
-                                                  std::function<void()>                   on_display_prefs_saved = {},
-                                                  std::string                             sign_in_notice = {},
-                                                  std::function<void()>                   on_signed_out = {},
-                                                  const auth::google_sign_in*             google        = nullptr,
-                                                  std::function<auth::tab_return()>       google_return = {},
-                                                  std::string                             account_notice = {});
+std::unique_ptr<Wt::WWidget> make_members_section(
+  const section_entry& section, auth::user_db& users, auth::session_data& session,
+  contact::rate_limiter& login_ip_limiter, contact::rate_limiter& login_username_limiter,
+  contact::rate_limiter& email_limiter, contact::rate_limiter& reset_limiter, std::string source_ip,
+  std::function<void(const std::string&)> on_signed_in, std::function<void()> on_sign_out,
+  tasks::task_db& tasks_store, mail::service& mail_service, std::string site_url,
+  std::function<void()> on_display_prefs_saved = {}, std::string sign_in_notice = {},
+  std::function<void()> on_signed_out = {}, const auth::google_sign_in* google = nullptr,
+  std::function<auth::tab_return()> google_return = {}, std::string account_notice = {});

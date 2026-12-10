@@ -36,7 +36,7 @@ namespace tasks
 		long long     actor_id{0};
 		// Where the item came from: an index into the events, comments or
 		// attachments vector build_activity was given, by `kind`.
-		std::size_t   index{0};
+		std::size_t index{0};
 	};
 
 	// Oldest first. Within one instant an event comes before a comment, and a

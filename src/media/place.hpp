@@ -33,10 +33,7 @@ namespace media
 		std::string credit;
 		bool        decorative{false};
 
-		bool described() const
-		{
-			return decorative || !text::is_blank(alt_text);
-		}
+		bool described() const { return decorative || !text::is_blank(alt_text); }
 
 		// The words as they are stored: trimmed, and no alt text under
 		// Decorative. The one spelling of it: admin::place_fields::get()

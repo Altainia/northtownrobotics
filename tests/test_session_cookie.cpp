@@ -169,7 +169,8 @@ TEST_CASE("everything else is answered at once, so the reload never repeats and 
 
 // ── The Google press's nonce (Task 3 fix round 1) ──
 
-TEST_CASE("the Google nonce cookie is HttpOnly, Lax, rooted and lives ten minutes (Wt's redirect timeout), Secure and __Host- on HTTPS")
+TEST_CASE(
+  "the Google nonce cookie is HttpOnly, Lax, rooted and lives ten minutes (Wt's redirect timeout), Secure and __Host- on HTTPS")
 {
 	const auto plain = auth::set_cookie_header(auth::make_google_nonce_cookie("h1", "abc", false));
 	CHECK(plain == "northtown_google_h1=abc; Path=/; Max-Age=600; HttpOnly; SameSite=Lax");
@@ -212,7 +213,8 @@ TEST_CASE("a cookie whose name or value could break the header is never written"
 	}
 	for(const std::string value: {std::string{"v\r\nSet-Cookie: evil=1"}, std::string{"a b"}, std::string{"a;b"},
 	                              std::string{"a,b"}, std::string{"a\"b"}, std::string{"a\\b"},
-	                              std::string{"a\x7f" "b"}})
+	                              std::string{"a\x7f"
+	                                          "b"}})
 	{
 		CAPTURE(value);
 		CHECK_FALSE(auth::set_cookie_header(Wt::Http::Cookie{"name", value}).has_value());

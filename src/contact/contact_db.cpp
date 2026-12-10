@@ -32,21 +32,18 @@ namespace
 	// "New to this person": unhandled, and no read mark of theirs. Handled
 	// wins over read — a message someone dealt with is new to nobody,
 	// including whoever handled it without opening it.
-	constexpr const char* new_for_condition =
-	  "handled = ? and not exists (select 1 from contact_read r "
-	  "where r.submission_id = contact_submission.id and r.user_id = ?)";
+	constexpr const char* new_for_condition = "handled = ? and not exists (select 1 from contact_read r "
+	                                          "where r.submission_id = contact_submission.id and r.user_id = ?)";
 } // namespace
 
 contact_db::contact_db(const std::string& db_path)
 {
 	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 	m_conn    = conn.get();
-	db::open_domain(
-	  m_dbo, std::move(conn), "contact",
-	  [](Wt::Dbo::Session& session) {
-		  session.mapClass<contact_submission_record>("contact_submission");
-		  session.mapClass<contact_read_record>("contact_read");
-	  });
+	db::open_domain(m_dbo, std::move(conn), "contact", [](Wt::Dbo::Session& session) {
+		session.mapClass<contact_submission_record>("contact_submission");
+		session.mapClass<contact_read_record>("contact_read");
+	});
 
 	// createTables() makes no index of its own. This one is what makes mark_read's
 	// INSERT OR IGNORE idempotent, so it is not optional; but it is guarded
@@ -105,7 +102,7 @@ std::optional<contact_submission_entry> contact_db::find(long long id)
 std::size_t contact_db::submission_count()
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	const auto n = m_dbo.query<long long>("select count(*) from contact_submission").resultValue();
+	const auto           n = m_dbo.query<long long>("select count(*) from contact_submission").resultValue();
 	t.commit();
 	return static_cast<std::size_t>(n);
 }
@@ -181,12 +178,11 @@ void contact_db::mark_read(long long submission_id, long long user_id)
 std::size_t contact_db::new_count_for(long long user_id)
 {
 	Wt::Dbo::Transaction transaction{m_dbo};
-	const auto           n = m_dbo
-	                 .query<long long>(std::string{"select count(*) from contact_submission where "} +
-	                                   new_for_condition)
-	                 .bind(false)
-	                 .bind(user_id)
-	                 .resultValue();
+	const auto           n =
+	  m_dbo.query<long long>(std::string{"select count(*) from contact_submission where "} + new_for_condition)
+	    .bind(false)
+	    .bind(user_id)
+	    .resultValue();
 	transaction.commit();
 	return static_cast<std::size_t>(n);
 }
@@ -196,11 +192,11 @@ std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::s
 	using row = std::tuple<long long, std::string, std::string, Wt::WDateTime>;
 	Wt::Dbo::Transaction transaction{m_dbo};
 	auto                 query = m_dbo.query<row>("select id, name, subject, received_at from contact_submission")
-	                .where(new_for_condition)
-	                .bind(false)
-	                .bind(user_id)
-	                .orderBy("received_at desc, id desc")
-	                .limit(static_cast<int>(limit));
+	               .where(new_for_condition)
+	               .bind(false)
+	               .bind(user_id)
+	               .orderBy("received_at desc, id desc")
+	               .limit(static_cast<int>(limit));
 	return db::collect(query.resultList(), [](const row& r) {
 		return contact_notice{
 		  .id = std::get<0>(r), .sender = std::get<1>(r), .subject = std::get<2>(r), .received_at = std::get<3>(r)};
@@ -211,8 +207,7 @@ bool contact_db::is_read_by(long long submission_id, long long user_id)
 {
 	++m_read_mark_reads;
 	Wt::Dbo::Transaction transaction{m_dbo};
-	const auto           n = m_dbo
-	                 .query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
+	const auto n = m_dbo.query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
 	                 .bind(submission_id)
 	                 .bind(user_id)
 	                 .resultValue();
@@ -228,8 +223,8 @@ std::unordered_set<long long> contact_db::read_among(long long user_id, std::spa
 		return read;
 	}
 	++m_read_mark_reads;
-	const std::unordered_set<long long> listed{submission_ids.begin(), submission_ids.end()};
-	Wt::Dbo::Transaction transaction{m_dbo};
+	const std::unordered_set<long long>  listed{submission_ids.begin(), submission_ids.end()};
+	Wt::Dbo::Transaction                 transaction{m_dbo};
 	const Wt::Dbo::collection<long long> rows =
 	  m_dbo.query<long long>("select submission_id from contact_read where user_id = ?").bind(user_id);
 	for(const long long id: rows)
