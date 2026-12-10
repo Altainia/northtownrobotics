@@ -8,6 +8,7 @@
 #include <Wt/WLogger.h>
 #include <Wt/WServer.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
@@ -40,6 +41,23 @@ namespace auth
 			return base;
 		}
 	} // namespace
+
+	std::string google_error_code(std::string_view error_key)
+	{
+		constexpr std::string_view prefix = "Wt.Auth.OAuthService.";
+		if(error_key.starts_with(prefix))
+		{
+			error_key.remove_prefix(prefix.size());
+		}
+		const auto allowed = [](char c) {
+			return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+		};
+		if(error_key.empty() || error_key.size() > 40 || !std::ranges::all_of(error_key, allowed))
+		{
+			return "unknown";
+		}
+		return std::string{error_key};
+	}
 
 	bool is_local_test_base(std::string_view base)
 	{
@@ -263,12 +281,19 @@ namespace auth
 		m_process->authorized().connect([this](const Wt::Auth::OAuthAccessToken& token) {
 			if(!token.isValid())
 			{
+				// Google's error code only (invalid_client: the client id or
+				// secret in wt_config.xml is wrong), never its answer: Wt logs
+				// nothing when Google refuses the exchange.
+				std::cerr << "auth: Google refused the sign-in's token exchange: "
+				          << google_error_code(m_process->error().key()) << '\n';
 				answer_once({google_answer::kind::failed, {}});
 			}
 		});
 		m_process->authenticated().connect([this](const Wt::Auth::Identity& identity) {
 			if(!identity.isValid() || identity.id().empty())
 			{
+				std::cerr << "auth: Google answered a sign-in with no identity: "
+				          << google_error_code(m_process->error().key()) << '\n';
 				answer_once({google_answer::kind::failed, {}});
 				return;
 			}

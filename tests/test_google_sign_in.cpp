@@ -153,3 +153,16 @@ TEST_CASE("startup with Google off warns once, naming how many accounts sign in 
 	// One line.
 	CHECK(three->find('\n') == std::string::npos);
 }
+
+TEST_CASE("google_error_code names Google's error and nothing else")
+{
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.invalid_client") == "invalid_client");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.badresponse") == "badresponse");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.invalid-state") == "invalid-state");
+	CHECK(auth::google_error_code("") == "unknown");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.") == "unknown");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.bad\ncode") == "unknown");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService.someone@example.org") == "unknown");
+	CHECK(auth::google_error_code("Wt.Auth.OAuthService." + std::string(41, 'a')) == "unknown");
+	CHECK(auth::google_error_code("invalid_grant") == "invalid_grant");
+}

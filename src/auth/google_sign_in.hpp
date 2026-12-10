@@ -65,6 +65,13 @@ namespace auth
 	// exchange, client secret and all, off this machine.
 	bool is_local_test_base(std::string_view base);
 
+	// The code to log for a Google exchange that failed, from the key of Wt's
+	// OAuthProcess::error() ("Wt.Auth.OAuthService.invalid_client" is
+	// "invalid_client"): Google's error code, or Wt's own ("badresponse"),
+	// which say why a sign-in failed and name nobody. Anything but [a-z0-9_-],
+	// or longer than 40, is "unknown", so a log line can carry nothing else.
+	std::string google_error_code(std::string_view error_key);
+
 	// Whether the running server's log leaves out Wt's Auth.OidcService, at
 	// every level: it logs the userinfo body and unreadable ID tokens, which
 	// hold the Google account id and email (never in a log: spec
