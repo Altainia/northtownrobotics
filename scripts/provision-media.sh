@@ -4,8 +4,9 @@
 # Development convenience, run once per checkout. Its output is NEVER
 # committed: media/ holds student photographs and is gitignored.
 #
-# Alt text is deliberately left blank. media::scan refuses an asset with empty
-# alt text, so the site will report every image you have not described yet.
+# No words are written: an image has none of its own, and each place that shows
+# it is described there. A place with no words draws nothing, and the admin's
+# "Missing descriptions" worklist lists every one still to describe.
 set -euo pipefail
 
 MEDIA_DIR="${1:-media}"
@@ -42,7 +43,7 @@ while read -r url; do
   target="$MEDIA_DIR/img/$filename"
 
   if curl -sS -L --max-time 60 "https:$url" -o "$target"; then
-    printf '    {"key": "TODO.%s", "file": "img/%s", "alt": ""},\n' \
+    printf '    {"key": "TODO.%s", "file": "img/%s"},\n' \
       "$(echo "$filename" | tr -cd '[:alnum:]' | cut -c1-20)" "$filename" \
       >> "$MEDIA_DIR/manifest.partial.json"
   else
@@ -56,7 +57,8 @@ Downloaded into $MEDIA_DIR/img/.
 
 Next steps, by hand:
   1. Open $MEDIA_DIR/manifest.partial.json and turn it into $MEDIA_DIR/manifest.json
-     with the shape:  {"assets": [...], "media_items": [...], "alumni": [...]}
+     with the shape:
+       {"assets": [...], "media_items": [], "alumni": [], "staff": [], "places": []}
   2. Replace every "TODO.*" key with a stable name: logo.site, logo.frc,
      logo.ftc, robot.<slug>.hero, sponsor.<name>, media.<year>.<n>
   3. Describe every place an image is shown: words go on each album item,
