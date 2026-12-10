@@ -2169,6 +2169,15 @@ Widgets *can* be unit-tested despite needing an application context — use
 project shipped tests that passed against broken code; when adding one, delete the code it
 covers and confirm the test fails before trusting it.
 
+**Two e2e races that look like flakes.** Wt's `setFocus` runs on a 10 ms timer after the response,
+so after an action whose response focuses something (a popup's first field) wait for that focus
+with `toBeFocused()` before focusing or typing anywhere else (`openNewTaskPopup` does), or the
+timer takes the focus back mid-typing. And the task board is shared by every spec running in
+parallel: a test that measures the board's layout or scroll works on a view only its own account
+changes (`/tasks/mine` with its own coach), never the whole board. In app code, a focus return made
+from a `<dialog>`'s `close` event (which fires a task after the close) leaves the focus alone if it
+has moved on since (`md_editor.js`'s link popup).
+
 **A test's scratch file or directory is named by `test_support::unique_temp_path(stem)`**
 (`tests/temp_path.hpp`), never a fixed name under `temp_directory_path()`. ctest runs each
 `TEST_CASE` as its own process, concurrently, so a fixed name is shared by every case that picks it
