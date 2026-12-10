@@ -1571,7 +1571,12 @@ namespace admin
 				return "This is a temporary file an upload writes while it is in progress, or one a failed upload "
 				       "left behind. It can only be deleted.";
 			}
-			if(media::original_of_small_copy(relative_path).has_value())
+			// Under pending/ too: adopted, the file is published to img/ under
+			// the same name, where it would be shaped like a copy.
+			const auto in_img = media::is_pending_path(relative_path)
+			                      ? "img/" + relative_path.substr(relative_path.find('/') + 1)
+			                      : relative_path;
+			if(media::original_of_small_copy(in_img).has_value())
 			{
 				return "This file is a smaller copy the site makes itself and cannot be added as an image.";
 			}

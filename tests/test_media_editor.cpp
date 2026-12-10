@@ -2418,4 +2418,10 @@ TEST_CASE("a file named like an image's smaller copy cannot be adopted", "[media
 	CHECK(admin::check_adoption(ctx, "img/x.800.jpg").only_delete);
 	CHECK(admin::adopt_unlisted_file(ctx, "img/x.800.jpg", "photo.x") == sentence);
 	CHECK(fixture.manifest.load().document.assets.empty());
+
+	// Under pending/ too: adopted, it would be published to img/ by that name.
+	write_bytes_to(fixture.media_root / "pending" / "y.800.jpg", valid_png());
+	CHECK(admin::check_adoption(ctx, "pending/y.800.jpg").refusal == sentence);
+	CHECK(admin::adopt_unlisted_file(ctx, "pending/y.800.jpg", "photo.y") == sentence);
+	CHECK(fixture.manifest.load().document.assets.empty());
 }
