@@ -1179,6 +1179,29 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('copied', scheme)),
   },
   {
+    // After Create account: the result view in place of the form.
+    name: 'Accounts: created account result',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('result', scheme);
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator('#account-created')).toBeVisible();
+    },
+    present: ['#account-created', '#account-create-another', '#account-created-manage'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('result', scheme)),
+  },
+  {
     // The table narrowed by a role chip (its own address) and by typing.
     name: '/admin/accounts filtered to students and searched',
     session: 'coach',

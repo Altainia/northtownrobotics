@@ -310,6 +310,80 @@ test.describe('accounts', () => {
     }
   });
 
+  test('after Create account the form gives way to what was created; Create another and Manage this account follow', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}made-view`;
+    try {
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', 'Sam Rivera'],
+          ['#new-user-role', { option: 'Student' }],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator('#account-created')).toHaveText(`Created ${username} (Sam Rivera), Student.`);
+      for (const gone of ['#new-user-username', '#new-user-display-name', '#new-user-role']) {
+        await expect(page.locator(gone)).toHaveCount(0);
+      }
+      await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toContainText(CLAIM_LINK);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+
+      await clickSettled(page, '#account-create-another');
+      await expect(page.locator('#new-user-username')).toHaveValue('');
+      await expect(page.locator('#claim-link')).toHaveCount(0);
+      await expect(page.locator('#account-created')).toHaveCount(0);
+
+      await submitForm(page, [['#new-user-username', username + '-b']], '#new-user-submit');
+      await expect(page.locator('#account-created')).toBeVisible();
+      await clickSettled(page, '#account-created-manage');
+      await expect(page.locator('#account-dialog-title')).toHaveText(username + '-b');
+      await expect(page.locator('[id^="role-select-"]')).toBeVisible();
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await deleteAccountIfPresent(page, username + '-b');
+      await context.close();
+    }
+  });
+
+  test('Manage: Change role is for a change, and the value column holds still across roles', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}still`;
+    try {
+      await createAccount(page, username, 'Still Life', 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      const select = page.locator(`#role-select-${id}`);
+      const apply = page.locator(`#apply-role-${id}`);
+      await expect(apply).toBeDisabled();
+      // A person touches the field before changing it (the baseline is taken then).
+      await select.focus();
+      await setForm(page, [[`#role-select-${id}`, { option: 'Mentor' }]]);
+      await expect(apply).toBeEnabled();
+      await setForm(page, [[`#role-select-${id}`, { option: 'Student' }]]);
+      await expect(apply).toBeDisabled();
+
+      const before = (await select.boundingBox())!.x;
+      await setForm(page, [[`#role-select-${id}`, { option: 'Coach' }]]);
+      await clickSettled(page, `#apply-role-${id}`);
+      await expect(manageStatus(page)).toContainText('to Coach.');
+      await expect(page.locator(`#role-select-${id}`)).toBeVisible();
+      const after = (await page.locator(`#role-select-${id}`).boundingBox())!.x;
+      expect(after).toBeCloseTo(before, 0);
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
   test('a claim link has a Copy button that copies it, says so, and fails kindly', async ({ browser }) => {
     const context = await browser.newContext({
       storageState: accountsAdminStateFile,

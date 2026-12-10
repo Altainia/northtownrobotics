@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -247,23 +248,39 @@ namespace admin
 	class account_create: public Wt::WContainerWidget
 	{
 	public:
-		account_create(account_deps deps, account_mode mode, std::function<void()> created = {});
+		// `manage` (the popup's) opens Manage for the account just created;
+		// the page links to /admin/accounts/<id> instead.
+		account_create(account_deps deps, account_mode mode, std::function<void()> created = {},
+		               std::function<void(long long)> manage = {});
 
 		status_region& status() { return m_status; }
 
 	private:
 		void build();
+		void build_form();
+		void build_result();
 		void submit();
 
-		account_deps          m_deps;
-		account_mode          m_mode;
-		std::function<void()> m_created;
-		status_region         m_status;
-		Wt::WContainerWidget* m_body{nullptr};
-		form_field            m_username;
-		form_field            m_display_name;
-		form_field            m_role;
-		std::string           m_last_claim_path;
+		// What was just created, shown in place of the form.
+		struct made_account
+		{
+			long long   id{0};
+			std::string username;
+			std::string display_name;
+			auth::role  role{auth::role::student};
+		};
+
+		account_deps                   m_deps;
+		account_mode                   m_mode;
+		std::function<void()>          m_created;
+		std::function<void(long long)> m_manage;
+		std::optional<made_account>    m_made;
+		status_region                  m_status;
+		Wt::WContainerWidget*          m_body{nullptr};
+		form_field                     m_username;
+		form_field                     m_display_name;
+		form_field                     m_role;
+		std::string                    m_last_claim_path;
 	};
 
 	// The claim link as text a coach reads aloud, and the QR a phone scans,

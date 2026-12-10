@@ -485,10 +485,13 @@ namespace admin
 				auto* const content = m_dialog->content();
 				content->clear();
 				auto* const holder = content->addNew<Wt::WContainerWidget>();
-				holder->addNew<account_create>(m_deps, account_mode::popup, [this] {
-					refresh_table();
-					m_dialog->mark_clean();
-				});
+				holder->addNew<account_create>(
+				  m_deps, account_mode::popup,
+				  [this] {
+					  refresh_table();
+					  m_dialog->mark_clean();
+				  },
+				  [this](long long id) { open_manage(id); });
 				m_dialog->set_title("Create account");
 				m_dialog->open();
 				if(auto* const first = holder->findById("new-user-username"))

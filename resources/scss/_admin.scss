@@ -541,7 +541,9 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 // button. Each row is display: contents, so every button is in one column.
 .account-manage-controls {
   display: grid;
-  grid-template-columns: max-content 1fr auto;
+  // Fixed label and action columns, so a role change that adds or removes
+  // Permissions rows never moves the value column; longer words wrap.
+  grid-template-columns: 11rem minmax(0, 1fr) 13rem;
   align-items: center;
   gap: v.$space-sm v.$space-md;
   margin-bottom: v.$space-md;
