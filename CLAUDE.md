@@ -340,8 +340,8 @@ below); **a submitted draft** is one
 format with section ids, its placements (the alt text, credit, Decorative tick and caption written
 for the place a photo is used, `admin::placement`) and its album changes; version-checked, so a second save over a newer one is refused and keeps
 the typing, and a drafter's save re-checks, under its lock, that each tray photo Submit's checks accepted
-is still in the tray (`draft_db::save`'s `tray_keys`, refusing `draft_save::photo_gone`: "That photo was just
-deleted. Choose another."; an album add from the tray is not re-checked). Public renderers read only the live tables. **The editor saves as you go** (spec
+is still in the tray (`draft_db::save`'s `tray_keys`, refusing `draft_save::photo_gone`: "That photo is no longer
+in the tray. Choose it again."; an album add from the tray is not re-checked). Public renderers read only the live tables. **The editor saves as you go** (spec
 `2026-12-08-working-copy-design.md`, the "Working copies" hazard below): what is typed is stored as the
 person's private working copy, and the draft changes only on **Submit for review**. The editor
 (`page_editor.cpp`) has the draft banner (with "Preview the draft"), a Live / Not on site pill, the note
