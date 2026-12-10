@@ -314,7 +314,7 @@ test.describe('Photos tab', () => {
       try {
         await signIn(page, ben);
         await gotoSettled(page, '/admin/photos');
-        await expect(page.locator('#photo-tray-rules')).toContainText(/Each upload can be up to \d+ MB in all/);
+        await expect(page.locator('#photo-tray-rules')).toContainText(/Each photo can be up to \d+ MB, and large photos are made smaller\. The photos you choose at once are sent together, up to \d+ MB in all\./);
         const photo = await largePhoto(page);
         expect(photo.length).toBeGreaterThan(2 * 1024 * 1024);
 
