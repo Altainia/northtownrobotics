@@ -32,15 +32,28 @@ namespace admin
 		{
 			bool                                 drafter{false};
 			std::optional<std::set<std::string>> visible;
+			// The tray's keys as this check read them: a key a drafter may
+			// use for being one of them is re-checked by the save, under its
+			// lock (draft_refusal::tray_keys).
+			std::set<std::string>                tray;
 
 			explicit key_rule(const render_context& ctx): drafter{!may_edit_content(ctx.session)}
 			{
 				if(drafter)
 				{
-					visible = drafter_visible_keys(ctx);
+					// One read of the tray for both sets: a key visible as a
+					// tray photo is always one the save re-checks.
+					const auto listed = ctx.tray.list();
+					visible           = drafter_visible_keys(ctx, listed);
+					for(const auto& photo: listed)
+					{
+						tray.insert(photo.key);
+					}
 				}
 			}
 			bool may_use(const std::string& key) const { return !drafter || visible->contains(key); }
+			// Whether `key` was accepted as a tray photo this drafter may see.
+			bool from_tray(const std::string& key) const { return drafter && tray.contains(key); }
 		};
 
 		const std::string not_usable = "That key is not one you can use here. Choose an image with Choose image….";
@@ -83,6 +96,10 @@ namespace admin
 					// describe either. Publish asks whoever publishes.
 					continue;
 				}
+				if(rule.from_tray(key))
+				{
+					out.tray_keys.insert(key);
+				}
 				to_describe.push_back(place);
 			}
 			for(auto& mark: places_refusal(placements, places_with_images(ctx, std::move(to_describe))).marks)
@@ -93,6 +110,7 @@ namespace admin
 			{
 				out.sentence     = out.marks.front().sentence;
 				out.stands_alone = out.marks.front().stands_alone;
+				out.tray_keys.clear();
 			}
 			return out;
 		}
@@ -110,8 +128,9 @@ namespace admin
 			{
 				return {};
 			}
-			const bool kept = traits::image_key(base.live) == key || base.draft_image_key == key;
-			if(!key_rule{ctx}.may_use(key))
+			const bool     kept = traits::image_key(base.live) == key || base.draft_image_key == key;
+			const key_rule rule{ctx};
+			if(!rule.may_use(key))
 			{
 				if(!kept)
 				{
@@ -120,7 +139,12 @@ namespace admin
 				}
 				return {};
 			}
-			return places_refusal(placements, places_with_images(ctx, item_image_places(state)));
+			auto out = places_refusal(placements, places_with_images(ctx, item_image_places(state)));
+			if(!out && rule.from_tray(key))
+			{
+				out.tray_keys.insert(key);
+			}
+			return out;
 		}
 
 		draft_refusal robot_fields(const render_context& ctx, const robot_entry& state,
@@ -343,6 +367,19 @@ namespace admin
 			                               .decorative = words->decorative});
 		}
 		return placements;
+	}
+
+	std::set<std::string> tray_keys_gone(const render_context& ctx, const std::set<std::string>& checked)
+	{
+		std::set<std::string> gone;
+		for(const auto& key: checked)
+		{
+			if(!ctx.tray.find_by_key(key).has_value())
+			{
+				gone.insert(key);
+			}
+		}
+		return gone;
 	}
 
 	draft_refusal page_draft_refusal(const render_context& ctx, const page_snapshot& state,

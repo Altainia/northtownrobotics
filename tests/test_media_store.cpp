@@ -1047,6 +1047,81 @@ TEST_CASE("the startup fill-in makes every listed image's missing copy, and the 
 	CHECK(media::fill_in_image_sizes(fixture.manifest, fixture.media_root).copies == 0);
 }
 
+TEST_CASE("the startup fill-in removes a stale copy beside an image no larger than it, and records that",
+          "[media_store][small_copy][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-stale"};
+	write_bytes(fixture.media_root / "img" / "b.png", vips_fixtures::make_png(300, 200));
+	write_bytes(fixture.media_root / "img" / "b.800.png", vips_fixtures::make_png(800, 533));
+	// y's copy-shaped path is another image's own file: never removed.
+	write_bytes(fixture.media_root / "img" / "y.jpg", vips_fixtures::make_jpeg(600, 400));
+	const auto kept = vips_fixtures::make_jpeg(1000, 700);
+	write_bytes(fixture.media_root / "img" / "y.800.jpg", kept);
+	media::manifest_document doc;
+	doc.has_places_section = true;
+	asset_entry b;
+	b.key    = "photo.b";
+	b.path   = "img/b.png";
+	b.width  = 300;
+	b.height = 200;
+	asset_entry y;
+	y.key    = "photo.y";
+	y.path   = "img/y.jpg";
+	y.width  = 600;
+	y.height = 400;
+	asset_entry other;
+	other.key    = "photo.other";
+	other.path   = "img/y.800.jpg";
+	other.width  = 1000;
+	other.height = 700;
+	doc.assets = {b, y, other};
+	REQUIRE(fixture.seed_manifest(doc).ok);
+
+	const auto filled = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
+	CHECK(filled.errors.empty());
+	CHECK(filled.copies == 0);
+	CHECK_FALSE(on_disk(fixture.media_root / "img" / "b.800.png"));
+	CHECK_FALSE(fixture.media.find_asset("photo.b")->small_copy);
+	CHECK(read_bytes(fixture.media_root / "img" / "y.800.jpg") == kept);
+}
+
+TEST_CASE("the startup fill-in records the copies it made even when the save of the sizes is refused",
+          "[media_store][small_copy][sizes]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-small-copy-refused"};
+	write_bytes(fixture.media_root / "img" / "a.jpg", vips_fixtures::make_jpeg(2400, 1600));
+	write_bytes(fixture.media_root / "img" / "c.jpg", vips_fixtures::make_jpeg(300, 200));
+	media::manifest_document doc;
+	doc.has_places_section = true;
+	asset_entry a;
+	a.key    = "photo.a";
+	a.path   = "img/a.jpg";
+	a.width  = 2400; // sized already: only its copy is missing
+	a.height = 1600;
+	asset_entry c;
+	c.key  = "photo.c";
+	c.path = "img/c.jpg"; // not sized: the fill-in saves
+	doc.assets = {a, c};
+	REQUIRE(fixture.seed_manifest(doc).ok);
+	REQUIRE_FALSE(fixture.media.find_asset("photo.a")->small_copy);
+	// No backup can be taken, so the save is refused.
+	std::filesystem::remove_all(fixture.manifest.backups_dir());
+	write_bytes(fixture.manifest.backups_dir(), "not a directory");
+
+	const auto filled = media::fill_in_image_sizes(fixture.manifest, fixture.media_root);
+	CHECK(filled.filled == 0);
+	CHECK_FALSE(filled.errors.empty());
+	CHECK(filled.copies == 1);
+	CHECK(on_disk(fixture.media_root / "img" / "a.800.jpg"));
+	CHECK(fixture.media.find_asset("photo.a")->small_copy);
+}
+
 TEST_CASE("a tray photo published to img/ gets its copy, and taken back it loses it", "[media_store][small_copy][tray]")
 {
 	editor_fixture fixture{"store-small-copy-tray"};

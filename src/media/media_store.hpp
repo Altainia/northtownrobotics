@@ -108,8 +108,10 @@ namespace media
 	// known": no width or height is drawn). Nothing to size is no save; a
 	// manifest with errors is left alone and said once. It also makes the
 	// smaller copy (refresh_small_copy) of every listed img/ raster larger
-	// than the copy that has none on disk, before that save, whose rescan
-	// records them; with copies made and nothing sized, it rescans alone.
+	// than the copy that has none on disk, and removes the stale copy beside
+	// one that is not (never a path another entry names), before that save,
+	// whose rescan records them; with copies made or removed and nothing
+	// sized, or the save refused, it rescans alone.
 	// Kept after the upgrade paths go: a hand-provisioned image has neither.
 	size_fill_in fill_in_image_sizes(manifest_writer& writer, const std::filesystem::path& media_dir);
 

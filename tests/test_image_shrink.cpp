@@ -331,7 +331,7 @@ TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentenc
 	{
 		const auto cut       = jpeg.substr(0, keep);
 		const auto truncated = media::prepare_upload(cut);
-		CHECK(truncated.error == "That JPEG is malformed and was not uploaded.");
+		CHECK(truncated.error == "That JPEG is incomplete and was not uploaded.");
 		CHECK(truncated.error == media::strip_metadata(cut).error);
 		CHECK(truncated.bytes.empty());
 	}

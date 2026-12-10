@@ -88,9 +88,11 @@ namespace admin
 		entity_kind kind{entity_kind::page};
 		long long   id{0};
 		// The press's re-checks before a store: the sign-in, the drafting
-		// grant, the item still there. False: signed out (the tab already
-		// retired) or refused and said; nothing may follow.
-		std::function<bool()>          may_store;
+		// grant, the item still there, a refusal saying nothing was `verb`
+		// (the press's own: "published", "submitted"; "saved" for a store
+		// nobody pressed for). False: signed out (the tab already retired)
+		// or refused and said; nothing may follow.
+		std::function<bool(const std::string& verb)> may_store;
 		// What the form holds now, as a working copy's payload.
 		std::function<draft_payload()> payload;
 		// Reload and rebuild from what is stored (after a takedown found by
@@ -288,9 +290,10 @@ namespace admin
 		// note. Tells the browser how the store went.
 		// `background`: a store nobody pressed for (the browser's, a key
 		// typed and left, a pick), whose failure is said without moving the
-		// focus.
+		// focus. `verb` is what a refusal of the re-check says did not
+		// happen: the press's own, "saved" for a store on its own.
 		std::optional<store_outcome> store_now(std::optional<draft_payload> payload = std::nullopt,
-		                                       bool                         background = false);
+		                                       bool background = false, const std::string& verb = "saved");
 		// Whether a copy is stored (the last store's, or load()'s).
 		bool has_copy() const { return m_copy_version != 0; }
 		// The stale sentence (admin::stale_copy_refusal's) when the stored

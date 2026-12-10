@@ -233,6 +233,10 @@ namespace admin
 			sponsor_entry form_state() const override;
 			std::vector<placement> form_placements(const sponsor_entry& state) const override;
 			bool valid(sponsor_entry& state, const std::string& refused) override;
+			void mark_image(const sponsor_entry& state, const draft_field_mark& mark) override
+			{
+				m_logo.mark(state.logo_asset_key, mark);
+			}
 
 			// False when the form's tier is not one of the three the site
 			// renders. The picker then carries an extra "keep it" entry at

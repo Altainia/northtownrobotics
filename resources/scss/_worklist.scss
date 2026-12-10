@@ -31,12 +31,16 @@
   border-bottom: 1px solid v.role(border);
 }
 
-// A fixed 44px square, so a list of them lines up and a slow image does not
+// The thumbnail's side, and the footprint everything lined up with it uses
+// (the badge in its place, the album row's Remove under the details).
+$thumb-size: 44px;
+
+// A fixed square, so a list of them lines up and a slow image does not
 // shift the text beside it.
 .worklist-thumb {
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: $thumb-size;
+  height: $thumb-size;
   object-fit: cover;
   background: v.role(surface);
 }
@@ -72,8 +76,8 @@
 .worklist-badge {
   flex: none;
   box-sizing: border-box;
-  width: 44px;
-  min-height: 44px;
+  width: $thumb-size;
+  min-height: $thumb-size;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -127,7 +131,7 @@
 }
 
 // Remove sits at the row's end; on a phone it takes a line of its own under
-// the details, aligned with them (the thumbnail's 44px and the row's gap).
+// the details, aligned with them (the thumbnail's side and the row's gap).
 .album-row .album-remove {
   flex: none;
   margin-left: auto;
@@ -139,10 +143,10 @@
   }
 
   .album-row .worklist-details {
-    flex: 1 1 calc(100% - 44px - #{v.$space-md});
+    flex: 1 1 calc(100% - #{$thumb-size} - #{v.$space-md});
   }
 
   .album-row .album-remove {
-    margin-left: calc(44px + #{v.$space-md});
+    margin-left: calc(#{$thumb-size} + #{v.$space-md});
   }
 }

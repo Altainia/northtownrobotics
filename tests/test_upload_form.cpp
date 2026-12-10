@@ -109,3 +109,23 @@ TEST_CASE("without JavaScript there is no progress to show", "[upload_form][prog
 	progress->finish();
 	CHECK(progress->status_text().empty());
 }
+
+TEST_CASE("the browser's shrink is told the server's limits and the status to say Preparing… in",
+          "[upload_form][progress]")
+{
+	// upload_shrink.js reads these instead of its own copies of the
+	// constants, so the two cannot drift.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	auto* const group = app.root()->addNew<Wt::WContainerWidget>();
+	group->setId("shrink-group");
+	auto* const submit   = app.root()->addNew<Wt::WContainerWidget>();
+	auto* const progress = app.root()->addNew<ui::upload_progress>("upload");
+	ui::shrink_before_upload(group, submit, progress);
+
+	CHECK(group->attributeValue("data-shrink-long-side").toUTF8() == std::to_string(media::shrink_long_side));
+	CHECK(group->attributeValue("data-shrink-max-bytes").toUTF8() == std::to_string(media::max_received_bytes));
+	CHECK(group->attributeValue("data-shrink-max-pixels").toUTF8() == std::to_string(media::max_pixels));
+	CHECK(group->attributeValue("data-shrink-status").toUTF8() == "upload-progress-status");
+}

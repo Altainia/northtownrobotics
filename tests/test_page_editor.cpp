@@ -2,6 +2,8 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
+#include <filesystem>
+#include <set>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -1670,6 +1672,97 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 	}
 }
 
+TEST_CASE("a tray photo deleted between Submit's checks and its save is refused there, and nothing is written")
+{
+	// The race docs/known-issues.md once listed: a drafter's Submit passes
+	// its checks with a tray photo; a coach's Delete on the Photos tab takes
+	// the photo before the save; the save, which looks for each accepted tray
+	// photo again under its own lock, refuses and writes nothing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+	const auto photo   = tray_photo_for_check();
+	const auto row     = fx.tray.add(photo);
+	REQUIRE(row != 0);
+	auto       ctx  = fx.context();
+	const auto base = admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)};
+
+	auto state                       = live_snapshot(fx, page);
+	state.sections.front().asset_key = photo.key;
+	const std::vector<admin::placement> placed{
+	  {.where = where_of(section), .key = photo.key, .alt_text = "Students at the library", .from_tray = true}};
+	const auto checked = admin::page_draft_refusal(ctx, state, placed, base);
+	REQUIRE_FALSE(checked);
+	// What the check accepted for being in the tray, and only that: the live
+	// image it kept is not a tray photo.
+	CHECK(checked.tray_keys == std::set<std::string>{photo.key});
+
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(state);
+	payload.placements    = placed;
+	const auto revision   = fx.drafts.item_revision(admin::entity_kind::page, page);
+
+	SECTION("the photo still in the tray: saved")
+	{
+		CHECK(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, fx.session.user_id, 0,
+		                     checked.tray_keys) == admin::draft_save::saved);
+		CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	}
+
+	SECTION("the photo deleted in between: refused, nothing written")
+	{
+		REQUIRE(fx.tray.remove(row));
+		CHECK(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, fx.session.user_id, 0,
+		                     checked.tray_keys) == admin::draft_save::photo_gone);
+		CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+		CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == revision);
+		CHECK(admin::tray_keys_gone(ctx, checked.tray_keys) == std::set<std::string>{photo.key});
+	}
+
+	SECTION("a coach's draft is not asked: anyone who edits content may name any key")
+	{
+		fx.sign_in_as(auth::role::admin);
+		auto coach = fx.context();
+		CHECK(admin::page_draft_refusal(coach, state, placed, base).tray_keys.empty());
+	}
+}
+
+TEST_CASE("the page editor's Submit hands its tray photos to the save, which refuses one gone from the tray")
+{
+	// The checks read a tray that holds the photo (fixture.tray_override);
+	// the save, under its lock, finds it gone from photo_tray: the Delete
+	// that lands between the two. Refused, nothing written.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto     page    = fx.add_page("frc", true);
+	const auto     section = add_image_section(fx, page, 1, "frc.hero");
+	media::tray_db elsewhere{fx.db_path.string() + "-elsewhere.sqlite3"};
+	const auto     photo = tray_photo_for_check();
+	REQUIRE(elsewhere.add(photo) != 0);
+	fx.tray_override = &elsewhere;
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	type_into(*ed, prefix + "-asset-key", photo.key);
+	// The first press asks for the photo's words, and shows where to write them.
+	click(*ed, "save-draft");
+	type_into(*ed, prefix + "-alt", "Students at the library");
+	click(*ed, "save-draft");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(text_of(*ed, "page-editor-summary") ==
+	      "The draft was not saved. That photo is no longer in the tray. Choose it again.");
+	std::filesystem::remove(fx.db_path.string() + "-elsewhere.sqlite3");
+}
+
 // ── Working copies (working-copy spec): Preview shows the typing ──────────
 
 namespace
@@ -2272,6 +2365,61 @@ TEST_CASE("Publish… publishes this person's copy", "[working]")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("someone else's Submit between Publish…'s press and its confirm is refused as stale, keeping the copy",
+          "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+
+	type_into(*ed, "page-title", "My title");
+	store_typing(*ed);
+	click(*ed, "publish-page");
+	// The question is open; someone else submits meanwhile.
+	save_draft_as(fx, page, "Their title", me + 100);
+	click(*ed, "publish-confirm");
+
+	CHECK(text_of(*ed, "page-editor-summary") ==
+	      "This page changed since you started editing. Discard your changes to start again from the current version.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(draft_of(fx, page).page.title == "Their title");
+	CHECK(copy_of(fx, me, page)->page.title == "My title");
+}
+
+TEST_CASE("a refused Publish… leads with Nothing was published, at the press and at the confirm", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+
+	// At the press: the copy is checked as Submit checks it, in Publish's words.
+	type_into(*ed, "page-title", "");
+	click(*ed, "publish-page");
+	CHECK(text_of(*ed, "page-editor-summary") == "Nothing was published: the page needs a title.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+
+	// At the confirm: the typing posted with it is checked again, the same way.
+	type_into(*ed, "page-title", "A title");
+	click(*ed, "publish-page");
+	type_into(*ed, "page-title", "");
+	click(*ed, "publish-confirm");
+	CHECK(text_of(*ed, "page-editor-summary") == "Nothing was published: the page needs a title.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	CHECK(copy_of(fx, me, page).has_value());
+}
+
 TEST_CASE("a second tab's store finds the other tab's copy and stores nothing more", "[working]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2449,7 +2597,12 @@ TEST_CASE("a takedown found by a store leaves the photo out of the typing and ke
 	// A person-photo takedown, while this tab is open.
 	REQUIRE(fx.drafts.strip_key_from_unsaved("staff.rivera"));
 	type_into(*ed, "page-title", "Typed again");
+	// Found by a store nobody pressed for: said as an alert, and the focus
+	// stays where the person is typing.
+	app.setFocus("page-title", 0, 0);
 	store_typing(*ed);
+	CHECK(app.focus() == "page-title");
+	CHECK(find_by_id<Wt::WText>(*ed, "page-editor-summary")->attributeValue("role").toUTF8() == "alert");
 	const auto copy = copy_of(fx, me, page);
 	REQUIRE(copy.has_value());
 	CHECK(copy->page.title == "Typed again");

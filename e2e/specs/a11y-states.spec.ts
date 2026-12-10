@@ -1798,7 +1798,7 @@ const states: PageState[] = [
     session: 'signed out',
     reach: async (page) => {
       await gotoSettled(page, GALLERY_PAGE);
-      const strip = page.locator('.gallery[data-display="strip"]');
+      const strip = page.locator('.gallery[data-display="strip"]').first();
       await strip.locator('[data-gallery-step="1"]').click();
       await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
     },
@@ -3931,6 +3931,33 @@ const states: PageState[] = [
     undo: async (page) => {
       // The key typed was stored in the coach's working copy, which counts
       // as a use of the photo: the copy goes first.
+      await openRobotDraftEditor(page);
+      await discardMineIfAny(page);
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
+    // The same hero placement (placed_image_field) with "Decorative only"
+    // ticked: Alt text hidden and cleared, the ticked box, its hint and
+    // Credit shown, as a page section's image is. Nothing is saved; undo
+    // empties the tray.
+    name: 'robot editor hero placement with Decorative ticked',
+    session: 'coach',
+    reach: async (page) => {
+      const photo = await uploadTrayPhoto(page);
+      await openRobotDraftEditor(page);
+      await page.locator('#robot-hero-asset-key').fill(photo.key);
+      await page.locator('#robot-hero-asset-key').blur();
+      await expect(page.locator('#robot-hero-placement')).toBeVisible();
+      await page.locator('#robot-hero-decorative').check();
+      await expect(page.locator('#robot-hero-alt')).toBeHidden();
+    },
+    present: [
+      '#robot-hero-placement .place-decorative-box input#robot-hero-decorative:checked',
+      '#robot-hero-decorative-hint',
+      '#robot-hero-credit',
+    ],
+    undo: async (page) => {
       await openRobotDraftEditor(page);
       await discardMineIfAny(page);
       await deleteTrayPhotos(page);

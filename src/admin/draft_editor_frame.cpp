@@ -490,7 +490,8 @@ namespace admin
 		m_stopped         = false;
 	}
 
-	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background)
+	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background,
+	                                                          const std::string& verb)
 	{
 		if(m_drafts == nullptr)
 		{
@@ -516,7 +517,7 @@ namespace admin
 		}
 		// The sign-in first: signed out, the tab is already retired and
 		// nothing below may run, not even a word to the browser.
-		if(!m_hooks.may_store())
+		if(!m_hooks.may_store(verb))
 		{
 			return std::nullopt;
 		}
@@ -574,10 +575,11 @@ namespace admin
 				return store_outcome::failed;
 			}
 			// The form shows what is stored now: the photo gone, the rest of
-			// the typing kept.
+			// the typing kept. Found by a store nobody pressed for, it is
+			// said without taking the focus from where the person types.
 			withdraw_failure();
 			m_hooks.rebuilt();
-			m_hooks.report("A photo in your changes was removed from the site, so it was taken out here too.");
+			say("A photo in your changes was removed from the site, so it was taken out here too.");
 			return again.outcome;
 		}
 		}

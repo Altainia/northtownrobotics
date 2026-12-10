@@ -93,16 +93,21 @@ namespace auth
 		return made;
 	}
 
-	bool google_returns::from_its_browser(std::string_view handle, const std::string* browser,
-	                                      clock::time_point now) const
+	google_returns::held_by google_returns::holds_from(std::string_view handle, std::string_view nonce,
+	                                                   const std::string* browser, clock::time_point now) const
 	{
+		if(nonce.empty())
+		{
+			return held_by::not_held;
+		}
 		const std::scoped_lock held{m_mutex};
 		const auto* const      found = find_locked(handle, now);
-		if(found == nullptr)
+		if(found == nullptr || found->nonce_hash != hash_of(nonce))
 		{
-			return false;
+			return held_by::not_held;
 		}
-		return found->browser.empty() || (browser != nullptr && *browser == found->browser);
+		return found->browser.empty() || (browser != nullptr && *browser == found->browser) ? held_by::ok
+		                                                                                     : held_by::other_browser;
 	}
 
 	std::optional<std::string> google_returns::handle_for_state(std::string_view state_url, clock::time_point now) const

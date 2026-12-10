@@ -7,6 +7,8 @@ import { claimAccount } from '../claim-flow';
 import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
 import { addAssignee, openNewTaskPopup } from '../task-board';
 import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
+import { ROBOT_GALLERY } from '../global-setup';
+import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
@@ -349,6 +351,9 @@ test.describe.serial('no page scrolls sideways', () => {
     // scrolls inside its own named region, never the page.
     '/e2e-galleries',
     '/admin/pages/e2e-galleries',
+    // A robot's gallery of five (global-setup.ts's ROBOT_GALLERY): a grid
+    // wide, a strip on a phone.
+    ROBOT_GALLERY,
     '/admin/robots',
     `/admin/robots/${robotId}`,
     `/admin/robots/${robotId}/preview`,
@@ -459,6 +464,55 @@ test.describe.serial('no page scrolls sideways', () => {
       expect(failures, failures.join('\n')).toEqual([]);
     });
   }
+
+  // The signed-out form pages a new member reaches by link: the claim page
+  // for a fresh account, and the verify page for a fresh address, its
+  // confirmed state (a verify link is spent on its first visit, so both
+  // widths are measured on that one load) and an invalid link's.
+  test('the claim and verify pages fit both widths', async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const username = 'e2e-overflow-claimer';
+    const password = 'northtown-overflow-claimer';
+    await signIn(page);
+    await deleteAccountIfPresent(page, username);
+    const claim = await createAccount(page, username, 'E2E Overflow Claimer', 'Student');
+    const visitor = await browser.newContext();
+    try {
+      const v = await visitor.newPage();
+      const fits = async (what: string) => {
+        for (const viewport of VIEWPORTS) {
+          await v.setViewportSize(viewport);
+          const o = await overflow(v);
+          expect(o.scrollWidth, `${what} at ${viewport.width}: ${o.culprits.join(', ')}`).toBeLessThanOrEqual(o.width);
+        }
+      };
+      await gotoSettled(v, claim);
+      await expect(v.locator('#claim-password')).toBeVisible();
+      await fits('the claim page');
+      await gotoSettled(v, `/claim/${'0'.repeat(64)}`);
+      await fits('an invalid claim link');
+
+      await claimAccount(v, claim, password, { spentAfterPendingIsClaimed: true });
+      await gotoSettled(v, '/members');
+      await submitForm(v, [['#signin-username', username], ['#signin-password', password]], 'main .button-primary');
+      await expect(v.locator('.account-panel')).toBeVisible();
+      const address = `${username}@example.invalid`;
+      await v.locator('#email-address').fill(address);
+      await clickSettled(v, '#email-save');
+      await expect(v.locator('#email-status')).toBeVisible();
+      const verify = await mailedLink(address, /\/verify\/[0-9a-f]{64}/);
+      await v.setViewportSize(VIEWPORTS[0]);
+      await gotoSettled(v, verify);
+      await expect(v.locator('.verify-page h1')).not.toHaveText('That link is no longer valid');
+      await fits('the verify page, confirmed');
+      await gotoSettled(v, `/verify/${'0'.repeat(64)}`);
+      await expect(v.locator('.verify-page h1')).toHaveText('That link is no longer valid');
+      await fits('an invalid verify link');
+    } finally {
+      await visitor.close();
+      await deleteAccountIfPresent(page, username);
+    }
+  });
 
   // Its own test, filing and deleting its own message, so no other test sees
   // the inbox's counts move. A visitor types the name, address and subject,

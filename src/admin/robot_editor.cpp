@@ -231,6 +231,10 @@ namespace admin
 			robot_entry form_state() const override;
 			std::vector<placement> form_placements(const robot_entry& state) const override;
 			bool valid(robot_entry& state, const std::string& refused) override;
+			void mark_image(const robot_entry& state, const draft_field_mark& mark) override
+			{
+				m_hero.mark(state.hero_asset_key, mark);
+			}
 			draft_payload payload_for(const robot_entry&                       state,
 			                          std::vector<placement>                   placements,
 			                          std::optional<std::vector<album_change>> album_changes) override;

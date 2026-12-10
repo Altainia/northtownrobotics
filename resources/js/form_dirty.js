@@ -65,8 +65,8 @@
 // the person goes by resources/js/working_copy.js, so its guard here is
 // reduced to "a store pending or failed" (working-copy spec): a same-tab link
 // waits for a pending store and follows once it lands, asking only if it
-// fails ("Your last changes aren't saved yet. Leave anyway?", in the same
-// #leave-dialog); beforeunload asks only while a store is pending or failed;
+// fails or has no answer within 10 seconds ("Your last changes aren't saved
+// yet. Leave anyway?", in the same #leave-dialog); beforeunload asks only while a store is pending or failed;
 // Back sends what is waiting and asks nothing, with no guard entry. When
 // everything is stored, leaving asks nothing.
 (function () {
@@ -77,6 +77,8 @@
   // leaves.
   var WORKING_QUESTION = "Your last changes aren't saved yet. Leave anyway?";
   var WORKING_LEAVE = 'Leave';
+  // How long a link waits for a pending store before treating it as failed.
+  var WORKING_WAIT_MS = 10000;
 
   // ── Working-copy forms (see the header) ─────────────────────────────────
 
@@ -478,11 +480,23 @@
     }
     var left = unsaved.length;
     var allStored = true;
+    // A store that never answers (a lost request, a server gone quiet) is
+    // taken as failed after a while, so the link is never held for good: the
+    // question is asked, and the store's late answer, if it comes, is not.
+    var answered = false;
+    var timer = setTimeout(function () {
+      if (answered) return;
+      answered = true;
+      askNow();
+    }, WORKING_WAIT_MS);
     unsaved.forEach(function (id) {
       window.ntrWorkingCopy.whenStored(id, function (ok) {
+        if (answered) return;
         allStored = allStored && ok;
         left -= 1;
         if (left > 0) return;
+        answered = true;
+        clearTimeout(timer);
         if (allStored) {
           release();
           followLink(link);

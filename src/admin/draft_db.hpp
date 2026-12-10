@@ -37,7 +37,10 @@ namespace admin
 	{
 		saved,
 		stale,
-		failed
+		failed,
+		// A tray photo the save was told to re-check (tray_keys) has left
+		// the tray: nothing written.
+		photo_gone
 	};
 
 	struct draft_record
@@ -205,8 +208,16 @@ namespace admin
 		// Submit presses racing). Checked and written under BEGIN IMMEDIATE.
 		// A working copy's own staleness is its item revision
 		// (stale_copy_refusal), asked before this.
+		//
+		// `tray_keys`: the tray photos Submit's checks accepted the draft's
+		// keys for (draft_refusal::tray_keys). Each is looked for in
+		// photo_tray (the same database) under the same lock, before
+		// anything is written, and a key no longer there is photo_gone: a
+		// coach's Delete between the checks and this save cannot leave the
+		// draft naming a photo that is gone.
 		draft_save save(entity_kind kind, long long entity_id, const draft_payload& payload,
-		                std::optional<int> expected_version, long long actor, long long based_on_revision);
+		                std::optional<int> expected_version, long long actor, long long based_on_revision,
+		                const std::set<std::string>& tray_keys = {});
 
 		// `only_version`, when given: deleted only while the row is still that
 		// version (a publish discards the draft it published, never one saved

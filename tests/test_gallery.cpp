@@ -208,6 +208,23 @@ TEST_CASE("each <img> with a recorded smaller copy offers it and the original in
 	CHECK(html.find("small.800") == std::string::npos);
 }
 
+TEST_CASE("a panorama in a strip is sized at most two and a half heights wide", "[gallery]")
+{
+	// The stylesheet caps a strip's photo at $strip-widest heights, so its
+	// sizes do too: the 4:1 panorama at 50rem on a wide screen, not the
+	// strip's whole 67rem; a phone's strip is narrower than the cap.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	gallery_fixture            fx;
+
+	const auto html     = fx.draw("mixed", content::gallery_display::strip);
+	const auto panorama = html.find("panorama.800.jpg");
+	REQUIRE(panorama != std::string::npos);
+	const auto tag_end = html.find('>', panorama);
+	const auto img     = html.rfind("<img", panorama);
+	CHECK(html.substr(img, tag_end - img).find("sizes=\"(min-width: 48rem) 50rem, 24rem\"") != std::string::npos);
+}
+
 TEST_CASE("a gallery of no photos draws nothing", "[gallery]")
 {
 	Wt::Test::WTestEnvironment env;

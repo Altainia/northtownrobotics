@@ -23,11 +23,21 @@ namespace media
 	// below 1 MB. Stating the shrinker's 40 MB on a server that refuses 10 MB
 	// promised what Wt then refused with no word of why. The refusals keep
 	// their own sentences (prepare_upload's, server_refused_sentence).
-	inline std::int64_t stated_upload_limit_bytes()
+	inline std::int64_t stated_upload_limit_bytes();
+
+	// What the running server accepts in one request, as a help text states
+	// it: max-request-size less request_margin_bytes, never below 1 MB. A
+	// screen sending several files in one request (the Photos tab) states it
+	// for them all, apart from each file's stated_upload_limit_bytes.
+	inline std::int64_t stated_request_limit_bytes()
 	{
 		constexpr std::int64_t one_mb = 1024 * 1024;
-		const auto server = std::max<std::int64_t>(max_request_bytes() - request_margin_bytes, one_mb);
-		return std::min<std::int64_t>(static_cast<std::int64_t>(max_received_bytes), server);
+		return std::max<std::int64_t>(max_request_bytes() - request_margin_bytes, one_mb);
+	}
+
+	inline std::int64_t stated_upload_limit_bytes()
+	{
+		return std::min<std::int64_t>(static_cast<std::int64_t>(max_received_bytes), stated_request_limit_bytes());
 	}
 
 	// The long side a raster upload is scaled down to, when it is larger.

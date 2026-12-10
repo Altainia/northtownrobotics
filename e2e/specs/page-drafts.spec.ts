@@ -590,6 +590,38 @@ test.describe('Page drafts', () => {
     }
   });
 
+  test('a link held for a store that never answers asks after ten seconds', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const own = await members.create(browser, 'silent', 'Coach');
+    const context = await newContext(browser);
+    const page = await context.newPage();
+    try {
+      await signIn(page, own);
+      await openEditor(page);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const asked = nativeDialogs(page);
+      // The store goes nowhere: a request lost, a server gone quiet.
+      await page.evaluate(() => {
+        const stores = (window as unknown as { ntrWorkingStore: Record<string, (seq: number) => void> })
+          .ntrWorkingStore;
+        stores['page-editor-form'] = () => {};
+      });
+      await setForm(page, [['#page-meta-description', `Never answered ${Date.now().toString(36)}`]]);
+      await expect(page.locator('#editor-bar-status')).toHaveText('Saving…');
+      const tab = page.locator('a[data-in-session]').filter({ hasText: 'Robots' }).first();
+      const pressed = Date.now();
+      await tab.click();
+      // Held while it waits, then asked, never held for good.
+      await expect(page.locator('dialog#leave-dialog[open]')).toBeVisible({ timeout: 15_000 });
+      expect(Date.now() - pressed).toBeGreaterThanOrEqual(9_000);
+      await answerWorkingLeave(page, 'keep');
+      await expect(page).toHaveURL(/\/admin\/pages\/frc$/);
+      expect(asked).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a second tab finds the first tab\'s copy and stops storing', async ({ browser }) => {
     const own = await members.create(browser, 'twotabs', 'Coach');
     const context = await newContext(browser);

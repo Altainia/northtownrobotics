@@ -63,7 +63,7 @@ namespace admin
           working_hooks{.owner     = ctx.session.user_id,
 		                           .kind      = traits::kind,
 		                           .id        = id,
-		                           .may_store = [this] { return may_write_draft("saved"); },
+		                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
 		                           .payload   = [this] { return payload_now(); },
 		                           .rebuilt   = [this] { rebuilt(); },
 		                           .report    = [this](const std::string& message) { report(message); },
@@ -182,9 +182,11 @@ namespace admin
 	}
 
 	template<typename Entry>
-	bool draft_item_editor<Entry>::stored_first()
+	bool draft_item_editor<Entry>::stored_first(const std::string& verb)
 	{
-		const auto outcome = m_frame->store_now();
+		// The press has re-checked already; the store's own re-check says
+		// the same verb if it refuses after all.
+		const auto outcome = m_frame->store_now(std::nullopt, false, verb);
 		return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
 	}
 
@@ -206,13 +208,27 @@ namespace admin
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
 		// Version-checked against the draft this editor loaded: two Submit
 		// presses racing, the second refused rather than overwriting.
+		// The tray photo the checks accepted is looked for again under the
+		// save's lock: a coach's Delete since is refused on the image field.
 		switch(m_drafts.save(traits::kind, m_id, payload,
 		                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-		                     m_session.user_id, based_on))
+		                     m_session.user_id, based_on, m_checked_tray_keys))
 		{
 		case draft_save::stale:
 			report(stale_copy_sentence(noun()));
 			return std::nullopt;
+		case draft_save::photo_gone:
+		{
+			const draft_refusal gone{.sentence     = std::string{photo_left_tray},
+			                         .stands_alone = true,
+			                         .marks        = {draft_field_mark{.field        = draft_field::image,
+			                                                           .message      = std::string{photo_left_tray},
+			                                                           .sentence     = std::string{photo_left_tray},
+			                                                           .stands_alone = true}}};
+			mark_image(*state, gone.marks.front());
+			report(gone.led(refused));
+			return std::nullopt;
+		}
 		case draft_save::failed:
 			report(failed);
 			return std::nullopt;
@@ -426,13 +442,20 @@ namespace admin
 	template<typename Entry>
 	draft_refusal draft_item_editor<Entry>::draft_check(const Entry& state) const
 	{
-		return item_draft_refusal(m_ctx, state, form_placements(state), draft_base());
+		auto refusal        = item_draft_refusal(m_ctx, state, form_placements(state), draft_base());
+		m_checked_tray_keys = refusal.tray_keys;
+		return refusal;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::mark_image(const Entry&, const draft_field_mark&)
+	{
 	}
 
 	template<typename Entry>
 	void draft_item_editor<Entry>::save_draft()
 	{
-		if(!may_write_draft("submitted") || !stored_first())
+		if(!may_write_draft("submitted") || !stored_first("submitted"))
 		{
 			return;
 		}
@@ -482,7 +505,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::preview_now()
 	{
-		if(!may_write_draft("previewed") || !stored_first())
+		if(!may_write_draft("previewed") || !stored_first("previewed"))
 		{
 			return;
 		}
@@ -521,7 +544,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::start_publish()
 	{
-		if(!may_publish("published") || !stored_first())
+		if(!may_publish("published") || !stored_first("published"))
 		{
 			return;
 		}
@@ -573,7 +596,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::publish_now(std::optional<int> draft_version)
 	{
-		if(!may_publish("published") || !stored_first())
+		if(!may_publish("published") || !stored_first("published"))
 		{
 			return;
 		}
@@ -629,7 +652,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::unpublish_now()
 	{
-		if(!may_publish("unpublished") || !stored_first())
+		if(!may_publish("unpublished") || !stored_first("unpublished"))
 		{
 			return;
 		}

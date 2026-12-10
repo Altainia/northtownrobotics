@@ -399,6 +399,24 @@ TEST_CASE("a file the server refused on the Photos tab names the server's limit"
 	      std::string::npos);
 }
 
+TEST_CASE("the Photos tab's help says each photo's limit and, apart, what one upload takes in all",
+          "[photo_tray_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::request_limit_guard limit_guard;
+	media::set_max_request_bytes(100LL * 1024 * 1024);
+
+	tray_fixture t;
+	t.sign_in(t.ada);
+	auto widget = t.open();
+
+	CHECK(text_of(*widget, "photo-tray-rules") ==
+	      "Photos uploaded here wait until a page that uses them is published. Each photo can be up to 40 MB, and "
+	      "large photos are made smaller. The photos you choose at once are sent together, up to 98 MB in all.");
+}
+
 TEST_CASE("a tray key is never one the image list's places or entries still name", "[photo_tray][descriptions]")
 {
 	// A place left naming a key whose image was removed (one whose removal

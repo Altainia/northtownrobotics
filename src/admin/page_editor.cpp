@@ -347,7 +347,7 @@ namespace admin
 			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements) const;
 			// Stores the form first, as every press does: false when the press
 			// must stop (each reason already said).
-			bool stored_first();
+			bool stored_first(const std::string& verb);
 			// The copy handed to the shared draft (draft_item_editor::
 			// submit_typing): false, nothing to hand over; true, handed over
 			// and rebuilt; nullopt, refused and reported, the typing kept.
@@ -460,6 +460,9 @@ namespace admin
 			std::vector<placement>     m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
 			std::vector<album_change>  m_album_changes;
+			// The tray photos the last valid_draft accepted image keys for
+			// (draft_refusal::tray_keys), re-checked by the save after it.
+			std::set<std::string>      m_checked_tray_keys;
 
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
@@ -534,7 +537,7 @@ namespace admin
               working_hooks{.owner     = ctx.session.user_id,
 			                           .kind      = entity_kind::page,
 			                           .id        = page.id,
-			                           .may_store = [this] { return may_write_draft("saved"); },
+			                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
 			                           .payload   = [this] { return payload_now(); },
 			                           .rebuilt   = [this] { rebuilt(); },
 			                           .report    = [this](const std::string& message) { report(message); },
@@ -607,9 +610,11 @@ namespace admin
 			return payload_of(state, placements_for(state));
 		}
 
-		bool page_editor_screen::stored_first()
+		bool page_editor_screen::stored_first(const std::string& verb)
 		{
-			const auto outcome = m_frame->store_now();
+			// The press has re-checked already; the store's own re-check
+			// says the same verb if it refuses after all.
+			const auto outcome = m_frame->store_now(std::nullopt, false, verb);
 			return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
 		}
 
@@ -630,13 +635,45 @@ namespace admin
 			// Version-checked against the draft this editor loaded: two
 			// Submit presses racing, the second refused rather than
 			// overwriting.
+			// The tray photos the checks accepted are looked for again under
+			// the save's lock: a coach's Delete since is refused on the
+			// section's image key.
 			switch(m_drafts.save(entity_kind::page, m_page_id, payload,
 			                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-			                     m_session.user_id, based_on))
+			                     m_session.user_id, based_on, m_checked_tray_keys))
 			{
 			case draft_save::stale:
 				report(stale_copy_sentence("page"));
 				return std::nullopt;
+			case draft_save::photo_gone:
+			{
+				const auto    state = form_state();
+				const auto    gone  = tray_keys_gone(m_ctx, m_checked_tray_keys);
+				draft_refusal refusal;
+				for(const auto& section: state.sections)
+				{
+					if(gone.contains(section.asset_key) && content::section_asset_key_is_image(section.type))
+					{
+						refusal.marks.push_back(draft_field_mark{.field        = draft_field::image,
+						                                         .section_id   = section.id,
+						                                         .message      = std::string{photo_left_tray},
+						                                         .sentence     = std::string{photo_left_tray},
+						                                         .stands_alone = true});
+					}
+				}
+				// The sections showing a photo that left the tray, marked; when
+				// none can be found (the form changed under the press), the
+				// sentence alone.
+				if(refusal.marks.empty())
+				{
+					report(draft_refusal{.sentence = std::string{photo_left_tray}, .stands_alone = true}.led(refused));
+				}
+				else
+				{
+					show_image_marks(state, refusal, refused);
+				}
+				return std::nullopt;
+			}
 			case draft_save::failed:
 				report(failed);
 				return std::nullopt;
@@ -1218,7 +1255,8 @@ namespace admin
 
 		bool page_editor_screen::valid_draft(const page_snapshot& state, const std::string& refused)
 		{
-			const auto refusal = page_draft_refusal(m_ctx, state, placements_for(state), draft_base());
+			const auto refusal  = page_draft_refusal(m_ctx, state, placements_for(state), draft_base());
+			m_checked_tray_keys = refusal.tray_keys;
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
 			// The page's own fields first: the image keys are asked only once
@@ -1409,7 +1447,7 @@ namespace admin
 
 		void page_editor_screen::save_draft()
 		{
-			if(!may_write_draft("submitted") || !stored_first())
+			if(!may_write_draft("submitted") || !stored_first("submitted"))
 			{
 				return;
 			}
@@ -1429,7 +1467,7 @@ namespace admin
 
 		void page_editor_screen::preview_now()
 		{
-			if(!may_write_draft("previewed") || !stored_first())
+			if(!may_write_draft("previewed") || !stored_first("previewed"))
 			{
 				return;
 			}
@@ -1482,7 +1520,7 @@ namespace admin
 			created.type = std::string{content::section_types.front().id};
 			state.sections.push_back(created);
 
-			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)));
+			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)), false, "added");
 			if(!outcome.has_value() || *outcome == store_outcome::failed || *outcome == store_outcome::other_tab)
 			{
 				return;
@@ -1513,7 +1551,7 @@ namespace admin
 			}
 			// An image placed in that section goes with it: the section is no
 			// longer in `state`, so placements_for drops it.
-			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)));
+			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)), false, "deleted");
 			if(!outcome.has_value() || *outcome == store_outcome::failed || *outcome == store_outcome::other_tab)
 			{
 				return;
@@ -1645,7 +1683,7 @@ namespace admin
 
 		void page_editor_screen::start_publish()
 		{
-			if(!may_publish("published") || !stored_first())
+			if(!may_publish("published") || !stored_first("published"))
 			{
 				return;
 			}
@@ -1656,7 +1694,7 @@ namespace admin
 			// so a cancelled question leaves it private and the draft
 			// untouched.
 			const bool with_copy = m_frame->has_copy();
-			if(with_copy && !submittable("The draft was not saved"))
+			if(with_copy && !submittable("Nothing was published"))
 			{
 				return;
 			}
@@ -1690,7 +1728,7 @@ namespace admin
 
 		void page_editor_screen::publish_now(std::optional<int> draft_version)
 		{
-			if(!may_publish("published") || !stored_first())
+			if(!may_publish("published") || !stored_first("published"))
 			{
 				return;
 			}
@@ -1700,7 +1738,7 @@ namespace admin
 			// refusals, a stale copy or a draft saved since are said as at the
 			// press, and nothing is published.
 			const auto submitted =
-			  submit_typing("The draft was not saved",
+			  submit_typing("Nothing was published",
 			                "Your changes could not be submitted, so nothing was published. Try again in a moment.");
 			if(!submitted.has_value())
 			{
@@ -1760,7 +1798,7 @@ namespace admin
 
 		void page_editor_screen::unpublish_now()
 		{
-			if(!may_publish("unpublished") || !stored_first())
+			if(!may_publish("unpublished") || !stored_first("unpublished"))
 			{
 				return;
 			}

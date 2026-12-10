@@ -48,7 +48,7 @@ const createImageBitmap = async (file) => {
   if (!decoded) throw new Error('cannot decode ' + file.name);
   return { ...decoded, close() {} };
 };
-vm.runInNewContext(source, { window, document, createImageBitmap, Blob, File, Promise, Math, Array, Uint8Array });
+vm.runInNewContext(source, { window, document, createImageBitmap, Blob, File, Promise, Math, Array, Uint8Array, Number, setTimeout, clearTimeout });
 const s = window.ntrUploadShrink;
 assert.ok(s, 'upload_shrink.js defines window.ntrUploadShrink');
 
@@ -265,6 +265,72 @@ const file = (name, type, size, dims) => {
   assert.ok(sent.every((f, i) => f !== chosen[i] && f.size === 500 * 1024));
   slowDecode = null;
   count += 3;
+}
+
+// A file whose slice() throws before any promise exists is sent as it is,
+// and the files after it are still made smaller: the chain always ends.
+{
+  decoded = { width: 4000, height: 3000 };
+  encodedSize = 500 * 1024;
+  encodedType = null;
+  const broken = { name: 'broken.jpg', type: 'image/jpeg', size: 3 * mb, slice() { throw new Error('gone'); } };
+  const after = file('after.jpg', 'image/jpeg', 3 * mb, { width: 4000, height: 3000 });
+  const sent = await s.shrinkAll([broken, after]);
+  assert.equal(sent[0], broken);
+  assert.notEqual(sent[1], after);
+  assert.equal(sent[1].size, 500 * 1024);
+  count += 3;
+}
+
+// The limits are the server's, read from the group's data-shrink-*
+// attributes (ui::shrink_before_upload); a missing or unreadable one is the
+// default, which is the same constant.
+{
+  const group = (attrs) => ({ getAttribute: (name) => (name in attrs ? attrs[name] : null) });
+  assert.deepEqual({ ...s.limitsOf(group({})) }, { ...s.defaults });
+  const read = s.limitsOf(group({ 'data-shrink-long-side': '1200', 'data-shrink-max-bytes': '2097152', 'data-shrink-max-pixels': 'x' }));
+  assert.equal(read.longSide, 1200);
+  assert.equal(read.maxBytes, 2 * mb);
+  assert.equal(read.maxPixels, s.defaults.maxPixels);
+  // And they decide: the long side the group says, the size it receives.
+  assert.deepEqual(plain(s.targetSize(4000, 3000, read)), { width: 1200, height: 900 });
+  assert.equal(s.worthDecoding('image/jpeg', 3 * mb, read), false);
+  count += 6;
+}
+
+// A held press waits at most a minute: within() says whether the shrink
+// finished in time, true for one that failed too, false once time ran out.
+{
+  assert.equal(s.holdMs, 60000);
+  assert.equal(await s.within(Promise.resolve(), 50), true);
+  assert.equal(await s.within(Promise.reject(new Error('no')), 50), true);
+  assert.equal(await s.within(new Promise(() => {}), 10), false);
+  count += 4;
+}
+
+// The end of a held press's wait: a minute out abandons the work it waited
+// for, unless the files were chosen again meanwhile (a new token), whose own
+// work goes on; either way the press is not held again for that work.
+{
+  const pending = Promise.resolve();
+  const token = {};
+  let group = { ntrShrinkToken: token, ntrShrinkPending: pending };
+  s.release(group, token, pending, false);
+  assert.notEqual(group.ntrShrinkToken, token);
+  assert.equal(group.ntrShrinkPending, null);
+
+  const again = {};
+  const newer = Promise.resolve();
+  group = { ntrShrinkToken: again, ntrShrinkPending: newer };
+  s.release(group, token, pending, false);
+  assert.equal(group.ntrShrinkToken, again);
+  assert.equal(group.ntrShrinkPending, newer);
+
+  group = { ntrShrinkToken: token, ntrShrinkPending: pending };
+  s.release(group, token, pending, true);
+  assert.equal(group.ntrShrinkToken, token);
+  assert.equal(group.ntrShrinkPending, null);
+  count += 6;
 }
 
 console.log(`upload_shrink: ${count} assertions passed`);

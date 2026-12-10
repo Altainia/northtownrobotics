@@ -96,20 +96,32 @@ namespace auth
 		// `state_url` (what the press's OAuth state decodes to). `browser`,
 		// when not empty, binds the press to the browser id of the session
 		// that pressed (session_data::browser_id): only a browser presenting
-		// that id may come back through it (from_its_browser).
+		// that id may come back through it (holds_from).
 		press begin(std::string return_url, std::string state_url, std::string browser = {},
 		            clock::time_point now = clock::now());
 
-		// Whether the browser presenting `browser` (its browser id cookie,
-		// null when it sent none) may come back through the live press
-		// `handle`: any browser for an unbound press, only its own for a
-		// bound one; never for an unknown or expired handle. The Wt event
-		// that pressed cannot see the cookies its own request carried (Wt
-		// keeps the session's first request's), so a forged post into the
-		// session from another browser is found here, where that browser
-		// comes back from Google with its own cookies.
-		bool from_its_browser(std::string_view handle, const std::string* browser,
-		                      clock::time_point now = clock::now()) const;
+		// What holds_from found.
+		enum class held_by
+		{
+			// Unknown or expired, or `nonce` is not the press's own.
+			not_held,
+			// The press's nonce, from a browser the press is not bound to.
+			other_browser,
+			ok,
+		};
+
+		// Whether the request presenting `nonce` and `browser` (its browser
+		// id cookie, null when it sent none) may come back through the live
+		// press `handle`, in one look under the lock, so a press expiring
+		// between two questions is never answered "another browser": first
+		// the nonce (holds), then the browser, any for an unbound press and
+		// only its own for a bound one. The Wt event that pressed cannot see
+		// the cookies its own request carried (Wt keeps the session's first
+		// request's), so a forged post into the session from another browser
+		// is found here, where that browser comes back from Google with its
+		// own cookies.
+		held_by holds_from(std::string_view handle, std::string_view nonce, const std::string* browser,
+		                   clock::time_point now = clock::now()) const;
 
 		// The handle of the live press whose state decodes to `state_url`.
 		std::optional<std::string> handle_for_state(std::string_view state_url,

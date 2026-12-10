@@ -130,15 +130,22 @@ check('Back while a store is on its way sends the waiting typing once it lands',
   assert.deepEqual(w.sent, [1, 2]);
 });
 
-check('typing during a store that fails is tried again by itself', () => {
+check('typing during a store that fails is tried again by itself, after the usual pause', () => {
   const w = world();
   const copy = w.window.ntrWorkingCopy;
   w.fire('change');
   w.advance(0);
   w.fire('change');
+  // The second change's own timer runs while the first store is on its way,
+  // and leaves it waiting: only the failed answer's retry can send it.
+  w.advance(0);
+  assert.deepEqual(w.sent, [1]);
   copy.result(w.id, 1, 'failed');
   assert.equal(w.retry.hidden, false);
-  w.advance(5000);
+  // Never at once, which a refusing database would answer as fast.
+  w.advance(1999);
+  assert.deepEqual(w.sent, [1]);
+  w.advance(1);
   assert.deepEqual(w.sent, [1, 2]);
   copy.result(w.id, 2, 'stored');
   assert.equal(w.status.textContent, 'All changes saved');

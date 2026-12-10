@@ -22,6 +22,9 @@ namespace ui
 		// The shapes past which a grid's 4:3 frame shows a photo whole.
 		constexpr double widest_cropped  = 2.0;
 		constexpr double tallest_cropped = 0.5;
+		// The widest a strip draws a photo, in heights (_sections.scss's
+		// $strip-widest).
+		constexpr double strip_widest = 2.5;
 		// A photo of unknown size is framed as the frame's own shape.
 		constexpr double frame_ratio = 4.0 / 3.0;
 
@@ -54,15 +57,16 @@ namespace ui
 		// enough. A grid's cell is about 22rem wide (24rem on a phone); a
 		// photo cropped to fill its 4:3 frame is drawn wider than the cell
 		// when it is wider than the frame. A strip's photo is its height
-		// times its shape, never wider than the strip (about 67rem, 24rem).
+		// times its shape, never wider than the strip (about 67rem, 24rem) nor
+		// than strip_widest heights (_sections.scss's $strip-widest).
 		std::string sizes_for(int width, int height, content::gallery_display display)
 		{
 			const auto ratio = ratio_of(width, height);
 			const auto cover = !shown_whole_in_grid(width, height) ? std::max(1.0, ratio / frame_ratio) : 1.0;
 			const double grid_wide   = 22.0 * cover;
 			const double grid_narrow = 24.0 * cover;
-			const double strip_wide   = std::min(20.0 * ratio, 67.0);
-			const double strip_narrow = std::min(16.0 * ratio, 24.0);
+			const double strip_wide   = std::min({20.0 * ratio, 67.0, 20.0 * strip_widest});
+			const double strip_narrow = std::min({16.0 * ratio, 24.0, 16.0 * strip_widest});
 			double wide   = grid_wide;
 			double narrow = grid_narrow;
 			if(display == content::gallery_display::strip)
@@ -140,12 +144,13 @@ namespace ui
 		return photos;
 	}
 
-	void add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos, content::gallery_display display,
-	                 std::string_view id_prefix, std::string_view labelled_by, std::string_view name)
+	Wt::WContainerWidget* add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos,
+	                                  content::gallery_display display, std::string_view id_prefix,
+	                                  std::string_view labelled_by, std::string_view name)
 	{
 		if(photos.empty())
 		{
-			return;
+			return nullptr;
 		}
 		const auto count = photos.size();
 
@@ -160,12 +165,14 @@ namespace ui
 
 		const auto track_id = std::string{id_prefix} + "-track";
 		Wt::WContainerWidget* holder = gallery;
+		Wt::WContainerWidget* track  = nullptr;
 		if(may_scroll(display, count))
 		{
 			// The strip's box, which scrolls; in a grid (Automatic on a wide
 			// screen) it is only a box.
 			holder = add_scroll_region(gallery, labelled_by, "gallery-track");
 			holder->setId(track_id);
+			track = holder;
 		}
 
 		auto* const list = holder->addNew<Wt::WContainerWidget>();
@@ -189,9 +196,9 @@ namespace ui
 			}
 		}
 
-		if(!may_scroll(display, count))
+		if(track == nullptr)
 		{
-			return;
+			return nullptr;
 		}
 		// Previous and Next, only with scripts (gallery_strip.js scrolls the
 		// track by one photo; nothing here moves on its own). Without them
@@ -215,5 +222,6 @@ namespace ui
 			  }
 		  },
 		  [](Wt::WContainerWidget*) {});
+		return track;
 	}
 } // namespace ui

@@ -98,7 +98,8 @@ export const ALUMNUS_DESCRIBED_UNSCRIPTED = 'Fixture Describer Unscripted';
 // strip of photos of mixed shapes (a phone's tall screenshot, a panorama, a
 // landscape, a portrait and a square), and Automatic with 5, 8 and 3 photos,
 // either side of its thresholds (a strip above 6 photos on a wide screen and
-// above 3 below 48rem). Real sizes, so the startup fill-in makes each photo's
+// above 3 below 48rem), then two strips whose headings are cleared
+// (GALLERY_UNNAMED). Real sizes, so the startup fill-in makes each photo's
 // 800 px copy and the srcset offers it. Nothing writes to them.
 export const GALLERY_PAGE = '/e2e-galleries';
 export const GALLERY_PAGE_TITLE = 'Gallery Fixtures';
@@ -109,6 +110,15 @@ export const GALLERY_SECTIONS = {
   eight: 'Eight photos, automatic',
   three: 'Three photos, automatic',
 } as const;
+// Two strips of five with their headings cleared, after the sections above
+// (wide enough to scroll at 1280): each is named by the page's title and a
+// hidden "Photos" / "Photos 2".
+export const GALLERY_UNNAMED = [`${GALLERY_PAGE_TITLE} Photos`, `${GALLERY_PAGE_TITLE} Photos 2`] as const;
+
+// A seeded robot given a gallery of five photos (its slug's album), so a
+// robot's gallery is swept by a11y.spec.ts and no-sideways-scroll.spec.ts.
+// Nothing else edits this robot.
+export const ROBOT_GALLERY = '/robots/guido-2015';
 
 // A PNG of `width` by `height`: a diagonal blend from `from` to `to`, inside
 // a dark frame a twentieth of its short side thick, so a photo cropped to
@@ -353,10 +363,13 @@ export default function globalSetup() {
     'e2e-five': galleryShapes.slice(0, 5).map((s) => s.key),
     'e2e-eight': galleryShapes.map((s) => s.key),
     'e2e-three': galleryShapes.slice(2, 5).map((s) => s.key),
+    // A robot's gallery is the album its slug names, Automatic: five photos,
+    // a grid on a wide screen and a strip on a phone (ROBOT_GALLERY).
+    [ROBOT_GALLERY.slice('/robots/'.length)]: galleryShapes.slice(0, 5).map((s) => s.key),
   };
   for (const [album, keys] of Object.entries(galleryAlbums)) {
     keys.forEach((asset_key, i) =>
-      mediaItems.push({ album, asset_key, caption: `Photo ${i + 1} of ${album.slice(4)}`, year: 2024, ordinal: i + 1 }),
+      mediaItems.push({ album, asset_key, caption: `Photo ${i + 1} of ${album.replace(/^e2e-/, '')}`, year: 2024, ordinal: i + 1 }),
     );
   }
 
@@ -463,6 +476,8 @@ export default function globalSetup() {
       { type: 'gallery', heading: GALLERY_SECTIONS.five, body: '', asset_key: 'e2e-five', gallery_display: 'automatic' },
       { type: 'gallery', heading: GALLERY_SECTIONS.eight, body: '', asset_key: 'e2e-eight' },
       { type: 'gallery', heading: GALLERY_SECTIONS.three, body: '', asset_key: 'e2e-three' },
+      { type: 'gallery', heading: '', body: '', asset_key: 'e2e-five', gallery_display: 'strip' },
+      { type: 'gallery', heading: '', body: '', asset_key: 'e2e-five', gallery_display: 'strip' },
     ],
   });
 

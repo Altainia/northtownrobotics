@@ -2151,25 +2151,7 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Work that has to be done at some point. An entry leaves this list when it is paid; a deliberate rule
 or an accepted limit goes under "By design" instead, and agreed new work in `docs/future-work.md`.
 
-Left after the deferred minors (2026-12-08):
-
-- **A drafter's Submit for review can name a tray photo a coach deletes in the same moment.** Submit checks
-  that each key it names is one the drafter may see (a tray photo among them) before its write; a coach's
-  Delete on the Photos tab can take the write lock between that check and the save, find no draft using
-  the key, and remove the photo; the save then commits naming a key that is gone. The image becomes a
-  Missing key: the preview draws nothing for it, the Missing worklist lists it, and the drafter chooses
-  another. The Delete's own direction is closed (it reads the drafts under its lock). Closing this one
-  means re-checking inside `draft_db::save`'s BEGIN IMMEDIATE that each tray key the check relied on is
-  still in `photo_tray`, and it is not done because the save cannot tell those keys from its payload: a
-  key that is not in the tray may be listed, published from the tray by another draft since, or a coach's
-  typed missing key, which only the image list (a file outside the transaction) tells apart. The set
-  would have to come from Submit's checks themselves (`page_draft_refusal` / `item_draft_refusal`, the
-  same read that accepted it), carried through the page editor's and the item editors' Submit (and the
-  Submit that Publish and Unpublish run first) to the save, with a new refusal at each; computed at the
-  save instead, a Delete between the check and that read still slips through. (A working copy is not
-  checked at all as it is stored, and does not pin a key its owner may not see; only Submit and Publish
-  ask.)
-  It needs two people in the same second, and is recoverable.
+Nothing is on this list now (2026-12-09).
 
 ---
 
@@ -4954,6 +4936,15 @@ every cookie the resources write by hand goes through `set_cookie_header`, which
 outside RFC 6265, and the press handle is checked as exactly 16 lowercase hex characters
 (`is_press_handle`) before anything uses it.
 
+Not Google's, but to re-check on the same Wt upgrade: **a `WLabel` is drawn with an inline
+`white-space: nowrap`** unless `setWordWrap(true)` is called on it. `admin::add_decorative_box`
+(`placed_image_field.cpp`) calls it on its "Decorative only" label, which otherwise runs past a phone's
+width beside its box, as `add_form_field` and the labels in `members_section.cpp`,
+`notifications_view.cpp` and `confirm_popup.cpp` do. A Wt that stops inlining it makes the calls
+harmless; one that inlines it some other way (another property, or on the `<input>`) brings the overflow
+back, and `admin.spec.ts`'s "checkboxes beside their labels" and `no-sideways-scroll.spec.ts` are what
+notice.
+
 ### A Google answer is bound to the browser that pressed
 
 The state Google hands back decodes to the pressing session's own process address, with its `?wtd=`
@@ -5012,7 +5003,7 @@ to the forging browser, so nothing set there helps either.
 id of the session that pressed (`session_data::browser_id`, the browser id cookie every session reads or
 mints at its start; for Link, the browser the proof's sign-in was made in): `google_returns::begin`
 records it, and `google_callback_answer` carries a code, or a cancel, on only for a browser presenting
-that id (`google_returns::from_its_browser`). That is the request from the browser that will actually
+that id (`google_returns::holds_from`, which checks the nonce, then the browser, under one lock). That is the request from the browser that will actually
 deliver Google's answer, and a plain resource reads its real cookies. The browser id cookie is
 `SameSite=Lax`, so it comes back with Google's top-level redirect, where the `Strict` session cookie does
 not. Any other browser (another id, or none) is sent to `/members`, told "This page was opened in another

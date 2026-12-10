@@ -5,14 +5,24 @@
 #include <Wt/WLength.h>
 
 #include <algorithm>
+#include <string>
 
 #include "build_version.hpp"
+#include "media/image_shrink.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace ui
 {
-	void shrink_before_upload(Wt::WContainerWidget* const file_group, Wt::WWidget* const submit)
+	void shrink_before_upload(Wt::WContainerWidget* const file_group, Wt::WWidget* const submit,
+	                          upload_progress* const progress)
 	{
+		file_group->setAttributeValue("data-shrink-long-side", std::to_string(media::shrink_long_side));
+		file_group->setAttributeValue("data-shrink-max-bytes", std::to_string(media::max_received_bytes));
+		file_group->setAttributeValue("data-shrink-max-pixels", std::to_string(media::max_pixels));
+		if(progress != nullptr)
+		{
+			file_group->setAttributeValue("data-shrink-status", progress->status_id());
+		}
 		if(auto* const app = Wt::WApplication::instance())
 		{
 			app->require("/js/upload_shrink.js?v=" BUILD_VERSION);

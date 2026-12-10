@@ -427,14 +427,22 @@ namespace media
 				++out.filled;
 			}
 		}
-		// Every listed image's missing copy, before the save (or the rescan)
-		// that records it. One reason said once, as the sizes' are.
+		// Every listed image's missing copy, and a stale one beside an image
+		// that is no longer larger than the copy (never offered, but on the
+		// web all the same), before the save (or the rescan) that records
+		// it. refresh_small_copy decides from the file and leaves a path
+		// another entry names alone. One reason said once, as the sizes' are.
+		int removed = 0;
 		for(const auto& asset: loaded.document.assets)
 		{
 			const auto copy = small_copy_path(asset.path);
 			std::error_code ec;
-			if(!copy.has_value() || !wants_small_copy(asset.width, asset.height) ||
-			   std::filesystem::exists(media_dir / *copy, ec))
+			if(!copy.has_value())
+			{
+				continue;
+			}
+			const bool had = std::filesystem::exists(media_dir / *copy, ec);
+			if(had == wants_small_copy(asset.width, asset.height))
 			{
 				continue;
 			}
@@ -446,14 +454,20 @@ namespace media
 				}
 				continue;
 			}
-			if(std::filesystem::exists(media_dir / *copy, ec))
+			const bool has = std::filesystem::exists(media_dir / *copy, ec);
+			if(!had && has)
 			{
 				++out.copies;
 			}
+			else if(had && !has)
+			{
+				++removed;
+			}
 		}
+		const bool copies_changed = out.copies > 0 || removed > 0;
 		if(out.filled == 0)
 		{
-			if(out.copies > 0)
+			if(copies_changed)
 			{
 				writer.rescan();
 			}
@@ -466,6 +480,12 @@ namespace media
 			                     std::to_string(saved.errors.size()) + " problem(s)). It is tried again at the next "
 			                     "start.");
 			out.filled = 0;
+			// The copies are on disk (or gone) all the same: recorded now,
+			// not only at the next save.
+			if(copies_changed)
+			{
+				writer.rescan();
+			}
 		}
 		return out;
 	}

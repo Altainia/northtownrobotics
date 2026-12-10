@@ -120,12 +120,14 @@ namespace admin
 			attach_status("photo-tray-summary");
 			status().live()->setId("photo-tray-live");
 
-			// The size the running server takes in one upload, however many
-			// photos are in it (media::stated_upload_limit_bytes).
+			// Two limits, said apart: each photo's (what every image upload
+			// states, media::stated_upload_limit_bytes), and the one request
+			// all the photos chosen at once are sent in.
 			ui::add_paragraph(body(),
-			                  "Photos uploaded here wait until a page that uses them is published. Each upload can be up "
+			                  "Photos uploaded here wait until a page that uses them is published. Each photo can be up "
 			                  "to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
-			                  " in all; large photos are resized.")
+			                  ", and large photos are made smaller. The photos you choose at once are sent together, up "
+			                  "to " + media::request_limit_text(media::stated_request_limit_bytes()) + " in all.")
 			  ->setId("photo-tray-rules");
 
 			// Built once, here: a <dialog> cannot be created in an Ajax update.
@@ -158,7 +160,7 @@ namespace admin
 				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  m_progress = host->addNew<ui::upload_progress>("photo-tray");
 				  m_progress->follow(m_file);
-				  ui::shrink_before_upload(group, submit);
+				  ui::shrink_before_upload(group, submit, m_progress);
 				  submit->clicked().connect([this] {
 					  m_progress->start();
 					  m_file->upload();

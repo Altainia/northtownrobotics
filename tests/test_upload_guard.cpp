@@ -248,6 +248,15 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 		SUCCEED("no truncation read past the buffer");
 	}
 
+	SECTION("a file cut in the middle of its scan data is incomplete, not malformed")
+	{
+		// Everything up to two bytes into "scan": no EOI ever comes.
+		const auto cut    = valid.bytes.substr(0, valid.bytes.size() - 4);
+		const auto result = media::strip_jpeg(cut);
+		CHECK(result.error == "That JPEG is incomplete and was not uploaded.");
+		CHECK(result.bytes.empty());
+	}
+
 	SECTION("a segment length that runs past the end of the file")
 	{
 		// The attack: a length field claiming more bytes than exist. A parser

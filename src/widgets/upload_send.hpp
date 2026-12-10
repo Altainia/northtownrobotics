@@ -21,7 +21,14 @@ namespace ui
 	// server's checks and its own shrink are unchanged: the browser's is a
 	// convenience, and a file it cannot decode is sent as it is. Only where
 	// JavaScript runs (a queued script waits for the Ajax upgrade).
-	void shrink_before_upload(Wt::WContainerWidget* file_group, Wt::WWidget* submit);
+	//
+	// The limits the script works to are the server's own constants
+	// (media::shrink_long_side, max_received_bytes, max_pixels), written on
+	// the group as data-shrink-* attributes; while a press waits, `progress`'s
+	// status says "Preparing…", and after a minute the files are sent as they
+	// are.
+	class upload_progress;
+	void shrink_before_upload(Wt::WContainerWidget* file_group, Wt::WWidget* submit, upload_progress* progress);
 
 	// The progress of one send: a bar and its percentage, drawn from the file
 	// control's dataReceived() (the server's count of the bytes received, so
@@ -53,6 +60,8 @@ namespace ui
 		int percent() const { return m_percent; }
 		// What the status says now (tests).
 		std::string status_text() const;
+		// The status's id, which the browser's shrink writes "Preparing…" in.
+		std::string status_id() const { return m_status->id(); }
 
 		// dataReceived()'s body, public for tests: bytes received of total.
 		void received(std::uint64_t current, std::uint64_t total);

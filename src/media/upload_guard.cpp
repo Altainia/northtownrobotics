@@ -235,6 +235,13 @@ namespace media
 					}
 					++scan;
 				}
+				// Ran out with no marker: the last byte is scan data too, and
+				// the file is incomplete (no EOI), never "malformed" because
+				// the walk stopped one byte short of the end.
+				if(scan + 1 >= input.size())
+				{
+					scan = input.size();
+				}
 				out += input.substr(pos + length, scan - (pos + length));
 				pos = scan;
 				continue;

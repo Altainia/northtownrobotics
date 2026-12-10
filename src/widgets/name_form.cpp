@@ -4,6 +4,7 @@
 #include <Wt/WLineEdit.h>
 
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 #include "auth/display_name_rules.hpp"
@@ -28,7 +29,11 @@ namespace ui
 		// between the label and the control, so it is read after the name of
 		// the field it is about and before the field.
 		auto* const group = dynamic_cast<Wt::WContainerWidget*>(field.control->parent());
-		auto* const help  = add_paragraph(group, name_field_hint, "field-help");
+		if(group == nullptr)
+		{
+			throw std::logic_error("add_name_field: the field's control is not in a container");
+		}
+		auto* const help = add_paragraph(group, name_field_hint, "field-help");
 		help->setId(id_prefix + "-hint");
 		auto owned = group->removeWidget(help);
 		group->insertWidget(group->indexOf(field.control), std::move(owned));

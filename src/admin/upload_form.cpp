@@ -207,7 +207,7 @@ namespace admin
 		// first (the press waits for it), then the bar and its status.
 		auto* const progress = form_host->addNew<ui::upload_progress>(id_prefix);
 		progress->follow(file_upload);
-		ui::shrink_before_upload(file_group, submit);
+		ui::shrink_before_upload(file_group, submit, progress);
 		submit->clicked().connect([file_upload, progress] {
 			progress->start();
 			file_upload->upload();
