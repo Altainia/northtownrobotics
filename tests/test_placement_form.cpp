@@ -248,9 +248,10 @@ TEST_CASE("the picker's placement step asks Decorative only first too", "[placem
 }
 
 // Without scripts every field shows, so Alt text can hold words under a
-// ticked box: a posted form (form_checkbox, Ajax off) saves the place
-// Decorative and the typed words are ignored.
-TEST_CASE("without scripts a ticked Decorative only saves decorative, ignoring typed Alt text", "[placement]")
+// ticked box. This checks get() alone, over the fields' values as set here
+// (not a posted form): with Decorative ticked it answers decorative, without
+// the typed Alt text, keeping the credit.
+TEST_CASE("place_fields' get() with Decorative ticked drops the typed Alt text and keeps the credit", "[placement]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
