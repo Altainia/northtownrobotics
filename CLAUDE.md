@@ -339,7 +339,9 @@ below); **a submitted draft** is one
 `content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
 format with section ids, its placements (the alt text, credit, Decorative tick and caption written
 for the place a photo is used, `admin::placement`) and its album changes; version-checked, so a second save over a newer one is refused and keeps
-the typing. Public renderers read only the live tables. **The editor saves as you go** (spec
+the typing, and a drafter's save re-checks, under its lock, that each tray photo Submit's checks accepted
+is still in the tray (`draft_db::save`'s `tray_keys`, refusing `draft_save::photo_gone`: "That photo was just
+deleted. Choose another."; an album add from the tray is not re-checked). Public renderers read only the live tables. **The editor saves as you go** (spec
 `2026-12-08-working-copy-design.md`, the "Working copies" hazard below): what is typed is stored as the
 person's private working copy, and the draft changes only on **Submit for review**. The editor
 (`page_editor.cpp`) has the draft banner (with "Preview the draft"), a Live / Not on site pill, the note
@@ -2077,14 +2079,18 @@ gate, discarding its bytes, then shrinks the original). `ui::upload_progress` is
 press and "Sent." at `uploaded()` (empty at `fileTooLarge`), never each percent. `/admin/media`, the
 picker's Add tab, the Photos tab and a task attachment use both; a team document never (stored byte for
 byte). `site_shell` loads the script with every page (never inside an Ajax response). Pure logic is
-`window.ntrUploadShrink` (`tests/js/test_upload_shrink.mjs`, ctest `js_upload_shrink`). A fifth image
+`window.ntrUploadShrink` (`tests/js/test_upload_shrink.mjs`, ctest `js_upload_shrink`). `shrink_before_upload(group, submit,
+progress)` writes the server's limits on the group as `data-shrink-*`, so the script holds no copy of
+them; a held press says "Preparing…" and sends the files as they are after 60 s. A fifth image
 upload uses these.
 
 **`src/widgets/gallery.hpp` and `src/content/gallery_display.hpp` — every gallery.** `ui::gallery_photos`
 and `ui::add_gallery` draw a page's gallery section and a robot's gallery alike, through
 `draw_asset_image` (the only place an image is drawn, keeping `make_asset_image`'s withheld, undescribed
 and logging rules, plus the `srcset` of `small_copy.hpp`). `content::gallery_display` is the section's
-Display, "automatic" (also any missing or unknown value), "grid" or "strip". A second gallery layout is the
+Display, "automatic" (also any missing or unknown value), "grid" or "strip". A gallery whose heading is cleared names its strip by the page title and a hidden "Photos" / "Photos N"
+(`section_numbering`, kept by `content_page`; `add_section_heading` returns the heading it drew), and
+`gallery_strip.js` drops a track's role, name and tab stop while it has nothing to scroll. A second gallery layout is the
 copy that drifts.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
