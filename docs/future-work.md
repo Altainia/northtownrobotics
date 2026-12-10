@@ -67,3 +67,11 @@ similar settings across the site, as one toggle control. It needs a new family i
 (`src/widgets/button.hpp`, `_buttons.scss`, the `button_system` gate), `role="switch"` with
 `aria-checked`, a contrast pair for each state in both palettes, and a no-JavaScript form that still posts
 (never a bare `WCheckBox`: `ui::form_checkbox`'s un-tick rule).
+
+## GitHub Actions off Node.js 20
+
+The v1.0.0 deploy run (2026-12-10) warned that `actions/checkout@v4`, `docker/build-push-action@v6`,
+`docker/login-action@v3` and `docker/setup-buildx-action@v3` target Node.js 20, which GitHub is retiring
+and already runs on Node.js 24 in their place. Move `.github/workflows/build.yml` and `deploy.yml` to the
+first versions of each that target Node.js 24 (and check `appleboy/scp-action` / `ssh-action`, which run
+in Docker), then confirm with a Build run and the next release that the warning is gone.
