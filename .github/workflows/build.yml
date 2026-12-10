@@ -1,0 +1,30 @@
+name: Build
+
+# Every push to main and every pull request builds the image (no push, no
+# deploy), so a release never finds out first that the Dockerfile is broken.
+# The test suites (ctest, Playwright) run locally before a merge; they are not
+# run here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,76 @@
+name: Release and deploy
+
+# A published release builds the image, pushes it to ghcr.io and deploys it.
+# Pushes to main only build (build.yml), so a merge never reaches the live site
+# by itself.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ghcr.io/altainia/northtownrobotics:latest
+            ghcr.io/altainia/northtownrobotics:${{ github.ref_name }}
+            ghcr.io/altainia/northtownrobotics:${{ github.sha }}
+
+      # The committed compose file and Caddyfile go to the server on every
+      # deploy, so a change to either takes effect with the release.
+      - name: Copy compose file and Caddyfile to the server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          source: docker-compose.yml,Caddyfile
+          target: ${{ secrets.DEPLOY_PATH }}
+
+      - name: Deploy
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: DEPLOY_PATH
+          script: |
+            set -eu
+            cd "$DEPLOY_PATH"
+            mkdir -p caddy
+            mv -f Caddyfile caddy/Caddyfile
+            docker compose pull
+            docker compose up -d
+            docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+            docker image prune -f
+            docker compose ps
+        env:
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}

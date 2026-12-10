@@ -1,0 +1,59 @@
+# Production: Caddy in front of the site, on a server of its own.
+#
+# The deploy workflow (.github/workflows/deploy.yml) copies this file and the
+# Caddyfile to the server on every published release, then pulls and restarts.
+# Everything else in this directory on the server is the server's own and never
+# comes from git:
+#
+#   .env            settings (see .env.example); compose reads it itself
+#   data/           northtown.db, content/, wt_config.xml (seeded on first start)
+#   media/          the image list and every uploaded file: student photographs
+#   caddy/Caddyfile put in place by the deploy from the repo's Caddyfile
+#
+# data/ and media/ must exist before the first start, owned by the account that
+# should own the site's files (the container runs as that uid; README "Deploying").
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # A directory, not the file: the deploy replaces caddy/Caddyfile, and a
+      # bind-mounted single file would keep showing the old one.
+      - ./caddy:/etc/caddy:ro
+      # /asset/img/* is file-served by Caddy straight from here; only img/ is
+      # mounted, so the image list (manifest.json, tier-2 person data) and every
+      # other media directory stay out of Caddy's reach.
+      - ./media/img:/srv/northtown/media/img:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      - NORTHTOWN_SITE_ADDRESS=${NORTHTOWN_SITE_ADDRESS:-northtownrobotics.com}
+    depends_on:
+      - northtown
+
+  northtown:
+    image: ghcr.io/altainia/northtownrobotics:${NORTHTOWN_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./media:/app/media
+    environment:
+      - NORTHTOWN_SITE_URL=${NORTHTOWN_SITE_URL:-https://northtownrobotics.com}
+      - NORTHTOWN_TIMEZONE=${NORTHTOWN_TIMEZONE:-America/Chicago}
+      # Mail is optional: with no SMTP host every mail feature is off.
+      - NORTHTOWN_SMTP_HOST=${NORTHTOWN_SMTP_HOST:-}
+      - NORTHTOWN_SMTP_PORT=${NORTHTOWN_SMTP_PORT:-}
+      - NORTHTOWN_SMTP_ENCRYPTION=${NORTHTOWN_SMTP_ENCRYPTION:-}
+      - NORTHTOWN_SMTP_USER=${NORTHTOWN_SMTP_USER:-}
+      - NORTHTOWN_SMTP_PASSWORD=${NORTHTOWN_SMTP_PASSWORD:-}
+      - NORTHTOWN_SMTP_FROM=${NORTHTOWN_SMTP_FROM:-}
+      - NORTHTOWN_CONTACT_NOTIFY_TO=${NORTHTOWN_CONTACT_NOTIFY_TO:-}
+
+volumes:
+  caddy_data:
+  caddy_config:

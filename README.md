@@ -10,8 +10,42 @@ widget tree in the browser.
 
 ## Status
 
-Committed but not deployed — the cutover happens when the team is ready to take the domain
-over from GoDaddy, not before. See [Where this is going](#where-this-is-going).
+Deployed by publishing a GitHub release: see [Deploying](#deploying). The cutover from GoDaddy
+is the first release on a server the domain points at.
+
+## Deploying
+
+The site runs on a server of its own: `docker-compose.yml` is Caddy (ports 80 and 443, its own
+certificate) in front of the image `ghcr.io/altainia/northtownrobotics`. **Publishing a release
+deploys** (`.github/workflows/deploy.yml`): it builds and pushes the image (tagged `latest`, the
+release's tag and the commit), copies `docker-compose.yml` and the `Caddyfile` to the server, then
+pulls, restarts and reloads Caddy over SSH. A push to `main` or a pull request only builds the image
+(`build.yml`), so a merge never goes live by itself. To release:
+
+    gh release create v1.0.0 --generate-notes
+
+**The server, once.** Docker with the compose plugin; DNS for the domain pointing at it; ports 80
+and 443 open. Then, as the account that should own the site's files:
+
+    mkdir -p ~/northtown/data ~/northtown/media/img ~/northtown/caddy
+    cd ~/northtown && cp <repo>/.env.example .env   # and edit it
+
+`data/` and `media/` must exist before the first start, owned by that account: the container runs
+as their owner, and Docker would otherwise create them as root. The image is public, so the server
+needs no `docker login`. The repository's Actions secrets: `SSH_HOST`, `SSH_USER`, `SSH_KEY` (a
+private key whose public half is in that account's `authorized_keys`) and `DEPLOY_PATH`
+(`/home/<user>/northtown`). The first release starts everything; then create the first account:
+
+    docker compose run --rm northtown /app/northtown --approot /app/data --media-dir /app/media \
+      --create-admin <username> --config /app/data/wt_config.xml
+
+It prints a claim link to open on the site. Then copy the photos into `media/` (or upload them
+through `/admin/media`), and do the HTTPS check below. **Back up `data/` and `media/`**: nothing in
+git can rebuild either (see "Tier-1 content seeds only once" in `CLAUDE.md`).
+
+Google sign-in and mail stay off until configured: mail through `.env`, Google in
+`data/wt_config.xml` (see their sections below). After changing `.env`, run `docker compose up -d`;
+after changing `wt_config.xml`, `docker compose restart northtown`.
 
 **Check at cutover: the app must see HTTPS behind Caddy.** The e2e suite runs over plain HTTP,
 so nothing in this repository has exercised it. Behind the TLS-terminating `Caddyfile`, Wt
