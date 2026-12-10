@@ -599,8 +599,18 @@ test.describe('the quick look, as a coach', () => {
     const title = uniqueTitle('scrolled');
     // Narrow and short, so the columns stack and the board scrolls.
     await page.setViewportSize({ width: 390, height: 600 });
-    await createTask(page, title);
+    // On the board of tasks assigned to this file's own coach: the whole
+    // board is shared with every other spec running at the same time, and a
+    // card they move or archive above this one while the quick look is open
+    // moves this one (and the page's length) when the close redraws the
+    // board, which is the page following the data, not losing its place.
     await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await addAssignee(page, quickLookCoachCredentials.username, '#task-assignees');
+    await submitForm(page, [['#task-title', title]], '#task-create');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+    await gotoSettled(page, '/tasks/mine');
 
     // The card's title 24 px below the top of the window, as a reader would
     // have scrolled to it.
