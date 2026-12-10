@@ -1798,7 +1798,7 @@ const states: PageState[] = [
     session: 'signed out',
     reach: async (page) => {
       await gotoSettled(page, GALLERY_PAGE);
-      const strip = page.locator('.gallery[data-display="strip"]');
+      const strip = page.locator('.gallery[data-display="strip"]').first();
       await strip.locator('[data-gallery-step="1"]').click();
       await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
     },

@@ -50,9 +50,10 @@ void content_page::build(const page_entry&                 page,
 	heading->setStyleClass("page-title");
 	heading->setId(std::string{content_page_title_id});
 
+	section_numbering numbering;
 	for(const auto& section: sections)
 	{
-		if(auto widget = render_section(section, ctx, images, mode); widget)
+		if(auto widget = render_section(section, ctx, images, mode, &numbering); widget)
 		{
 			// The members gate owns this page's heading while someone is
 			// signed in ("My account"), and changes it when they sign in or

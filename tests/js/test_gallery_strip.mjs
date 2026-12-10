@@ -42,4 +42,25 @@ assert.equal(strip.atStart(1.5), false);
 assert.equal(strip.atEnd(599.5, max), true);
 assert.equal(strip.atEnd(500, max), false);
 
+// A track scrolls only when its content is wider than its box by more than
+// the slack; only then is it a region and a tab stop.
+assert.equal(strip.overflows(1100, 500), true);
+assert.equal(strip.overflows(500, 500), false);
+assert.equal(strip.overflows(500.5, 500), false);
+assert.equal(strip.overflows(502, 500), true);
+
+// The page's MutationObserver reacts only to an update that adds or removes
+// a strip or its buttons, or something holding one; text, other elements and
+// anything else Wt draws are not this script's.
+const element = (matches, holds = false) => ({
+  nodeType: 1,
+  matches: () => matches,
+  querySelector: () => (holds ? {} : null),
+});
+const text = { nodeType: 3 };
+assert.equal(strip.touchesStrips([]), false);
+assert.equal(strip.touchesStrips([text, element(false)]), false);
+assert.equal(strip.touchesStrips([text, element(true)]), true);
+assert.equal(strip.touchesStrips([element(false, true)]), true);
+
 console.log('gallery_strip: all assertions passed');

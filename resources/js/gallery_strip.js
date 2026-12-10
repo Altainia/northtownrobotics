@@ -11,6 +11,13 @@
 // nothing to move to is aria-disabled (never disabled: the focus stays on it),
 // set again as the strip scrolls and as galleries reach the page.
 //
+// A strip's track is a named, focusable region (ui::add_scroll_region) so a
+// keyboard can scroll it. While it has nothing to scroll (Automatic with 4 to
+// 6 photos is a grid on a wide screen, inside the same track) this takes its
+// tab stop, role and name away, and puts them back once it overflows,
+// watching each track's size (ResizeObserver). Without scripts the server's
+// markup stands: a region and a tab stop either way.
+//
 // The pure part, window.ntrGalleryStrip, is tested by
 // tests/js/test_gallery_strip.mjs (ctest js_gallery_strip).
 (function () {
@@ -45,7 +52,13 @@
     return at >= max - SLACK;
   }
 
-  window.ntrGalleryStrip = { target: target, atStart: atStart, atEnd: atEnd };
+  // Whether a track has anything to scroll: content wider than its box by
+  // more than the slack.
+  function overflows(scrollWidth, clientWidth) {
+    return scrollWidth > clientWidth + SLACK;
+  }
+
+  window.ntrGalleryStrip = { target: target, atStart: atStart, atEnd: atEnd, overflows: overflows };
 
   if (typeof document === 'undefined' || !document.querySelectorAll) return;
 
@@ -86,9 +99,65 @@
     }
   }
 
+  // A track is a region and a tab stop only while it scrolls. Its name is
+  // kept aside while it is not (aria-labelledby on an element with no role
+  // names nothing, and axe refuses it).
+  function fit(track) {
+    if (overflows(track.scrollWidth, track.clientWidth)) {
+      var kept = track.getAttribute('data-region-labelledby');
+      if (kept !== null) {
+        track.setAttribute('aria-labelledby', kept);
+        track.removeAttribute('data-region-labelledby');
+      }
+      track.setAttribute('role', 'region');
+      track.setAttribute('tabindex', '0');
+      return;
+    }
+    var name = track.getAttribute('aria-labelledby');
+    if (name !== null) {
+      track.setAttribute('data-region-labelledby', name);
+      track.removeAttribute('aria-labelledby');
+    }
+    track.removeAttribute('role');
+    track.removeAttribute('tabindex');
+  }
+
+  var resized = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        var track = entries[i].target.closest ? entries[i].target.closest('.gallery-track') : null;
+        if (track) {
+          fit(track);
+          sync(track);
+        }
+      }
+    })
+    : null;
+
   function syncAll() {
-    var buttons = document.querySelectorAll('[data-gallery-step]');
-    for (var i = 0; i < buttons.length; i++) sync(trackOf(buttons[i]));
+    var tracks = document.querySelectorAll('.gallery-track');
+    for (var i = 0; i < tracks.length; i++) {
+      var track = tracks[i];
+      if (resized && !track.hasAttribute('data-observed')) {
+        track.setAttribute('data-observed', '');
+        resized.observe(track);
+        var list = track.querySelector('.gallery-items');
+        if (list) resized.observe(list);
+      }
+      if (resized) fit(track);
+      sync(track);
+    }
+  }
+
+  // At most one syncAll a frame, however many updates ask.
+  var allPending = false;
+  function syncAllSoon() {
+    if (allPending) return;
+    allPending = true;
+    window.requestAnimationFrame(function () {
+      allPending = false;
+      syncAll();
+    });
   }
 
   document.addEventListener('click', function (event) {
@@ -103,26 +172,41 @@
     track.scrollTo({ left: to });
   });
 
-  // A scroll does not bubble; caught on its way down instead.
-  var pending = null;
+  // A scroll does not bubble; caught on its way down instead. One sync a
+  // frame for each strip: a strip scrolled while another waits is synced too.
   document.addEventListener('scroll', function (event) {
     var track = event.target;
     if (!track || !track.classList || !track.classList.contains('gallery-track')) return;
-    if (pending) return;
-    pending = window.requestAnimationFrame(function () {
-      pending = null;
+    if (track.ntrSyncPending) return;
+    track.ntrSyncPending = true;
+    window.requestAnimationFrame(function () {
+      track.ntrSyncPending = false;
       sync(track);
     });
   }, true);
 
-  if (window.addEventListener) window.addEventListener('resize', syncAll);
+  if (window.addEventListener) window.addEventListener('resize', syncAllSoon);
 
-  // Buttons arrive with the Ajax upgrade (scripted_slot), after the page.
+  // Whether a node an update added or removed is, or holds, a strip or its
+  // buttons: every other update on the page is none of this script's.
+  var WATCHED = '.gallery-track, [data-gallery-step]';
+  function touchesStrips(nodes) {
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.nodeType !== 1) continue;
+      if ((node.matches && node.matches(WATCHED)) || (node.querySelector && node.querySelector(WATCHED))) return true;
+    }
+    return false;
+  }
+  window.ntrGalleryStrip.touchesStrips = touchesStrips;
+
+  // Buttons arrive with the Ajax upgrade (scripted_slot), after the page,
+  // and a strip with a page Wt draws later.
   if (typeof MutationObserver !== 'undefined') {
     new MutationObserver(function (records) {
       for (var i = 0; i < records.length; i++) {
-        if (records[i].addedNodes.length) {
-          syncAll();
+        if (touchesStrips(records[i].addedNodes) || touchesStrips(records[i].removedNodes)) {
+          syncAllSoon();
           return;
         }
       }

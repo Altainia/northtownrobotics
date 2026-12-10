@@ -666,6 +666,56 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 	CHECK(html.find("Gone too") == std::string::npos);
 }
 
+TEST_CASE("two galleries with cleared headings name their strips apart, and one with a heading by it", "[content_page]")
+{
+	// Each strip is a region; two named by the page's title alone would be
+	// two regions of one name. A cleared heading names it by the title and a
+	// hidden "Photos", numbered among the page's other such strips.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.media.upsert_asset({.key = "strip.one", .path = "img/strip-one.jpg"});
+	fixture.media.upsert_media_item(
+	  {.year = 2024, .album = "strips", .asset_key = "strip.one", .ordinal = 1, .words = {.alt_text = "A robot"}});
+
+	page_entry page;
+	page.slug      = "two-strips";
+	page.title     = "Two strips";
+	page.published = true;
+	page.id        = fixture.content.add_page(page);
+	std::vector<section_entry> sections;
+	for(const auto& [id, heading]: {std::pair{1, ""}, std::pair{2, "Our year"}, std::pair{3, ""}})
+	{
+		section_entry gallery;
+		gallery.id              = id;
+		gallery.page_id         = page.id;
+		gallery.ordinal         = id;
+		gallery.type            = "gallery";
+		gallery.heading         = heading;
+		gallery.asset_key       = "strips";
+		gallery.gallery_display = "strip";
+		sections.push_back(gallery);
+	}
+
+	auto         ctx = fixture.context();
+	live_images  images{fixture.media};
+	content_page view{page, sections, ctx, images, {}, render_mode::live};
+	const auto   html = render(view);
+
+	CHECK(html.find("aria-labelledby=\"content-page-title gallery-1-name\"") != std::string::npos);
+	CHECK(html.find("aria-labelledby=\"gallery-2-heading\"") != std::string::npos);
+	CHECK(html.find("aria-labelledby=\"content-page-title gallery-3-name\"") != std::string::npos);
+	const auto first  = html.find("id=\"gallery-1-name\"");
+	const auto second = html.find("id=\"gallery-3-name\"");
+	REQUIRE(first != std::string::npos);
+	REQUIRE(second != std::string::npos);
+	CHECK(html.substr(first, 80).find(">Photos<") != std::string::npos);
+	CHECK(html.substr(second, 80).find(">Photos 2<") != std::string::npos);
+	// The heading names its own strip; nothing hidden is added for it.
+	CHECK(html.find("gallery-2-name") == std::string::npos);
+}
+
 // ── The dashboard ────────────────────────────────────────────────────────────
 
 namespace

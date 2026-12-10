@@ -12,16 +12,16 @@ namespace ui
 {
 	// A public section's own heading: an h2 (the page title owns the h1),
 	// drawn only when it is text a visitor may see — not blank, not a
-	// NEEDS-INPUT marker. Returns whether it drew one, which is what
-	// child_heading_tag below needs to know.
-	inline bool add_section_heading(Wt::WContainerWidget* container, const section_entry& section)
+	// NEEDS-INPUT marker. Returns the heading it drew, or null for none:
+	// whether there is one is what child_heading_tag below needs to know, and
+	// the heading itself is what a gallery's strip is named by.
+	inline Wt::WText* add_section_heading(Wt::WContainerWidget* container, const section_entry& section)
 	{
 		if(!content::is_shown_text(section.heading))
 		{
-			return false;
+			return nullptr;
 		}
-		add_heading(container, "h2", section.heading);
-		return true;
+		return add_heading(container, "h2", section.heading);
 	}
 
 	// The tag for a heading `depth` levels below the section's own: a tier,

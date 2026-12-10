@@ -217,7 +217,8 @@ namespace
 		return container;
 	}
 
-	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media, const std::string& site_url)
+	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, image_source& media, const std::string& site_url,
+	                                            section_numbering& numbering)
 	{
 		// Only the photos that resolve: a figure with no image is not drawn,
 		// caption and all, and a gallery with none and no body is not drawn
@@ -233,21 +234,35 @@ namespace
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-gallery");
 
-		// The strip's region is named by the section's heading, or the page's
-		// title when the heading is cleared (it repeats the title).
+		// The strip's region is named by the section's heading, or, when the
+		// heading is cleared (it repeats the title), by the page's title and
+		// a hidden "Photos" numbered among the page's other such strips.
 		const auto prefix = section.id < 0 ? "gallery-new-" + std::to_string(-section.id)
 		                                   : "gallery-" + std::to_string(section.id);
-		std::string labelled_by{content_page_title_id};
-		std::string name = "the gallery";
-		if(content::is_shown_text(section.heading))
+		auto* const heading = ui::add_section_heading(container.get(), section);
+		const int   number  = numbering.unnamed_strips + 1;
+		const auto  name_id = prefix + "-name";
+		std::string labelled_by = std::string{content_page_title_id} + " " + name_id;
+		std::string name        = number == 1 ? "the gallery" : "gallery " + std::to_string(number);
+		if(heading != nullptr)
 		{
-			auto* const heading = ui::add_heading(container.get(), "h2", section.heading);
 			heading->setId(prefix + "-heading");
 			labelled_by = prefix + "-heading";
 			name        = section.heading;
 		}
 		add_body(container.get(), section.body, site_url);
-		ui::add_gallery(container.get(), std::move(photos), display, prefix, labelled_by, name);
+		const auto* const track = ui::add_gallery(container.get(), std::move(photos), display, prefix, labelled_by, name);
+		if(track != nullptr && heading == nullptr)
+		{
+			numbering.unnamed_strips = number;
+			// Read only as the region's name (aria-labelledby reads hidden
+			// text), never on its own.
+			auto* const label = ui::add_tagged(container.get(), "span",
+			                                   number == 1 ? std::string{"Photos"} : "Photos " + std::to_string(number),
+			                                   "visually-hidden");
+			label->setId(name_id);
+			label->setAttributeValue("aria-hidden", "true");
+		}
 		return container;
 	}
 } // namespace
@@ -259,7 +274,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 }
 
 std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images,
-                                            render_mode mode)
+                                            render_mode mode, section_numbering* numbering)
 {
 	// The registry is the inventory. A type absent from it has no renderer,
 	// and a renderer with no registry entry is unreachable from the editor —
@@ -291,7 +306,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "gallery")
 	{
-		return render_gallery(section, images, ctx.site_url);
+		section_numbering alone;
+		return render_gallery(section, images, ctx.site_url, numbering != nullptr ? *numbering : alone);
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{

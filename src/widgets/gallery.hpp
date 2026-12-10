@@ -56,7 +56,8 @@ namespace ui
 	// strip's region is named by the element `labelled_by` names (the
 	// section's heading, else the page's title), and `name` ("2024") is what
 	// Previous and Next say they move through. `id_prefix` makes the ids
-	// (`<id_prefix>-track`). Draws nothing for no photos.
-	void add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos, content::gallery_display display,
+	// (`<id_prefix>-track`). Draws nothing for no photos. Returns the strip's
+	// region, or null when the gallery never scrolls (or has no photos).
+	Wt::WContainerWidget* add_gallery(Wt::WContainerWidget* parent, std::vector<gallery_photo> photos, content::gallery_display display,
 	                 std::string_view id_prefix, std::string_view labelled_by, std::string_view name);
 } // namespace ui

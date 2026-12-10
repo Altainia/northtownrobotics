@@ -30,7 +30,17 @@ enum class render_mode
 	preview,
 };
 
+// What a page's sections are numbered by among themselves, kept by the page
+// across its sections: the galleries whose heading is cleared, each strip
+// named by the page's title and "Photos", "Photos 2"…, so two such strips on
+// one page never share a name.
+struct section_numbering
+{
+	int unnamed_strips{0};
+};
+
 // Its images through `images`: the live image list above (live_images), a
-// draft's overlay for a preview (draft_images).
+// draft's overlay for a preview (draft_images). `numbering`, when given, is
+// the page's (content_page); without it the section is numbered alone.
 std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx, image_source& images,
-                                            render_mode mode = render_mode::live);
+                                            render_mode mode = render_mode::live, section_numbering* numbering = nullptr);

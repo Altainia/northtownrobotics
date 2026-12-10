@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { publishedRoutes } from '../routes';
-import { GALLERY_PAGE, GALLERY_PAGE_TITLE, GALLERY_SECTIONS, STAFF_WITH_PHOTO, STAFF_WITH_PORTRAIT } from '../global-setup';
+import { GALLERY_PAGE, GALLERY_PAGE_TITLE, GALLERY_SECTIONS, GALLERY_UNNAMED, STAFF_WITH_PHOTO, STAFF_WITH_PORTRAIT } from '../global-setup';
 import { publicAdminClaimLinkFile, publicAdminCredentials } from '../playwright.config';
 import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -320,6 +320,51 @@ test.describe('galleries at 1280px', () => {
     await expect(gallery(page, GALLERY_SECTIONS.eight).getByRole('button', { name: /^Next photo in/ })).toBeVisible();
   });
 
+  test('Automatic with 4 to 6 photos is no tab stop while its grid has nothing to scroll', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const five = gallery(page, GALLERY_SECTIONS.five).locator('.gallery-track');
+    await expect(five).not.toHaveAttribute('tabindex', /.*/);
+    await expect(five).not.toHaveAttribute('role', /.*/);
+    await expect(page.getByRole('region', { name: GALLERY_SECTIONS.five })).toHaveCount(0);
+    // A strip that does scroll keeps its stop and its name.
+    const eight = page.getByRole('region', { name: GALLERY_SECTIONS.eight });
+    await expect(eight).toHaveAttribute('tabindex', '0');
+    // Narrowed to a phone, the five become a strip that scrolls: a region
+    // and a tab stop again, named as before.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('region', { name: GALLERY_SECTIONS.five })).toHaveAttribute('tabindex', '0');
+  });
+
+  test('a focused strip scrolls with the arrow keys', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
+    await region.focus();
+    await expect(region).toBeFocused();
+    expect(await region.evaluate((r) => r.scrollLeft)).toBe(0);
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => region.evaluate((r) => r.scrollLeft)).toBeGreaterThan(0);
+  });
+
+  test('two strips with their headings cleared are named apart', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    for (const name of GALLERY_UNNAMED) {
+      const region = page.getByRole('region', { name, exact: true });
+      await expect(region).toHaveCount(1);
+      await expect(region).toHaveAttribute('tabindex', '0');
+    }
+    // The hidden words are only the regions' names, never read on their own.
+    await expect(page.locator('main span.visually-hidden[aria-hidden="true"]', { hasText: /^Photos( 2)?$/ })).toHaveCount(2);
+  });
+
+  test("a panorama in a strip is held to two and a half times the strip's height", async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
+    const panorama = region.locator('li', { has: page.locator('img[alt="A panorama of the arena from the stands"]') });
+    // 20rem tall, so at most 50rem (800 px) wide: not the strip's whole width.
+    expect(Math.round((await panorama.boundingBox())!.width)).toBe(800);
+  });
+
   test('Next and Previous move a strip by one photo, and nothing moves by itself', async ({ page }) => {
     await gotoSettled(page, GALLERY_PAGE);
     const strip = gallery(page, GALLERY_SECTIONS.strip);
@@ -373,6 +418,7 @@ test.describe('galleries at 390px', () => {
     expect(await layoutOf(page, GALLERY_SECTIONS.eight)).toBe('flex');
     const region = page.getByRole('region', { name: GALLERY_SECTIONS.five });
     await expect(region).toBeVisible();
+    await expect(region).toHaveAttribute('tabindex', '0');
     // 16rem tall on a phone.
     const height = await region.locator('.gallery-photo img').first().evaluate((i) => i.getBoundingClientRect().height);
     expect(Math.round(height)).toBe(256);
@@ -388,5 +434,8 @@ test.describe('galleries without JavaScript', () => {
     await expect(page.getByRole('heading', { level: 1, name: GALLERY_PAGE_TITLE })).toBeVisible();
     await expect(page.locator('[data-gallery-step]')).toHaveCount(0);
     await expect(page.getByRole('region', { name: GALLERY_SECTIONS.strip })).toBeVisible();
+    // Without scripts nothing measures: Automatic's five keep their region
+    // and tab stop on a wide screen too.
+    await expect(page.getByRole('region', { name: GALLERY_SECTIONS.five })).toHaveAttribute('tabindex', '0');
   });
 });

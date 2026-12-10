@@ -249,6 +249,9 @@ $reading-width: 35rem;
 // gallery is ever a strip.
 $strip-height: 20rem;
 $strip-height-phone: 16rem;
+// The widest a strip's photo is drawn, in heights: a 2.5:1 frame, so a
+// panorama leaves room for the photos beside it.
+$strip-widest: 2.5;
 
 .gallery-items {
   list-style: none;
@@ -298,8 +301,9 @@ $strip-height-phone: 16rem;
 }
 
 // One row at a fixed height, each photo whole: its item is its height times
-// its shape (--ratio, from the server), never wider than the strip, so a
-// panorama is shown whole across it on the surface fill. Snaps photo by
+// its shape (--ratio, from the server), never wider than the strip nor than
+// $strip-widest times its height, so a panorama is shown whole, smaller, on
+// the surface fill rather than taking the strip to itself. Snaps photo by
 // photo; .scroll-region (_base.scss) scrolls it and keeps it a containing
 // block.
 @mixin gallery-strip($height) {
@@ -319,7 +323,7 @@ $strip-height-phone: 16rem;
 
   .gallery-items > li {
     flex: none;
-    width: min(calc(var(--ratio, 1.3333) * #{$height}), 100%);
+    width: min(calc(var(--ratio, 1.3333) * #{$height}), 100%, #{$strip-widest * $height});
     scroll-snap-align: start;
   }
 
