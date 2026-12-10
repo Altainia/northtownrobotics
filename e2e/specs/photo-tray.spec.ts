@@ -306,7 +306,7 @@ test.describe('Photos tab', () => {
     return Buffer.from(base64, 'base64');
   }
 
-  test('a large photo is made smaller in the browser, and its send shows progress, announced at start and end',
+  test('a large photo is made smaller in the browser, the press waiting with Preparing…, and its send shows progress, announced at start and end',
     async ({ browser }) => {
       test.setTimeout(90_000);
       const context = await newContext(browser);
@@ -367,9 +367,11 @@ test.describe('Photos tab', () => {
           offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
         });
 
-        // Announced twice: never once per percent.
+        // The press came while the photo was still being made smaller, so it
+        // waited, saying "Preparing…"; then the send is announced twice,
+        // never once per percent.
         const said = await page.evaluate(() => (window as unknown as { ntrSaid: string[] }).ntrSaid);
-        expect(said.filter((text) => text !== '')).toEqual(['Sending…', 'Sent.']);
+        expect(said.filter((text) => text !== '')).toEqual(['Preparing…', 'Sending…', 'Sent.']);
         // What was sent is the browser's smaller copy, not the original.
         await Promise.all(lengths);
         expect(sentBytes).toBeGreaterThan(100 * 1024);

@@ -825,7 +825,7 @@ namespace tasks
 		// follow the send. Neither exists without JavaScript.
 		auto* const progress = form->addNew<ui::upload_progress>("attachment");
 		progress->follow(m_attachment_upload);
-		ui::shrink_before_upload(file_group, submit);
+		ui::shrink_before_upload(file_group, submit, progress);
 		submit->clicked().connect([this, progress] {
 			progress->start();
 			m_attachment_upload->upload();

@@ -160,7 +160,7 @@ namespace admin
 				    ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  m_progress = host->addNew<ui::upload_progress>("photo-tray");
 				  m_progress->follow(m_file);
-				  ui::shrink_before_upload(group, submit);
+				  ui::shrink_before_upload(group, submit, m_progress);
 				  submit->clicked().connect([this] {
 					  m_progress->start();
 					  m_file->upload();

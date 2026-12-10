@@ -9,21 +9,33 @@
 // whatever arrives exactly as before, so a browser without this script, or one
 // that cannot decode a file, sends the original and nothing else changes.
 //
-// bind(groupId, submitId): on a change of the file control inside groupId
+// bind(groupId, submitId): the limits are the server's, written on the group
+// by ui::shrink_before_upload from its C++ constants (data-shrink-long-side,
+// data-shrink-max-bytes, data-shrink-max-pixels; the defaults below only
+// stand in for a group without them, and for the pure tests), and the
+// progress status it names (data-shrink-status) says "Preparing…" while a
+// press waits. On a change of the file control inside groupId
 // (delegated, because WFileUpload's Ajax upgrade replaces its own element),
 // each chosen JPEG, PNG or WebP over 1 MB is decoded, drawn at 2400 pixels on
 // its long side when it is larger, re-encoded in its own type at 85, and the
 // control's files replaced with the results (DataTransfer). A press of
 // submitId while that work is under way is held and pressed again once it is
-// done, so the server's upload() always sends the finished files.
+// done, so the server's upload() always sends the finished files; after a
+// minute (HOLD_MS) the wait is given up and the files are sent as they are.
 //
 // window.ntrUploadShrink's targetSize, worthDecoding and keepShrunk are pure
 // (tests/js/test_upload_shrink.mjs, ctest js_upload_shrink).
 (function () {
-  var LONG_SIDE = 2400; // media::shrink_long_side
+  // The server's limits, as ui::shrink_before_upload writes them on each
+  // group; these defaults are the same constants, for a group without them.
+  var DEFAULTS = {
+    longSide: 2400, // media::shrink_long_side
+    maxBytes: 40 * 1024 * 1024, // media::max_received_bytes
+    maxPixels: 100000000, // media::max_pixels: the server refuses more
+  };
   var SMALL_BYTES = 1024 * 1024; // under this, sending it costs little: as is
-  var MAX_DECODE_BYTES = 40 * 1024 * 1024; // media::max_received_bytes
-  var MAX_PIXELS = 100000000; // media::max_pixels: the server refuses more
+  // How long a held press waits for the shrink before sending as is.
+  var HOLD_MS = 60000;
   var QUALITY = 0.85;
   // How much of a file's start is read for its header: past a phone's EXIF
   // block (up to 64 KB) and an ICC profile ahead of a JPEG's frame header.
@@ -32,12 +44,13 @@
 
   // The size a decoded image is drawn at, or null when it is sent as it is:
   // already within the long side (never scaled up), or not a size at all.
-  function targetSize(width, height) {
+  function targetSize(width, height, limits) {
+    var l = limits || DEFAULTS;
     if (!(width > 0) || !(height > 0)) return null;
-    if (width * height > MAX_PIXELS) return null;
+    if (width * height > l.maxPixels) return null;
     var longest = Math.max(width, height);
-    if (longest <= LONG_SIDE) return null;
-    var scale = LONG_SIDE / longest;
+    if (longest <= l.longSide) return null;
+    var scale = l.longSide / longest;
     return {
       width: Math.max(1, Math.round(width * scale)),
       height: Math.max(1, Math.round(height * scale)),
@@ -47,8 +60,36 @@
   // Whether a file is worth decoding at all: a raster photo the server would
   // re-encode, large enough that sending less helps. SVG (the server's
   // cleaner rebuilds it), HEIC and every other type are sent as they are.
-  function worthDecoding(type, size) {
-    return TYPES.indexOf(type) >= 0 && size > SMALL_BYTES && size <= MAX_DECODE_BYTES;
+  function worthDecoding(type, size, limits) {
+    var l = limits || DEFAULTS;
+    return TYPES.indexOf(type) >= 0 && size > SMALL_BYTES && size <= l.maxBytes;
+  }
+
+  // The limits a group carries (its data-shrink-* attributes), each one it
+  // lacks or that does not read as a positive number the default.
+  function limitsOf(group) {
+    var read = function (name, fallback) {
+      var value = group && group.getAttribute ? Number(group.getAttribute(name)) : NaN;
+      return value > 0 ? value : fallback;
+    };
+    return {
+      longSide: read('data-shrink-long-side', DEFAULTS.longSide),
+      maxBytes: read('data-shrink-max-bytes', DEFAULTS.maxBytes),
+      maxPixels: read('data-shrink-max-pixels', DEFAULTS.maxPixels),
+    };
+  }
+
+  // A promise of whether `promise` settled within `ms`: true when it did
+  // (either way), false when the time ran out first.
+  function within(promise, ms) {
+    return new Promise(function (done) {
+      var timer = setTimeout(function () { done(false); }, ms);
+      var settled = function () {
+        clearTimeout(timer);
+        done(true);
+      };
+      promise.then(settled, settled);
+    });
   }
 
   // The re-encode is sent only when it is smaller and of the same type
@@ -115,21 +156,22 @@
   // size it does not declare, or that declares more than the server accepts,
   // is never decoded: on a phone, decoding it can end the tab before any
   // fallback runs.
-  function shrinkFile(file) {
-    if (!worthDecoding(file.type, file.size) || typeof createImageBitmap !== 'function') {
+  function shrinkFile(file, limits) {
+    var l = limits || DEFAULTS;
+    if (!worthDecoding(file.type, file.size, l) || typeof createImageBitmap !== 'function') {
       return Promise.resolve(file);
     }
     return file.slice(0, HEAD_BYTES).arrayBuffer()
       .then(function (head) {
         var declared = readSize(new Uint8Array(head));
-        if (!declared || declared.width * declared.height > MAX_PIXELS || !targetSize(declared.width, declared.height)) {
+        if (!declared || declared.width * declared.height > l.maxPixels || !targetSize(declared.width, declared.height, l)) {
           return null;
         }
         return createImageBitmap(file, { imageOrientation: 'from-image' });
       })
       .then(function (bitmap) {
         if (!bitmap) return file;
-        var size = targetSize(bitmap.width, bitmap.height);
+        var size = targetSize(bitmap.width, bitmap.height, l);
         if (!size) {
           if (bitmap.close) bitmap.close();
           return file;
@@ -158,12 +200,18 @@
   }
 
   // The files to send, made smaller one at a time (one decoded image in
-  // memory at once, whatever was chosen), in the order chosen.
-  function shrinkAll(files) {
+  // memory at once, whatever was chosen), in the order chosen. A file whose
+  // work fails in any way, even by throwing before its promise exists (a
+  // slice() that throws), is sent as it is, and the rest go on: the chain
+  // always ends, so a held press is always pressed again.
+  function shrinkAll(files, limits) {
     var sent = [];
     return files.reduce(function (previous, each) {
       return previous.then(function () {
-        return shrinkFile(each).then(function (result) { sent.push(result); });
+        return Promise.resolve()
+          .then(function () { return shrinkFile(each, limits); })
+          .catch(function () { return each; })
+          .then(function (result) { sent.push(result); });
       });
     }, Promise.resolve()).then(function () { return sent; });
   }
@@ -187,7 +235,7 @@
         group.ntrShrinkPending = null;
         return;
       }
-      group.ntrShrinkPending = shrinkAll(files).then(function (sent) {
+      group.ntrShrinkPending = shrinkAll(files, limitsOf(group)).then(function (sent) {
         // Chosen again meanwhile: that choice's work decides.
         if (group.ntrShrinkToken !== token) return;
         group.ntrShrinkPending = null;
@@ -208,7 +256,9 @@
 
   // Capture phase on the document, ahead of Wt's own listener on the button:
   // a press while the chosen files are still being made smaller waits for
-  // them, then presses again.
+  // them, saying "Preparing…" in the progress status, then presses again; a
+  // minute on, it stops waiting and the files are sent as they are (the
+  // late result is then ignored, so what was sent stays sent).
   document.addEventListener('click', function (event) {
     var button = event.target && event.target.closest ? event.target.closest('button') : null;
     if (!button || !holds[button.id]) return;
@@ -217,15 +267,30 @@
     if (!pending) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (button.getAttribute('aria-busy') === 'true') return; // already waiting
     button.setAttribute('aria-busy', 'true');
-    pending.then(function () {
+    var statusId = group.getAttribute('data-shrink-status');
+    var status = statusId ? document.getElementById(statusId) : null;
+    var before = status ? status.textContent : '';
+    if (status) status.textContent = 'Preparing…';
+    within(pending, HOLD_MS).then(function (finished) {
+      if (!finished) group.ntrShrinkToken = {};
+      // Never held twice for the same work, however it ended.
+      if (group.ntrShrinkPending === pending) group.ntrShrinkPending = null;
+      // Put back what the server last wrote, so its own "Sending…" is a
+      // change it sends.
+      if (status && status.textContent === 'Preparing…') status.textContent = before;
       button.removeAttribute('aria-busy');
       if (button.isConnected) button.click();
     });
   }, true);
 
   window.ntrUploadShrink = {
-    longSide: LONG_SIDE,
+    longSide: DEFAULTS.longSide,
+    defaults: DEFAULTS,
+    holdMs: HOLD_MS,
+    limitsOf: limitsOf,
+    within: within,
     targetSize: targetSize,
     worthDecoding: worthDecoding,
     keepShrunk: keepShrunk,
