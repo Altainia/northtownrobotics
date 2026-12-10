@@ -75,3 +75,13 @@ The v1.0.0 deploy run (2026-12-10) warned that `actions/checkout@v4`, `docker/bu
 and already runs on Node.js 24 in their place. Move `.github/workflows/build.yml` and `deploy.yml` to the
 first versions of each that target Node.js 24 (and check `appleboy/scp-action` / `ssh-action`, which run
 in Docker), then confirm with a Build run and the next release that the warning is gone.
+
+## Backups of the live site
+
+Everything the team adds lives only in the server's `~/northtown/data` (`northtown.db`, `content/`,
+`wt_config.xml`) and `~/northtown/media` (photos, documents, task attachments, the image list), and git
+can rebuild neither. Waiting on the head coach to choose where copies go. Then: `scripts/backup.sh`, run
+nightly from cron, taking the database with `sqlite3 … ".backup"` (never a copy of the live file), packing
+it with `media/`, `data/content` and `data/wt_config.xml` (which holds secrets: the destination must be
+private) into one dated archive, sending it off the server, keeping a set number of days, and the restore
+steps in the README, tried once on a scratch server.
