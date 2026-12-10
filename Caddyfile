@@ -48,6 +48,35 @@
 	# src/attendance/attendance_routes.hpp, table_root). Exact path only.
 	redir /attendance /attendance/ 308
 
+	# Answered here, never by the app, because every request that reaches Wt
+	# without a session cookie starts a session, and a session holds about ten
+	# open database files and a few MB until it times out. Browsers that
+	# visited the GoDaddy site keep its service worker registered and ask for
+	# /sw.js again and again (about once a second, seen on 2026-12-10), and
+	# every browser asks for /favicon.ico: those sessions alone took the live
+	# site past the container's open-file limit ("unable to open database
+	# file" on every request). The worker served here replaces GoDaddy's,
+	# deletes its caches and unregisters itself, so those browsers stop
+	# asking; it never reloads a page. scripts/verify-deployment.sh checks
+	# that neither path reaches the app.
+	handle /sw.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-cache"
+		respond <<JS
+			self.addEventListener('install', () => self.skipWaiting());
+			self.addEventListener('activate', (event) => {
+				event.waitUntil(
+					caches.keys()
+						.then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+						.then(() => self.registration.unregister())
+				);
+			});
+			JS 200
+	}
+	handle /favicon.ico {
+		respond 404
+	}
+
 	# The door terminal's endpoint takes at most 500 entries in at most
 	# 256 KB (docs/attendance-terminal-protocol.md). The app refuses a larger
 	# body with a 400 too, but only after Wt has buffered up to its

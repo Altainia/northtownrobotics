@@ -39,6 +39,14 @@ services:
   northtown:
     image: ghcr.io/altainia/northtownrobotics:${NORTHTOWN_IMAGE_TAG:-latest}
     restart: unless-stopped
+    # Each Wt session holds about ten open database files until it times out
+    # (ten idle minutes), so Docker's default limit of 1024 took the site down
+    # at about 100 sessions: "unable to open database file" on every request
+    # (2026-12-10). 65536 leaves memory, not files, as the ceiling.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - ./data:/app/data
       - ./media:/app/media

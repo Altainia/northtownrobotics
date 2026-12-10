@@ -207,6 +207,19 @@ echo "==> the media block (CUTOVER BLOCKER headers)"
 [ "$(docker logs "$APP" 2>&1 | grep -c 'asset/manifest.json')" != 0 ] \
 	&& pass "/asset/manifest.json falls through to the app" || fail "/asset/manifest.json was answered by Caddy"
 
+echo "==> /sw.js and /favicon.ico (answered by Caddy, so they start no session)"
+[ "$(code /sw.js)" = 200 ] && pass "/sw.js answers 200" || fail "/sw.js is $(code /sw.js)"
+case "$(hdr /sw.js Content-Type)" in
+	text/javascript*) pass "/sw.js is served as JavaScript" ;;
+	*) fail "/sw.js Content-Type is '$(hdr /sw.js Content-Type)'" ;;
+esac
+curl -s "$BASE/sw.js" | grep -q 'registration.unregister()' \
+	&& pass "/sw.js unregisters itself" || fail "/sw.js does not unregister the old service worker"
+[ "$(code /favicon.ico)" = 404 ] && pass "/favicon.ico is a 404" || fail "/favicon.ico is $(code /favicon.ico)"
+[ "$(docker logs "$APP" 2>&1 | grep -c -e '/sw.js' -e '/favicon.ico')" = 0 ] \
+	&& pass "/sw.js and /favicon.ico never reach the app" \
+	|| fail "/sw.js or /favicon.ico reached the app — each request starts a session"
+
 echo "==> the attachment block (CUTOVER BLOCKER gating)"
 [ "$(hdr /attachment/1.png Content-Security-Policy)" = "$HARD" ] \
 	&& pass "header_down beats the site-wide CSP" || fail "/attachment/* got the permissive site-wide CSP"
