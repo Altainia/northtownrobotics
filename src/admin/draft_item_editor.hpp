@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -120,6 +121,10 @@ namespace admin
 		// The defaults: none, and nothing.
 		virtual std::map<std::string, std::string> raw_fields_now() const;
 		virtual void                               restore_raw_fields(const std::map<std::string, std::string>& raw);
+		// Marks the item's image field with `mark` (a kind with an image: its
+		// placed_image_field's mark). The default, for a kind with none:
+		// nothing.
+		virtual void mark_image(const Entry& state, const draft_field_mark& mark);
 
 		void load();
 		// The form, built twice when a copy is loaded: first showing what is
@@ -230,6 +235,9 @@ namespace admin
 		std::vector<placement>     m_saved_placements;
 		// The album changes the form holds: the copy's, else the draft's.
 		std::vector<album_change>  m_album_changes;
+		// The tray photos the last draft_check accepted the image key for
+		// (draft_refusal::tray_keys), re-checked by the save that follows it.
+		mutable std::set<std::string> m_checked_tray_keys;
 
 		Wt::WText*            m_title_text{nullptr};
 		Wt::WContainerWidget* m_title_pills{nullptr};

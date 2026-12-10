@@ -559,7 +559,9 @@ namespace admin
 		case draft_save::stale:
 			refuse(std::string{other_tab_words});
 			return false;
+		// A store checks no tray photo: never photo_gone.
 		case draft_save::failed:
+		case draft_save::photo_gone:
 			refuse("The image could not be added. Try again in a moment.");
 			return false;
 		case draft_save::saved:
@@ -640,7 +642,9 @@ namespace admin
 		case draft_save::stale:
 			m_host.report_stale();
 			return;
+		// A store checks no tray photo: never photo_gone.
 		case draft_save::failed:
+		case draft_save::photo_gone:
 			m_host.report("The photo could not be removed. Try again in a moment.");
 			return;
 		case draft_save::saved:

@@ -208,13 +208,27 @@ namespace admin
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
 		// Version-checked against the draft this editor loaded: two Submit
 		// presses racing, the second refused rather than overwriting.
+		// The tray photo the checks accepted is looked for again under the
+		// save's lock: a coach's Delete since is refused on the image field.
 		switch(m_drafts.save(traits::kind, m_id, payload,
 		                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-		                     m_session.user_id, based_on))
+		                     m_session.user_id, based_on, m_checked_tray_keys))
 		{
 		case draft_save::stale:
 			report(stale_copy_sentence(noun()));
 			return std::nullopt;
+		case draft_save::photo_gone:
+		{
+			const draft_refusal gone{.sentence     = std::string{photo_just_deleted},
+			                         .stands_alone = true,
+			                         .marks        = {draft_field_mark{.field        = draft_field::image,
+			                                                           .message      = std::string{photo_just_deleted},
+			                                                           .sentence     = std::string{photo_just_deleted},
+			                                                           .stands_alone = true}}};
+			mark_image(*state, gone.marks.front());
+			report(gone.led(refused));
+			return std::nullopt;
+		}
 		case draft_save::failed:
 			report(failed);
 			return std::nullopt;
@@ -428,7 +442,14 @@ namespace admin
 	template<typename Entry>
 	draft_refusal draft_item_editor<Entry>::draft_check(const Entry& state) const
 	{
-		return item_draft_refusal(m_ctx, state, form_placements(state), draft_base());
+		auto refusal        = item_draft_refusal(m_ctx, state, form_placements(state), draft_base());
+		m_checked_tray_keys = refusal.tray_keys;
+		return refusal;
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::mark_image(const Entry&, const draft_field_mark&)
+	{
 	}
 
 	template<typename Entry>

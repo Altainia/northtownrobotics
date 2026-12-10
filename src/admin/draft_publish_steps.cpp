@@ -729,7 +729,9 @@ namespace admin
 					                   : " Someone saved the draft again while it was publishing, so their newer draft "
 					                     "is still here: describe the images there, then publish it.";
 					break;
+				// This save names no tray photo to check: never photo_gone.
 				case draft_save::failed:
+				case draft_save::photo_gone:
 					kept = albums_left ? ". The gallery change could not be kept in the draft either: add it again."
 					                   : " The descriptions could not be kept in a draft either: describe the images "
 					                     "again.";

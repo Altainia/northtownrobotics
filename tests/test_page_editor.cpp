@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
+#include <set>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -1667,6 +1668,65 @@ TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without a
 		const std::vector<admin::placement> placed{
 		  {.where = where_of(section), .key = photo.key, .alt_text = "Students at the library", .from_tray = true}};
 		CHECK_FALSE(admin::page_draft_refusal(ctx, state, placed, base));
+	}
+}
+
+TEST_CASE("a tray photo deleted between Submit's checks and its save is refused there, and nothing is written")
+{
+	// The race docs/known-issues.md once listed: a drafter's Submit passes
+	// its checks with a tray photo; a coach's Delete on the Photos tab takes
+	// the photo before the save; the save, which looks for each accepted tray
+	// photo again under its own lock, refuses and writes nothing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sign_in_drafter(fx);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+	const auto photo   = tray_photo_for_check();
+	const auto row     = fx.tray.add(photo);
+	REQUIRE(row != 0);
+	auto       ctx  = fx.context();
+	const auto base = admin::page_draft_base{.page_id = page, .live_sections = fx.content.load_sections(page)};
+
+	auto state                       = live_snapshot(fx, page);
+	state.sections.front().asset_key = photo.key;
+	const std::vector<admin::placement> placed{
+	  {.where = where_of(section), .key = photo.key, .alt_text = "Students at the library", .from_tray = true}};
+	const auto checked = admin::page_draft_refusal(ctx, state, placed, base);
+	REQUIRE_FALSE(checked);
+	// What the check accepted for being in the tray, and only that: the live
+	// image it kept is not a tray photo.
+	CHECK(checked.tray_keys == std::set<std::string>{photo.key});
+
+	admin::draft_payload payload;
+	payload.snapshot_json = admin::to_json(state);
+	payload.placements    = placed;
+	const auto revision   = fx.drafts.item_revision(admin::entity_kind::page, page);
+
+	SECTION("the photo still in the tray: saved")
+	{
+		CHECK(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, fx.session.user_id, 0,
+		                     checked.tray_keys) == admin::draft_save::saved);
+		CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
+	}
+
+	SECTION("the photo deleted in between: refused, nothing written")
+	{
+		REQUIRE(fx.tray.remove(row));
+		CHECK(fx.drafts.save(admin::entity_kind::page, page, payload, std::nullopt, fx.session.user_id, 0,
+		                     checked.tray_keys) == admin::draft_save::photo_gone);
+		CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+		CHECK(fx.drafts.item_revision(admin::entity_kind::page, page) == revision);
+		CHECK(admin::tray_keys_gone(ctx, checked.tray_keys) == std::set<std::string>{photo.key});
+	}
+
+	SECTION("a coach's draft is not asked: anyone who edits content may name any key")
+	{
+		fx.sign_in_as(auth::role::admin);
+		auto coach = fx.context();
+		CHECK(admin::page_draft_refusal(coach, state, placed, base).tray_keys.empty());
 	}
 }
 

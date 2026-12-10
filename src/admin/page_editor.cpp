@@ -460,6 +460,9 @@ namespace admin
 			std::vector<placement>     m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
 			std::vector<album_change>  m_album_changes;
+			// The tray photos the last valid_draft accepted image keys for
+			// (draft_refusal::tray_keys), re-checked by the save after it.
+			std::set<std::string>      m_checked_tray_keys;
 
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
@@ -632,13 +635,45 @@ namespace admin
 			// Version-checked against the draft this editor loaded: two
 			// Submit presses racing, the second refused rather than
 			// overwriting.
+			// The tray photos the checks accepted are looked for again under
+			// the save's lock: a coach's Delete since is refused on the
+			// section's image key.
 			switch(m_drafts.save(entity_kind::page, m_page_id, payload,
 			                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-			                     m_session.user_id, based_on))
+			                     m_session.user_id, based_on, m_checked_tray_keys))
 			{
 			case draft_save::stale:
 				report(stale_copy_sentence("page"));
 				return std::nullopt;
+			case draft_save::photo_gone:
+			{
+				const auto    state = form_state();
+				const auto    gone  = tray_keys_gone(m_ctx, m_checked_tray_keys);
+				draft_refusal refusal;
+				for(const auto& section: state.sections)
+				{
+					if(gone.contains(section.asset_key) && content::section_asset_key_is_image(section.type))
+					{
+						refusal.marks.push_back(draft_field_mark{.field        = draft_field::image,
+						                                         .section_id   = section.id,
+						                                         .message      = std::string{photo_just_deleted},
+						                                         .sentence     = std::string{photo_just_deleted},
+						                                         .stands_alone = true});
+					}
+				}
+				// The sections showing a photo that left the tray, marked; when
+				// none can be found (the form changed under the press), the
+				// sentence alone.
+				if(refusal.marks.empty())
+				{
+					report(draft_refusal{.sentence = std::string{photo_just_deleted}, .stands_alone = true}.led(refused));
+				}
+				else
+				{
+					show_image_marks(state, refusal, refused);
+				}
+				return std::nullopt;
+			}
 			case draft_save::failed:
 				report(failed);
 				return std::nullopt;
@@ -1220,7 +1255,8 @@ namespace admin
 
 		bool page_editor_screen::valid_draft(const page_snapshot& state, const std::string& refused)
 		{
-			const auto refusal = page_draft_refusal(m_ctx, state, placements_for(state), draft_base());
+			const auto refusal  = page_draft_refusal(m_ctx, state, placements_for(state), draft_base());
+			m_checked_tray_keys = refusal.tray_keys;
 			clear_field_error(m_slug);
 			clear_field_error(m_title);
 			// The page's own fields first: the image keys are asked only once

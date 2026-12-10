@@ -486,7 +486,8 @@ namespace admin
 	}
 
 	draft_save draft_db::save(entity_kind kind, long long entity_id, const draft_payload& payload,
-	                          std::optional<int> expected_version, long long actor, long long based_on_revision)
+	                          std::optional<int> expected_version, long long actor, long long based_on_revision,
+	                          const std::set<std::string>& tray_keys)
 	{
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
@@ -496,6 +497,18 @@ namespace admin
 
 		try
 		{
+			// Under the write lock, so no Delete on the Photos tab can come
+			// between this read and the write below.
+			for(const auto& key: tray_keys)
+			{
+				const int held = m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(key);
+				if(held == 0)
+				{
+					guard->rollback();
+					return draft_save::photo_gone;
+				}
+			}
+
 			const std::string kind_name{to_string(kind)};
 			auto              row = m_dbo.find<draft_record>()
 			             .where("entity_kind = ?")
