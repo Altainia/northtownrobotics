@@ -24,11 +24,6 @@ namespace auth
 	// The same, under a salt the caller supplies. For tests.
 	std::string hash_password_with_salt(const std::string& password, const salt_bytes& salt);
 
-	// True for a hash stored before hash_password existed: bcrypt under the
-	// one salt every such hash shared. authenticate() replaces it on the next
-	// correct sign-in, the only time the password is seen again.
-	bool has_shared_salt(const std::string& hash);
-
 	// Sixteen bytes (128 bits) from OpenSSL's CSPRNG, RAND_bytes. Every byte
 	// value is used as drawn, zero included.
 	salt_bytes random_salt();

@@ -32,9 +32,8 @@ namespace
 	}
 
 	// A robot's, sponsor's or event's `published`. Absent reads as true,
-	// unlike a page's: every fixture written before the column existed lists
-	// items that were on the site (admin/entity_snapshot.cpp reads a snapshot
-	// the same way).
+	// unlike a page's: a hand-written fixture lists items that are on the
+	// site unless it says otherwise.
 	bool get_published(const Wt::Json::Object& obj)
 	{
 		return obj.contains("published") ? obj.get("published").toBool().orIfNull(true) : true;

@@ -302,48 +302,6 @@ TEST_CASE("two members who choose the same password get different salts and hash
 	std::filesystem::remove(db_path);
 }
 
-TEST_CASE("signing in re-hashes a password stored under the old shared salt")
-{
-	// Every hash made before auth::hash_password shares one salt. A correct
-	// sign-in is the only time the site sees the password again, so that is
-	// when the hash is replaced; a wrong password changes nothing.
-	const auto db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-user-db-rehash-" + std::to_string(::getpid()) + ".sqlite3");
-	std::filesystem::remove(db_path);
-	const auto old_hash = Wt::Auth::BCryptHashFunction{12}.compute("an-older-passphrase", "");
-	REQUIRE(old_hash.substr(7, 22) == "OSD/OSD/OSD/OSD/OSD/OO");
-
-	auth::user_db db{db_path.string()};
-	const auto    created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
-	REQUIRE(created.has_value());
-	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
-
-	Wt::Dbo::Session raw;
-	raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
-	raw.mapClass<user_record>("auth_user");
-	const auto stored = [&raw] {
-		Wt::Dbo::Transaction t{raw};
-		return raw.query<std::string>("select password_hash from auth_user where username = 'alice'").resultValue();
-	};
-	{
-		Wt::Dbo::Transaction t{raw};
-		raw.execute("update auth_user set password_hash = ? where username = 'alice'").bind(old_hash);
-	}
-
-	auth::session_data out;
-	CHECK_FALSE(db.authenticate("alice", "not-the-passphrase", out));
-	CHECK(stored() == old_hash);
-
-	CHECK(db.authenticate("alice", "an-older-passphrase", out));
-	const auto upgraded = stored();
-	CHECK(upgraded != old_hash);
-	CHECK(upgraded.substr(7, 22) != "OSD/OSD/OSD/OSD/OSD/OO");
-	CHECK(db.authenticate("alice", "an-older-passphrase", out));
-	CHECK(stored() == upgraded); // already upgraded: not re-hashed again
-
-	std::filesystem::remove(db_path);
-}
-
 TEST_CASE("has_usable_credential is false before claim and true after")
 {
 	auth::user_db db{":memory:"};

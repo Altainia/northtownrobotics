@@ -6,9 +6,8 @@
 
 // How a gallery section lays out its photos (section_entry::gallery_display).
 // Stored as its spelling, in the section table, content/*.json and every
-// snapshot; anything else, a missing key included, reads as automatic, so a
-// snapshot from before the setting existed (History, a draft, a working copy,
-// an old export) is the gallery it always was.
+// snapshot; anything else, a missing key included (a hand-written fixture,
+// or a section that is not a gallery), reads as automatic.
 namespace content
 {
 	enum class gallery_display
