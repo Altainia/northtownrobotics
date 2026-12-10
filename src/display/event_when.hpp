@@ -23,9 +23,7 @@ namespace display
 			return std::chrono::year{d.year()} / std::chrono::month{static_cast<unsigned>(d.month())} /
 			       std::chrono::day{static_cast<unsigned>(d.day())};
 		};
-		const auto time = [](const Wt::WTime& t) {
-			return std::chrono::seconds{t.hour() * 3600 + t.minute() * 60};
-		};
+		const auto time = [](const Wt::WTime& t) { return std::chrono::seconds{t.hour() * 3600 + t.minute() * 60}; };
 
 		event_span span{.start_day = day(e.starts_at.date()), .start_time = {}, .end_time = {}, .end_day = {}};
 		if(e.all_day)

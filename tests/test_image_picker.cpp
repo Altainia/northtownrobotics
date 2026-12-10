@@ -100,7 +100,7 @@ namespace
 	{
 		for(int i = 0; i < 20; ++i)
 		{
-			const auto id   = "picker-tile-" + std::to_string(i);
+			const auto  id   = "picker-tile-" + std::to_string(i);
 			auto* const tile = find_by_id<Wt::WWidget>(root, id);
 			if(tile == nullptr)
 			{
@@ -121,11 +121,11 @@ namespace
 		fixture.write_media_file("img/sponsor.png");
 		media::manifest_document document;
 		asset_entry              robot;
-		robot.key      = "robot.tim.hero";
-		robot.path     = "img/robot.png";
+		robot.key  = "robot.tim.hero";
+		robot.path = "img/robot.png";
 		asset_entry sponsor;
-		sponsor.key      = "sponsor.atlas";
-		sponsor.path     = "img/sponsor.png";
+		sponsor.key     = "sponsor.atlas";
+		sponsor.path    = "img/sponsor.png";
 		document.assets = {sponsor, robot};
 		return document;
 	}
@@ -196,8 +196,8 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 	REQUIRE(use != nullptr);
 	CHECK(use->text().toUTF8() == "Use robot.tim.hero");
 
-	bool changed = false;
-	auto* const field = find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key");
+	bool        changed = false;
+	auto* const field   = find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key");
 	REQUIRE(field != nullptr);
 	field->changed().connect([&changed] { changed = true; });
 
@@ -329,10 +329,9 @@ TEST_CASE("reopening after a refused upload shows no error and empty fields", "[
 	auto        ctx = fixture.context();
 	bare_picker host;
 	bool        fired = false;
-	const auto  open  = [&]
-	{
-		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
-		                         [&fired](const std::string&) { fired = true; });
+	const auto  open  = [&] {
+    admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
+		                           [&fired](const std::string&) { fired = true; });
 	};
 
 	open();
@@ -430,8 +429,8 @@ TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image
 	fixture.write_media_file("pending/half.png");
 	media::manifest_document document;
 	asset_entry              half;
-	half.key      = "half.done";
-	half.path     = "pending/half.png";
+	half.key  = "half.done";
+	half.path = "pending/half.png";
 	document.assets.push_back(half);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -542,7 +541,7 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
-	auto document = two_images(fixture);
+	auto             document = two_images(fixture);
 	media_item_entry item;
 	item.year      = 2024;
 	item.album     = "2024";
@@ -556,7 +555,7 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	robot.year           = 2025;
 	robot.hero_asset_key = "robot.gone";
 	robot.id             = fixture.content.add_robot(robot);
-	const auto page      = fixture.add_page("wants-photos", true);
+	const auto    page   = fixture.add_page("wants-photos", true);
 	section_entry section;
 	section.page_id   = page;
 	section.ordinal   = 1;
@@ -564,9 +563,9 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	section.asset_key = "robot.gone";
 	section.id        = fixture.content.add_section(section);
 	// The second key: a gallery entry alone uses it.
-	robot_entry other = robot;
-	other.slug        = "other-robot";
-	other.name        = "Other Robot";
+	robot_entry other    = robot;
+	other.slug           = "other-robot";
+	other.name           = "Other Robot";
 	other.hero_asset_key = "gallery.gone";
 	other.id             = fixture.content.add_robot(other);
 
@@ -620,8 +619,10 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(missing.find("robot.gone") == std::string::npos);
 	// The chosen image is used now, so it has left the unused list.
 	CHECK(text_of(*screen, "count-unused") == "1");
-	const auto unused_page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::unused)}, ctx);
-	CHECK(render(*find_by_id<Wt::WWidget>(*unused_page, "dashboard-unused")).find("robot.tim.hero") == std::string::npos);
+	const auto unused_page =
+	  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::unused)}, ctx);
+	CHECK(render(*find_by_id<Wt::WWidget>(*unused_page, "dashboard-unused")).find("robot.tim.hero") ==
+	      std::string::npos);
 	CHECK(render(*screen).find("Changed 2 places to use \"robot.tim.hero\" instead of \"robot.gone\"") !=
 	      std::string::npos);
 
@@ -689,8 +690,8 @@ TEST_CASE("the re-point summary says what is true of working copies, naming nobo
 	REQUIRE(find_by_id<Wt::WPushButton>(*again, "repoint-confirm-action") != nullptr);
 	click(*again, "repoint-confirm-action");
 	CHECK(fixture.content.find_robot_by_id(live.id)->hero_asset_key == "robot.tim.hero");
-	CHECK(admin::robot_from_json(fixture.drafts.find_unsaved(4242, admin::entity_kind::robot, robot.id)
-	                               ->payload.snapshot_json)
+	CHECK(admin::robot_from_json(
+	        fixture.drafts.find_unsaved(4242, admin::entity_kind::robot, robot.id)->payload.snapshot_json)
 	        ->hero_asset_key == "robot.gone");
 }
 
@@ -803,20 +804,20 @@ TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", 
 	auto                     ctx = fixture.context();
 	bare_picker              host;
 	std::vector<std::string> heard;
-	const auto               open = [&](const std::string& key)
-	{
-		admin::open_image_picker(
-		  *host.dialog, ctx,
-		  {.title       = "Pick",
-		   .prefill_key = key,
-		   .initial_tab = admin::picker_tab::add,
-		   .removed     = [&heard](const std::string& removed) { heard.push_back("removed: " + removed); }},
-		  [&heard](const std::string& chosen) { heard.push_back("chosen: " + chosen); });
+	const auto               open = [&](const std::string& key) {
+    admin::open_image_picker(
+      *host.dialog, ctx,
+      {.title       = "Pick",
+		                 .prefill_key = key,
+		                 .initial_tab = admin::picker_tab::add,
+		                 .removed = [&heard](const std::string& removed) { heard.push_back("removed: " + removed); }},
+      [&heard](const std::string& chosen) { heard.push_back("chosen: " + chosen); });
 	};
 
 	open("sponsor.new");
 	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(svg_with_picture);
-	CHECK(heard == std::vector<std::string>{"removed: Removed from the SVG: an embedded picture.", "chosen: sponsor.new"});
+	CHECK(heard ==
+	      std::vector<std::string>{"removed: Removed from the SVG: an embedded picture.", "chosen: sponsor.new"});
 
 	// Nothing removed, nothing said: a PNG never has notes.
 	heard.clear();
@@ -876,9 +877,10 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	click(*screen, "dashboard-missing-add-1");
 	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(svg_with_picture);
 
-	CHECK(live_text(*screen) ==
-	      "Uploaded the image for \"team.logo\". The places that refer to it show it once each is described: Missing "
-	      "descriptions lists those that are not. Removed from the SVG: an embedded picture.");
+	CHECK(
+	  live_text(*screen) ==
+	  "Uploaded the image for \"team.logo\". The places that refer to it show it once each is described: Missing "
+	  "descriptions lists those that are not. Removed from the SVG: an embedded picture.");
 }
 
 // ── Unlisted files in the Choose tab ────────────────────────────────────
@@ -938,8 +940,8 @@ namespace
 	// The robot editor on a robot whose hero names `hero`, with the picker open.
 	struct robot_picker
 	{
-		long long                            robot_id{0};
-		std::unique_ptr<Wt::WWidget>          editor;
+		long long                    robot_id{0};
+		std::unique_ptr<Wt::WWidget> editor;
 	};
 
 	robot_picker open_robot_picker(editor_fixture& fixture, const render_context& ctx, const std::string& hero)
@@ -964,7 +966,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the image list yet'", "[picker][unlisted]")
+TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the image list yet'",
+          "[picker][unlisted]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -985,7 +988,8 @@ TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the ima
 	CHECK(text_of(host.root, "picker-unlisted-help").find("Unused images list") != std::string::npos);
 
 	// img/ and pending/ both; only what sniffs as an image.
-	const auto loose = render(*find_by_id<Wt::WWidget>(host.root, unlisted_tile_for(host.root, "img/loose-photo.png")));
+	const auto loose =
+	  render(*find_by_id<Wt::WWidget>(host.root, unlisted_tile_for(host.root, "img/loose-photo.png")));
 	CHECK(loose.find("aria-pressed=\"false\"") != std::string::npos);
 	CHECK(loose.find("src=\"/unlisted/img/loose-photo.png\"") != std::string::npos);
 	CHECK(loose.find("alt=\"\"") != std::string::npos);
@@ -1031,8 +1035,9 @@ TEST_CASE("an empty image list still offers its unlisted files", "[picker][unlis
 	unlisted_tile_for(host.root, "img/loose-photo.png");
 }
 
-TEST_CASE("picking an unlisted file shows the adopt form, prefilled with the field's key when that key has no image",
-          "[picker][unlisted]")
+TEST_CASE(
+  "picking an unlisted file shows the adopt form, prefilled with the field's key when that key has no image",
+  "[picker][unlisted]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1109,8 +1114,8 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 		// Only the field: the robot is saved by its own Save.
 		CHECK(fixture.content.find_robot_by_id(opened.robot_id)->hero_asset_key == "robot.waiting");
 		const auto loaded = fixture.manifest.load();
-		const auto entry  = std::ranges::find_if(loaded.document.assets,
-		                                         [](const asset_entry& a) { return a.key == "robot.waiting"; });
+		const auto entry =
+		  std::ranges::find_if(loaded.document.assets, [](const asset_entry& a) { return a.key == "robot.waiting"; });
 		REQUIRE(entry != loaded.document.assets.end());
 		// The image has no words; the hero's place has them.
 	}
@@ -1144,10 +1149,10 @@ TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][
 	auto                     ctx = fixture.context();
 	bare_picker              host;
 	std::vector<std::string> heard;
-	admin::open_image_picker(*host.dialog, ctx,
-	                         {.title      = "Pick",
-	                          .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
-	                         [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
+	admin::open_image_picker(
+	  *host.dialog, ctx,
+	  {.title = "Pick", .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
+	  [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
 	press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
 	click(host.root, "picker-adopt-submit");
 	CHECK(heard == std::vector<std::string>{"adopted: loose-photo"});
@@ -1155,10 +1160,10 @@ TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][
 
 	// Use is still chosen().
 	heard.clear();
-	admin::open_image_picker(*host.dialog, ctx,
-	                         {.title      = "Pick",
-	                          .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
-	                         [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
+	admin::open_image_picker(
+	  *host.dialog, ctx,
+	  {.title = "Pick", .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
+	  [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
 	press(host.root, tile_for(host.root, "robot.tim.hero"));
 	click(host.root, "picker-use");
 	CHECK(heard == std::vector<std::string>{"chosen: robot.tim.hero"});
@@ -1267,10 +1272,9 @@ namespace
 
 		std::function<void(const admin::picker_review&, const std::string&)> hook()
 		{
-			return [this](const admin::picker_review& s, const std::string& key)
-			{
+			return [this](const admin::picker_review& s, const std::string& key) {
 				keys.push_back(key);
-				step = s;
+				step               = s;
 				auto* const button = s.host->addNew<Wt::WPushButton>("Finish");
 				button->setId("test-finish");
 				button->clicked().connect(s.confirm);
@@ -1293,16 +1297,14 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 	bare_picker   host;
 	step_recorder recorder;
 	std::string   chosen;
-	const auto    open = [&](admin::picker_tab tab)
-	{
-		chosen.clear();
-		recorder.keys.clear();
-		admin::open_image_picker(*host.dialog, ctx,
-		                         {.title = "Pick", .initial_tab = tab, .finish_step = recorder.hook()},
-		                         [&chosen](const std::string& key) { chosen = key; });
+	const auto    open = [&](admin::picker_tab tab) {
+    chosen.clear();
+    recorder.keys.clear();
+    admin::open_image_picker(*host.dialog, ctx,
+		                            {.title = "Pick", .initial_tab = tab, .finish_step = recorder.hook()},
+		                            [&chosen](const std::string& key) { chosen = key; });
 	};
-	const auto step_shown = [&]
-	{
+	const auto step_shown = [&] {
 		CHECK(host.dialog->is_open());
 		CHECK(chosen.empty());
 		CHECK(shown(host.root, "picker-review"));
@@ -1371,17 +1373,16 @@ TEST_CASE("with review and finish_step both set, Use reviews first", "[picker][f
 	bare_picker   host;
 	step_recorder recorder;
 	std::string   chosen;
-	admin::open_image_picker(
-	  *host.dialog, ctx,
-	  {.title  = "Pick",
-	   .review = [](const admin::picker_review& step, const std::string&)
-	   {
-		   auto* const button = step.host->addNew<Wt::WPushButton>("Confirm");
-		   button->setId("test-review-confirm");
-		   button->clicked().connect(step.confirm);
-	   },
-	   .finish_step = recorder.hook()},
-	  [&chosen](const std::string& key) { chosen = key; });
+	admin::open_image_picker(*host.dialog, ctx,
+	                         {.title = "Pick",
+	                          .review =
+	                            [](const admin::picker_review& step, const std::string&) {
+		                            auto* const button = step.host->addNew<Wt::WPushButton>("Confirm");
+		                            button->setId("test-review-confirm");
+		                            button->clicked().connect(step.confirm);
+	                            },
+	                          .finish_step = recorder.hook()},
+	                         [&chosen](const std::string& key) { chosen = key; });
 
 	press(host.root, tile_for(host.root, "sponsor.atlas"));
 	click(host.root, "picker-use");
@@ -1585,9 +1586,8 @@ namespace
 	media::manifest_document album_2025(editor_fixture& fixture)
 	{
 		auto document = two_images(fixture);
-		for(const auto& [key, album, ordinal]: {std::tuple{"sponsor.atlas", "2025", 2},
-		                                        {"robot.tim.hero", "2025", 1},
-		                                        {"robot.tim.hero", "2024", 1}})
+		for(const auto& [key, album, ordinal]:
+		    {std::tuple{"sponsor.atlas", "2025", 2}, {"robot.tim.hero", "2025", 1}, {"robot.tim.hero", "2024", 1}})
 		{
 			media_item_entry item;
 			item.asset_key = key;
@@ -1596,7 +1596,8 @@ namespace
 			item.year      = 2025;
 			item.ordinal   = ordinal;
 			// The photo's words in this album, as the place it is.
-			item.words.alt_text = std::string_view{key} == "sponsor.atlas" ? "The Atlas Tube logo" : "Tim lifting a cone";
+			item.words.alt_text =
+			  std::string_view{key} == "sponsor.atlas" ? "The Atlas Tube logo" : "Tim lifting a cone";
 			document.media_items.push_back(item);
 		}
 		return document;
@@ -1668,8 +1669,8 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 
 	auto* const list = find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-photos");
 	REQUIRE(list != nullptr);
-	const auto html  = render(*list);
-	const auto first = html.find("alt=\"Tim lifting a cone\"");
+	const auto html   = render(*list);
+	const auto first  = html.find("alt=\"Tim lifting a cone\"");
 	const auto second = html.find("alt=\"The Atlas Tube logo\"");
 	REQUIRE(first != std::string::npos);
 	REQUIRE(second != std::string::npos);
@@ -1721,14 +1722,16 @@ TEST_CASE("only a section saved as a gallery has album controls", "[picker][albu
 	auto       ctx = fixture.context();
 	const auto ed  = open_album_editor(fixture, ctx, "hero", "");
 
-	const auto none = [&]
-	{
+	const auto none = [&] {
 		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-photos") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-add") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-edit-link") == nullptr);
 	};
 
-	SECTION("a non-gallery section has none") { none(); }
+	SECTION("a non-gallery section has none")
+	{
+		none();
+	}
 
 	SECTION("a section whose type was changed but not saved has none")
 	{
@@ -1827,7 +1830,7 @@ namespace
 	{
 		for(int i = 0; i < 20; ++i)
 		{
-			const auto id     = prefix + "-album-remove-" + std::to_string(i);
+			const auto  id     = prefix + "-album-remove-" + std::to_string(i);
 			auto* const button = find_by_id<Wt::WPushButton>(root, id);
 			if(button == nullptr)
 			{
@@ -1842,8 +1845,7 @@ namespace
 		return {};
 	}
 
-	constexpr const char* draft_added =
-	  "Added to your changes. It goes on the site when the page is published.";
+	constexpr const char* draft_added = "Added to your changes. It goes on the site when the page is published.";
 } // namespace
 
 TEST_CASE("Add image to this album records an album_change and does not write the manifest", "[picker][album]")
@@ -1881,9 +1883,9 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		// Nothing on the site: the image list is as it was.
 		CHECK(fixture.manifest.load().on_disk_text == before);
 		const auto payload = album_draft(fixture);
-		CHECK(payload.album_changes == std::vector<admin::album_change>{
-		                                 {.album = "Robot reveal", .key = "sponsor.atlas", .add = true,
-		                                  .caption = "Logo at the reveal"}});
+		CHECK(payload.album_changes ==
+		      std::vector<admin::album_change>{
+		        {.album = "Robot reveal", .key = "sponsor.atlas", .add = true, .caption = "Logo at the reveal"}});
 		REQUIRE(payload.placements.size() == 1);
 		CHECK(payload.placements.front().where == "album:Robot reveal");
 		CHECK(payload.placements.front().key == "sponsor.atlas");
@@ -1922,8 +1924,8 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK(dialog->is_open());
 		CHECK(text_of(root, "picker-summary") == "That image is already in this album.");
 		CHECK(fixture.manifest.load().on_disk_text == listed);
-		CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, fixture.content.find_page("album-page")->id)
-		              .has_value());
+		CHECK_FALSE(
+		  fixture.drafts.find(admin::entity_kind::page, fixture.content.find_page("album-page")->id).has_value());
 	}
 
 	SECTION("a session that may no longer draft is refused")
@@ -1935,8 +1937,8 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK(dialog->is_open());
 		CHECK(text_of(root, "picker-summary").starts_with("Nothing was added: you are no longer permitted"));
 		CHECK(fixture.manifest.load().on_disk_text == before);
-		CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, fixture.content.find_page("album-page")->id)
-		              .has_value());
+		CHECK_FALSE(
+		  fixture.drafts.find(admin::entity_kind::page, fixture.content.find_page("album-page")->id).has_value());
 	}
 
 	SECTION("after an upload, the step says the image is in the list now, and the album change is drafted")
@@ -1995,7 +1997,8 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		const auto stored = stored_payload(fixture, fixture.content.find_page("album-page")->id);
 		CHECK((!stored.has_value() || stored->album_changes.empty()));
 		CHECK((!stored.has_value() || stored->placements.empty()));
-		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("Added, not on the site yet") == std::string::npos);
+		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("Added, not on the site yet") ==
+		      std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
 
@@ -2047,8 +2050,10 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
 	payload.album_changes = {{.album = "2024", .key = "robot.tim.hero", .add = false},
 	                         {.album = "2024", .key = "sponsor.atlas", .add = true, .caption = "The new sponsor"},
 	                         {.album = "elsewhere", .key = "sponsor.atlas", .add = true}};
-	payload.placements    = {{.where = "album:2024", .key = "sponsor.atlas", .alt_text = "Atlas, as used here",
-	                          .caption = "The new sponsor"}};
+	payload.placements    = {{.where    = "album:2024",
+	                          .key      = "sponsor.atlas",
+	                          .alt_text = "Atlas, as used here",
+	                          .caption  = "The new sponsor"}};
 	REQUIRE(fixture.drafts.save(admin::entity_kind::page, section.page_id, payload, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 
@@ -2164,7 +2169,7 @@ namespace
 {
 	struct robot_with_key
 	{
-		long long                     id{};
+		long long                    id{};
 		std::unique_ptr<Wt::WWidget> editor;
 	};
 
@@ -2212,7 +2217,8 @@ TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
 	CHECK(html.find("aria-live=\"polite\"") != std::string::npos);
 }
 
-TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no words of its own", "[picker][key-preview]")
+TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no words of its own",
+          "[picker][key-preview]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2254,8 +2260,8 @@ TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview
 	fixture.write_media_file("pending/half.png");
 	media::manifest_document document;
 	asset_entry              half;
-	half.key      = "half.done";
-	half.path     = "pending/half.png";
+	half.key  = "half.done";
+	half.path = "pending/half.png";
 	document.assets.push_back(half);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto robot = robot_editor_for(fixture, "half.done");
@@ -2364,7 +2370,7 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 	Wt::WApplication           app{env};
 	editor_fixture             fixture;
 	fixture.sign_in_as(auth::role::admin);
-	auto document = two_images(fixture);
+	auto         document = two_images(fixture);
 	alumni_entry alumnus;
 	alumnus.name      = "A Graduate";
 	alumnus.grad_year = 2020;
@@ -2375,10 +2381,10 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 	auto ctx = fixture.context();
 
 	sponsor_entry sponsor;
-	sponsor.name           = "Atlas";
-	sponsor.tier           = "Foundations";
-	sponsor.logo_asset_key = "sponsor.atlas";
-	sponsor.id             = fixture.content.add_sponsor(sponsor);
+	sponsor.name              = "Atlas";
+	sponsor.tier              = "Foundations";
+	sponsor.logo_asset_key    = "sponsor.atlas";
+	sponsor.id                = fixture.content.add_sponsor(sponsor);
 	const auto sponsor_editor = admin::make_sponsor_editor(sponsor.id, ctx);
 	REQUIRE(sponsor_editor != nullptr);
 	CHECK(preview_html(*sponsor_editor, "sponsor-logo-asset-key").find("img/sponsor.png") != std::string::npos);
@@ -2442,9 +2448,9 @@ TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 	editor_fixture             fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
-	const auto page = fixture.add_page("picker-page", true);
-	const auto hero = fixture.add_section(page, 1, "hero");
-	auto       ctx  = fixture.context();
+	const auto page   = fixture.add_page("picker-page", true);
+	const auto hero   = fixture.add_section(page, 1, "hero");
+	auto       ctx    = fixture.context();
 	const auto editor = admin::make_page_editor("picker-page", ctx);
 	REQUIRE(editor != nullptr);
 	const auto id = "section-" + std::to_string(hero) + "-asset-key";
@@ -2462,7 +2468,7 @@ TEST_CASE("opening the picker after the sign-in ended builds nothing and loads n
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	// The sign-in this tab holds has ended elsewhere.
 	fixture.session.token_hash = "ended-elsewhere";
-	auto        ctx = fixture.context();
+	auto        ctx            = fixture.context();
 	bare_picker host;
 	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
 
@@ -2544,8 +2550,7 @@ namespace
 		media::manifest_document doc;
 		// The third argument says what the image is, for a reader of this
 		// test: an image has no words of its own.
-		const auto add_asset = [&](const std::string& key, const std::string& file, const std::string&)
-		{
+		const auto add_asset = [&](const std::string& key, const std::string& file, const std::string&) {
 			fx.write_media_file("img/" + file);
 			asset_entry a;
 			a.key  = key;
@@ -2572,7 +2577,7 @@ namespace
 		unshown.album     = "secret-album";
 		unshown.asset_key = "gallery.secret";
 		unshown.ordinal   = 1;
-		doc.media_items = {shown, unshown};
+		doc.media_items   = {shown, unshown};
 
 		staff_entry rivera;
 		rivera.name      = "Coach Rivera";
@@ -2582,7 +2587,7 @@ namespace
 		// A staff photo's words, which a drafter must never reach, a search
 		// included.
 		rivera.words.alt_text = "Coach Rivera smiling";
-		doc.staff        = {rivera};
+		doc.staff             = {rivera};
 		REQUIRE(fx.seed_manifest(doc).ok);
 
 		// An unlisted file, which only a coach's picker offers.
@@ -2671,9 +2676,9 @@ TEST_CASE("drafter_visible_keys is what published content shows and the tray, ne
 	// A published page titled with a NEEDS-INPUT marker is the ordinary 404,
 	// so what it shows is shown to nobody.
 	page_entry marked;
-	marked.slug      = "marked";
-	marked.title     = "NEEDS-INPUT: a title";
-	marked.published = true;
+	marked.slug          = "marked";
+	marked.title         = "NEEDS-INPUT: a title";
+	marked.published     = true;
 	const auto marked_id = fixture.content.add_page(marked);
 	add_section_with(fixture, marked_id, 1, "hero", "staff.rivera");
 
@@ -2682,11 +2687,11 @@ TEST_CASE("drafter_visible_keys is what published content shows and the tray, ne
 	// tray stays visible, the tray row or not.
 	{
 		admin::draft_payload payload;
-		payload.snapshot_json = admin::to_json(
-		  admin::page_snapshot{*fixture.content.find_page("frc"), fixture.content.load_sections(fixture.content.find_page("frc")->id)});
-		payload.placements = {{.where = "section:new-1", .key = "staff.rivera", .alt_text = "Coach Rivera smiling"},
-		                      {.where = "album:2024", .key = "photo.listed-since", .alt_text = "A tray photo",
-		                       .from_tray = true}};
+		payload.snapshot_json = admin::to_json(admin::page_snapshot{
+		  *fixture.content.find_page("frc"), fixture.content.load_sections(fixture.content.find_page("frc")->id)});
+		payload.placements    = {
+      {.where = "section:new-1", .key = "staff.rivera", .alt_text = "Coach Rivera smiling"},
+      {.where = "album:2024", .key = "photo.listed-since", .alt_text = "A tray photo", .from_tray = true}};
 		payload.album_changes = {{.album = "2024", .key = "hidden.page", .add = true}};
 		REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.content.find_page("frc")->id, payload,
 		                            std::nullopt, 1, 0) == admin::draft_save::saved);
@@ -2780,9 +2785,9 @@ TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, 
 	}
 	// An image has no words of its own, so the tiles show none.
 	CHECK(html.find("Home hero alt") == std::string::npos);
-	for(const auto* const hidden: {"staff.rivera", "Coach Rivera smiling", "unused.shot", "An unused shot",
-	                               "draft.placed", "Placed by a draft",
-	                               "hidden.page", "On an unpublished page", "gallery.secret", "nothing shows"})
+	for(const auto* const hidden:
+	    {"staff.rivera", "Coach Rivera smiling", "unused.shot", "An unused shot", "draft.placed",
+	     "Placed by a draft", "hidden.page", "On an unpublished page", "gallery.secret", "nothing shows"})
 	{
 		INFO(hidden);
 		CHECK(html.find(hidden) == std::string::npos);
@@ -2878,7 +2883,7 @@ TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker]
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_page_editor("frc", ctx);
 	REQUIRE(editor != nullptr);
-	const auto field  = asset_field(w.frc_hero);
+	const auto  field  = asset_field(w.frc_hero);
 	auto* const dialog = find_by_id<ui::modal_dialog>(*editor, "picker-dialog");
 	REQUIRE(dialog != nullptr);
 
@@ -3053,10 +3058,8 @@ TEST_CASE("a tray photo placed Decorative previews as described, never as having
 	}
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(admin::page_snapshot{*fixture.content.find_page_by_id(w.frc), sections});
-	payload.placements    = {{.where      = "section:" + std::to_string(w.frc_hero),
-	                          .key        = tray_key,
-	                          .from_tray  = true,
-	                          .decorative = true}};
+	payload.placements    = {
+    {.where = "section:" + std::to_string(w.frc_hero), .key = tray_key, .from_tray = true, .decorative = true}};
 	REQUIRE(fixture.drafts.save(admin::entity_kind::page, w.frc, payload, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 
@@ -3075,7 +3078,7 @@ TEST_CASE("a drafter's Add section stores a key they may not use only in their c
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	const auto                 w  = build_drafter_world(fixture);
 	const auto                 me = sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
@@ -3104,8 +3107,8 @@ TEST_CASE("a drafter's Add section stores a key they may not use only in their c
 	INFO(text_of(*editor, "page-editor-summary"));
 	REQUIRE(fixture.drafts.find(admin::entity_kind::page, w.frc).has_value());
 	{
-		const auto snap = admin::page_from_json(
-		  fixture.drafts.find(admin::entity_kind::page, w.frc)->payload.snapshot_json);
+		const auto snap =
+		  admin::page_from_json(fixture.drafts.find(admin::entity_kind::page, w.frc)->payload.snapshot_json);
 		REQUIRE(snap.has_value());
 		CHECK(snap->sections.size() == 2);
 		CHECK(std::ranges::none_of(snap->sections, [&](const section_entry& s) { return s.id == w.frc_hero; }));
@@ -3159,7 +3162,8 @@ TEST_CASE("a coach's picker with no placement is unchanged", "[picker][drafter]"
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "staff-asset-0")->valueText().toUTF8() == "home.hero");
 }
 
-TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text as used there", "[picker][drafter]")
+TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text as used there",
+          "[picker][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3168,10 +3172,10 @@ TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text
 	fixture.sign_in_as(auth::role::coach);
 
 	robot_entry robot;
-	robot.name = "Tim";
-	robot.slug = "tim-2025";
-	robot.year = 2025;
-	robot.id   = fixture.content.add_robot(robot);
+	robot.name        = "Tim";
+	robot.slug        = "tim-2025";
+	robot.year        = 2025;
+	robot.id          = fixture.content.add_robot(robot);
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_robot_editor(robot.id, ctx);
 	REQUIRE(editor != nullptr);
@@ -3188,7 +3192,8 @@ TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text
 	click(*editor, "placement-done");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*editor, "picker-dialog")->is_open());
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == tray_key);
-	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-alt")->valueText().toUTF8() == "Tim on the practice field");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "robot-hero-alt")->valueText().toUTF8() ==
+	      "Tim on the practice field");
 }
 
 TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter]")
@@ -3225,7 +3230,8 @@ TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a p
 	CHECK(placed->alt_text == "A better description");
 }
 
-TEST_CASE("a drafter does not see captions of album photos outside drafter_visible_keys", "[picker][album][drafter]")
+TEST_CASE("a drafter does not see captions of album photos outside drafter_visible_keys",
+          "[picker][album][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -3304,9 +3310,8 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->album_changes ==
-	      std::vector<admin::album_change>{
-	        {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
+	CHECK(draft->album_changes == std::vector<admin::album_change>{
+	                                {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
 	REQUIRE(draft->placements.size() == 2);
 	const auto album_placed =
 	  std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
@@ -3329,7 +3334,7 @@ namespace
 	// press would: what it shows is then no longer drafter-visible.
 	void unpublish(editor_fixture& fx, long long page)
 	{
-		auto entry = *fx.content.find_page_by_id(page);
+		auto entry      = *fx.content.find_page_by_id(page);
 		entry.published = false;
 		REQUIRE(fx.content.update_page(entry));
 	}
@@ -3410,8 +3415,9 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	const auto editor = admin::make_page_editor("home", ctx);
 	REQUIRE(editor != nullptr);
 	const auto prefix = home_gallery_prefix(fixture, w);
-	const auto set    = [&](const std::string& id, const std::string& value)
-	{ find_by_id<Wt::WFormWidget>(*editor, prefix + id)->setValueText(Wt::WString::fromUTF8(value)); };
+	const auto set    = [&](const std::string& id, const std::string& value) {
+    find_by_id<Wt::WFormWidget>(*editor, prefix + id)->setValueText(Wt::WString::fromUTF8(value));
+	};
 
 	// A key a drafter may not see: refused, as a forged pick would be.
 	set("-album-new-key", "staff.rivera");
@@ -3438,11 +3444,10 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	click(*editor, prefix + "-album-new-submit");
 	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->album_changes ==
-	      std::vector<admin::album_change>{{.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
+	CHECK(draft->album_changes == std::vector<admin::album_change>{
+	                                {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
 	REQUIRE(draft->placements.size() == 2);
-	const auto& placed =
-	  *std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
+	const auto& placed = *std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
 	CHECK(placed.where == "album:2024");
 	CHECK(placed.alt_text == "Students at the library");
 	CHECK(placed.credit == "Photo: Ava");
@@ -3470,8 +3475,9 @@ TEST_CASE("a drafter's album add and remove are stored with a typed key they may
 	const auto editor = admin::make_page_editor("home", ctx);
 	REQUIRE(editor != nullptr);
 	const auto prefix = home_gallery_prefix(fixture, w);
-	const auto set    = [&](const std::string& id, const std::string& value)
-	{ find_by_id<Wt::WFormWidget>(*editor, id)->setValueText(Wt::WString::fromUTF8(value)); };
+	const auto set    = [&](const std::string& id, const std::string& value) {
+    find_by_id<Wt::WFormWidget>(*editor, id)->setValueText(Wt::WString::fromUTF8(value));
+	};
 	const auto hero_key = "section-" + std::to_string(w.home_hero) + "-asset-key";
 	const auto refusal  = std::string{"The draft was not saved: Section 1's image key is not one you can use."};
 
@@ -3595,9 +3601,9 @@ TEST_CASE("a file the server refused in the picker names the server's limit", "[
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
-	admin::open_image_picker(*host.dialog, ctx,
-	                         {.title = "Add an image", .initial_tab = admin::picker_tab::add, .show_choose_tab = false},
-	                         [](const std::string&) {});
+	admin::open_image_picker(
+	  *host.dialog, ctx, {.title = "Add an image", .initial_tab = admin::picker_tab::add, .show_choose_tab = false},
+	  [](const std::string&) {});
 
 	auto* const upload = find_by_id<Wt::WFileUpload>(host.root, "picker-upload-file");
 	REQUIRE(upload != nullptr);

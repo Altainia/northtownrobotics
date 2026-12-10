@@ -29,7 +29,7 @@ namespace media
 		bool starts_like_an_image(const std::filesystem::path& file)
 		{
 			std::ifstream in{file, std::ios::binary};
-			std::string head(sniff_prefix_bytes, '\0');
+			std::string   head(sniff_prefix_bytes, '\0');
 			in.read(head.data(), static_cast<std::streamsize>(head.size()));
 			head.resize(static_cast<std::size_t>(in.gcount()));
 			return sniff(head).has_value();
@@ -123,9 +123,8 @@ namespace media
 		return media_dir / relative_path;
 	}
 
-	std::string finish_pending_upload(manifest_writer&             writer,
-	                                  const std::filesystem::path& media_dir,
-	                                  const std::string&           key)
+	std::string finish_pending_upload(manifest_writer& writer, const std::filesystem::path& media_dir,
+	                                  const std::string& key)
 	{
 		for(int attempt = 0; attempt < flip_attempts; ++attempt)
 		{
@@ -138,9 +137,8 @@ namespace media
 				return unfinished_blocked_message(loaded);
 			}
 
-			auto& assets = loaded.document.assets;
-			const auto entry =
-			  std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+			auto&      assets = loaded.document.assets;
+			const auto entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
 			if(entry == assets.end() || !is_pending_path(entry->path))
 			{
 				// Gone, or already finished: nothing to do.
@@ -230,22 +228,20 @@ namespace media
 		// canonical file each resolves to. `except_key` (when set) is skipped.
 		std::optional<std::string> entry_naming_except(const manifest_document&     doc,
 		                                               const std::filesystem::path& media_dir,
-		                                               const std::string&           relative,
-		                                               const std::string*           except_key)
+		                                               const std::string& relative, const std::string* except_key)
 		{
 			std::error_code ec;
 			const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
 			std::error_code candidate_error;
 			const auto      candidate = std::filesystem::weakly_canonical(canonical_root / relative, candidate_error);
-			const auto      same_file = [&](const std::string& named_relative)
-			{
-				if(ec || candidate_error)
-				{
-					return false;
-				}
-				std::error_code entry_error;
-				const auto      named = std::filesystem::weakly_canonical(canonical_root / named_relative, entry_error);
-				return !entry_error && named == candidate;
+			const auto      same_file = [&](const std::string& named_relative) {
+        if(ec || candidate_error)
+        {
+          return false;
+        }
+        std::error_code entry_error;
+        const auto      named = std::filesystem::weakly_canonical(canonical_root / named_relative, entry_error);
+        return !entry_error && named == candidate;
 			};
 			for(const auto& asset: doc.assets)
 			{
@@ -267,9 +263,8 @@ namespace media
 		}
 	} // namespace
 
-	std::optional<std::string> entry_naming(const manifest_document&     doc,
-	                                        const std::filesystem::path& media_dir,
-	                                        const std::string&           relative)
+	std::optional<std::string> entry_naming(const manifest_document& doc, const std::filesystem::path& media_dir,
+	                                        const std::string& relative)
 	{
 		return entry_naming_except(doc, media_dir, relative, nullptr);
 	}
@@ -287,10 +282,9 @@ namespace media
 			// known. None pending is nothing to finish and nothing to say.
 			// Said ONCE however many are pending: it is one obstacle, and the
 			// dashboard joins these into one status message.
-			const bool pending = std::ranges::any_of(loaded.document.assets, [](const asset_entry& a)
-			                                         { return is_pending_path(a.path); });
-			return pending ? std::vector<std::string>{unfinished_blocked_message(loaded)}
-			               : std::vector<std::string>{};
+			const bool pending =
+			  std::ranges::any_of(loaded.document.assets, [](const asset_entry& a) { return is_pending_path(a.path); });
+			return pending ? std::vector<std::string>{unfinished_blocked_message(loaded)} : std::vector<std::string>{};
 		}
 
 		std::vector<std::string> errors;
@@ -311,10 +305,8 @@ namespace media
 		return errors;
 	}
 
-	std::string refresh_small_copy(const std::filesystem::path& media_dir,
-	                               const std::string&           relative,
-	                               const manifest_document&     doc,
-	                               const std::string&           except_key)
+	std::string refresh_small_copy(const std::filesystem::path& media_dir, const std::string& relative,
+	                               const manifest_document& doc, const std::string& except_key)
 	{
 		const auto copy_relative = small_copy_path(relative);
 		const auto original      = store_file(media_dir, relative);
@@ -347,8 +339,7 @@ namespace media
 		std::filesystem::create_directories(staging, ec);
 		auto temporary = staging / copy.filename();
 		temporary += ".copying";
-		const auto failed = [&]
-		{
+		const auto failed = [&] {
 			std::error_code ignored;
 			std::filesystem::remove(temporary, ignored);
 			return std::string{"An image's smaller copy could not be written."};
@@ -374,10 +365,8 @@ namespace media
 		return {};
 	}
 
-	void remove_small_copy(const std::filesystem::path& media_dir,
-	                       const std::string&           relative,
-	                       const manifest_document&     doc,
-	                       const std::string&           except_key)
+	void remove_small_copy(const std::filesystem::path& media_dir, const std::string& relative,
+	                       const manifest_document& doc, const std::string& except_key)
 	{
 		if(const auto copy = small_copy_path(relative);
 		   copy.has_value() && !path_named_by_other_entry(doc, media_dir, *copy, except_key))
@@ -435,7 +424,7 @@ namespace media
 		int removed = 0;
 		for(const auto& asset: loaded.document.assets)
 		{
-			const auto copy = small_copy_path(asset.path);
+			const auto      copy = small_copy_path(asset.path);
 			std::error_code ec;
 			if(!copy.has_value())
 			{
@@ -477,7 +466,8 @@ namespace media
 		if(!saved.ok)
 		{
 			out.errors.push_back("Image sizes were not filled in: the image list refused the change (" +
-			                     std::to_string(saved.errors.size()) + " problem(s)). It is tried again at the next "
+			                     std::to_string(saved.errors.size()) +
+			                     " problem(s)). It is tried again at the next "
 			                     "start.");
 			out.filled = 0;
 			// The copies are on disk (or gone) all the same: recorded now,
@@ -490,10 +480,8 @@ namespace media
 		return out;
 	}
 
-	bool path_named_by_other_entry(const manifest_document&     doc,
-	                               const std::filesystem::path& media_dir,
-	                               const std::string&           relative_path,
-	                               const std::string&           except_key)
+	bool path_named_by_other_entry(const manifest_document& doc, const std::filesystem::path& media_dir,
+	                               const std::string& relative_path, const std::string& except_key)
 	{
 		return entry_naming_except(doc, media_dir, relative_path, except_key.empty() ? nullptr : &except_key)
 		  .has_value();
@@ -558,7 +546,7 @@ namespace media
 					// An image's smaller copy belongs to it: listed or not,
 					// the image is the row (and its delete takes the copy).
 					// Only a copy whose image is gone is a file of its own.
-					const auto original = original_of_small_copy(relative);
+					const auto      original = original_of_small_copy(relative);
 					std::error_code original_error;
 					const bool      a_copy =
 					  original.has_value() && std::filesystem::exists(media_dir / *original, original_error);

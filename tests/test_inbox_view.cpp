@@ -52,10 +52,8 @@ TEST_CASE("the inbox renders a submission's text as plain text", "[inbox]")
 	// to XHTML — so a helper that sets the text before the format would run
 	// this through Wt's XSS filter and silently drop it from the STORED
 	// string, not merely from the render.
-	const auto id = add_submission(fixture.contact_store,
-	                               "<script>alert('name')</script>",
-	                               "<script>alert('body')</script> and <b>bold</b>",
-	                               false);
+	const auto id = add_submission(fixture.contact_store, "<script>alert('name')</script>",
+	                               "<script>alert('body')</script> and <b>bold</b>", false);
 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_inbox_detail(id, ctx);
@@ -94,7 +92,7 @@ TEST_CASE("the inbox's full list shows every submission and marks which are hand
 	add_submission(fixture.contact_store, "Unhandled Person", "please reply", false);
 	add_submission(fixture.contact_store, "Handled Person", "already answered", true);
 
-	auto ctx    = fixture.context();
+	auto ctx = fixture.context();
 	// The full list, /admin/inbox/all: the default view leaves handled
 	// messages out (see test_admin_shell.cpp's inbox cases).
 	auto widget = admin::make_inbox_list(ctx, true);
@@ -116,7 +114,7 @@ TEST_CASE("marking handled and deleting drive the store, not just the markup", "
 
 	editor_fixture fixture{"inbox-actions"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto     id = add_submission(fixture.contact_store, "Someone", "text", false);
+	const auto id = add_submission(fixture.contact_store, "Someone", "text", false);
 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_inbox_detail(id, ctx);
@@ -192,7 +190,8 @@ TEST_CASE("without JavaScript Delete this message permanently asks in place, wit
 	click(*widget, "inbox-delete");
 	CHECK(fixture.contact_store.find(id).has_value());
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "inbox-confirm")->is_open());
-	CHECK(text_of(*widget, "inbox-delete-confirm-question") == "Delete the message from Someone, \"Subject for Someone\"?");
+	CHECK(text_of(*widget, "inbox-delete-confirm-question") ==
+	      "Delete the message from Someone, \"Subject for Someone\"?");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") == nullptr);
 
 	click(*widget, "inbox-delete-confirm-safe");
@@ -288,7 +287,7 @@ TEST_CASE("an inbox detail path with no such submission renders nothing", "[inbo
 
 	editor_fixture fixture{"inbox-missing"};
 	fixture.sign_in_as(auth::role::admin);
-	auto           ctx = fixture.context();
+	auto ctx = fixture.context();
 
 	// nullptr, which routing turns into the site's 404 — the same answer a
 	// typo gets, rather than an empty frame that looks like a working screen.
@@ -435,14 +434,14 @@ TEST_CASE("a submission's time is in the reader's format and the team's zone", "
 	entry.source_ip   = "203.0.113.7";
 	const auto id     = fixture.contact_store.record(entry);
 
-	auto       ctx  = fixture.context();
-	auto       list = admin::make_inbox_list(ctx);
+	auto       ctx       = fixture.context();
+	auto       list      = admin::make_inbox_list(ctx);
 	const auto list_html = render(*list);
 	CHECK(list_html.find("19 Nov") != std::string::npos);
 	CHECK(list_html.find("19:30") != std::string::npos);
 	CHECK(list_html.find("2026-11-20") == std::string::npos);
 
-	auto       detail = admin::make_inbox_detail(id, ctx);
+	auto detail = admin::make_inbox_detail(id, ctx);
 	REQUIRE(detail != nullptr);
 	const auto detail_html = render(*detail);
 	CHECK(detail_html.find(">19 November 2026, 19:30<") != std::string::npos);
@@ -482,7 +481,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New is a tag in the Status cell", "[inbox]")
+TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New is a tag in the Status cell",
+          "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -514,14 +514,15 @@ TEST_CASE("a row the viewer has not opened is tinted, its subject bold, and New 
 	CHECK(read.find(">New<") == std::string::npos);
 }
 
-TEST_CASE("the subject is the link to the message, named by subject then sender, and there is no Actions column", "[inbox]")
+TEST_CASE("the subject is the link to the message, named by subject then sender, and there is no Actions column",
+          "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-subject-link"};
 	fixture.sign_in_as(auth::role::admin);
-	const auto id = add_submission(fixture.contact_store, "Benji", "body", false);
+	const auto               id = add_submission(fixture.contact_store, "Benji", "body", false);
 	contact_submission_entry blank;
 	blank.name        = "Quiet Sender";
 	blank.email       = "q@example.com";
@@ -561,11 +562,11 @@ TEST_CASE("the viewer's read marks among the listed messages come from one read"
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-read-among"};
-	const auto     viewer = fixture.sign_in_as(auth::role::admin);
-	auto&          store  = fixture.contact_store;
-	const auto     read   = add_submission(store, "Read Sender", "one", false);
-	const auto     unread = add_submission(store, "Unread Sender", "two", false);
-	const auto     other  = add_submission(store, "Other Reader", "three", false);
+	const auto     viewer   = fixture.sign_in_as(auth::role::admin);
+	auto&          store    = fixture.contact_store;
+	const auto     read     = add_submission(store, "Read Sender", "one", false);
+	const auto     unread   = add_submission(store, "Unread Sender", "two", false);
+	const auto     other    = add_submission(store, "Other Reader", "three", false);
 	const auto     unlisted = add_submission(store, "Not Listed", "four", false);
 	store.mark_read(read, viewer);
 	store.mark_read(other, viewer + 1000);
@@ -661,8 +662,9 @@ TEST_CASE("with contact not in use the inbox explains itself and links to Pages,
 			joined += anchor->text().toUTF8();
 		}
 	}
-	CHECK(joined == "Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact "
-	                "form. Add a contact form section to a page and publish it, and messages will appear here.");
+	CHECK(joined ==
+	      "Contact isn't set up yet. Visitors can't send messages because no page on the site has a contact "
+	      "form. Add a contact form section to a page and publish it, and messages will appear here.");
 	auto* const link = find_by_id<Wt::WAnchor>(*widget, "inbox-set-up-link");
 	REQUIRE(link != nullptr);
 	CHECK(link->text().toUTF8() == "Add a contact form section to a page");

@@ -28,7 +28,10 @@ namespace qr
 	};
 
 	// Modules per side for a version: 17 + 4v.
-	constexpr int modules_for(int version) { return 17 + 4 * version; }
+	constexpr int modules_for(int version)
+	{
+		return 17 + 4 * version;
+	}
 
 	std::expected<symbol_data, encode_error> encode(const std::string& text);
 

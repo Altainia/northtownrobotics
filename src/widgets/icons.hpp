@@ -75,14 +75,14 @@ namespace ui
 		eye_off,
 		bell,
 		external_link,
-		close, // Lucide "x"
+		close,    // Lucide "x"
 		ellipsis, // "⋯": a card's Move menu
-		person, // Lucide "user": a person with no letters to draw (ui::initials_of)
+		person,   // Lucide "user": a person with no letters to draw (ui::initials_of)
 		// ui::md_editor's toolbar.
 		bold,
 		italic,
 		link,
-		heading, // Lucide "heading-3": the toolbar inserts a third-level heading
+		heading,       // Lucide "heading-3": the toolbar inserts a third-level heading
 		bulleted_list, // Lucide "list"
 		numbered_list, // Lucide "list-ordered"
 		quote,
@@ -97,18 +97,17 @@ namespace ui
 	// follow the text colour of its control, including under forced-colors.
 	inline std::string_view icon_svg(icon i)
 	{
-#define NTR_ICON_SVG_OPEN                                                                                    \
+#define NTR_ICON_SVG_OPEN \
 	R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" )" \
-	R"(stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" )"         \
+	R"(stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" )" \
 	R"(aria-hidden="true" focusable="false">)"
 
 		switch(i)
 		{
 		case icon::envelope:
-			return NTR_ICON_SVG_OPEN
-			  R"(<rect width="20" height="16" x="2" y="4" rx="2" />)"
-			  R"(<path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<rect width="20" height="16" x="2" y="4" rx="2" />)"
+			                         R"(<path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />)"
+			                         "</svg>";
 		case icon::eye:
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />)"
@@ -122,83 +121,72 @@ namespace ui
 			  R"(<path d="m2 2 20 20" />)"
 			  "</svg>";
 		case icon::bell:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />)"
-			  R"(<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />)"
+			                         R"(<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />)"
+			                         "</svg>";
 		case icon::external_link:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M15 3h6v6" />)"
-			  R"(<path d="M10 14 21 3" />)"
-			  R"(<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M15 3h6v6" />)"
+			                         R"(<path d="M10 14 21 3" />)"
+			                         R"(<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />)"
+			                         "</svg>";
 		case icon::close:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M18 6 6 18" />)"
-			  R"(<path d="m6 6 12 12" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M18 6 6 18" />)"
+			                         R"(<path d="m6 6 12 12" />)"
+			                         "</svg>";
 		case icon::ellipsis:
-			return NTR_ICON_SVG_OPEN
-			  R"(<circle cx="12" cy="12" r="1" />)"
-			  R"(<circle cx="19" cy="12" r="1" />)"
-			  R"(<circle cx="5" cy="12" r="1" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<circle cx="12" cy="12" r="1" />)"
+			                         R"(<circle cx="19" cy="12" r="1" />)"
+			                         R"(<circle cx="5" cy="12" r="1" />)"
+			                         "</svg>";
 		case icon::person:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"
-			  R"(<circle cx="12" cy="7" r="4" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"
+			                         R"(<circle cx="12" cy="7" r="4" />)"
+			                         "</svg>";
 		case icon::bold:
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />)"
 			  "</svg>";
 		case icon::italic:
-			return NTR_ICON_SVG_OPEN
-			  R"(<line x1="19" x2="10" y1="4" y2="4" />)"
-			  R"(<line x1="14" x2="5" y1="20" y2="20" />)"
-			  R"(<line x1="15" x2="9" y1="4" y2="20" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<line x1="19" x2="10" y1="4" y2="4" />)"
+			                         R"(<line x1="14" x2="5" y1="20" y2="20" />)"
+			                         R"(<line x1="15" x2="9" y1="4" y2="20" />)"
+			                         "</svg>";
 		case icon::link:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />)"
-			  R"(<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />)"
+			                         R"(<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />)"
+			                         "</svg>";
 		case icon::heading:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M4 12h8" />)"
-			  R"(<path d="M4 18V6" />)"
-			  R"(<path d="M12 18V6" />)"
-			  R"(<path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2" />)"
-			  R"(<path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M4 12h8" />)"
+			                         R"(<path d="M4 18V6" />)"
+			                         R"(<path d="M12 18V6" />)"
+			                         R"(<path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2" />)"
+			                         R"(<path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2" />)"
+			                         "</svg>";
 		case icon::bulleted_list:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M3 12h.01" />)"
-			  R"(<path d="M3 18h.01" />)"
-			  R"(<path d="M3 6h.01" />)"
-			  R"(<path d="M8 12h13" />)"
-			  R"(<path d="M8 18h13" />)"
-			  R"(<path d="M8 6h13" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M3 12h.01" />)"
+			                         R"(<path d="M3 18h.01" />)"
+			                         R"(<path d="M3 6h.01" />)"
+			                         R"(<path d="M8 12h13" />)"
+			                         R"(<path d="M8 18h13" />)"
+			                         R"(<path d="M8 6h13" />)"
+			                         "</svg>";
 		case icon::numbered_list:
-			return NTR_ICON_SVG_OPEN
-			  R"(<path d="M10 12h11" />)"
-			  R"(<path d="M10 18h11" />)"
-			  R"(<path d="M10 6h11" />)"
-			  R"(<path d="M4 10h2" />)"
-			  R"(<path d="M4 6h1v4" />)"
-			  R"(<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<path d="M10 12h11" />)"
+			                         R"(<path d="M10 18h11" />)"
+			                         R"(<path d="M10 6h11" />)"
+			                         R"(<path d="M4 10h2" />)"
+			                         R"(<path d="M4 6h1v4" />)"
+			                         R"(<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />)"
+			                         "</svg>";
 		case icon::quote:
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />)"
 			  R"(<path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />)"
 			  "</svg>";
 		case icon::code:
-			return NTR_ICON_SVG_OPEN
-			  R"(<polyline points="16 18 22 12 16 6" />)"
-			  R"(<polyline points="8 6 2 12 8 18" />)"
-			  "</svg>";
+			return NTR_ICON_SVG_OPEN R"(<polyline points="16 18 22 12 16 6" />)"
+			                         R"(<polyline points="8 6 2 12 8 18" />)"
+			                         "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN
 		return {};
@@ -231,9 +219,7 @@ namespace ui
 			       R"(<span class="icon-tooltip" aria-hidden="true">)" + Wt::Utils::htmlEncode(tooltip) + "</span>";
 		}
 
-		inline std::string icon_control_markup(icon               i,
-		                                       const std::string& name,
-		                                       const std::string& tooltip,
+		inline std::string icon_control_markup(icon i, const std::string& name, const std::string& tooltip,
 		                                       const std::string& count)
 		{
 			std::string markup{icon_svg(i)};
@@ -272,9 +258,7 @@ namespace ui
 	// ("Notifications: 3 unread"), or a screen reader hears it twice.
 	//
 	// Call this again to change any of the three; it replaces, never appends.
-	inline void set_icon_button(Wt::WPushButton*   button,
-	                            icon               i,
-	                            const std::string& label,
+	inline void set_icon_button(Wt::WPushButton* button, icon i, const std::string& label,
 	                            const std::string& count = {})
 	{
 		detail::set_icon_markup(button, detail::icon_control_markup(i, label, label, count));
@@ -305,11 +289,8 @@ namespace ui
 	// An icon-only link. `label` is the accessible name; `tooltip` is what a
 	// sighted pointer or keyboard user sees, and may say something different
 	// — a name that says which item, and a shorter tooltip beside it.
-	inline Wt::WAnchor* add_icon_link(Wt::WContainerWidget* parent,
-	                                  Wt::WLink             link,
-	                                  icon                  i,
-	                                  const std::string&    label,
-	                                  const std::string&    tooltip)
+	inline Wt::WAnchor* add_icon_link(Wt::WContainerWidget* parent, Wt::WLink link, icon i, const std::string& label,
+	                                  const std::string& tooltip)
 	{
 		auto* const anchor = parent->addNew<Wt::WAnchor>(std::move(link));
 		anchor->setStyleClass("icon-link");

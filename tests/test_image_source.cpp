@@ -15,7 +15,9 @@
 
 namespace
 {
-	const media::place_words listed_words{.alt_text = "The listed words", .credit = "Listed credit", .decorative = false};
+	const media::place_words listed_words{.alt_text   = "The listed words",
+	                                      .credit     = "Listed credit",
+	                                      .decorative = false};
 
 	media::place_key section(long long id)
 	{
@@ -76,7 +78,8 @@ TEST_CASE("live_images resolves a listed key to its media URL", "[image_source]"
 	CHECK_FALSE(resolve_image(live, "photo.2026-12-01-1", listed_words).resolved);
 }
 
-TEST_CASE("live_images gives a place the image list's words for it, and nothing for a place with none", "[image_source]")
+TEST_CASE("live_images gives a place the image list's words for it, and nothing for a place with none",
+          "[image_source]")
 {
 	stores      s;
 	live_images live{s.media};
@@ -137,11 +140,13 @@ TEST_CASE("a tray key no placement names is unresolved in a draft, and logged", 
 	CHECK(captured.str().find("media: unresolved asset key 'photo.2026-12-01-1'") != std::string::npos);
 }
 
-TEST_CASE("a draft's placement changes one section's words and leaves another using the same image alone", "[image_source]")
+TEST_CASE("a draft's placement changes one section's words and leaves another using the same image alone",
+          "[image_source]")
 {
 	stores      s;
 	live_images live{s.media};
-	s.media.upsert_place({.key = section(4), .image_key = "logo.site", .words = {.alt_text = "Live words for four"}});
+	s.media.upsert_place(
+	  {.key = section(4), .image_key = "logo.site", .words = {.alt_text = "Live words for four"}});
 
 	admin::draft_payload payload;
 	auto                 p = place("section:4", "logo.site", "The drafted words", false);
@@ -226,19 +231,22 @@ TEST_CASE("load_album applies adds and removes, an add carrying its placement's 
 	s.media.upsert_asset({.key = "album.a", .path = "img/a.jpg"});
 	s.media.upsert_asset({.key = "album.b", .path = "img/b.jpg"});
 	s.media.upsert_asset({.key = "album.c", .path = "img/c.jpg"});
-	s.media.upsert_media_item({.year = 2025, .album = "2025", .caption = "First", .asset_key = "album.a", .ordinal = 1});
+	s.media.upsert_media_item(
+	  {.year = 2025, .album = "2025", .caption = "First", .asset_key = "album.a", .ordinal = 1});
 	s.media.upsert_media_item({.year      = 2025,
 	                           .album     = "2025",
 	                           .caption   = "Second",
 	                           .asset_key = "album.b",
 	                           .ordinal   = 2,
 	                           .words     = {.alt_text = "B as filed"}});
-	s.media.upsert_media_item({.year = 2025, .album = "other", .caption = "Elsewhere", .asset_key = "album.c", .ordinal = 1});
+	s.media.upsert_media_item(
+	  {.year = 2025, .album = "other", .caption = "Elsewhere", .asset_key = "album.c", .ordinal = 1});
 	live_images live{s.media};
 
 	admin::draft_payload payload;
 	payload.album_changes.push_back({.album = "2025", .key = "album.a", .add = false, .caption = ""});
-	payload.album_changes.push_back({.album = "2025", .key = "photo.2026-12-01-1", .add = true, .caption = "From the tray"});
+	payload.album_changes.push_back(
+	  {.album = "2025", .key = "photo.2026-12-01-1", .add = true, .caption = "From the tray"});
 	payload.album_changes.push_back({.album = "2025", .key = "album.c", .add = true, .caption = "Also here"});
 	auto tray_words   = place("album:2025", "photo.2026-12-01-1", "Students at the lathe", true);
 	tray_words.credit = "Sam";
@@ -277,8 +285,8 @@ TEST_CASE("load_album applies adds and removes, an add carrying its placement's 
 
 TEST_CASE("draft_images gives the drafted robot's hero its robot-hero placement's words", "[image_source]")
 {
-	stores      s;
-	live_images live{s.media};
+	stores                 s;
+	live_images            live{s.media};
 	const media::place_key dennis{.kind = media::place_kind::robot, .id = 3};
 	const media::place_key other{.kind = media::place_kind::robot, .id = 4};
 	s.media.upsert_place({.key = other, .image_key = "logo.site", .words = {.alt_text = "Another robot"}});
@@ -312,10 +320,11 @@ TEST_CASE("draft_images gives the drafted robot's hero its robot-hero placement'
 	CHECK_FALSE(draft.find_asset("photo.2026-12-01-1").has_value());
 }
 
-TEST_CASE("draft_images gives only the drafted sponsor's logo its sponsor-logo placement's words", "[image_source]")
+TEST_CASE("draft_images gives only the drafted sponsor's logo its sponsor-logo placement's words",
+          "[image_source]")
 {
-	stores      s;
-	live_images live{s.media};
+	stores                 s;
+	live_images            live{s.media};
 	const media::place_key drafted{.kind = media::place_kind::sponsor, .id = 7};
 	const media::place_key other{.kind = media::place_kind::sponsor, .id = 8};
 	s.media.upsert_place({.key = drafted, .image_key = "logo.site", .words = {.alt_text = "Live logo words"}});
@@ -334,7 +343,8 @@ TEST_CASE("draft_images gives only the drafted sponsor's logo its sponsor-logo p
 	CHECK(page_draft.words_for(drafted, "logo.site")->alt_text == "Live logo words");
 }
 
-TEST_CASE("withholding_images forwards a place's words, and a withheld image is words with no picture", "[image_source]")
+TEST_CASE("withholding_images forwards a place's words, and a withheld image is words with no picture",
+          "[image_source]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -359,7 +369,8 @@ TEST_CASE("withholding_images forwards a place's words, and a withheld image is 
 	CHECK_FALSE(album[0].words.described());
 
 	// Drawn as the stand-in whatever words the place has, and no alt text.
-	for(const auto& words: {std::optional<media::place_words>{}, std::optional{media::place_words{.alt_text = "Coach Rivera smiling"}}})
+	for(const auto& words:
+	    {std::optional<media::place_words>{}, std::optional{media::place_words{.alt_text = "Coach Rivera smiling"}}})
 	{
 		const auto widget = make_asset_image(shown, "staff.rivera", words);
 		REQUIRE(widget != nullptr);
@@ -372,8 +383,8 @@ TEST_CASE("withholding_images forwards a place's words, and a withheld image is 
 
 TEST_CASE("withholding_images passes begin_item and words_for to its base", "[image_source]")
 {
-	stores      s;
-	live_images live{s.media};
+	stores                 s;
+	live_images            live{s.media};
 	const media::place_key drafted{.kind = media::place_kind::sponsor, .id = 7};
 
 	admin::draft_payload payload;
@@ -408,7 +419,8 @@ TEST_CASE("a place's words are only for the image they were written for", "[imag
 	CHECK(stale.words_for(section(9), "logo.site") == listed_words);
 }
 
-TEST_CASE("a sponsor draft that changes its logo with no placement does not show the old logo's words", "[image_source][stale]")
+TEST_CASE("a sponsor draft that changes its logo with no placement does not show the old logo's words",
+          "[image_source][stale]")
 {
 	stores      s;
 	live_images live{s.media};

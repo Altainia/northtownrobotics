@@ -20,7 +20,7 @@ namespace mail
 	// submission history is "a few hundred short messages", so a second query
 	// would be surface added for nothing.
 	std::vector<contact_submission_entry> submissions_since(const std::vector<contact_submission_entry>& all,
-	                                                        const std::optional<Wt::WDateTime>& watermark);
+	                                                        const std::optional<Wt::WDateTime>&          watermark);
 
 	// nullopt when there is nothing to report. A digest that arrives every
 	// morning saying "nothing happened" is the fastest way to teach someone to
@@ -34,8 +34,7 @@ namespace mail
 	// UTC) is converted through mail::to_local before it is printed, so a
 	// Chicago team reads Chicago times rather than UTC.
 	std::optional<message> compose_contact_digest(const std::vector<contact_submission_entry>& since,
-	                                              const std::string&                          to,
-	                                              const std::string&                          site_url,
-	                                              const std::string&                          display_zone,
-	                                              const display::date_format&                 formats);
+	                                              const std::string& to, const std::string& site_url,
+	                                              const std::string&          display_zone,
+	                                              const display::date_format& formats);
 } // namespace mail

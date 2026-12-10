@@ -156,12 +156,12 @@ TEST_CASE("the audit log renders newest changes")
 	temp_db        file{"settings-audit"};
 	tasks::task_db db{file.path()};
 
-	auto next            = db.settings();
-	next.allow_abandon   = false;
+	auto next          = db.settings();
+	next.allow_abandon = false;
 	REQUIRE(db.update_settings(next, 2) == 1);
 
 	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
-	const auto html = render(view);
+	const auto           html = render(view);
 	CHECK(html.find("Members may remove themselves from a task: ") != std::string::npos);
 	// The words, never the stored field name in a cell.
 	CHECK(html.find(">allow_abandon<") == std::string::npos);
@@ -191,7 +191,8 @@ TEST_CASE("a settings change under a real account renders its display name, "
 	// so a second account performs the removal below.
 	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto member = users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
+	const auto member =
+	  users.create_user("rchen", "Riley Chen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(member.has_value());
 
 	auto next          = db.settings();
@@ -212,7 +213,7 @@ TEST_CASE("a settings change under a real account renders its display name, "
 
 	{
 		tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1, lookup};
-		const auto            html = render(view);
+		const auto           html = render(view);
 		CHECK(html.find("a removed member") != std::string::npos);
 		CHECK(html.find("Riley Chen") == std::string::npos);
 	}
@@ -482,7 +483,7 @@ TEST_CASE("Delete… asks first, naming how many tasks use the type, then keeps 
 	tasks::task_db db{file.path()};
 	const auto     business = db.create_type("Business", "#7a6a55");
 	REQUIRE(business.has_value());
-	const auto kept     = add_task(db, "Budget", *business);
+	const auto kept = add_task(db, "Budget", *business);
 	add_task(db, "Sponsors", *business);
 	const auto archived = add_task(db, "Old budget", *business);
 	REQUIRE(db.archive_task(archived, db.find_task(archived)->version, 1).has_value());
@@ -574,8 +575,8 @@ TEST_CASE("the change log: collapsed, counted, captioned, in words, with a name 
 		CHECK(html.find("Avery Admin") != std::string::npos);
 		CHECK(html.find("Members may remove themselves from a task: ") != std::string::npos);
 		CHECK(html.find("Allowed → Not allowed") != std::string::npos);
-		const auto when = tasks::activity_time(events.front().occurred_at, formats, nullptr,
-		                                       tasks::current_year(nullptr));
+		const auto when =
+		  tasks::activity_time(events.front().occurred_at, formats, nullptr, tasks::current_year(nullptr));
 		CAPTURE(when);
 		CHECK(html.find(when) != std::string::npos);
 	}
@@ -774,7 +775,7 @@ TEST_CASE("Save permissions applies only the boxes this screen changed, never a 
 
 	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
-	tasks::settings_entry coach_b = db.settings();
+	tasks::settings_entry coach_b     = db.settings();
 	coach_b.allow_member_move_columns = false;
 	REQUIRE(db.update_settings(coach_b, /*actor_id=*/2).has_value());
 
@@ -795,8 +796,8 @@ TEST_CASE("Save permissions applies only the boxes this screen changed, never a 
 
 TEST_CASE("Board settings shows 'Largest task attachment (MB)' at 40, with the server's ceiling")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment        env;
+	Wt::WApplication                  app{env};
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
@@ -813,8 +814,8 @@ TEST_CASE("Board settings shows 'Largest task attachment (MB)' at 40, with the s
 
 TEST_CASE("the attachment limit saves 1 to the ceiling and refuses 0 and the ceiling + 1")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment        env;
+	Wt::WApplication                  app{env};
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 	REQUIRE(tasks::attachment_ceiling_mb() == 48);
@@ -874,8 +875,8 @@ TEST_CASE("a Save limit does not let a later Save permissions revert another coa
 {
 	// Each card's save refreshes only its own part of the baseline: the limit
 	// card must not take in a box the permissions card still shows as it was.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment        env;
+	Wt::WApplication                  app{env};
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 
@@ -903,8 +904,8 @@ TEST_CASE("a Save limit does not let a later Save permissions revert another coa
 
 TEST_CASE("a Save permissions does not let a later Save limit revert another coach's limit")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment        env;
+	Wt::WApplication                  app{env};
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 

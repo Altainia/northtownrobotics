@@ -30,11 +30,11 @@ namespace auth
 		capability_set capabilities{0};
 		// Read from the account with the rest by fill_session_locked, and
 		// updated in place by the /members save, so a change shows at once.
-		display_prefs  prefs;
+		display_prefs prefs;
 		// SHA-256 hex of this browser's raw sign-in token; empty when signed
 		// out. It is what lets refresh_session tell a live sign-in from one
 		// that has ended (password change, claim redeemed) while the tab stays open.
-		std::string    token_hash;
+		std::string token_hash;
 		// This browser's id (change-password spec, addendum): the one this
 		// Wt session's own initial request carried in its browser id cookie
 		// (`__Host-northtown_browser` over HTTPS, `northtown_browser` over
@@ -42,7 +42,7 @@ namespace auth
 		// out replaces it with a new one. Unlike everything above it survives
 		// a sign-out: clear_sign_in keeps it, so the next sign-in in this tab
 		// is recorded against the same browser.
-		std::string    browser_id;
+		std::string browser_id;
 	};
 
 	// Signs `session` out and keeps its browser id. Every reset of a session

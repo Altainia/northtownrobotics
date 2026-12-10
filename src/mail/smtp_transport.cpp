@@ -76,7 +76,7 @@ namespace mail
 				// Installed Wt 4.13.1 has no setAuthenticationMethod/setUser/
 				// setPassword; the equivalent is this one call.
 				client.enableAuthentication(m_config.smtp_user, m_config.smtp_password,
-				                             Wt::Mail::AuthenticationMethod::Plain);
+				                            Wt::Mail::AuthenticationMethod::Plain);
 			}
 			client.setTransportEncryption(encryption_from(m_config.smtp_encryption));
 

@@ -26,8 +26,8 @@ namespace ui
 	{
 		struct toolbar_button
 		{
-			const char* action;   // data-md-action: what md_editor.js does
-			const char* id;       // after the prefix
+			const char* action; // data-md-action: what md_editor.js does
+			const char* id;     // after the prefix
 			icon        glyph;
 			const char* name;     // the accessible name
 			const char* tooltip;  // what a sighted person sees
@@ -62,7 +62,10 @@ namespace ui
 			return "Text";
 		}
 
-		std::string literal(const std::string& value) { return Wt::WWebWidget::jsStringLiteral(value); }
+		std::string literal(const std::string& value)
+		{
+			return Wt::WWebWidget::jsStringLiteral(value);
+		}
 	} // namespace
 
 	md_editor::md_editor(Wt::WTextArea* field, const std::string& id_prefix, std::string site_url,
@@ -210,11 +213,10 @@ namespace ui
 		{
 			throw std::invalid_argument("add_md_editor: the field must be a child of the parent");
 		}
-		const auto name  = label_words(parent, field);
-		const int  index = parent->indexOf(field);
-		auto       owned = parent->removeWidget(field);
-		auto* const editor =
-		  parent->insertNew<md_editor>(index, field, id_prefix, std::move(site_url), name);
+		const auto  name   = label_words(parent, field);
+		const int   index  = parent->indexOf(field);
+		auto        owned  = parent->removeWidget(field);
+		auto* const editor = parent->insertNew<md_editor>(index, field, id_prefix, std::move(site_url), name);
 		// Into the Write panel, after the toolbar.
 		auto* const write = dynamic_cast<Wt::WContainerWidget*>(editor->widget(1));
 		write->addWidget(std::move(owned));

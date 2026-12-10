@@ -53,16 +53,16 @@ namespace tasks
 
 	struct new_task_context
 	{
-		task_db&             db;
-		auth::user_db&       users;
+		task_db&       db;
+		auth::user_db& users;
 		// What the form is drawn for: the session's, from when the screen
 		// (or the popup) was built.
 		auth::capability_set capabilities{0};
 		// The sign-in re-check Create runs first; its answer, with the
 		// settings re-read, is what a create is judged by
 		// (ui::actor_check's call-site rule).
-		ui::actor_check      check;
-		long long            viewer_id{0};
+		ui::actor_check check;
+		long long       viewer_id{0};
 	};
 
 	class new_task_form: public Wt::WContainerWidget
@@ -100,14 +100,14 @@ namespace tasks
 		status_region&   m_status;
 		created_fn       m_on_created;
 
-		form_field                                         m_title;
-		form_field                                         m_type;
-		form_field                                         m_column;
-		form_field                                         m_start;
-		form_field                                         m_end;
+		form_field m_title;
+		form_field m_type;
+		form_field m_column;
+		form_field m_start;
+		form_field m_end;
 		// Index -> type id; index 0 is "No type" (0).
-		std::vector<long long>                             m_type_ids;
-		assignee_picker*                                   m_assignees{nullptr};
+		std::vector<long long> m_type_ids;
+		assignee_picker*       m_assignees{nullptr};
 	};
 
 	// /tasks/new[/<column>]: the form as a page of its own, for a browser

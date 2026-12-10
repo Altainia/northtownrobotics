@@ -59,7 +59,7 @@ TEST_CASE("hash_password_with_salt: a zero byte does not end the salt", "[passwo
 	// the padded one.
 	auth::salt_bytes a{};
 	auth::salt_bytes b{};
-	b[15] = 1;
+	b[15]             = 1;
 	const auto with_a = auth::hash_password_with_salt("pw-for-salt-test", a);
 	const auto with_b = auth::hash_password_with_salt("pw-for-salt-test", b);
 	CHECK(salt_of(with_a) != salt_of(with_b));

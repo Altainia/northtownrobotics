@@ -28,7 +28,10 @@ namespace attendance
 	{
 		constexpr std::string_view leaves_open = "This leaves the day with a sign-in that never signs out.";
 
-		bool unpaired(const day_record& day) { return day.forgot_sign_out || day.open; }
+		bool unpaired(const day_record& day)
+		{
+			return day.forgot_sign_out || day.open;
+		}
 
 		struct preview_parts
 		{
@@ -36,8 +39,8 @@ namespace attendance
 			std::string warning;
 		};
 
-		preview_parts preview_of(const day_record& before, const day_record& after, const display::date_format& formats,
-		                         const time_zone* zone, preview_kind kind)
+		preview_parts preview_of(const day_record& before, const day_record& after,
+		                         const display::date_format& formats, const time_zone* zone, preview_kind kind)
 		{
 			preview_parts out;
 			out.after = (kind == preview_kind::adding ? "After saving: " : "After this: ") +
@@ -80,8 +83,8 @@ namespace attendance
 			return box;
 		}
 
-		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id,
-		                                 const std::string& label, ui::button_kind kind)
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
+		                                 ui::button_kind kind)
 		{
 			auto* const button = ui::add_button(parent, label, kind, id);
 			// The page is one form without JavaScript: no other field's
@@ -145,7 +148,7 @@ namespace attendance
 		{
 			const auto& v       = day.visits[i];
 			const auto  arrived = clock_time(v.arrived, zone, formats);
-			const auto  text    = v.left.has_value() ? arrived + " to " + clock_time(*v.left, zone, formats)
+			const auto  text    = v.left.has_value()    ? arrived + " to " + clock_time(*v.left, zone, formats)
 			                      : day.forgot_sign_out ? "signed in " + arrived + ", never signed out"
 			                                            : "signed in " + arrived + ", still signed in";
 			out += i == 0 ? text : ", then " + text;
@@ -189,9 +192,9 @@ namespace attendance
 		if(ask_date || !day.has_value())
 		{
 			auto* const ask = add_tag(this, "div", "correct-date-row");
-			m_date = add_form_field(ask, "correct-date", "Date",
-			                        line("date", day.has_value() ? iso_day(*day) : std::string{}), false);
-			m_first = m_date.control;
+			m_date          = add_form_field(ask, "correct-date", "Date",
+			                                 line("date", day.has_value() ? iso_day(*day) : std::string{}), false);
+			m_first         = m_date.control;
 			if(m_mode == correct_day_mode::popup)
 			{
 				// Each change shows that day below, the field kept, so a
@@ -339,11 +342,12 @@ namespace attendance
 
 			row.panel = add_tag(li, "div", "correct-void");
 			row.panel->setId("correct-void-" + id);
-			row.reason = add_form_field(row.panel, "correct-void-reason-" + id,
-			                            "Why set aside the " + time + " " + noun_for(e.kind) + "?",
-			                            line("", "", max_reason_field), true);
+			row.reason          = add_form_field(row.panel, "correct-void-reason-" + id,
+			                                     "Why set aside the " + time + " " + noun_for(e.kind) + "?",
+			                                     line("", "", max_reason_field), true);
 			auto* const actions = add_tag(row.panel, "div", "correct-void-actions");
-			auto* const save    = add_form_button(actions, "correct-void-save-" + id, "Set aside", ui::button_kind::primary);
+			auto* const save =
+			  add_form_button(actions, "correct-void-save-" + id, "Set aside", ui::button_kind::primary);
 			save->setAttributeValue("aria-describedby", "correct-entry-" + id + "-text");
 			save->clicked().connect([this, entry = e.id] {
 				for(const auto& r: m_rows)
@@ -412,8 +416,8 @@ namespace attendance
 		ui::add_heading(section, "h3", "Add a missing sign-in or sign-out")->setId("correct-add-heading");
 		auto* const fields = add_tag(section, "div", "correct-add-fields");
 		m_time             = add_form_field(fields, "correct-add-time", "Time", line("time", ""), false);
-		m_reason = add_form_field(fields, "correct-add-reason", "Reason (optional)", line("", "", max_reason_field),
-		                          false);
+		m_reason =
+		  add_form_field(fields, "correct-add-reason", "Reason (optional)", line("", "", max_reason_field), false);
 		if(m_first == nullptr)
 		{
 			m_first = m_time.control;
@@ -436,7 +440,9 @@ namespace attendance
 		}
 
 		auto* const actions = add_tag(section, "div", "correct-add-actions");
-		add_form_button(actions, "correct-add", "Add", ui::button_kind::primary)->clicked().connect([this] { add_now(); });
+		add_form_button(actions, "correct-add", "Add", ui::button_kind::primary)->clicked().connect([this] {
+			add_now();
+		});
 
 		if(m_mode == correct_day_mode::page)
 		{
@@ -450,7 +456,7 @@ namespace attendance
 			m_warning->setId("correct-add-warning");
 			m_warning->hide();
 			auto* const confirm_row = add_tag(m_preview_box, "div", "correct-add-actions");
-			m_confirm               = add_form_button(confirm_row, "correct-add-confirm", "Confirm", ui::button_kind::primary);
+			m_confirm = add_form_button(confirm_row, "correct-add-confirm", "Confirm", ui::button_kind::primary);
 			m_confirm->setAttributeValue("aria-describedby", "correct-add-after correct-add-warning");
 			m_confirm->clicked().connect([this] { confirm_now(); });
 			m_preview_box->hide();
@@ -472,7 +478,7 @@ namespace attendance
 			m_preview_box->hide();
 			return;
 		}
-		m_previewed_time = time_text;
+		m_previewed_time  = time_text;
 		const auto now    = now_from(m_ctx.now);
 		const auto before = derive_day(*m_day, m_entries, now, m_ctx.zone);
 		auto       with   = m_entries;
@@ -508,9 +514,9 @@ namespace attendance
 		clear_field_error(row.reason);
 		if(why.empty() || why.size() > max_reason_length)
 		{
-			const auto said = why.empty() ? std::string{"Give a reason for setting this aside."}
-			                              : "Keep the reason under " + std::to_string(max_reason_length) +
-			                                  " characters.";
+			const auto said = why.empty()
+			                    ? std::string{"Give a reason for setting this aside."}
+			                    : "Keep the reason under " + std::to_string(max_reason_length) + " characters.";
 			set_field_error(row.reason, said);
 			m_status.report(said);
 			row.reason.control->setFocus();
@@ -540,7 +546,7 @@ namespace attendance
 	}
 
 	std::optional<sys_seconds> correct_day::validated_add(const std::string& time_text,
-	                                                     const std::string& reason_text)
+	                                                      const std::string& reason_text)
 	{
 		clear_field_error(m_time);
 		clear_field_error(m_reason);
@@ -618,7 +624,7 @@ namespace attendance
 
 	void correct_day::show_pending(sys_seconds at, const std::string& time_text, const std::string& reason_text)
 	{
-		m_pending = pending_add{.time = time_text, .reason = reason_text};
+		m_pending         = pending_add{.time = time_text, .reason = reason_text};
 		const auto now    = now_from(m_ctx.now);
 		const auto before = derive_day(*m_day, m_entries, now, m_ctx.zone);
 		auto       with   = m_entries;
@@ -780,8 +786,7 @@ namespace attendance
 		// The record's own rule: a student, or a former student with
 		// entries. Anyone else has no attendance to correct.
 		const auto user = ctx.users.find_user_by_id(r.student_id);
-		if(!user.has_value() ||
-		   (user->user_role != auth::role::student && !ctx.attendance->has_entries(r.student_id)))
+		if(!user.has_value() || (user->user_role != auth::role::student && !ctx.attendance->has_entries(r.student_id)))
 		{
 			return nullptr;
 		}

@@ -22,8 +22,8 @@ TEST_CASE("multiplication is commutative across the whole field")
 	{
 		for(int b = 0; b < 256; ++b)
 		{
-			REQUIRE(qr::gf_multiply(static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b))
-			        == qr::gf_multiply(static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(a)));
+			REQUIRE(qr::gf_multiply(static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b)) ==
+			        qr::gf_multiply(static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(a)));
 		}
 	}
 }
@@ -52,9 +52,8 @@ TEST_CASE("the known-answer vector from the QR specification")
 	// generator polynomial, the polynomial division, and the byte order all
 	// at once.
 	const std::vector<std::uint8_t> data{0x10, 0x20, 0x0C, 0x56, 0x61, 0x80, 0xEC, 0x11,
-	                                      0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11};
-	const std::vector<std::uint8_t> expected{0xA5, 0x24, 0xD4, 0xC1, 0xED,
-	                                          0x36, 0xC7, 0x87, 0x2C, 0x55};
+	                                     0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11};
+	const std::vector<std::uint8_t> expected{0xA5, 0x24, 0xD4, 0xC1, 0xED, 0x36, 0xC7, 0x87, 0x2C, 0x55};
 	CHECK(qr::ec_codewords(data, 10) == expected);
 }
 

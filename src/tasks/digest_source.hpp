@@ -35,7 +35,6 @@ namespace tasks
 	// afterwards is what stops the expensive half of this function running for
 	// every opted-in member on all 96 ticks of the day. See
 	// mail::digest_due_predicate.
-	std::vector<mail::task_digest_recipient> digest_recipients(task_db&                          tasks_store,
-	                                                           auth::user_db&                    users,
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users,
 	                                                           const mail::digest_due_predicate& is_due);
 } // namespace tasks

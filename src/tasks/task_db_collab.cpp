@@ -30,10 +30,8 @@
 
 namespace tasks
 {
-	long long task_db::record_comment_event_locked(long long          comment_id,
-	                                               long long          actor_id,
-	                                               const std::string& event_type,
-	                                               const std::string& old_body,
+	long long task_db::record_comment_event_locked(long long comment_id, long long actor_id,
+	                                               const std::string& event_type, const std::string& old_body,
 	                                               const std::string& new_body)
 	{
 		auto event         = std::make_unique<task_comment_event_record>();
@@ -63,11 +61,8 @@ namespace tasks
 		// function are the same lookup at two call sites, and a
 		// multi-mention comment must report mentioned_ids in the same order
 		// from both — comment_thread is about to render this list.
-		auto mentions = m_dbo.find<task_mention_record>()
-		                  .where("comment_id = ?")
-		                  .bind(row.id())
-		                  .orderBy("id")
-		                  .resultList();
+		auto mentions =
+		  m_dbo.find<task_mention_record>().where("comment_id = ?").bind(row.id()).orderBy("id").resultList();
 		for(const auto& m: mentions)
 		{
 			e.mentioned_ids.push_back(m->user_id);
@@ -81,8 +76,7 @@ namespace tasks
 		return task && task->is_archived;
 	}
 
-	task_db::posted_comment task_db::post_comment_locked(long long                        task_id,
-	                                                     long long                        author_id,
+	task_db::posted_comment task_db::post_comment_locked(long long task_id, long long author_id,
 	                                                     const std::string&               body,
 	                                                     const std::vector<roster_entry>& roster)
 	{
@@ -145,8 +139,7 @@ namespace tasks
 		// other watcher gets "commented". The mention's watch engagement
 		// still follows the commit (engage_watches_for_comment), but the row
 		// no longer depends on it. notify_locked leaves out the author.
-		notify_locked(task_id, author_id, "mentioned", 0, posted.id, posted.created_at,
-		              posted.mentioned);
+		notify_locked(task_id, author_id, "mentioned", 0, posted.id, posted.created_at, posted.mentioned);
 		std::vector<long long> watchers;
 		for(const auto user_id: watchers_locked(task_id))
 		{
@@ -162,8 +155,7 @@ namespace tasks
 		return posted;
 	}
 
-	void task_db::engage_watches_for_comment(long long task_id, long long author_id,
-	                                         const posted_comment& posted)
+	void task_db::engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted)
 	{
 		if(posted.id == 0)
 		{
@@ -187,14 +179,12 @@ namespace tasks
 		}
 	}
 
-	long long task_db::post_comment(long long                        task_id,
-	                                long long                        author_id,
-	                                const std::string&               body,
+	long long task_db::post_comment(long long task_id, long long author_id, const std::string& body,
 	                                const std::vector<roster_entry>& roster)
 	{
 		// Declared above the transaction so it is still in scope after
 		// t.commit() closes it, for the engagement below.
-		posted_comment       posted;
+		posted_comment   posted;
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 
 		posted = post_comment_locked(task_id, author_id, body, roster);
@@ -212,7 +202,7 @@ namespace tasks
 	std::vector<long long> task_db::mentioned_in(long long comment_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto rows =
+		auto                 rows =
 		  m_dbo.find<task_mention_record>().where("comment_id = ?").bind(comment_id).orderBy("id").resultList();
 		std::vector<long long> out;
 		for(const auto& row: rows)
@@ -226,11 +216,7 @@ namespace tasks
 	std::vector<comment_entry> task_db::comments_for(long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<task_comment_record>()
-		              .where("task_id = ?")
-		              .bind(task_id)
-		              .orderBy("id")
-		              .resultList();
+		auto rows = m_dbo.find<task_comment_record>().where("task_id = ?").bind(task_id).orderBy("id").resultList();
 		std::vector<comment_entry> out;
 		for(const auto& row: rows)
 		{
@@ -240,10 +226,8 @@ namespace tasks
 		return out;
 	}
 
-	std::expected<comment_entry, task_error> task_db::edit_comment(long long          comment_id,
-	                                                               const std::string& body,
-	                                                               int                expected_version,
-	                                                               long long          actor_id,
+	std::expected<comment_entry, task_error> task_db::edit_comment(long long comment_id, const std::string& body,
+	                                                               int expected_version, long long actor_id,
 	                                                               const std::vector<roster_entry>& roster)
 	{
 		if(text::is_blank(body))
@@ -291,7 +275,7 @@ namespace tasks
 		// Temporary form only. Never bind row.modify() to a named local:
 		// its mutator marks the row dirty in its destructor, and one
 		// outliving commit() re-runs the UPDATE on the next query.
-		row.modify()->body = body;
+		row.modify()->body    = body;
 		const auto edit_event = record_comment_event_locked(comment_id, actor_id, "edited", old_body, body);
 
 		// Names the edit adds are mentioned now, in this transaction, by the
@@ -301,10 +285,7 @@ namespace tasks
 		// rewritten.
 		std::vector<long long> added;
 		{
-			const auto stored = m_dbo.find<task_mention_record>()
-			                      .where("comment_id = ?")
-			                      .bind(comment_id)
-			                      .resultList();
+			const auto stored = m_dbo.find<task_mention_record>().where("comment_id = ?").bind(comment_id).resultList();
 			std::vector<long long> kept;
 			for(const auto& m: stored)
 			{
@@ -331,8 +312,8 @@ namespace tasks
 		// stored), and everyone else the edit adds gets "mentioned". The
 		// author is told only while they still hold use_task_board, which is
 		// the roster's own test; the editor is never told (notify_locked).
-		const auto author_id = row->author_id;
-		const auto at        = Wt::WDateTime::currentDateTime();
+		const auto             author_id = row->author_id;
+		const auto             at        = Wt::WDateTime::currentDateTime();
 		std::vector<long long> mentioned_only;
 		for(const long long user_id: added)
 		{
@@ -347,8 +328,7 @@ namespace tasks
 		{
 			// The comment event's id keeps one row per edit: the unique
 			// index would otherwise swallow a second edit's.
-			notify_locked(row->task_id, actor_id, "comment_edited", edit_event, comment_id, at,
-			              {author_id});
+			notify_locked(row->task_id, actor_id, "comment_edited", edit_event, comment_id, at, {author_id});
 		}
 
 		m_dbo.flush();
@@ -368,11 +348,10 @@ namespace tasks
 		return after;
 	}
 
-	bool task_db::delete_comment(long long comment_id, long long actor_id,
-	                             const std::vector<roster_entry>& roster)
+	bool task_db::delete_comment(long long comment_id, long long actor_id, const std::vector<roster_entry>& roster)
 	{
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
-		auto row = m_dbo.find<task_comment_record>().where("id = ?").bind(comment_id).resultValue();
+		auto             row = m_dbo.find<task_comment_record>().where("id = ?").bind(comment_id).resultValue();
 		if(!row || row->is_deleted)
 		{
 			return false;
@@ -384,7 +363,7 @@ namespace tasks
 		const std::string old_body = row->body;
 		row.modify()->is_deleted   = true;
 		row.modify()->body         = "";
-		const auto delete_event = record_comment_event_locked(comment_id, actor_id, "deleted", old_body, "");
+		const auto delete_event    = record_comment_event_locked(comment_id, actor_id, "deleted", old_body, "");
 		// The author of someone else's deleted comment is told, while they
 		// still hold use_task_board (the roster's own test). The row names
 		// the actor and the task, never the text. A delete gives watchers
@@ -403,23 +382,20 @@ namespace tasks
 	std::vector<task_db::comment_event_entry> task_db::comment_events(long long comment_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<task_comment_event_record>()
-		              .where("comment_id = ?")
-		              .bind(comment_id)
-		              .orderBy("id")
-		              .resultList();
+		auto                 rows =
+		  m_dbo.find<task_comment_event_record>().where("comment_id = ?").bind(comment_id).orderBy("id").resultList();
 		std::vector<comment_event_entry> out;
 		for(const auto& row: rows)
 		{
-			out.push_back(comment_event_entry{row->actor_id, row->event_type, row->old_body,
-			                                  row->new_body, row->occurred_at});
+			out.push_back(
+			  comment_event_entry{row->actor_id, row->event_type, row->old_body, row->new_body, row->occurred_at});
 		}
 		t.commit();
 		return out;
 	}
 
-	long long task_db::add_attachment(long long task_id, long long uploader_id,
-	                                  const accepted_attachment& accepted, const std::string& alt_text)
+	long long task_db::add_attachment(long long task_id, long long uploader_id, const accepted_attachment& accepted,
+	                                  const std::string& alt_text)
 	{
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 
@@ -466,11 +442,7 @@ namespace tasks
 	std::vector<attachment_entry> task_db::attachments_for(long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<task_attachment_record>()
-		              .where("task_id = ?")
-		              .bind(task_id)
-		              .orderBy("id")
-		              .resultList();
+		auto rows = m_dbo.find<task_attachment_record>().where("task_id = ?").bind(task_id).orderBy("id").resultList();
 		std::vector<attachment_entry> out;
 		for(const auto& row: rows)
 		{
@@ -501,9 +473,7 @@ namespace tasks
 		// idiom for a same-second tiebreak (WDateTime here is second
 		// resolution, and two uploads landing in the same second is not
 		// unusual in a test, or in a burst of real uploads).
-		auto                 rows = m_dbo.find<task_attachment_record>()
-		              .orderBy("created_at desc, id desc")
-		              .resultList();
+		auto rows = m_dbo.find<task_attachment_record>().orderBy("created_at desc, id desc").resultList();
 
 		// A per-row task_record lookup, not a join. The board is small (fifty people,
 		// hundreds of tasks, and attachments fewer still), and a readable
@@ -544,7 +514,7 @@ namespace tasks
 	bool task_db::delete_attachment(long long id, long long /*actor_id*/, const std::filesystem::path& media_dir)
 	{
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
-		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
+		auto             row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return false;
@@ -583,7 +553,7 @@ namespace tasks
 		takedown_result out;
 
 		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
-		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
+		auto             row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return out;
@@ -651,8 +621,7 @@ namespace tasks
 			{
 				changes.push_back(field_change_entry{"reason", "", reason});
 			}
-			record_changes_locked(record_event_locked(task_id, actor_id, "attachment_removed"),
-			                      changes);
+			record_changes_locked(record_event_locked(task_id, actor_id, "attachment_removed"), changes);
 		}
 
 		t.commit();
@@ -699,7 +668,7 @@ namespace tasks
 	watch_state task_db::watch_for(long long user_id, long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto row = m_dbo.find<task_watch_record>()
+		auto                 row = m_dbo.find<task_watch_record>()
 		             .where("user_id = ? and task_id = ?")
 		             .bind(user_id)
 		             .bind(task_id)
@@ -726,7 +695,7 @@ namespace tasks
 		//
 		// The write lock before the read: see check_then_write (task_db.hpp).
 		check_then_write t{*m_conn, m_dbo};
-		auto row = m_dbo.find<task_watch_record>()
+		auto             row = m_dbo.find<task_watch_record>()
 		             .where("user_id = ? and task_id = ?")
 		             .bind(user_id)
 		             .bind(task_id)
@@ -775,7 +744,7 @@ namespace tasks
 	std::vector<long long> task_db::watchers_of(long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto out = watchers_locked(task_id);
+		auto                 out = watchers_locked(task_id);
 		t.commit();
 		return out;
 	}
@@ -800,14 +769,13 @@ namespace tasks
 		// Never writes — the all-permissive defaults stand in for a missing
 		// row, exactly as task_db::settings() does for task_settings.
 		Wt::Dbo::Transaction t{m_dbo};
-		auto row =
-		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		auto             row = m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		user_prefs_entry out;
 		if(row)
 		{
-			out.watch_on_assign    = row->watch_on_assign;
-			out.watch_on_create    = row->watch_on_create;
-			out.digest_at_minutes  = row->digest_at_minutes;
+			out.watch_on_assign         = row->watch_on_assign;
+			out.watch_on_create         = row->watch_on_create;
+			out.digest_at_minutes       = row->digest_at_minutes;
 			out.show_read_notifications = row->show_read_notifications;
 		}
 		t.commit();
@@ -836,22 +804,21 @@ namespace tasks
 
 		// The write lock before the read: see check_then_write (task_db.hpp).
 		check_then_write t{*m_conn, m_dbo};
-		auto row =
-		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		auto             row = m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		if(row)
 		{
-			row.modify()->watch_on_assign   = next.watch_on_assign;
-			row.modify()->watch_on_create   = next.watch_on_create;
-			row.modify()->digest_at_minutes = minutes;
+			row.modify()->watch_on_assign         = next.watch_on_assign;
+			row.modify()->watch_on_create         = next.watch_on_create;
+			row.modify()->digest_at_minutes       = minutes;
 			row.modify()->show_read_notifications = next.show_read_notifications;
 		}
 		else
 		{
-			auto fresh               = std::make_unique<task_user_prefs_record>();
-			fresh->user_id           = user_id;
-			fresh->watch_on_assign   = next.watch_on_assign;
-			fresh->watch_on_create   = next.watch_on_create;
-			fresh->digest_at_minutes = minutes;
+			auto fresh                     = std::make_unique<task_user_prefs_record>();
+			fresh->user_id                 = user_id;
+			fresh->watch_on_assign         = next.watch_on_assign;
+			fresh->watch_on_create         = next.watch_on_create;
+			fresh->digest_at_minutes       = minutes;
 			fresh->show_read_notifications = next.show_read_notifications;
 			m_dbo.add(std::move(fresh));
 		}
@@ -875,8 +842,7 @@ namespace tasks
 
 		// The write lock before the read: see check_then_write (task_db.hpp).
 		check_then_write t{*m_conn, m_dbo};
-		auto row =
-		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		auto             row = m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		if(row)
 		{
 			row.modify()->watch_on_assign   = watch_on_assign;
@@ -899,8 +865,7 @@ namespace tasks
 	{
 		// The write lock before the read: see check_then_write (task_db.hpp).
 		check_then_write t{*m_conn, m_dbo};
-		auto row =
-		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		auto             row = m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		if(row)
 		{
 			row.modify()->show_read_notifications = show;
@@ -922,8 +887,7 @@ namespace tasks
 		// The rows every notification list reads, joined to the task for
 		// its title. An inner join, so a row whose task is gone is skipped;
 		// archived tasks are not filtered.
-		constexpr const char* notification_from =
-		  " from task_notification n join task t on t.id = n.task_id";
+		constexpr const char* notification_from = " from task_notification n join task t on t.id = n.task_id";
 
 		// The ONE `where` clause behind unread_for, unread_count and
 		// notifications_for. Its placeholders are bound by
@@ -955,18 +919,17 @@ namespace tasks
 	} // namespace
 
 	std::vector<notification_entry> task_db::notifications_locked(long long user_id, bool include_read,
-	                                                               long long before_id,
-	                                                               std::size_t limit)
+	                                                              long long before_id, std::size_t limit)
 	{
-		using row_t = std::tuple<long long, long long, std::string, long long, std::string,
-		                         Wt::WDateTime, Wt::WDateTime>;
-		auto query  = bind_notification_filter(
-		  m_dbo
-		    .query<row_t>(std::string{"select n.id, n.task_id, t.title, n.actor_id, n.kind, "
-		                              "n.created_at, n.read_at"} +
-		                  notification_from)
-		    .where(notification_where(include_read, before_id)),
-		  user_id, before_id);
+		using row_t =
+		  std::tuple<long long, long long, std::string, long long, std::string, Wt::WDateTime, Wt::WDateTime>;
+		auto query =
+		  bind_notification_filter(m_dbo
+		                             .query<row_t>(std::string{"select n.id, n.task_id, t.title, n.actor_id, n.kind, "
+		                                                       "n.created_at, n.read_at"} +
+		                                           notification_from)
+		                             .where(notification_where(include_read, before_id)),
+		                           user_id, before_id);
 		// Row id, not created_at: it is the one order that is true across
 		// events and comments alike, and it is what paging counts back from.
 		query.orderBy("n.id desc");
@@ -990,8 +953,7 @@ namespace tasks
 	std::size_t task_db::notification_count_locked(long long user_id, bool include_read)
 	{
 		const auto n =
-		  bind_notification_filter(m_dbo.query<long long>(std::string{"select count(*)"} +
-		                                                   notification_from)
+		  bind_notification_filter(m_dbo.query<long long>(std::string{"select count(*)"} + notification_from)
 		                             .where(notification_where(include_read, 0)),
 		                           user_id, 0)
 		    .resultValue();
@@ -1001,7 +963,7 @@ namespace tasks
 	std::vector<notification_entry> task_db::unread_for(long long user_id, std::size_t limit)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto out = notifications_locked(user_id, false, 0, limit);
+		auto                 out = notifications_locked(user_id, false, 0, limit);
 		t.commit();
 		return out;
 	}
@@ -1009,16 +971,16 @@ namespace tasks
 	std::size_t task_db::unread_count(long long user_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		const auto out = notification_count_locked(user_id, false);
+		const auto           out = notification_count_locked(user_id, false);
 		t.commit();
 		return out;
 	}
 
 	std::vector<notification_entry> task_db::notifications_for(long long user_id, bool include_read,
-	                                                            long long before_id, std::size_t limit)
+	                                                           long long before_id, std::size_t limit)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		auto out = notifications_locked(user_id, include_read, before_id, limit);
+		auto                 out = notifications_locked(user_id, include_read, before_id, limit);
 		t.commit();
 		return out;
 	}
@@ -1031,7 +993,7 @@ namespace tasks
 		// there is no cached copy for these updates to leave stale. The
 		// version bump keeps Dbo's own column honest regardless.
 		check_then_write t{*m_conn, m_dbo};
-		const auto mine = m_dbo
+		const auto       mine = m_dbo
 		                    .query<long long>("select count(*) from task_notification "
 		                                      "where id = ? and user_id = ?")
 		                    .bind(notification_id)
@@ -1077,7 +1039,7 @@ namespace tasks
 		// No exception for a row marked unread by hand (the partner's
 		// decision): viewing a task reads every notification on it.
 		check_then_write t{*m_conn, m_dbo};
-		const auto changed = m_dbo
+		const auto       changed = m_dbo
 		                       .query<long long>("select count(*) from task_notification "
 		                                         "where user_id = ? and task_id = ? "
 		                                         "and read_at is null")
@@ -1110,10 +1072,9 @@ namespace tasks
 
 	std::vector<digest_candidate> task_db::digest_candidates()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction          t{m_dbo};
 		std::vector<digest_candidate> out;
-		const auto rows =
-		  m_dbo.find<task_user_prefs_record>().where("digest_at_minutes >= 0").resultList();
+		const auto rows = m_dbo.find<task_user_prefs_record>().where("digest_at_minutes >= 0").resultList();
 		for(const auto& row: rows)
 		{
 			out.push_back(digest_candidate{row->user_id, row->digest_at_minutes});

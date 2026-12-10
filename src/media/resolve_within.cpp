@@ -5,8 +5,7 @@
 namespace media
 {
 	std::optional<std::filesystem::path> resolve_within(const std::filesystem::path& media_dir,
-	                                                    std::string_view             subdir,
-	                                                    const std::string&           relative)
+	                                                    std::string_view subdir, const std::string& relative)
 	{
 		std::error_code ec;
 		const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
@@ -28,7 +27,7 @@ namespace media
 		// Strictly inside, with a separator boundary.
 		const auto root_str      = served_root.string();
 		const auto candidate_str = candidate.string();
-		const bool inside = candidate_str.size() > root_str.size() &&
+		const bool inside        = candidate_str.size() > root_str.size() &&
 		                    candidate_str.compare(0, root_str.size(), root_str) == 0 &&
 		                    candidate_str[root_str.size()] == std::filesystem::path::preferred_separator;
 		if(!inside)

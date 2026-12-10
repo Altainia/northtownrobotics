@@ -177,13 +177,13 @@ TEST_CASE("removing an account purges its assignments through the hook")
 	// handed — auth::user_db's own m_dbo, reached through remove_user —
 	// not through `db` (a second connection). `db` above exists only to
 	// create the task and, once removal is over, to read the result back.
-	users.add_removal_hook([](long long user_id, Wt::Dbo::Session& session) {
-		tasks::purge_assignments_on(session, user_id);
-	});
+	users.add_removal_hook(
+	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 
 	const auto admin = users.create_user("coach", "Coach", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto student = users.create_user("student", "Student", auth::role::student, auth::actor::user(admin->user_id));
+	const auto student =
+	  users.create_user("student", "Student", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(student.has_value());
 
 	auto fields         = minimal_task("Cut the polycarb");
@@ -206,8 +206,8 @@ TEST_CASE("removing an account purges its assignments through the hook")
 	// write a notification row for an account that no longer exists.
 	const auto watchers = db.watchers_of(task_id);
 	CHECK_FALSE(std::ranges::contains(watchers, student->user_id));
-	CHECK(count_rows(file.path(), "select count(*) from task_watch where user_id = " +
-	                                std::to_string(student->user_id)) == 0);
+	CHECK(count_rows(file.path(),
+	                 "select count(*) from task_watch where user_id = " + std::to_string(student->user_id)) == 0);
 	CHECK(count_rows(file.path(), "select count(*) from task_user_prefs where user_id = " +
 	                                std::to_string(student->user_id)) == 0);
 }
@@ -254,7 +254,7 @@ TEST_CASE("removing a user bumps every affected task's version", "[people][purge
 		resurrect.type_id      = before->type_id;
 		resurrect.start_date   = before->start_date;
 		resurrect.end_date     = before->end_date;
-		resurrect.assignee_ids = before->assignee_ids;   // still holds 42
+		resurrect.assignee_ids = before->assignee_ids; // still holds 42
 
 		const auto refused = db.update_task(id, resurrect, before->version, 7);
 		REQUIRE_FALSE(refused.has_value());
@@ -298,6 +298,6 @@ TEST_CASE("a task the removed user was not assigned to is untouched", "[people][
 	}
 
 	CHECK(db.find_task(untouched_id)->version == before->version);
-	CHECK(db.events_for(untouched_id).size() == 1);   // "created" only
+	CHECK(db.events_for(untouched_id).size() == 1); // "created" only
 	CHECK(db.find_task(assigned_id)->assignee_ids.empty());
 }

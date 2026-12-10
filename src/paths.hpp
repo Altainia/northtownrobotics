@@ -19,7 +19,7 @@ namespace paths
 	inline constexpr std::string_view members_path  = "/members";
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
-	inline constexpr std::string_view robot_prefix  = "/robots/";
+	inline constexpr std::string_view robot_prefix = "/robots/";
 	// The robot slug a link names ("/robots/tim-2016#specs" names
 	// "tim-2016"), or nullopt for a link that is not to a robot's page. A
 	// relative-to-the-site link only, the form "Our robots" is written in.
@@ -239,7 +239,10 @@ namespace paths
 	// real, though, and is what text.hpp answers: a module about uploaded image
 	// bytes should not have to include a header about URL paths to ask a
 	// question about strings.
-	inline std::string slugify(std::string_view value) { return text::slugify(value); }
+	inline std::string slugify(std::string_view value)
+	{
+		return text::slugify(value);
+	}
 
 	// Whether `path` is one of this site's own paths and nothing else: it
 	// starts with one "/", and carries no scheme, host, query, fragment,

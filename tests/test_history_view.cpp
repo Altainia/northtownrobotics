@@ -131,7 +131,7 @@ TEST_CASE("the screen rebuilds after a revert so the new revision is on it")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     target = make_edited_page(fx, 7);
+	const auto target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -158,7 +158,7 @@ TEST_CASE("pressing Revert on a corrupt revision reports and writes nothing")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     page_id = fx.add_page("frc", true);
+	const auto page_id = fx.add_page("frc", true);
 
 	const auto corrupt = fx.revisions.record(admin::entity_kind::page, page_id, "{not json", 7, "Corrupt");
 
@@ -184,7 +184,7 @@ TEST_CASE("a page deleted after the screen rendered is restored, not refused")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     target = make_edited_page(fx, 7);
+	const auto target = make_edited_page(fx, 7);
 
 	// Rendered while the page still exists, so the row carries an ordinary
 	// Revert button — then deleted underneath it, by another coach or another
@@ -224,11 +224,9 @@ TEST_CASE("pressing Revert restores a robot through the screen")
 	r.description = "Original description.";
 	r.id          = fx.content.add_robot(r);
 
-	const auto rev = fx.revisions.record(admin::entity_kind::robot,
-	                                     r.id,
-	                                     admin::to_json(*fx.content.find_robot_by_id(r.id)),
-	                                     7,
-	                                     "Changed the description");
+	const auto rev =
+	  fx.revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*fx.content.find_robot_by_id(r.id)), 7,
+	                      "Changed the description");
 
 	auto edited        = *fx.content.find_robot_by_id(r.id);
 	edited.description = "Changed description.";
@@ -254,12 +252,12 @@ TEST_CASE("reverting a robot's slug takes its gallery back with it")
 	fx.sign_in_as(auth::role::admin);
 
 	robot_entry r;
-	r.year = 2024;
-	r.name = "Hydra";
-	r.slug = "hydra";
-	r.id   = fx.content.add_robot(r);
-	const auto rev =
-	  fx.revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*fx.content.find_robot_by_id(r.id)), 7, "Changed slug");
+	r.year         = 2024;
+	r.name         = "Hydra";
+	r.slug         = "hydra";
+	r.id           = fx.content.add_robot(r);
+	const auto rev = fx.revisions.record(admin::entity_kind::robot, r.id,
+	                                     admin::to_json(*fx.content.find_robot_by_id(r.id)), 7, "Changed slug");
 
 	// The state after the editor renamed it: slug and album both "hydra-2".
 	auto renamed = *fx.content.find_robot_by_id(r.id);
@@ -268,7 +266,8 @@ TEST_CASE("reverting a robot's slug takes its gallery back with it")
 	fx.write_media_file("img/hydra-1.png");
 	media::manifest_document doc;
 	doc.assets.push_back(asset_entry{.key = "robot.hydra.1", .path = "img/hydra-1.png"});
-	doc.media_items.push_back(media_item_entry{.year = 2024, .album = "hydra-2", .caption = "", .asset_key = "robot.hydra.1", .ordinal = 1});
+	doc.media_items.push_back(
+	  media_item_entry{.year = 2024, .album = "hydra-2", .caption = "", .asset_key = "robot.hydra.1", .ordinal = 1});
 	REQUIRE(fx.seed_manifest(doc).ok);
 
 	auto ctx  = fx.context();
@@ -568,7 +567,7 @@ TEST_CASE("reverting a revision of a deleted page restores it, under its origina
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     target = make_edited_page(fx, 7);
+	const auto target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -604,7 +603,7 @@ TEST_CASE("restoring a deleted page is itself recorded in the history")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     target = make_edited_page(fx, 7);
+	const auto target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -628,7 +627,7 @@ TEST_CASE("a restore is refused when the slug has been taken since the deletion"
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	const auto     target = make_edited_page(fx, 7);
+	const auto target = make_edited_page(fx, 7);
 
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
@@ -637,8 +636,8 @@ TEST_CASE("a restore is refused when the slug has been taken since the deletion"
 
 	// Somebody makes a new page at the freed slug.
 	page_entry replacement;
-	replacement.slug  = "frc";
-	replacement.title = "A newer FRC page";
+	replacement.slug          = "frc";
+	replacement.title         = "A newer FRC page";
 	const auto replacement_id = fx.content.add_page(replacement);
 	REQUIRE(replacement_id > 0);
 
@@ -671,10 +670,10 @@ TEST_CASE("a deleted robot is restored the same way a deleted page is")
 	fx.sign_in_as(auth::role::admin);
 
 	robot_entry r;
-	r.slug  = "tim-2016";
-	r.name  = "Tim";
-	r.year  = 2016;
-	r.id    = fx.content.add_robot(r);
+	r.slug = "tim-2016";
+	r.name = "Tim";
+	r.year = 2016;
+	r.id   = fx.content.add_robot(r);
 	REQUIRE(r.id > 0);
 
 	const auto revision_id =

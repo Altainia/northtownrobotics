@@ -169,9 +169,7 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 TEST_CASE("group_by_task keeps one group per task, ordered by its newest item, items newest first",
           "[notifications_view]")
 {
-	const auto at = [](int second) {
-		return Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{10, 0, second}};
-	};
+	const auto at = [](int second) { return Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{10, 0, second}}; };
 	// unread_for's order: newest first, tasks interleaved.
 	const std::vector<tasks::notification_entry> unread = {
 	  {.task_id = 7, .task_title = "Chassis mount", .actor_id = 1, .kind = "commented", .occurred_at = at(30)},
@@ -209,7 +207,7 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const group = find_by_id(&view, "notification-group-" + std::to_string(id));
+	auto* const               group = find_by_id(&view, "notification-group-" + std::to_string(id));
 	REQUIRE(group != nullptr);
 	const auto html = render(*group);
 	INFO(html);
@@ -271,7 +269,8 @@ TEST_CASE("an actor id with no account renders 'a removed member'", "[notificati
 
 	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, auth::actor::system());
 	REQUIRE(admin.has_value());
-	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::user(admin->user_id));
+	const auto author =
+	  users.create_user("alice", "Alice Nguyen", auth::role::student, auth::actor::user(admin->user_id));
 	REQUIRE(author.has_value());
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), author->user_id);
@@ -389,7 +388,7 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
+	auto* const               mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
 	REQUIRE(mark_all != nullptr);
 	mark_all->clicked().emit(Wt::WMouseEvent{});
 	CHECK(view.focus_target_id() == "notifications-heading");
@@ -500,8 +499,8 @@ namespace
 	{
 		const auto id = db.create_task(minimal_task(title), actor);
 		db.set_watching(99, id, true);
-		const auto loaded = db.find_task(id);
-		auto       fields = retitled(*loaded, title);
+		const auto loaded  = db.find_task(id);
+		auto       fields  = retitled(*loaded, title);
 		fields.description = "Now with new rollers.";
 		REQUIRE(db.update_task(id, fields, loaded->version, actor).has_value());
 		REQUIRE(db.move_task(id, tasks::status::in_progress, 0, db.find_task(id)->version, actor).has_value());
@@ -545,8 +544,10 @@ TEST_CASE("each row has its own mark button named for its row", "[notifications_
 	REQUIRE(moved != nullptr);
 	REQUIRE(edited != nullptr);
 	CHECK(moved->text().toUTF8() == "Mark read");
-	CHECK(edited->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz edited Fix the intake roller, " + when(rows[1]));
-	CHECK(moved->attributeValue("aria-label").toUTF8() == "Mark read: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
+	CHECK(edited->attributeValue("aria-label").toUTF8() ==
+	      "Mark read: Ana Ortiz edited Fix the intake roller, " + when(rows[1]));
+	CHECK(moved->attributeValue("aria-label").toUTF8() ==
+	      "Mark read: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
 
 	// No per-task button any more: exactly one mark button per row.
 	std::vector<Wt::WPushButton*> buttons;
@@ -570,7 +571,7 @@ TEST_CASE("marking one row leaves its sibling", "[notifications_view]")
 	const auto rows = db.notifications_for(99, false, 0, 0);
 	REQUIRE(rows.size() == 2);
 
-	int refreshed = 0;
+	int                       refreshed = 0;
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor(), [&refreshed] { ++refreshed; }};
 	press(mark_button(&view, rows[0].id));
 
@@ -642,7 +643,8 @@ TEST_CASE("read rows are hidden by default and shown with the toggle", "[notific
 	auto* const button = mark_button(&view, rows[0].id);
 	REQUIRE(button != nullptr);
 	CHECK(button->text().toUTF8() == "Mark unread");
-	CHECK(button->attributeValue("aria-label").toUTF8() == "Mark unread: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
+	CHECK(button->attributeValue("aria-label").toUTF8() ==
+	      "Mark unread: Ana Ortiz moved Fix the intake roller, " + when(rows[0]));
 
 	// Mark unread: the row stays on screen, now unread, and keeps the focus.
 	press(button);
@@ -660,9 +662,9 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"notifications-toggle-saved"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
+	temp_db                 file{"notifications-toggle-saved"};
+	tasks::task_db          db{file.path()};
+	auth::user_db           users{file.path()};
 	tasks::user_prefs_entry before;
 	before.watch_on_assign   = false;
 	before.watch_on_create   = false;
@@ -670,7 +672,7 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	db.set_prefs(99, before);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	auto* const               box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
 	REQUIRE(box != nullptr);
 	CHECK_FALSE(box->isChecked());
 	CHECK(render(view).find("You have no unread notifications.") != std::string::npos);
@@ -720,14 +722,14 @@ TEST_CASE("without JavaScript the toggle's own Save still says Saved.", "[notifi
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication           app{env};
+	Wt::WApplication app{env};
 
 	temp_db        file{"notifications-toggle-nojs-saved"};
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const box  = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	auto* const               box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
 	auto* const save = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-show-read-save"));
 	REQUIRE(box != nullptr);
 	REQUIRE(save != nullptr);
@@ -815,7 +817,7 @@ TEST_CASE("an unread row says so in text", "[notifications_view]")
 	db.mark_notification_read(99, rows[0].id);
 	db.set_show_read_notifications(99, true);
 	tasks::notifications_view read_view{db, 99, users, default_formats, live_actor()};
-	auto* const read_row = find_by_id(&read_view, "notification-" + std::to_string(rows[0].id));
+	auto* const               read_row = find_by_id(&read_view, "notification-" + std::to_string(rows[0].id));
 	REQUIRE(read_row != nullptr);
 	CHECK(render(*read_row).find("Unread:") == std::string::npos);
 	CHECK(render(*read_row).find("notification-dot") == std::string::npos);
@@ -913,11 +915,10 @@ TEST_CASE("without JavaScript, Show older is a page link below the oldest row sh
 	const auto all = db.notifications_for(99, false, 0, 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const older = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-older"));
+	auto* const               older = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-older"));
 	REQUIRE(older != nullptr);
 	CHECK(older->link().type() == Wt::LinkType::Url);
-	CHECK(older->link().url() ==
-	      app.bookmarkUrl("/notifications/before/" + std::to_string(all[49].id)));
+	CHECK(older->link().url() == app.bookmarkUrl("/notifications/before/" + std::to_string(all[49].id)));
 	// The toggle's own Save, for a browser that cannot save on change.
 	CHECK(find_by_id(&view, "notifications-show-read-save") != nullptr);
 }
@@ -999,7 +1000,7 @@ TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notif
 	const auto rows = db.notifications_for(99, false, 0, 0);
 
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
-	auto* const box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
+	auto* const               box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
 	REQUIRE(box != nullptr);
 	// Ticked in the browser and posted with the row's button, never saved:
 	// what the form post does to the box before the click is handled.
@@ -1046,15 +1047,15 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 	const auto     actor = users.create_user("ana", "Ana Ortiz", auth::role::coach, auth::actor::system());
 	REQUIRE(actor.has_value());
 
-	auto f         = minimal_task("Fix the intake roller");
-	f.assignee_ids = {99};
-	const auto id  = db.create_task(f, actor->user_id);
-	auto fields    = retitled(*db.find_task(id), "Fix the intake roller");
+	auto f              = minimal_task("Fix the intake roller");
+	f.assignee_ids      = {99};
+	const auto id       = db.create_task(f, actor->user_id);
+	auto       fields   = retitled(*db.find_task(id), "Fix the intake roller");
 	fields.assignee_ids = {};
 	REQUIRE(db.update_task(id, fields, db.find_task(id)->version, actor->user_id).has_value());
 	db.set_watching(99, id, true);
 	const tasks::accepted_attachment accepted{"jpeg", "fake-bytes", "arm.jpg"};
-	const auto attachment = db.add_attachment(id, actor->user_id, accepted, "");
+	const auto                       attachment = db.add_attachment(id, actor->user_id, accepted, "");
 	REQUIRE(attachment != 0);
 	REQUIRE(db.remove_attachment(attachment, actor->user_id, "", false, {}).row_removed);
 
@@ -1065,9 +1066,8 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 	CHECK(html.find("Ana Ortiz removed you from this task.") != std::string::npos);
 	CHECK(html.find("Ana Ortiz removed an attachment from this task.") != std::string::npos);
 	// And the names say which task in place of "this task".
-	const auto rows = db.notifications_for(99, false, 0, 0);
-	const auto assigned =
-	  std::ranges::find(rows, std::string{"assigned"}, &tasks::notification_entry::kind);
+	const auto rows     = db.notifications_for(99, false, 0, 0);
+	const auto assigned = std::ranges::find(rows, std::string{"assigned"}, &tasks::notification_entry::kind);
 	REQUIRE(assigned != rows.end());
 	CHECK(mark_button(&view, assigned->id)->attributeValue("aria-label").toUTF8() ==
 	      "Mark read: Ana Ortiz assigned you to Fix the intake roller, " + when(*assigned));
@@ -1075,9 +1075,9 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 
 TEST_CASE("every kind the backfill can write has its own sentence", "[notifications_view]")
 {
-	for(const std::string kind: {"commented", "mentioned", "created", "edited", "moved", "archived", "unarchived",
-	                             "assignee_purged", "blocked", "unblocked", "blocker_added", "blocker_removed",
-	                             "assigned", "unassigned", "attachment_removed"})
+	for(const std::string kind:
+	    {"commented", "mentioned", "created", "edited", "moved", "archived", "unarchived", "assignee_purged",
+	     "blocked", "unblocked", "blocker_added", "blocker_removed", "assigned", "unassigned", "attachment_removed"})
 	{
 		INFO(kind);
 		const auto phrase = tasks::verb_phrase(kind);

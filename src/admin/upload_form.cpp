@@ -23,13 +23,14 @@ namespace admin
 	{
 		// The size the running server takes (media::stated_upload_limit_bytes),
 		// never the shrinker's own 40 MB alone.
-		add_paragraph(parent,
-		              "JPEG, PNG, WebP or SVG, up to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
-		              " (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
-		              "give it, and every camera detail it carries — location, date, camera serial number — is "
-		              "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
-		              "it would load from elsewhere. Review every photograph of a student before uploading it. Its "
-		              "description is not written here but in each place it is shown.");
+		add_paragraph(
+		  parent,
+		  "JPEG, PNG, WebP or SVG, up to " + media::request_limit_text(media::stated_upload_limit_bytes()) +
+		    " (SVG up to 1 MB); large photos are resized to 2400 pixels. The file is renamed after the key you "
+		    "give it, and every camera detail it carries — location, date, camera serial number — is "
+		    "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
+		    "it would load from elsewhere. Review every photograph of a student before uploading it. Its "
+		    "description is not written here but in each place it is shown.");
 	}
 
 	void hide_upload_iframe(Wt::WContainerWidget* const file_group, Wt::WFileUpload* const file_upload)
@@ -81,22 +82,25 @@ namespace admin
 		// DOM, found no container, and returned — leaving the iframe
 		// unnamed (an axe frame-title failure in the picker's Add tab). A
 		// widget's script runs once the widget itself has been rendered.
-		file_group->doJavaScript(
-		  "(function(){"
-		  "var container=" + file_group->jsRef() + ";"
-		  "if(!container)return;"
-		  "var patch=function(){"
-		  "var e=document.getElementById('" + file_upload->id() + "');"
-		  "var f=e&&e.querySelector&&e.querySelector('iframe');"
-		  "if(!f)return false;"
-		  "f.setAttribute('aria-hidden','true');"
-		  "f.setAttribute('tabindex','-1');"
-		  "return true;"
-		  "};"
-		  "if(patch())return;"
-		  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
-		  "obs.observe(container,{childList:true,subtree:true});"
-		  "})();");
+		file_group->doJavaScript("(function(){"
+		                         "var container=" +
+		                         file_group->jsRef() +
+		                         ";"
+		                         "if(!container)return;"
+		                         "var patch=function(){"
+		                         "var e=document.getElementById('" +
+		                         file_upload->id() +
+		                         "');"
+		                         "var f=e&&e.querySelector&&e.querySelector('iframe');"
+		                         "if(!f)return false;"
+		                         "f.setAttribute('aria-hidden','true');"
+		                         "f.setAttribute('tabindex','-1');"
+		                         "return true;"
+		                         "};"
+		                         "if(patch())return;"
+		                         "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
+		                         "obs.observe(container,{childList:true,subtree:true});"
+		                         "})();");
 	}
 
 	Wt::WContainerWidget* add_upload_preview(Wt::WContainerWidget* host, Wt::WContainerWidget* file_group,
@@ -112,7 +116,8 @@ namespace admin
 		preview->setAttributeValue("role", "status");
 		preview->setAttributeValue("aria-live", "polite");
 		preview->setAttributeValue("aria-atomic", "true");
-		auto* const fallback = ui::add_paragraph(host, "This file can't be previewed here; it's checked when you upload it.");
+		auto* const fallback =
+		  ui::add_paragraph(host, "This file can't be previewed here; it's checked when you upload it.");
 		fallback->setId(id_prefix + "-preview-fallback");
 		// The hidden attribute, not setHidden(): Wt renders a hidden widget's
 		// content lazily ("..." until it is shown), and the script reads this
@@ -131,8 +136,7 @@ namespace admin
 		preview->doJavaScript("ntrUploadPreview.clear('" + preview->id() + "');");
 	}
 
-	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
-	                            const std::string&                              id_prefix,
+	upload_form add_upload_form(Wt::WContainerWidget* const parent, const std::string& id_prefix,
 	                            std::function<void(const upload_form&)>         received,
 	                            std::function<void(const std::string& message)> refused)
 	{
@@ -219,12 +223,10 @@ namespace admin
 			out.progress->finish();
 			received(out);
 		});
-		file_upload->fileTooLarge().connect(
-		  [progress, refused = std::move(refused)](::int64_t)
-		  {
-			  progress->finish(false);
-			  refused(media::server_refused_sentence("uploaded"));
-		  });
+		file_upload->fileTooLarge().connect([progress, refused = std::move(refused)](::int64_t) {
+			progress->finish(false);
+			refused(media::server_refused_sentence("uploaded"));
+		});
 		return out;
 	}
 
@@ -240,11 +242,9 @@ namespace admin
 		return text::read_file(file.spoolFileName()).value_or(std::string{});
 	}
 
-	std::string submit_upload(const render_context&             ctx,
-	                          const upload_form&                form,
-	                          const std::optional<std::string>& bytes,
-	                          existing_key                      on_existing,
-	                          std::vector<std::string>*         notes_out)
+	std::string submit_upload(const render_context& ctx, const upload_form& form,
+	                          const std::optional<std::string>& bytes, existing_key on_existing,
+	                          std::vector<std::string>* notes_out)
 	{
 		if(!bytes.has_value())
 		{

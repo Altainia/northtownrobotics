@@ -33,10 +33,7 @@ namespace admin
 	// Done ("placement-done") calls `done` with `initial`'s where, key and
 	// from_tray and the answers trimmed. Back ("placement-back"), when `back`
 	// is given, sits beside it.
-	void add_placement_form(Wt::WContainerWidget*                 parent,
-	                        const placement&                      initial,
-	                        bool                                  album,
-	                        const std::vector<std::string>&       also_shown_on,
-	                        std::function<void(placement)>        done,
-	                        std::function<void()>                 back = {});
+	void add_placement_form(Wt::WContainerWidget* parent, const placement& initial, bool album,
+	                        const std::vector<std::string>& also_shown_on, std::function<void(placement)> done,
+	                        std::function<void()> back = {});
 } // namespace admin

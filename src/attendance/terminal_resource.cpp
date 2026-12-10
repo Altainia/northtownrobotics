@@ -23,7 +23,10 @@ namespace attendance
 {
 	namespace
 	{
-		Wt::Json::Value json_string(const std::string& value) { return Wt::Json::Value{Wt::WString::fromUTF8(value)}; }
+		Wt::Json::Value json_string(const std::string& value)
+		{
+			return Wt::Json::Value{Wt::WString::fromUTF8(value)};
+		}
 
 		terminal_reply json_reply(int status, const Wt::Json::Object& body)
 		{
@@ -80,7 +83,7 @@ namespace attendance
 		{
 			// What the reply's `id` echoes: the entry's id if it sent a
 			// string, valid or not, so the terminal can match it.
-			std::string                echo_id;
+			std::string echo_id;
 			// The id the store keys on: set only when it is a valid UUID,
 			// and lowercased, so a resend whose hex digits changed case
 			// still matches the entry it repeats.
@@ -184,8 +187,8 @@ namespace attendance
 
 	std::optional<std::string> bearer_key(std::string_view authorization)
 	{
-		const auto trimmed = text::trim(authorization);
-		constexpr std::string_view scheme = "bearer";
+		const auto                 trimmed = text::trim(authorization);
+		constexpr std::string_view scheme  = "bearer";
 		if(trimmed.size() <= scheme.size() || !text::istarts_with(trimmed, scheme) ||
 		   (trimmed[scheme.size()] != ' ' && trimmed[scheme.size()] != '\t'))
 		{
@@ -243,7 +246,10 @@ namespace attendance
 	{
 		// A bad, missing or revoked key gets a 401 and nothing else: no
 		// sentence that could tell a guesser which.
-		terminal_reply unauthorized() { return terminal_reply{.status = 401, .headers = {{"WWW-Authenticate", "Bearer"}}}; }
+		terminal_reply unauthorized()
+		{
+			return terminal_reply{.status = 401, .headers = {{"WWW-Authenticate", "Bearer"}}};
+		}
 	} // namespace
 
 	std::optional<terminal_reply> refuse_before_store(const terminal_request& request)
@@ -340,7 +346,10 @@ namespace attendance
 
 terminal_resource::terminal_resource(std::string db_path): m_db_path{std::move(db_path)} {}
 
-terminal_resource::~terminal_resource() { beingDeleted(); }
+terminal_resource::~terminal_resource()
+{
+	beingDeleted();
+}
 
 void terminal_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
@@ -389,8 +398,8 @@ void terminal_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 		// Never the request: its Authorization header is the key.
 		std::cerr << "attendance: the terminal endpoint failed: " << e.what() << "\n";
 		reply = attendance::terminal_reply{
-		  .status  = 500,
-		  .body    = R"({"error":"server_error","detail":"The site could not answer. Retry later; resend everything."})",
+		  .status = 500,
+		  .body = R"({"error":"server_error","detail":"The site could not answer. Retry later; resend everything."})",
 		  .headers = {{"Content-Type", "application/json; charset=utf-8"}}};
 	}
 

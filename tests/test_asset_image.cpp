@@ -127,8 +127,9 @@ TEST_CASE("a Decorative place draws its image with alt=\"\"")
 	live_images live{db};
 
 	// Any alt text left over beside the tick is not read.
-	const auto  widget = make_asset_image(live, "logo.site", media::place_words{.alt_text = "Leftover", .decorative = true});
-	auto* const img    = dynamic_cast<Wt::WImage*>(widget.get());
+	const auto widget =
+	  make_asset_image(live, "logo.site", media::place_words{.alt_text = "Leftover", .decorative = true});
+	auto* const img = dynamic_cast<Wt::WImage*>(widget.get());
 	REQUIRE(img != nullptr);
 	CHECK(img->alternateText().toUTF8().empty());
 	std::stringstream html;

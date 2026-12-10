@@ -68,13 +68,22 @@ namespace
 		t.commit();
 	}
 
-	const attendance::time_zone* chicago() { return *attendance::zone_named("America/Chicago"); }
+	const attendance::time_zone* chicago()
+	{
+		return *attendance::zone_named("America/Chicago");
+	}
 
 	// "2026-11-21T22:14:03Z"
-	std::string iso(sys_seconds at) { return std::format("{:%FT%TZ}", at); }
+	std::string iso(sys_seconds at)
+	{
+		return std::format("{:%FT%TZ}", at);
+	}
 
 	// A fixed UUID per small integer, so a resend names the same entry.
-	std::string uuid(int n) { return std::format("3f2b8c4e-1d7a-4b5e-9c3f-{:012d}", n); }
+	std::string uuid(int n)
+	{
+		return std::format("3f2b8c4e-1d7a-4b5e-9c3f-{:012d}", n);
+	}
 
 	struct entry
 	{
@@ -117,15 +126,14 @@ namespace
 		attendance::terminal_reply post(const std::string& body, std::optional<std::string> key = std::nullopt)
 		{
 			return attendance::answer_terminal(
-			  attendance::terminal_request{.method        = "POST",
-			                               .authorization = "Bearer " + key.value_or(terminal.plaintext_key),
-			                               .body          = body},
+			  attendance::terminal_request{
+			    .method = "POST", .authorization = "Bearer " + key.value_or(terminal.plaintext_key), .body = body},
 			  store, clock, chicago());
 		}
 
-		temp_db_file                    file;
-		auth::user_db                   users{file.path()};
-		attendance::attendance_db       store{file.path(), attendance::people_from(users)};
+		temp_db_file              file;
+		auth::user_db             users{file.path()};
+		attendance::attendance_db store{file.path(), attendance::people_from(users)};
 		// 2026-11-20, 18:00 UTC (noon in Chicago).
 		sys_seconds                     clock{std::chrono::sys_days{std::chrono::year{2026} / 11 / 20} + 18h};
 		sys_seconds                     registered{};
@@ -181,7 +189,7 @@ namespace
 
 TEST_CASE("a bad key, a missing key and a revoked key each get 401 with no body")
 {
-	fixture f{"ntr-test-terminal-auth"};
+	fixture    f{"ntr-test-terminal-auth"};
 	const auto body = body_of(0, {});
 
 	CHECK(f.post(body).status == 200);
@@ -191,8 +199,8 @@ TEST_CASE("a bad key, a missing key and a revoked key each get 401 with no body"
 	CHECK(bad.body.empty());
 	CHECK(header(bad, "WWW-Authenticate") == "Bearer");
 
-	const auto none = attendance::answer_terminal(attendance::terminal_request{.method = "POST", .body = body}, f.store,
-	                                              f.clock, chicago());
+	const auto none = attendance::answer_terminal(attendance::terminal_request{.method = "POST", .body = body},
+	                                              f.store, f.clock, chicago());
 	CHECK(none.status == 401);
 	CHECK(none.body.empty());
 
@@ -228,9 +236,8 @@ TEST_CASE("a malformed body gets 400 and records nothing")
 		CHECK(std::string{parse(reply).get("error").orIfNull(std::string{})} == "malformed_body");
 	}
 
-	auto too_large           = attendance::terminal_request{.method        = "POST",
-	                                                        .authorization = "Bearer " + f.terminal.plaintext_key,
-	                                                        .body          = body_of(0, {})};
+	auto too_large = attendance::terminal_request{
+	  .method = "POST", .authorization = "Bearer " + f.terminal.plaintext_key, .body = body_of(0, {})};
 	too_large.body_too_large = true;
 	CHECK(attendance::answer_terminal(too_large, f.store, f.clock, chicago()).status == 400);
 
@@ -275,10 +282,10 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 {
 	fixture f{"ntr-test-terminal-roster"};
 
-	const auto first  = parse(f.post(R"({"entries": []})"));
+	const auto  first  = parse(f.post(R"({"entries": []})"));
 	const auto& roster = static_cast<const Wt::Json::Object&>(first.get("roster"));
 	CHECK(static_cast<bool>(roster.get("full")));
-	const long long through = roster.get("through");
+	const long long        through = roster.get("through");
 	const Wt::Json::Array& changes = roster.get("changes");
 	REQUIRE(changes.size() == 2);
 	for(const auto& value: changes)
@@ -290,7 +297,7 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 	}
 
 	// Nothing since: an empty page, not a full one.
-	const auto same = parse(f.post(body_of(through, {})));
+	const auto  same      = parse(f.post(body_of(through, {})));
 	const auto& unchanged = static_cast<const Wt::Json::Object&>(same.get("roster"));
 	CHECK_FALSE(static_cast<bool>(unchanged.get("full")));
 	CHECK(static_cast<long long>(unchanged.get("through")) == through);
@@ -298,7 +305,7 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 
 	// Ria's number is taken away: exactly that remove, with no name.
 	f.store.remove_number(f.ria);
-	const auto later = parse(f.post(body_of(through, {})));
+	const auto  later = parse(f.post(body_of(through, {})));
 	const auto& delta = static_cast<const Wt::Json::Object&>(later.get("roster"));
 	CHECK_FALSE(static_cast<bool>(delta.get("full")));
 	const Wt::Json::Array& removed = delta.get("changes");
@@ -311,8 +318,8 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 
 	// A terminal whose own database was reset names a seq beyond the latest:
 	// the whole list again, now without Ria.
-	const auto reset = parse(f.post(body_of(through + 100, {})));
-	const auto& full = static_cast<const Wt::Json::Object&>(reset.get("roster"));
+	const auto  reset = parse(f.post(body_of(through + 100, {})));
+	const auto& full  = static_cast<const Wt::Json::Object&>(reset.get("roster"));
 	CHECK(static_cast<bool>(full.get("full")));
 	CHECK(static_cast<const Wt::Json::Array&>(full.get("changes")).size() == 1);
 }
@@ -321,9 +328,8 @@ TEST_CASE("arrived then left for two entries; a third within 60 s is duplicate")
 {
 	fixture    f{"ntr-test-terminal-arrived-left"};
 	const auto arrive = f.clock - 3h;
-	const auto reply  = f.post(body_of(0, {{uuid(1), "1234", arrive},
-	                                       {uuid(2), "1234", arrive + 2h},
-	                                       {uuid(3), "1234", arrive + 2h + 30s}}));
+	const auto reply  = f.post(
+    body_of(0, {{uuid(1), "1234", arrive}, {uuid(2), "1234", arrive + 2h}, {uuid(3), "1234", arrive + 2h + 30s}}));
 	REQUIRE(reply.status == 200);
 	CHECK(header(reply, "Content-Type").starts_with("application/json"));
 	const auto results = results_of(reply);
@@ -378,7 +384,7 @@ TEST_CASE("a resent batch returns duplicate for every entry and records nothing 
 	// The counts are unchanged: Sam's day is still one 3-hour visit.
 	const auto day          = attendance::local_day(t, chicago());
 	const auto [start, end] = attendance::day_bounds(day, chicago());
-	const auto record       = attendance::derive_day(day, f.store.entries_for(f.sam, start, end), f.clock, chicago());
+	const auto record = attendance::derive_day(day, f.store.entries_for(f.sam, start, end), f.clock, chicago());
 	CHECK(record.counted == 3h);
 }
 
@@ -414,17 +420,29 @@ TEST_CASE("a resend whose UUID differs only in letter case is the same entry, ec
 TEST_CASE("refusals: each reason, stored once and listed newest first")
 {
 	fixture    f{"ntr-test-terminal-refusals"};
-	const auto path = f.file.path();
-	const auto reply =
-	  f.post(R"({"roster_after": 0, "entries": [)"
-	         R"({"id": ")" + uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) + R"("},)"
-	         R"({"id": ")" + uuid(2) + R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
-	         R"({"id": ")" + uuid(3) + R"(", "number": "1234", "at": ")" + iso(f.clock + 1h) + R"("},)"
-	         R"({"number": "1234", "at": ")" + iso(f.clock - 1h) + R"("},)"
-	         R"({"id": ")" + uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) + R"("},)"
-	         R"({"id": ")" + uuid(6) + R"(", "number": "1234", "at": "yesterday"},)"
-	         R"("not an object",)"
-	         R"({"id": ")" + uuid(8) + R"(", "number": "1234", "at": ")" + iso(f.clock + 5min) + R"("}]})");
+	const auto path  = f.file.path();
+	const auto reply = f.post(R"({"roster_after": 0, "entries": [)"
+	                          R"({"id": ")" +
+	                          uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) +
+	                          R"("},)"
+	                          R"({"id": ")" +
+	                          uuid(2) +
+	                          R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
+	                          R"({"id": ")" +
+	                          uuid(3) + R"(", "number": "1234", "at": ")" + iso(f.clock + 1h) +
+	                          R"("},)"
+	                          R"({"number": "1234", "at": ")" +
+	                          iso(f.clock - 1h) +
+	                          R"("},)"
+	                          R"({"id": ")" +
+	                          uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) +
+	                          R"("},)"
+	                          R"({"id": ")" +
+	                          uuid(6) +
+	                          R"(", "number": "1234", "at": "yesterday"},)"
+	                          R"("not an object",)"
+	                          R"({"id": ")" +
+	                          uuid(8) + R"(", "number": "1234", "at": ")" + iso(f.clock + 5min) + R"("}]})");
 	REQUIRE(reply.status == 200);
 	const auto results = results_of(reply);
 	REQUIRE(results.size() == 8);
@@ -469,11 +487,16 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 	// answers, and nothing stored twice — except the one with no id, which
 	// cannot be told from a new one.
 	f.clock += 1min;
-	const auto again = results_of(
-	  f.post(R"({"entries": [)"
-	         R"({"id": ")" + uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) + R"("},)"
-	         R"({"id": ")" + uuid(2) + R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
-	         R"({"id": ")" + uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) + R"("}]})"));
+	const auto again =
+	  results_of(f.post(R"({"entries": [)"
+	                    R"({"id": ")" +
+	                    uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) +
+	                    R"("},)"
+	                    R"({"id": ")" +
+	                    uuid(2) +
+	                    R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
+	                    R"({"id": ")" +
+	                    uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) + R"("}]})"));
 	REQUIRE(again.size() == 3);
 	CHECK(again[0].reason == "unknown_number");
 	CHECK(again[1].reason == "before_terminal_registered");
@@ -481,8 +504,8 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 	CHECK(count_rows(path, "select count(*) from attendance_refused") == 7);
 
 	// An id that is a string but not a UUID is malformed too, echoed back.
-	const auto not_uuid =
-	  results_of(f.post(R"({"entries": [{"id": "entry-1", "number": "1234", "at": ")" + iso(f.clock - 2h) + R"("}]})"));
+	const auto not_uuid = results_of(
+	  f.post(R"({"entries": [{"id": "entry-1", "number": "1234", "at": ")" + iso(f.clock - 2h) + R"("}]})"));
 	REQUIRE(not_uuid.size() == 1);
 	CHECK(not_uuid[0].id == "entry-1");
 	CHECK(not_uuid[0].reason == "malformed");
@@ -492,7 +515,8 @@ TEST_CASE("an hour-fast clock is refused as in_future and a reset one as before_
 {
 	fixture f{"ntr-test-terminal-clocks"};
 	// The second the terminal was registered is fine; the one before is not.
-	const auto edge = results_of(f.post(body_of(0, {{uuid(1), "1234", f.registered}, {uuid(2), "88", f.registered - 1s}})));
+	const auto edge =
+	  results_of(f.post(body_of(0, {{uuid(1), "1234", f.registered}, {uuid(2), "88", f.registered - 1s}})));
 	REQUIRE(edge.size() == 2);
 	CHECK(edge[0].status == "arrived");
 	CHECK(edge[1].reason == "before_terminal_registered");
@@ -526,7 +550,7 @@ TEST_CASE("501 entries is a 400; 500 is accepted")
 
 TEST_CASE("an entry for a number reassigned since it was typed credits the earlier holder")
 {
-	fixture    f{"ntr-test-terminal-reassigned"};
+	fixture f{"ntr-test-terminal-reassigned"};
 	// Friday evening Sam types 1234 twice; the terminal is offline.
 	const auto friday = f.clock - 48h;
 	// Saturday a coach moves 1234 from Sam to Ria.
@@ -574,15 +598,15 @@ TEST_CASE("a terminal's key is 43 base64url characters, stored only as its SHA-2
 	const auto first = store.register_terminal("  Front door  ");
 	CHECK(first.id == 1);
 	CHECK(first.plaintext_key.size() == 43);
-	CHECK(first.plaintext_key.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") ==
-	      std::string::npos);
+	CHECK(first.plaintext_key.find_first_not_of(
+	        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::string::npos);
 	const auto second = store.register_terminal("Shop");
 	CHECK(second.id == 2);
 	CHECK(second.plaintext_key != first.plaintext_key);
 
 	// The plaintext is nowhere in the file; a 64-hex digest is.
-	CHECK(count_rows(file.path(), "select count(*) from attendance_terminal where key_hash = '" + first.plaintext_key +
-	                                "'") == 0);
+	CHECK(count_rows(file.path(), "select count(*) from attendance_terminal where key_hash = '" +
+	                                first.plaintext_key + "'") == 0);
 	CHECK(count_rows(file.path(), "select count(*) from attendance_terminal where length(key_hash) = 64") == 2);
 	CHECK(store.terminals().front().name == "Front door");
 
@@ -614,8 +638,8 @@ TEST_CASE("a fresh attendance database matches resends on the client id alone, a
 	for(const auto* index: {"idx_attendance_entry_client_id", "idx_attendance_refused_client_id"})
 	{
 		INFO(index);
-		CHECK(count_rows(file.path(), std::string{"select count(*) from sqlite_master where name = '"} + index + "'") ==
-		      1);
+		CHECK(count_rows(file.path(),
+		                 std::string{"select count(*) from sqlite_master where name = '"} + index + "'") == 1);
 	}
 	// On the id alone: no terminal_id in either index.
 	for(const auto* index: {"idx_attendance_entry_client_id", "idx_attendance_refused_client_id"})
@@ -662,8 +686,8 @@ TEST_CASE("a GET and a request with no usable Authorization header are answered 
 	for(const auto* authorization: {"", "Basic abc", "Bearer", "Bearer    ", "Bearerabc"})
 	{
 		INFO(authorization);
-		const auto refused =
-		  attendance::refuse_before_store(attendance::terminal_request{.method = "POST", .authorization = authorization});
+		const auto refused = attendance::refuse_before_store(
+		  attendance::terminal_request{.method = "POST", .authorization = authorization});
 		REQUIRE(refused.has_value());
 		CHECK(refused->status == 401);
 		CHECK(refused->body.empty());
@@ -698,9 +722,10 @@ TEST_CASE("bearer_key, parse_utc_time and valid_entry_id")
 	const auto expected = std::chrono::sys_days{std::chrono::year{2026} / 11 / 21} + 22h + 14min + 3s;
 	CHECK(attendance::parse_utc_time("2026-11-21T22:14:03Z") == expected);
 	CHECK(attendance::parse_utc_time("2026-11-21T22:14:03.250Z") == expected);
-	for(const auto* bad: {"2026-11-21T22:14:03", "2026-11-21T22:14:03+00:00", "2026-11-21 22:14:03Z",
-	                      "2026-02-30T10:00:00Z", "2026-11-21T24:00:00Z", "2026-11-21T22:60:00Z", "2026-11-21T22:14:3Z",
-	                      "2026-11-21T22:14:03.Z", "2026-11-21T22:14:03.2xZ", "2026-11-21T22:14:03.25X", "yesterday", ""})
+	for(const auto* bad:
+	    {"2026-11-21T22:14:03", "2026-11-21T22:14:03+00:00", "2026-11-21 22:14:03Z", "2026-02-30T10:00:00Z",
+	     "2026-11-21T24:00:00Z", "2026-11-21T22:60:00Z", "2026-11-21T22:14:3Z", "2026-11-21T22:14:03.Z",
+	     "2026-11-21T22:14:03.2xZ", "2026-11-21T22:14:03.25X", "yesterday", ""})
 	{
 		INFO(bad);
 		CHECK_FALSE(attendance::parse_utc_time(bad).has_value());
@@ -735,23 +760,29 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	REQUIRE_FALSE(store.assign_number(ria, "0088").has_value());
 	const auto terminal = store.register_terminal("Front door");
 	const auto post     = [&](const std::string& body) {
-        return attendance::answer_terminal(
-          attendance::terminal_request{
+    return attendance::answer_terminal(
+      attendance::terminal_request{
 		        .method = "POST", .authorization = "Bearer " + terminal.plaintext_key, .body = body},
-          store, clock, chicago());
+      store, clock, chicago());
 	};
 
 	// Friday 15:45 Chicago: Sam arrives, answered before the outage.
 	clock = sys_days{year{2026} / 11 / 20} + 21h + 45min;
-	REQUIRE(results_of(post(R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a00", "number": "1234", "at": "2026-11-20T21:45:00Z"}]})"))
-	          .front()
-	          .status == "arrived");
+	REQUIRE(
+	  results_of(
+	    post(
+	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a00", "number": "1234", "at": "2026-11-20T21:45:00Z"}]})"))
+	    .front()
+	    .status == "arrived");
 	// Friday 17:29:50 Chicago: Sam leaves. The site records it; the reply is
 	// lost as the connection drops.
 	clock = sys_days{year{2026} / 11 / 20} + 23h + 29min + 50s;
-	REQUIRE(results_of(post(R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "1234", "at": "2026-11-20T23:29:50Z"}]})"))
-	          .front()
-	          .status == "left");
+	REQUIRE(
+	  results_of(
+	    post(
+	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "1234", "at": "2026-11-20T23:29:50Z"}]})"))
+	    .front()
+	    .status == "left");
 	const auto      friday_reply   = parse(post(R"({"entries": []})"));
 	const long long friday_through = static_cast<const Wt::Json::Object&>(friday_reply.get("roster")).get("through");
 

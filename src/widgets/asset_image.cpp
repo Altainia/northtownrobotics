@@ -36,10 +36,10 @@ resolved_image resolve_image(image_source& images, const std::string& asset_key,
 	if(const auto copy = media::small_copy_path(asset->path);
 	   asset->small_copy && copy.has_value() && media::wants_small_copy(asset->width, asset->height))
 	{
-		auto small        = *asset;
-		small.path        = *copy;
-		out.small_src     = images.url_for(small);
-		out.small_width   = media::small_copy_size(asset->width, asset->height).width;
+		auto small      = *asset;
+		small.path      = *copy;
+		out.small_src   = images.url_for(small);
+		out.small_width = media::small_copy_size(asset->width, asset->height).width;
 	}
 	return out;
 }

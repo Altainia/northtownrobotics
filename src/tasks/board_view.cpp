@@ -91,13 +91,13 @@ namespace tasks
 	} // namespace
 
 	task_card_meta card_meta_for(const task_entry& task, std::chrono::year_month_day today,
-	                             std::optional<std::chrono::year_month_day> finished,
+	                             std::optional<std::chrono::year_month_day>     finished,
 	                             const std::vector<std::optional<std::string>>& assignee_names,
-	                             const display::date_format& formats)
+	                             const display::date_format&                    formats)
 	{
 		task_card_meta meta;
 		const auto     short_day = [&](std::chrono::year_month_day day) {
-			return display::short_date(day, formats, day.year() != today.year());
+      return display::short_date(day, formats, day.year() != today.year());
 		};
 
 		if(task.task_status == status::done)
@@ -182,7 +182,7 @@ namespace tasks
 		// over the quick look. After the dialog: the question's close puts
 		// focus back in the editor, and must run after the editor's own
 		// changes in the same update (widgets' scripts run in tree order).
-		m_confirm = addNew<ui::confirm_popup>("board-confirm");
+		m_confirm    = addNew<ui::confirm_popup>("board-confirm");
 		m_quick_look = std::make_unique<quick_look>(
 		  *m_dialog,
 		  quick_look_deps{.db        = m_db,
@@ -196,22 +196,20 @@ namespace tasks
 		                  .on_viewed = m_options.on_viewed,
 		                  .confirm   = m_confirm},
 		  quick_look_host{
-		    .where  = "board",
-		    .redraw = [this] { rebuild(); },
-		    .link_for =
-		      [this](long long task_id) -> Wt::WWidget* {
-			      const auto found = m_card_titles.find(task_id);
-			      return found == m_card_titles.end() ? nullptr : found->second;
-		      },
+		    .where    = "board",
+		    .redraw   = [this] { rebuild(); },
+		    .link_for = [this](long long task_id) -> Wt::WWidget* {
+			    const auto found = m_card_titles.find(task_id);
+			    return found == m_card_titles.end() ? nullptr : found->second;
+		    },
 		    .fallback_focus = [this]() -> const Wt::WWidget& { return focus_elsewhere(); },
 		    .announce       = [this](const std::string& words) { m_status.announce(words); },
 		    .held           = [this](const auth::capability_set& held) { m_viewer_capabilities = held; },
 		    // A task deleted outright is named as this board last drew it.
-		    .known_title =
-		      [this](long long task_id) -> std::optional<std::string> {
-			      const auto known = m_rendered.find(task_id);
-			      return known == m_rendered.end() ? std::nullopt : std::optional{known->second.title};
-		      },
+		    .known_title = [this](long long task_id) -> std::optional<std::string> {
+			    const auto known = m_rendered.find(task_id);
+			    return known == m_rendered.end() ? std::nullopt : std::optional{known->second.title};
+		    },
 		    .focused = [this](const std::string& id) { m_focus_target_id = id; },
 		  });
 
@@ -245,7 +243,7 @@ namespace tasks
 
 	void board_view::on_drop(const std::string& task_id, const std::string& status_text)
 	{
-		long long id = 0;
+		long long id            = 0;
 		const auto [end, error] = std::from_chars(task_id.data(), task_id.data() + task_id.size(), id);
 		if(error != std::errc{} || end != task_id.data() + task_id.size())
 		{
@@ -256,16 +254,23 @@ namespace tasks
 		{
 			return;
 		}
-		if(const auto known = m_rendered.find(id); known != m_rendered.end() && known->second.task_status == *destination)
+		if(const auto known = m_rendered.find(id);
+		   known != m_rendered.end() && known->second.task_status == *destination)
 		{
 			return;
 		}
 		perform_move(id, *destination, move_origin::drag);
 	}
 
-	std::string board_view::live_message() const { return m_status.live()->text().toUTF8(); }
+	std::string board_view::live_message() const
+	{
+		return m_status.live()->text().toUTF8();
+	}
 
-	std::string board_view::focus_target_id() const { return m_focus_target_id; }
+	std::string board_view::focus_target_id() const
+	{
+		return m_focus_target_id;
+	}
 
 	std::string board_view::move_button_id_for(long long task_id) const
 	{
@@ -273,13 +278,25 @@ namespace tasks
 		return it == m_move_button_ids.end() ? std::string{} : it->second;
 	}
 
-	void board_view::move_for_test(long long task_id, status destination) { perform_move(task_id, destination); }
+	void board_view::move_for_test(long long task_id, status destination)
+	{
+		perform_move(task_id, destination);
+	}
 
-	bool board_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
+	bool board_view::dialog_open_for_test() const
+	{
+		return m_dialog != nullptr && m_dialog->is_open();
+	}
 
-	std::string board_view::dialog_title_for_test() const { return m_dialog->title(); }
+	std::string board_view::dialog_title_for_test() const
+	{
+		return m_dialog->title();
+	}
 
-	void board_view::close_dialog_for_test() { m_dialog->browser_closed().emit(m_dialog->open_serial()); }
+	void board_view::close_dialog_for_test()
+	{
+		m_dialog->browser_closed().emit(m_dialog->open_serial());
+	}
 
 	std::chrono::year_month_day board_view::today() const
 	{
@@ -304,8 +321,7 @@ namespace tasks
 		const std::chrono::sys_seconds instant{std::chrono::seconds{at.toTime_t()}};
 		if(m_options.zone != nullptr)
 		{
-			return std::chrono::year_month_day{
-			  std::chrono::floor<std::chrono::days>(m_options.zone->to_local(instant))};
+			return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(m_options.zone->to_local(instant))};
 		}
 		return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(instant)};
 	}
@@ -349,20 +365,19 @@ namespace tasks
 		// With JavaScript, a button that opens the popup; without, a link to
 		// the same form as a page. Never both, never a dead button.
 		m_create_slot = parent->addNew<ui::scripted_slot>(
-		        [this](Wt::WContainerWidget* slot) {
-			        auto* const press = ui::add_button(slot, "+ New task", ui::button_kind::primary, "board-new-task");
-			        press->addStyleClass("board-new-task");
-			        press->clicked().connect([this] { open_new_task(std::nullopt); });
-			        m_new_task_button = press;
-		        },
-		        [](Wt::WContainerWidget* slot) {
-			        auto* const link =
-			          slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
-			        ui::set_plain_text(link, "+ New task");
-			        link->setId("board-new-task");
-			        ui::style_as_button(link, ui::button_kind::primary);
-			        link->addStyleClass("board-new-task");
-		        });
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const press = ui::add_button(slot, "+ New task", ui::button_kind::primary, "board-new-task");
+			  press->addStyleClass("board-new-task");
+			  press->clicked().connect([this] { open_new_task(std::nullopt); });
+			  m_new_task_button = press;
+		  },
+		  [](Wt::WContainerWidget* slot) {
+			  auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
+			  ui::set_plain_text(link, "+ New task");
+			  link->setId("board-new-task");
+			  ui::style_as_button(link, ui::button_kind::primary);
+			  link->addStyleClass("board-new-task");
+		  });
 		m_create_slot->setStyleClass("board-new-task-slot");
 	}
 
@@ -378,15 +393,15 @@ namespace tasks
 		// no JavaScript needed), and the one in force is the current page.
 		auto* const chips = add_tag(bar, "ul", "board-filter-chips");
 		const auto  chip  = [&](enum board_filter::who who, const std::string& label) {
-			auto* const item = add_tag(chips, "li", "");
-			const auto  path = board_path({who, current.type_id});
-			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
-			ui::set_plain_text(link, label);
-			ui::style_as_filter_chip(link, who == current.who);
-			if(who == current.who)
-			{
-				link->setAttributeValue("aria-current", "page");
-			}
+      auto* const item = add_tag(chips, "li", "");
+      const auto  path = board_path({who, current.type_id});
+      auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
+      ui::set_plain_text(link, label);
+      ui::style_as_filter_chip(link, who == current.who);
+      if(who == current.who)
+      {
+        link->setAttributeValue("aria-current", "page");
+      }
 		};
 		chip(board_filter::all, "All");
 		chip(board_filter::mine, "Mine");
@@ -431,8 +446,8 @@ namespace tasks
 			{
 				return;
 			}
-			const auto path = board_path({who, (*ids)[index]});
-			auto* const app = Wt::WApplication::instance();
+			const auto  path = board_path({who, (*ids)[index]});
+			auto* const app  = Wt::WApplication::instance();
 			if(app->environment().ajax())
 			{
 				app->setInternalPath(path, true);
@@ -493,8 +508,7 @@ namespace tasks
 		if(filtered && shown.empty())
 		{
 			ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
-			auto* const back =
-			  m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
+			auto* const back = m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
 			ui::set_plain_text(back, "Show all tasks");
 			back->setStyleClass("board-no-match-link");
 		}
@@ -511,7 +525,8 @@ namespace tasks
 		// ranges::to rather than copy_if into a back_inserter: `shown` is a
 		// plain vector, not a Wt::Dbo collection, so the range algorithms
 		// apply here. (They do not on a query result — see db/collect.hpp.)
-		const auto mine = shown | std::views::filter([column](const task_entry& t) { return t.task_status == column; }) |
+		const auto mine = shown |
+		                  std::views::filter([column](const task_entry& t) { return t.task_status == column; }) |
 		                  std::ranges::to<std::vector>();
 
 		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
@@ -544,19 +559,19 @@ namespace tasks
 		}
 		const auto id    = "board-add-" + std::string{to_string(column)};
 		const auto label = "+ Add to " + std::string{status_label(column)};
-		section->addNew<ui::scripted_slot>(
-		         [this, column, id, label](Wt::WContainerWidget* slot) {
-			         auto* const press = ui::add_family_button(slot, label, ui::button_family::add_link, id);
-			         press->clicked().connect([this, column] { open_new_task(column); });
-			         m_add_buttons[column] = press;
-		         },
-		         [column, id, label](Wt::WContainerWidget* slot) {
-			         auto* const link =
-			           slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(column)));
-			         ui::set_plain_text(link, label);
-			         link->setId(id);
-			         ui::style_as_family(link, ui::button_family::add_link);
-		         })
+		section
+		  ->addNew<ui::scripted_slot>(
+		    [this, column, id, label](Wt::WContainerWidget* slot) {
+			    auto* const press = ui::add_family_button(slot, label, ui::button_family::add_link, id);
+			    press->clicked().connect([this, column] { open_new_task(column); });
+			    m_add_buttons[column] = press;
+		    },
+		    [column, id, label](Wt::WContainerWidget* slot) {
+			    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(column)));
+			    ui::set_plain_text(link, label);
+			    link->setId(id);
+			    ui::style_as_family(link, ui::button_family::add_link);
+		    })
 		  ->setStyleClass("board-add-slot");
 	}
 
@@ -604,19 +619,20 @@ namespace tasks
 			const auto task_id     = task.id;
 			const auto task_title  = task.title;
 			const auto task_status = task.task_status;
-			head->addNew<ui::scripted_slot>(
-			      [this, item, task_id, task_title, task_status](Wt::WContainerWidget* slot) {
-				      build_move_menu(slot, item, task_id, task_title, task_status);
-			      },
-			      [task_id, task_title](Wt::WContainerWidget* slot) {
-				      auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(task_path(task_id)));
-				      ui::set_plain_text(link, "Move…");
-				      // .script-needed: a scripted visitor never sees it before the upgrade.
-				      link->setStyleClass("card-move-link script-needed");
-				      // The accessible name starts with the visible words
-				      // (WCAG 2.5.3), then says which card.
-				      link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Move… " + task_title));
-			      })
+			head
+			  ->addNew<ui::scripted_slot>(
+			    [this, item, task_id, task_title, task_status](Wt::WContainerWidget* slot) {
+				    build_move_menu(slot, item, task_id, task_title, task_status);
+			    },
+			    [task_id, task_title](Wt::WContainerWidget* slot) {
+				    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(task_path(task_id)));
+				    ui::set_plain_text(link, "Move…");
+				    // .script-needed: a scripted visitor never sees it before the upgrade.
+				    link->setStyleClass("card-move-link script-needed");
+				    // The accessible name starts with the visible words
+				    // (WCAG 2.5.3), then says which card.
+				    link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Move… " + task_title));
+			    })
 			  ->setStyleClass("card-move-slot");
 		}
 
@@ -631,10 +647,9 @@ namespace tasks
 			// inject arbitrary CSS. A row saved before that check existed
 			// could still be in the database, so this render site checks
 			// again rather than trust it.
-			label->setAttributeValue("style",
-			                         "--card-type-color: " + (is_valid_type_color(type->second.color)
-			                                                     ? type->second.color
-			                                                     : std::string{default_card_type_color}));
+			label->setAttributeValue("style", "--card-type-color: " + (is_valid_type_color(type->second.color)
+			                                                             ? type->second.color
+			                                                             : std::string{default_card_type_color}));
 		}
 
 		if(const auto blockers = m_live_blockers.find(task.id); blockers != m_live_blockers.end())
@@ -662,9 +677,9 @@ namespace tasks
 			names.push_back(name_of(id));
 		}
 		const auto finished = m_finished.find(task.id);
-		const auto card     = card_meta_for(task, today(),
-		                                    finished == m_finished.end() ? std::nullopt : local_day(finished->second),
-		                                    names, m_options.formats);
+		const auto card =
+		  card_meta_for(task, today(), finished == m_finished.end() ? std::nullopt : local_day(finished->second),
+		                names, m_options.formats);
 
 		if(!card.assigned_to.empty())
 		{
@@ -850,13 +865,13 @@ namespace tasks
 		// disclosure in the form cannot be created element by element).
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
 		m_dialog_status.attach(holder, "board-dialog-summary", false);
-		m_form = holder->addNew<new_task_form>(
-		  new_task_context{.db           = m_db,
-		                   .users        = m_users,
-		                   .capabilities = m_viewer_capabilities,
-		                   .check        = m_check,
-		                   .viewer_id    = m_viewer_id},
-		  column, new_task_mode::popup, m_dialog_status, [this](long long id, bool open) { created(id, open); });
+		m_form = holder->addNew<new_task_form>(new_task_context{.db           = m_db,
+		                                                        .users        = m_users,
+		                                                        .capabilities = m_viewer_capabilities,
+		                                                        .check        = m_check,
+		                                                        .viewer_id    = m_viewer_id},
+		                                       column, new_task_mode::popup, m_dialog_status,
+		                                       [this](long long id, bool open) { created(id, open); });
 		m_dialog->open();
 		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_form->first_control()))
 		{
@@ -982,13 +997,12 @@ namespace tasks
 				if(now->task_status != before.task_status)
 				{
 					m_status.announce(before.title + " was not moved: someone else moved it to " +
-					                std::string{status_label(now->task_status)} + ". The board has been updated.");
+					                  std::string{status_label(now->task_status)} + ". The board has been updated.");
 				}
 				else
 				{
-					m_status.announce(before.title +
-					                " was not moved: someone else changed it while you were "
-					                "looking. The board has been updated.");
+					m_status.announce(before.title + " was not moved: someone else changed it while you were "
+					                                 "looking. The board has been updated.");
 				}
 			}
 			else

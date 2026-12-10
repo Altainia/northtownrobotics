@@ -64,8 +64,7 @@ namespace admin
 	// file — or nothing, which submit_upload refuses — and `refused` with a
 	// whole sentence when the request was larger than the server accepts at
 	// all, so that is never a button that silently does nothing.
-	upload_form add_upload_form(Wt::WContainerWidget*                           parent,
-	                            const std::string&                              id_prefix,
+	upload_form add_upload_form(Wt::WContainerWidget* parent, const std::string& id_prefix,
 	                            std::function<void(const upload_form&)>         received,
 	                            std::function<void(const std::string& message)> refused);
 
@@ -83,8 +82,7 @@ namespace admin
 	// key is already listed, and the picker (existing_key::refuse) does not.
 	// So is `notes_out`: what the SVG cleaner removed, for the caller's
 	// announcement (notes_sentence).
-	std::string submit_upload(const render_context&             ctx,
-	                          const upload_form&                form,
+	std::string submit_upload(const render_context& ctx, const upload_form& form,
 	                          const std::optional<std::string>& bytes,
 	                          existing_key                      on_existing = existing_key::replace,
 	                          std::vector<std::string>*         notes_out   = nullptr);

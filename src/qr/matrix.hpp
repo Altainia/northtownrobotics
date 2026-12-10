@@ -47,7 +47,10 @@ namespace qr
 		void mark_reserved(int row, int col, bool value = true);
 
 	private:
-		std::size_t index(int row, int col) const { return static_cast<std::size_t>(row) * static_cast<std::size_t>(size_) + static_cast<std::size_t>(col); }
+		std::size_t index(int row, int col) const
+		{
+			return static_cast<std::size_t>(row) * static_cast<std::size_t>(size_) + static_cast<std::size_t>(col);
+		}
 
 		int               size_;
 		std::vector<bool> dark_;
@@ -70,10 +73,10 @@ namespace qr
 	// The four penalty rules of ISO/IEC 18004, scored separately so each
 	// can be tested on its own. Composing them first and testing only the
 	// total hides a rule that contributes nothing.
-	int penalty_adjacent(const matrix& m);    // rule 1, N1 = 3
-	int penalty_blocks(const matrix& m);      // rule 2, N2 = 3
-	int penalty_finderlike(const matrix& m);  // rule 3, N3 = 40
-	int penalty_balance(const matrix& m);     // rule 4, N4 = 10
+	int penalty_adjacent(const matrix& m);   // rule 1, N1 = 3
+	int penalty_blocks(const matrix& m);     // rule 2, N2 = 3
+	int penalty_finderlike(const matrix& m); // rule 3, N3 = 40
+	int penalty_balance(const matrix& m);    // rule 4, N4 = 10
 
 	// place(), then each of the eight masks applied to the non-reserved
 	// modules with its own format information written in, scored by the

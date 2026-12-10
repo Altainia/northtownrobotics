@@ -67,18 +67,18 @@ public:
 	int prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album);
 	int prune_places(const std::vector<media::place_key>& keep_places);
 
-	std::optional<asset_entry>    find_asset(const std::string& key);
+	std::optional<asset_entry> find_asset(const std::string& key);
 	// A content place's words, or nullopt when the manifest has none for it
 	// (an undescribed place).
 	std::optional<media::place_entry> find_place(const media::place_key& key);
-	std::vector<media_item_entry> load_album(const std::string& album);
-	std::vector<std::string>      load_album_names(); // newest year first
+	std::vector<media_item_entry>     load_album(const std::string& album);
+	std::vector<std::string>          load_album_names(); // newest year first
 	// Every asset's path, in no particular order. Backs the orphan-file
 	// report: a file under img/ that appears in none of these is served by
 	// nothing and named by nothing.
-	std::vector<std::string> load_asset_paths();
-	std::vector<alumni_entry>     load_alumni(bool published_only);
-	std::vector<staff_entry>      load_staff(bool published_only); // ordered by ordinal, name
+	std::vector<std::string>  load_asset_paths();
+	std::vector<alumni_entry> load_alumni(bool published_only);
+	std::vector<staff_entry>  load_staff(bool published_only); // ordered by ordinal, name
 
 private:
 	Wt::Dbo::Session m_dbo;

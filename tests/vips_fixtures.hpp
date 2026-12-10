@@ -17,7 +17,10 @@
 
 namespace vips_fixtures
 {
-	inline void init() { media::init_vips(); }
+	inline void init()
+	{
+		media::init_vips();
+	}
 
 	inline std::string take(void* data, std::size_t size)
 	{

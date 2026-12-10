@@ -38,12 +38,8 @@ namespace contact
 		return "Contact messages: " + std::to_string(new_count) + " new";
 	}
 
-	mail_badge::mail_badge(contact_db&                 db,
-	                       long long                   viewer_id,
-	                       const display::date_format& formats,
-	                       ui::actor_check             check,
-	                       shown_source                shown,
-	                       focus_away_action           focus_away):
+	mail_badge::mail_badge(contact_db& db, long long viewer_id, const display::date_format& formats,
+	                       ui::actor_check check, shown_source shown, focus_away_action focus_away):
 	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
@@ -156,8 +152,7 @@ namespace contact
 				auto* const when = ui::add_text(meta, ui::short_when(notice.received_at, m_formats, zone), "mail-time");
 				when->setHtmlTagName("time");
 				// received_at is UTC, so the machine-readable form says so.
-				when->setAttributeValue("datetime",
-				                        notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8() + "Z");
+				when->setAttributeValue("datetime", notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8() + "Z");
 			}
 		}
 

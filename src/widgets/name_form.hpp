@@ -60,7 +60,8 @@ namespace ui
 	// `id_prefix` (see the header). Not required: the server's sentences
 	// answer an empty name, and no maxlength, which would count UTF-16 units
 	// rather than the rules' code points.
-	form_field add_name_field(Wt::WContainerWidget* parent, const std::string& id_prefix, const std::string& current);
+	form_field add_name_field(Wt::WContainerWidget* parent, const std::string& id_prefix,
+	                          const std::string& current);
 
 	// What Cancel is.
 	enum class name_form_cancel
@@ -103,34 +104,22 @@ namespace ui
 		explicit name_form(name_form_options options);
 
 		// The stored name, after a save: what submit answered.
-		Wt::Signal<std::string>& saved()
-		{
-			return m_saved;
-		}
+		Wt::Signal<std::string>& saved() { return m_saved; }
 		// A refusal's sentence, after the form has shown it: emitted last,
 		// so a receiver may close the popup holding this form.
-		Wt::Signal<std::string>& refused()
-		{
-			return m_refused;
-		}
+		Wt::Signal<std::string>& refused() { return m_refused; }
 
 		// The form's own summary and live region. A host announces a success
 		// here when the form stays (a page), and on its own screen otherwise.
-		status_region& status()
-		{
-			return m_status;
-		}
+		status_region& status() { return m_status; }
 
-		Wt::WFormWidget* field() const
-		{
-			return m_field.control;
-		}
+		Wt::WFormWidget* field() const { return m_field.control; }
 
 		// Saves what the field holds now: Save's press, and Enter in the field.
 		void submit();
 
 	private:
-		name_form_options       m_options;
+		name_form_options m_options;
 		// The name the field was drawn with, normalized, then the last one
 		// stored: a press that sends it back is no change (a coach's rename
 		// made since must not be undone by a page left open).

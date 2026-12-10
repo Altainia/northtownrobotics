@@ -34,9 +34,9 @@ namespace
 			const auto b = fixture.users.create_user("ben", "Ben Ortiz", auth::role::student, auth::actor::system());
 			const auto c = fixture.users.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system());
 			REQUIRE((a && b && c));
-			ada   = a->user_id;
-			ben   = b->user_id;
-			coach = c->user_id;
+			ada             = a->user_id;
+			ben             = b->user_id;
+			coach           = c->user_id;
 			const auto boss = fixture.users.create_user("boss", "The Boss", auth::role::admin, auth::actor::system());
 			REQUIRE(boss.has_value());
 			const auto by = auth::actor::user(boss->user_id);
@@ -67,15 +67,15 @@ namespace
 		void draft_uses(const std::string& key, const std::string& page_title)
 		{
 			page_entry page;
-			page.slug      = "frc";
-			page.title     = page_title;
-			page.nav_label = page_title;
-			page.published = true;
-			const auto page_id = fixture.content.add_page(page);
+			page.slug                    = "frc";
+			page.title                   = page_title;
+			page.nav_label               = page_title;
+			page.published               = true;
+			const auto           page_id = fixture.content.add_page(page);
 			admin::draft_payload payload;
 			payload.placements.push_back({"section:1", key, "alt", "", "", true});
-			REQUIRE(fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, coach, 0)
-			        == admin::draft_save::saved);
+			REQUIRE(fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, coach, 0) ==
+			        admin::draft_save::saved);
 		}
 
 		std::unique_ptr<Wt::WWidget> open()
@@ -187,10 +187,10 @@ TEST_CASE("a photo a robot's draft uses names it as every other screen does", "[
 	tray_fixture f;
 	f.add_photo("2026-11-19-1", f.ada, 19);
 	robot_entry robot;
-	robot.name = "Tim";
-	robot.slug = "tim";
-	robot.year = 2016;
-	robot.id   = f.fixture.content.add_robot(robot);
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.year           = 2016;
+	robot.id             = f.fixture.content.add_robot(robot);
 	robot.hero_asset_key = "photo.2026-11-19-1";
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
@@ -357,11 +357,11 @@ TEST_CASE("a draft is named by the title it holds, and a key only its snapshot n
 	tray_fixture f;
 	const auto   mine = f.add_photo("2026-11-19-1", f.ada, 19);
 	page_entry   page;
-	page.slug          = "frc";
-	page.title         = "FRC";
-	page.nav_label     = "FRC";
-	page.published     = true;
-	const auto page_id = f.fixture.content.add_page(page);
+	page.slug                    = "frc";
+	page.title                   = "FRC";
+	page.nav_label               = "FRC";
+	page.published               = true;
+	const auto           page_id = f.fixture.content.add_page(page);
 	admin::page_snapshot snap;
 	snap.page       = page;
 	snap.page.title = "FRC, renamed in the draft";
@@ -371,8 +371,8 @@ TEST_CASE("a draft is named by the title it holds, and a key only its snapshot n
 	snap.sections  = {hero};
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(snap);
-	REQUIRE(f.fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, f.coach, 0)
-	        == admin::draft_save::saved);
+	REQUIRE(f.fixture.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, f.coach, 0) ==
+	        admin::draft_save::saved);
 	f.sign_in(f.coach);
 
 	auto widget = f.open();
@@ -422,11 +422,11 @@ TEST_CASE("a tray key is never one the image list's places or entries still name
 	// A place left naming a key whose image was removed (one whose removal
 	// failed) must not
 	// hand its old words to the next tray photo given that neutral key.
-	editor_fixture fx{"tray-taken-places"};
+	editor_fixture           fx{"tray-taken-places"};
 	media::manifest_document doc;
 	doc.places.push_back(media::place_entry{.key       = {.kind = media::place_kind::section, .id = 7},
 	                                        .image_key = "photo.2026-12-08-1",
-	                                        .words     = {.alt_text = "Old words", .credit = {}, .decorative = false}});
+	                                        .words = {.alt_text = "Old words", .credit = {}, .decorative = false}});
 	staff_entry coach;
 	coach.name      = "Gone Photo Coach";
 	coach.asset_key = "photo.2026-12-08-2";
@@ -444,7 +444,7 @@ TEST_CASE("a tray key is never one live content still names, listed or not", "[p
 	// the key: a tray photo given it would become that image once published.
 	editor_fixture fx{"tray-taken-content"};
 	REQUIRE(fx.seed_manifest(media::manifest_document{}).ok);
-	const auto page = fx.add_page("frc", true);
+	const auto    page = fx.add_page("frc", true);
 	section_entry section;
 	section.page_id   = page;
 	section.ordinal   = 1;

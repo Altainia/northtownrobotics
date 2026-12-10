@@ -138,7 +138,7 @@ TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only
 
 	// Nothing unread yet: a bell, the sentence as its hidden name, no numeral.
 	tasks::notification_badge badge{db, 99, users, live_actor()};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 
 	const auto bell_path_1 = std::string{R"(d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9")"};
@@ -424,8 +424,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	CHECK(html.find("Chassis mount") == std::string::npos);
 }
 
-TEST_CASE("set_authorized(false) hides the badge and blanks its content, not just one of the two",
-          "[badge]")
+TEST_CASE("set_authorized(false) hides the badge and blanks its content, not just one of the two", "[badge]")
 {
 	// The shared-machine bug this method exists to close: the badge used
 	// to survive sign-out entirely, still showing a signed-out member's
@@ -516,12 +515,12 @@ TEST_CASE("a refresh() from Wt while unauthorized loads nothing", "[badge]")
 	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
-	int asked = 0;
+	int                       asked = 0;
 	tasks::notification_badge badge{db, 99, users, live_actor(), [&asked] {
 		                                ++asked;
 		                                return std::vector<attendance_notice>{};
 	                                }};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	REQUIRE(hidden_name(*toggle) == "Notifications: 1 unread");
 
@@ -672,7 +671,7 @@ TEST_CASE("a new contact message adds nothing to the bell's count or panel", "[b
 	comment_unread(db, actor->user_id, 99, 1);
 
 	tasks::notification_badge badge{db, 99, users, live_actor()};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	const auto before = toggle->text().toUTF8();
 
@@ -716,10 +715,10 @@ namespace
 		for(int i = how_many; i >= 1; --i)
 		{
 			const auto day = "2026-11-" + std::string(i < 10 ? "0" : "") + std::to_string(i);
-			out.push_back(attendance_notice{
-			  .date_iso = day,
-			  .sentence = "You didn't sign out on day " + std::to_string(i) + ". Ask a coach to add your departure time.",
-			  .href     = "/attendance/student/7#day-" + day});
+			out.push_back(attendance_notice{.date_iso = day,
+			                                .sentence = "You didn't sign out on day " + std::to_string(i) +
+			                                            ". Ask a coach to add your departure time.",
+			                                .href = "/attendance/student/7#day-" + day});
 		}
 		return out;
 	}
@@ -745,7 +744,7 @@ TEST_CASE("the bell's count and spoken name include attendance notices", "[badge
 	comment_unread(db, actor->user_id, 99, 1);
 
 	tasks::notification_badge badge{db, 99, users, live_actor(), [] { return forgotten(3); }};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 3 attendance notices");
 	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">4</span>)") !=
@@ -770,14 +769,14 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 			                                              "to add your departure time.",
 			                                  .href     = "/attendance/student/7#day-2026-11-25"}};
 		                                }};
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
 		CHECK(hidden_name(*toggle) == "Notifications: 1 attendance notice");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 
 		std::vector<Wt::WAnchor*> anchors;
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
-		REQUIRE(anchors.size() == 2);  // the notice, then View all notifications
+		REQUIRE(anchors.size() == 2); // the notice, then View all notifications
 		CHECK(anchors[0]->text().toUTF8() ==
 		      "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
 		CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
@@ -802,7 +801,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 		REQUIRE(actor.has_value());
 		comment_unread(db, actor->user_id, 99, 1);
 		tasks::notification_badge badge{db, 99, users, live_actor(), [] { return forgotten(7); }};
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
 		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 7 attendance notices");
 		toggle->clicked().emit(Wt::WMouseEvent{});
@@ -810,7 +809,7 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 		std::vector<Wt::WAnchor*> anchors;
 		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
 		// Five attendance rows, one task.
-		REQUIRE(anchors.size() == 7);  // the rows, then View all notifications
+		REQUIRE(anchors.size() == 7); // the rows, then View all notifications
 		CHECK(anchors[0]->link().url() == "/attendance/student/7#day-2026-11-07");
 		CHECK(anchors[4]->link().url() == "/attendance/student/7#day-2026-11-03");
 		CHECK(anchors[5]->link().url().rfind(Wt::WApplication::instance()->bookmarkUrl("/tasks/"), 0) == 0);
@@ -819,11 +818,11 @@ TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking 
 
 	SECTION("a source that stops returning anything, re-asked on refresh, and set_authorized(false)")
 	{
-		bool pending = true;
+		bool                      pending = true;
 		tasks::notification_badge badge{db, 99, users, live_actor(), [&pending] {
 			                                return pending ? forgotten(1) : std::vector<attendance_notice>{};
 		                                }};
-		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
 		CHECK(hidden_name(*toggle) == "Notifications: 1 attendance notice");
 		pending = false;
@@ -854,7 +853,7 @@ TEST_CASE("opening the panel after the sign-in ended leaves it closed and touche
 	auth::user_db  users{file.path()};
 
 	tasks::notification_badge badge{db, 99, users, signed_out_actor()};
-	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	toggle->clicked().emit(Wt::WMouseEvent{});
 

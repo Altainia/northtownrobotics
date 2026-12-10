@@ -64,7 +64,7 @@ namespace
 			REQUIRE(accepted.has_value());
 			const auto id = documents::add_document(
 			  db, root,
-			  {.fields = {.heading_id = heading, .title = title, .description = "", .roles = roles},
+			  {.fields          = {.heading_id = heading, .title = title, .description = "", .roles = roles},
 			   .client_filename = filename,
 			   .uploaded_by     = 1},
 			  *accepted);
@@ -111,7 +111,10 @@ namespace
 		CHECK(body_of(a) == body_of(b));
 	}
 
-	std::string path_of(long long id) { return "/" + std::to_string(id); }
+	std::string path_of(long long id)
+	{
+		return "/" + std::to_string(id);
+	}
 } // namespace
 
 TEST_CASE("parse_document_id takes digits only, with or without one leading slash", "[document_resource]")
@@ -119,8 +122,8 @@ TEST_CASE("parse_document_id takes digits only, with or without one leading slas
 	CHECK(document_resource::parse_document_id("/12") == 12);
 	CHECK(document_resource::parse_document_id("12") == 12);
 
-	for(const std::string bad: {"", "/", "/0", "/-1", "/12/x", "/12.pdf", "/1e3", "/12%00", "//12", "/012",
-	                            "/ 12", "/12 ", "/99999999999999999999999"})
+	for(const std::string bad: {"", "/", "/0", "/-1", "/12/x", "/12.pdf", "/1e3", "/12%00", "//12", "/012", "/ 12",
+	                            "/12 ", "/99999999999999999999999"})
 	{
 		INFO(bad);
 		CHECK_FALSE(document_resource::parse_document_id(bad).has_value());
@@ -166,17 +169,19 @@ TEST_CASE("a student for a parents' document gets the missing id's 404, byte for
 	check_same_refusal(refused, bad);
 
 	// The set gains student: the same student, the next request, downloads it.
-	REQUIRE(e.db.update_document(e.slip, {.heading_id = e.heading,
-	                                      .title      = "Field trip",
-	                                      .description = "",
-	                                      .roles      = parents | students})
-	          .has_value());
+	REQUIRE(
+	  e.db
+	    .update_document(
+	      e.slip, {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents | students})
+	    .has_value());
 	auto allowed = e.answer(signed_in_as(auth::role::student), path_of(e.slip));
 	CHECK(allowed.status == 200);
 	CHECK(body_of(allowed) == slip_bytes);
 
 	// And loses it again at the next request once the tick goes.
-	REQUIRE(e.db.update_document(e.slip, {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents})
+	REQUIRE(e.db
+	          .update_document(e.slip,
+	                           {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents})
 	          .has_value());
 	auto again = e.answer(signed_in_as(auth::role::student), path_of(e.slip));
 	check_same_refusal(again, missing);
@@ -202,9 +207,10 @@ TEST_CASE("a row whose file was deleted is the ordinary 404", "[document_resourc
 TEST_CASE("an SVG downloads as an attachment, never inline", "[document_resource]")
 {
 	env        e{"ntr-docres-svg"};
-	const auto svg = std::string{"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><rect width=\"1\" height=\"1\"/></svg>"};
-	const auto id  = e.add("Logo", "logo.svg", svg, parents);
-	auto       r   = e.answer(signed_in_as(auth::role::parent), path_of(id));
+	const auto svg = std::string{
+	  "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><rect width=\"1\" height=\"1\"/></svg>"};
+	const auto id = e.add("Logo", "logo.svg", svg, parents);
+	auto       r  = e.answer(signed_in_as(auth::role::parent), path_of(id));
 	REQUIRE(r.status == 200);
 	CHECK(r.mime == "image/svg+xml");
 	CHECK(header(r, "Content-Disposition").starts_with("attachment; "));

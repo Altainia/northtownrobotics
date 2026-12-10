@@ -130,7 +130,7 @@ bool unlisted_resource::tray_authorized(const auth::session_data& session)
 }
 
 std::optional<unlisted_resource::preview> unlisted_resource::resolve_tray(const std::filesystem::path& media_dir,
-                                                                          std::string_view             request_path)
+                                                                          std::string_view request_path)
 {
 	if(request_path.starts_with('/'))
 	{
@@ -222,8 +222,8 @@ void unlisted_resource::refuse(Wt::Http::Response& response)
 }
 
 std::optional<unlisted_resource::preview> unlisted_resource::serve(const auth::session_data&    session,
-                                                                  const std::filesystem::path& media_dir,
-                                                                  std::string                  request_path)
+                                                                   const std::filesystem::path& media_dir,
+                                                                   std::string                  request_path)
 {
 	// tray/ is open to anyone who may handle the tray; img/ and pending/ stay
 	// administer_site's, so a drafter cannot see an unlisted student photo.
@@ -246,7 +246,9 @@ void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 	// attachment_resource::handleRequest gives: httpd threads, and no schema
 	// DDL on a hot path.
 	auth::session_data session;
-	if(const auto* raw_token = request.getCookieValue(std::string{auth::session_cookie_name_for(request.urlScheme() == "https")}); raw_token != nullptr)
+	if(const auto* raw_token =
+	     request.getCookieValue(std::string{auth::session_cookie_name_for(request.urlScheme() == "https")});
+	   raw_token != nullptr)
 	{
 		auth::user_db users{m_db_path, auth::read_only_session_lookup};
 		users.verify_session_token(*raw_token, session);

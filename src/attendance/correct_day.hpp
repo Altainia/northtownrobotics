@@ -86,17 +86,17 @@ namespace attendance
 	// Everything the body reads and writes through.
 	struct correct_day_context
 	{
-		attendance_db&       store;
-		auth::user_db&       users;
+		attendance_db& store;
+		auth::user_db& users;
 		// The live session, by reference: refresh_actor writes through it
 		// before every save is honoured.
-		auth::session_data&  session;
+		auth::session_data&   session;
 		std::function<void()> on_signed_out;
-		display::date_format formats;
-		const time_zone*     zone{nullptr};
-		now_fn               now;
-		long long            student{0};
-		std::string          name;
+		display::date_format  formats;
+		const time_zone*      zone{nullptr};
+		now_fn                now;
+		long long             student{0};
+		std::string           name;
 	};
 
 	class correct_day: public Wt::WContainerWidget
@@ -125,18 +125,17 @@ namespace attendance
 	private:
 		struct row_form
 		{
-			long long         entry{0};
-			sys_seconds       at{};
+			long long             entry{0};
+			sys_seconds           at{};
 			Wt::WContainerWidget* panel{nullptr};
-			Wt::WPushButton*  open{nullptr};
-			form_field        reason;
+			Wt::WPushButton*      open{nullptr};
+			form_field            reason;
 		};
 
 		void build_day();
 		void build_entries(Wt::WContainerWidget* parent, const std::vector<entry_view>& entries,
 		                   const day_record& before);
-		void build_add(Wt::WContainerWidget* parent, const std::vector<entry_view>& entries,
-		               const day_record& before);
+		void build_add(Wt::WContainerWidget* parent, const std::vector<entry_view>& entries, const day_record& before);
 		void open_row(long long entry);
 		void update_preview();
 		void choose_date(bool from_continue);
@@ -167,24 +166,24 @@ namespace attendance
 		saved_fn                      m_on_saved;
 		chosen_fn                     m_on_chosen;
 
-		form_field                    m_date;
-		Wt::WContainerWidget*         m_day_host{nullptr};
-		Wt::WWidget*                  m_first{nullptr};
-		std::vector<row_form>         m_rows;
-		form_field                    m_time;
-		form_field                    m_reason;
-		Wt::WText*                    m_preview{nullptr};
-		Wt::WText*                    m_warning{nullptr};
-		Wt::WContainerWidget*         m_preview_box{nullptr};
+		form_field            m_date;
+		Wt::WContainerWidget* m_day_host{nullptr};
+		Wt::WWidget*          m_first{nullptr};
+		std::vector<row_form> m_rows;
+		form_field            m_time;
+		form_field            m_reason;
+		Wt::WText*            m_preview{nullptr};
+		Wt::WText*            m_warning{nullptr};
+		Wt::WContainerWidget* m_preview_box{nullptr};
 		// The page's Confirm, and what its preview was of.
-		Wt::WPushButton*              m_confirm{nullptr};
-		std::optional<pending_add>    m_pending;
+		Wt::WPushButton*           m_confirm{nullptr};
+		std::optional<pending_add> m_pending;
 		// The popup's: the time text its preview was last drawn for. Add
 		// saves only that time; one posted with the click itself is
 		// previewed instead (the page's Confirm rule, in one field).
-		std::optional<std::string>    m_previewed_time;
+		std::optional<std::string> m_previewed_time;
 		// The day's entries when it was drawn, for the preview.
-		std::vector<entry_view>       m_entries;
+		std::vector<entry_view> m_entries;
 	};
 
 	// /attendance/student/<id>/day[/<date>]: the body as a page of its own,

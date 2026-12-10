@@ -26,19 +26,19 @@ namespace
 		Wt::Test::WTestEnvironment env;
 		Wt::WApplication           app{env};
 
-		std::vector<std::string>         submitted;
+		std::vector<std::string> submitted;
 		// What submit answers; unset, the typed text as it came.
 		std::optional<std::expected<std::string, std::string>> answer;
-		bool                             signed_in{true};
+		bool                                                   signed_in{true};
 		// The name as stored, which the form reads at a press: a save stores
 		// what submit answered, and a test sets it to rename meanwhile.
-		std::string                      stored{"Sam"};
-		std::vector<std::string>         saved;
-		std::vector<std::string>         refused;
+		std::string              stored{"Sam"};
+		std::vector<std::string> saved;
+		std::vector<std::string> refused;
 		// The field's error as it read when refused() fired.
-		std::string                      error_at_refusal;
-		std::unique_ptr<ui::name_form>   owned;
-		ui::name_form*                   form{nullptr};
+		std::string                    error_at_refusal;
+		std::unique_ptr<ui::name_form> owned;
+		ui::name_form*                 form{nullptr};
 
 		explicit fixture(ui::name_form_cancel cancel = ui::name_form_cancel::close_dialog, bool with_check = true)
 		{
@@ -50,7 +50,7 @@ namespace
           auto result = answer.value_or(std::expected<std::string, std::string>{typed});
           if(result)
           {
-	          stored = *result;
+            stored = *result;
           }
           return result;
 			  },
@@ -78,10 +78,7 @@ namespace
 			return found;
 		}
 
-		void type(const std::string& text)
-		{
-			field()->setText(Wt::WString::fromUTF8(text));
-		}
+		void type(const std::string& text) { field()->setText(Wt::WString::fromUTF8(text)); }
 
 		void press(const std::string& id = "change-name-save")
 		{
@@ -97,14 +94,8 @@ namespace
 			return found->text().toUTF8();
 		}
 
-		std::string summary()
-		{
-			return form->status().summary()->text().toUTF8();
-		}
-		bool summary_shown()
-		{
-			return !form->status().summary()->isHidden();
-		}
+		std::string summary() { return form->status().summary()->text().toUTF8(); }
+		bool        summary_shown() { return !form->status().summary()->isHidden(); }
 	};
 } // namespace
 
@@ -246,14 +237,14 @@ TEST_CASE("with no stored name to read, the press goes to submit, which answers"
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	std::vector<std::string>   submitted;
-	ui::name_form              form{ui::name_form_options{
-	               .id      = "manage-name",
-	               .current = "Sam",
-	               .submit  = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
-        submitted.push_back(typed);
-        return std::unexpected{std::string{"That account no longer exists."}};
-      },
-	               .stored = [] { return std::optional<std::string>{}; }}};
+	ui::name_form              form{
+    ui::name_form_options{.id      = "manage-name",
+	                                     .current = "Sam",
+	                                     .submit = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
+                            submitted.push_back(typed);
+                            return std::unexpected{std::string{"That account no longer exists."}};
+                          },
+	                                     .stored = [] { return std::optional<std::string>{}; }}};
 	form.submit();
 	CHECK(submitted == std::vector<std::string>{"Sam"});
 	CHECK(form.status().summary()->text().toUTF8() == "That account no longer exists.");
@@ -381,13 +372,13 @@ TEST_CASE("with no stored callback, the drawn name stands in for the stored one"
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	std::vector<std::string>   submitted;
-	ui::name_form              form{ui::name_form_options{
-	               .id      = "change-name",
-	               .current = "Sam",
-	               .submit  = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
-        submitted.push_back(typed);
-        return typed;
-      }}};
+	ui::name_form              form{
+    ui::name_form_options{.id      = "change-name",
+	                                     .current = "Sam",
+	                                     .submit = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
+                            submitted.push_back(typed);
+                            return typed;
+                          }}};
 	auto* const field = dynamic_cast<Wt::WLineEdit*>(form.findById("change-name-field"));
 	REQUIRE(field != nullptr);
 	field->setText("  Sam ");

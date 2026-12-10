@@ -42,7 +42,7 @@ namespace ui
 	// Which of `controls` holds `focus_id`, the element the browser last
 	// reported focused: that control's own focus id, or nullopt when the
 	// focus is outside them all (or the browser reported none).
-	inline std::optional<std::string> control_holding(std::string_view                  focus_id,
+	inline std::optional<std::string> control_holding(std::string_view                focus_id,
 	                                                  std::span<const header_control> controls)
 	{
 		if(focus_id.empty())

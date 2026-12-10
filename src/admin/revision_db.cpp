@@ -46,16 +46,12 @@ namespace admin
 		// open_domain, not setConnection/mapClass/run by hand: it is what
 		// keeps createTables() from running ahead of the migrator and
 		// stranding this domain at version 0. See db/open.hpp.
-		db::open_domain(m_dbo, std::move(conn), "revision", [](Wt::Dbo::Session& session) {
-			session.mapClass<revision_record>("content_revision");
-		});
+		db::open_domain(m_dbo, std::move(conn), "revision",
+		                [](Wt::Dbo::Session& session) { session.mapClass<revision_record>("content_revision"); });
 	}
 
-	long long revision_db::record(entity_kind        kind,
-	                               long long          entity_id,
-	                               const std::string& snapshot_json,
-	                               long long          actor_id,
-	                               const std::string& summary)
+	long long revision_db::record(entity_kind kind, long long entity_id, const std::string& snapshot_json,
+	                              long long actor_id, const std::string& summary)
 	{
 		// Requested before the transaction opens, not after: a plain
 		// (deferred) transaction takes no lock at BEGIN, so the read below
@@ -77,8 +73,7 @@ namespace admin
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
 		{
-			throw std::logic_error{
-			  "revision_db::record called from inside an existing transaction on this connection"};
+			throw std::logic_error{"revision_db::record called from inside an existing transaction on this connection"};
 		}
 
 		const std::string kind_name{to_string(kind)};
@@ -115,12 +110,12 @@ namespace admin
 
 		const std::string kind_name{to_string(kind)};
 		const auto        rows = m_dbo.find<revision_record>()
-		                     .where("entity_kind = ?")
-		                     .bind(kind_name)
-		                     .where("entity_id = ?")
-		                     .bind(entity_id)
-		                     .orderBy("revision_no desc")
-		                     .resultList();
+		                    .where("entity_kind = ?")
+		                    .bind(kind_name)
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("revision_no desc")
+		                    .resultList();
 
 		std::vector<revision_entry> entries;
 		for(const auto& row: rows)
@@ -137,8 +132,7 @@ namespace admin
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
-		const auto rows =
-		  m_dbo.find<revision_record>().orderBy("created_at desc, id desc").limit(limit).resultList();
+		const auto rows = m_dbo.find<revision_record>().orderBy("created_at desc, id desc").limit(limit).resultList();
 
 		std::vector<revision_entry> entries;
 		for(const auto& row: rows)

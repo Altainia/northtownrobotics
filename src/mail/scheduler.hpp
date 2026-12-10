@@ -27,8 +27,7 @@ namespace mail
 	// "Due" is derived from the watermark rather than from a timer having
 	// fired, which is what makes a digest missed while the site was down go
 	// out on the next tick instead of being lost.
-	bool is_due(const Wt::WDateTime&                now_local,
-	            int                                 minutes_from_midnight,
+	bool is_due(const Wt::WDateTime& now_local, int minutes_from_midnight,
 	            const std::optional<Wt::WDateTime>& watermark);
 
 	// Converts a UTC instant to wall-clock time in `iana_zone`.

@@ -28,8 +28,8 @@ namespace
 		std::filesystem::path root;
 
 		explicit sandbox(const std::string& name):
-		  base{std::filesystem::temp_directory_path()
-		       / ("ntr-attachment-resource-" + std::to_string(::getpid()) + "-" + name)},
+		  base{std::filesystem::temp_directory_path() /
+		       ("ntr-attachment-resource-" + std::to_string(::getpid()) + "-" + name)},
 		  root{base / "root"}
 		{
 			std::filesystem::remove_all(base);
@@ -112,7 +112,7 @@ TEST_CASE("is_allowed_kind checks against the closed thirteen-value set", "[atta
 }
 
 TEST_CASE("parse_attachment_kind accepts \"<digits>.<allowed kind>\", with or without a leading slash",
-  "[attachment_resource]")
+          "[attachment_resource]")
 {
 	CHECK(attachment_resource::parse_attachment_kind("42.jpeg") == "jpeg");
 	CHECK(attachment_resource::parse_attachment_kind("/42.jpeg") == "jpeg");
@@ -159,7 +159,8 @@ TEST_CASE("parse_attachment_kind refuses a null byte smuggled past a looser chec
 	CHECK_FALSE(attachment_resource::parse_attachment_kind(smuggled).has_value());
 }
 
-TEST_CASE("a path resolving to the tasks directory itself, or to a subdirectory, is refused", "[attachment_resource]")
+TEST_CASE("a path resolving to the tasks directory itself, or to a subdirectory, is refused",
+          "[attachment_resource]")
 {
 	const sandbox sb{"directory"};
 	std::filesystem::create_directories(sb.root / "tasks" / "subdir");
@@ -220,16 +221,17 @@ TEST_CASE("a WebP and an SVG are images, served inline with their own content ty
 	// Under the media CSP every attachment response carries, the one
 	// /asset/ and /unlisted/ serve an SVG under: no script, a unique origin.
 	const auto headers = attachment_resource::hardened_headers();
-	CHECK(std::ranges::contains(headers, std::pair<std::string, std::string>{
-	                                       "Content-Security-Policy",
-	                                       "default-src 'none'; style-src 'unsafe-inline'; sandbox"}));
+	CHECK(std::ranges::contains(
+	  headers, std::pair<std::string, std::string>{"Content-Security-Policy",
+	                                               "default-src 'none'; style-src 'unsafe-inline'; sandbox"}));
 	CHECK(std::ranges::contains(headers, std::pair<std::string, std::string>{"X-Content-Type-Options", "nosniff"}));
 }
 
 TEST_CASE("mime_for_kind maps the document allow-list, and falls back for CAD formats", "[attachment_resource]")
 {
 	CHECK(attachment_resource::mime_for_kind("pdf") == "application/pdf");
-	CHECK(attachment_resource::mime_for_kind("docx") == "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+	CHECK(attachment_resource::mime_for_kind("docx") ==
+	      "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 	CHECK(attachment_resource::mime_for_kind("csv") == "text/csv");
 	CHECK(attachment_resource::mime_for_kind("txt") == "text/plain");
 	CHECK(attachment_resource::mime_for_kind("step") == "application/octet-stream");
@@ -268,8 +270,8 @@ TEST_CASE("authorized refuses a signed-in session that does not hold use_task_bo
 	// visitor with no task-board capability (a role capabilities_for() never
 	// grants it to) must be refused exactly like one with no session.
 	auth::session_data session;
-	session.logged_in   = true;
-	session.user_id     = 7;
+	session.logged_in    = true;
+	session.user_id      = 7;
 	session.capabilities = 0;
 	CHECK_FALSE(attachment_resource::authorized(session));
 }
@@ -297,11 +299,12 @@ TEST_CASE("authorized accepts a signed-in session holding use_task_board", "[att
 }
 
 TEST_CASE("authorized accepts manage_tasks holders too, since capabilities_for grants both together",
-  "[attachment_resource]")
+          "[attachment_resource]")
 {
 	auth::session_data session;
-	session.logged_in    = true;
-	session.capabilities = auth::to_set(auth::capability::use_task_board) | auth::to_set(auth::capability::manage_tasks);
+	session.logged_in = true;
+	session.capabilities =
+	  auth::to_set(auth::capability::use_task_board) | auth::to_set(auth::capability::manage_tasks);
 	CHECK(attachment_resource::authorized(session));
 }
 
@@ -310,8 +313,8 @@ TEST_CASE("authorized accepts manage_tasks holders too, since capabilities_for g
 TEST_CASE("a stored attachment is served with the hardened CSP", "[attachment_resource]")
 {
 	const auto headers = attachment_resource::hardened_headers();
-	const auto it       = std::find_if(headers.begin(), headers.end(),
-	  [](const auto& kv) { return kv.first == "Content-Security-Policy"; });
+	const auto it      = std::find_if(headers.begin(), headers.end(),
+	                                  [](const auto& kv) { return kv.first == "Content-Security-Policy"; });
 	REQUIRE(it != headers.end());
 	CHECK(it->second == "default-src 'none'; style-src 'unsafe-inline'; sandbox");
 }
@@ -319,8 +322,8 @@ TEST_CASE("a stored attachment is served with the hardened CSP", "[attachment_re
 TEST_CASE("every response carries X-Content-Type-Options: nosniff", "[attachment_resource]")
 {
 	const auto headers = attachment_resource::hardened_headers();
-	const auto it       = std::find_if(headers.begin(), headers.end(),
-	  [](const auto& kv) { return kv.first == "X-Content-Type-Options"; });
+	const auto it      = std::find_if(headers.begin(), headers.end(),
+	                                  [](const auto& kv) { return kv.first == "X-Content-Type-Options"; });
 	REQUIRE(it != headers.end());
 	CHECK(it->second == "nosniff");
 }
@@ -330,8 +333,8 @@ TEST_CASE("an attachment is never kept by a cache", "[attachment_resource]")
 	// Member-only files with no Cache-Control: a shared computer's browser
 	// kept a task photo after the sign-out, and a proxy may (review #38).
 	const auto headers = attachment_resource::hardened_headers();
-	const auto it       = std::find_if(headers.begin(), headers.end(),
-	  [](const auto& kv) { return kv.first == "Cache-Control"; });
+	const auto it =
+	  std::find_if(headers.begin(), headers.end(), [](const auto& kv) { return kv.first == "Cache-Control"; });
 	REQUIRE(it != headers.end());
 	CHECK(it->second == "no-store, private");
 }

@@ -11,11 +11,9 @@
 
 namespace mail
 {
-	std::optional<message> compose_task_digest(const std::vector<digest_item>& items,
-	                                            const std::string&              to,
-	                                            const std::string&              site_url,
-	                                            const std::string&              display_zone,
-	                                            const display::date_format&     formats)
+	std::optional<message> compose_task_digest(const std::vector<digest_item>& items, const std::string& to,
+	                                           const std::string& site_url, const std::string& display_zone,
+	                                           const display::date_format& formats)
 	{
 		if(items.empty())
 		{
@@ -27,9 +25,7 @@ namespace mail
 		message m;
 		m.to      = to;
 		m.kind    = message_kind::digest;
-		m.subject = std::format("Northtown Robotics: {} update{} on tasks you watch",
-		                        count,
-		                        count == 1 ? "" : "s");
+		m.subject = std::format("Northtown Robotics: {} update{} on tasks you watch", count, count == 1 ? "" : "s");
 
 		std::string body = "Activity on tasks you watch that you have not read yet.\n\n";
 
@@ -53,14 +49,9 @@ namespace mail
 			const auto& d = items[i];
 			const auto  at =
 			  std::chrono::sys_seconds{std::chrono::seconds{static_cast<long long>(d.occurred_at.toTime_t())}};
-			std::format_to(std::back_inserter(body),
-			               "{}  {} {} on \"{}\"\n    {}/tasks/{}\n\n",
-			               display::short_date_time(at, formats, zone, this_year),
-			               d.actor_name,
-			               d.kind,
-			               d.task_title,
-			               site_url,
-			               d.task_id);
+			std::format_to(std::back_inserter(body), "{}  {} {} on \"{}\"\n    {}/tasks/{}\n\n",
+			               display::short_date_time(at, formats, zone, this_year), d.actor_name, d.kind, d.task_title,
+			               site_url, d.task_id);
 		}
 
 		if(count > digest_entry_cap)
@@ -69,8 +60,7 @@ namespace mail
 		}
 
 		std::format_to(std::back_inserter(body),
-		               "All of it: {0}/tasks\nChange when this arrives, or stop it, on {0}/members\n",
-		               site_url);
+		               "All of it: {0}/tasks\nChange when this arrives, or stop it, on {0}/members\n", site_url);
 
 		m.body = std::move(body);
 		return m;

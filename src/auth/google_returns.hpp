@@ -59,15 +59,15 @@ namespace auth
 			// The newest auth_event row's id (any account's), read before
 			// the answer's sign-in looked at the account: an event of the
 			// account's above it refuses the finish.
-			long long       event_baseline{0};
+			long long event_baseline{0};
 			// Where the browser lands, signed in: a path on this site.
-			std::string     landing;
+			std::string landing;
 			// A claim set up with Google: the landing page says so.
-			bool            claimed{false};
+			bool claimed{false};
 			// The pressing tab's return page, handed on to the landing page
 			// when the finish refuses, so a sign-in after that still returns
 			// there (a sign-in that succeeds has already chosen `landing`).
-			tab_return      kept;
+			tab_return kept;
 		};
 
 		// What the page the finish step lands on says, once.
@@ -124,7 +124,7 @@ namespace auth
 		                   clock::time_point now = clock::now()) const;
 
 		// The handle of the live press whose state decodes to `state_url`.
-		std::optional<std::string> handle_for_state(std::string_view state_url,
+		std::optional<std::string> handle_for_state(std::string_view  state_url,
 		                                            clock::time_point now = clock::now()) const;
 
 		// Google answered the press `handle` with an error, for the browser
@@ -176,10 +176,10 @@ namespace auth
 	private:
 		struct entry
 		{
-			clock::time_point      started;
-			std::string            nonce_hash;
-			std::string            return_url;
-			std::string            state_url;
+			clock::time_point started;
+			std::string       nonce_hash;
+			std::string       return_url;
+			std::string       state_url;
 			// Empty: unbound.
 			std::string            browser;
 			outcome                how{outcome::waiting};
@@ -197,8 +197,8 @@ namespace auth
 		entry*       find_locked(std::string_view handle, clock::time_point now);
 		const entry* find_locked(std::string_view handle, clock::time_point now) const;
 
-		mutable std::mutex                             m_mutex;
-		std::map<std::string, entry, std::less<>>      m_entries;
+		mutable std::mutex                        m_mutex;
+		std::map<std::string, entry, std::less<>> m_entries;
 		// Keyed by the token's SHA-256.
 		std::map<std::string, told_entry, std::less<>> m_notices;
 	};

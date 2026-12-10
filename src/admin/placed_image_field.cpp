@@ -20,7 +20,8 @@
 
 namespace admin
 {
-	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id, const std::string& alt_id)
+	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
+	                                      const std::string& alt_id)
 	{
 		// part_toggle.js clears Alt text when the box is ticked, and marks it
 		// aria-required while it is not; _admin.scss hides it then.
@@ -68,7 +69,8 @@ namespace admin
 		fields.alt.control->setAttributeValue("aria-describedby",
 		                                      Wt::WString::fromUTF8(prefix + "-alt-hint " + prefix + "-alt-error"));
 
-		fields.credit = add_form_field(fields.box, prefix + "-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+		fields.credit =
+		  add_form_field(fields.box, prefix + "-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
 		return fields;
 	}
 
@@ -111,13 +113,9 @@ namespace admin
 		return may_edit_content(m_ctx.session) || drafter_visible_keys(m_ctx).contains(key);
 	}
 
-	void placed_image_field::build(Wt::WContainerWidget*                   form,
-	                               ui::modal_dialog&                       picker,
-	                               const form_field&                       key,
-	                               std::string                             title,
-	                               std::function<void(const std::string&)> announce,
-	                               std::function<void()>                   on_key_changed,
-	                               std::function<void()>                   on_picked)
+	void placed_image_field::build(Wt::WContainerWidget* form, ui::modal_dialog& picker, const form_field& key,
+	                               std::string title, std::function<void(const std::string&)> announce,
+	                               std::function<void()> on_key_changed, std::function<void()> on_picked)
 	{
 		reset();
 		m_key            = key;
@@ -128,18 +126,17 @@ namespace admin
 		add_choose_image_button(
 		  form, picker, m_ctx, m_key, std::move(title), std::move(announce),
 		  placement_hook{.where   = where,
-		                 .current = [this, where]() -> std::optional<placement>
-		                 {
+		                 .current = [this, where]() -> std::optional<placement> {
 			                 const auto found = std::ranges::find(m_placements, where, &placement::where);
 			                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
 		                 },
-		                 .placed = [this, where](const placement& made, const picker_review&)
-		                 {
-			                 std::erase_if(m_placements, [&where](const placement& p) { return p.where == where; });
-			                 m_placements.push_back(made);
-			                 show(made.key, &made);
-			                 return true;
-		                 }},
+		                 .placed =
+		                   [this, where](const placement& made, const picker_review&) {
+			                   std::erase_if(m_placements, [&where](const placement& p) { return p.where == where; });
+			                   m_placements.push_back(made);
+			                   show(made.key, &made);
+			                   return true;
+		                   }},
 		  std::move(on_picked));
 
 		m_fields = add_place_fields(form, where);
@@ -148,8 +145,8 @@ namespace admin
 		const auto current = trim(m_key.control->valueText().toUTF8());
 		if(!current.empty() && may_see(current))
 		{
-			const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                         { return p.where == where && p.key == current; });
+			const auto placed = std::ranges::find_if(
+			  m_placements, [&](const placement& p) { return p.where == where && p.key == current; });
 			show(current, placed != m_placements.end() ? &*placed : nullptr);
 		}
 		m_key.control->changed().connect([this] { key_changed(); });
@@ -184,10 +181,8 @@ namespace admin
 	std::vector<placement> placed_image_field::placements_for(const std::string& key) const
 	{
 		// The fields, when shown for the key the item has.
-		const bool typed =
-		  m_fields.box != nullptr && !m_fields.box->isHidden() && !key.empty() && m_shown_key == key;
-		const auto from_fields = [this](placement& p)
-		{
+		const bool typed = m_fields.box != nullptr && !m_fields.box->isHidden() && !key.empty() && m_shown_key == key;
+		const auto from_fields = [this](placement& p) {
 			const auto words = m_fields.get();
 			p.alt_text       = words.alt_text;
 			p.credit         = words.credit;
@@ -266,8 +261,8 @@ namespace admin
 		}
 		// This place's own words for the image named now, or none: never
 		// the words another image had here.
-		const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-		                                         { return p.where == m_words.where && p.key == key; });
+		const auto placed = std::ranges::find_if(
+		  m_placements, [&](const placement& p) { return p.where == m_words.where && p.key == key; });
 		show(key, placed != m_placements.end() ? &*placed : nullptr);
 	}
 } // namespace admin

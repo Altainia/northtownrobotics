@@ -47,9 +47,9 @@ namespace ui
 			// rebuilds the page, and may destroy the widget holding this
 			// check (the bell is rebuilt with the member area), and with it
 			// this closure's captures.
-			auto* const       u          = users;
-			auto* const       s          = session;
-			const auto        signed_out = on_signed_out;
+			auto* const u          = users;
+			auto* const s          = session;
+			const auto  signed_out = on_signed_out;
 			if(admin::refresh_actor(*u, *s, signed_out) != admin::actor_state::present)
 			{
 				return std::nullopt;

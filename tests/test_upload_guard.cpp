@@ -58,8 +58,7 @@ TEST_CASE("the generated filename comes from the asset key, never from the clien
 	CHECK(media::filename_for("a key with spaces", media::image_kind::jpeg) == "a-key-with-spaces.jpg");
 }
 
-TEST_CASE("a key that slugifies to an empty stem is refused, not turned into a bare extension",
-          "[upload_guard]")
+TEST_CASE("a key that slugifies to an empty stem is refused, not turned into a bare extension", "[upload_guard]")
 {
 	// An asset key that is empty or entirely punctuation must not produce
 	// ".png" — a hidden file with no name on disk is not a filename, and
@@ -78,7 +77,7 @@ TEST_CASE("distinct asset keys can slugify to the same filename", "[upload_guard
 	// writing — otherwise the second upload silently overwrites the first's
 	// image on disk, and an unrelated manifest entry starts rendering
 	// someone else's photograph.
-	const auto first = media::filename_for("robot.tim.hero", media::image_kind::png);
+	const auto first  = media::filename_for("robot.tim.hero", media::image_kind::png);
 	const auto second = media::filename_for("robot!tim@hero", media::image_kind::png);
 	REQUIRE(first.has_value());
 	REQUIRE(second.has_value());
@@ -177,7 +176,9 @@ TEST_CASE("the Adobe APP14 colour transform survives stripping, rebuilt", "[uplo
 
 	const auto result = media::strip_jpeg(builder.bytes);
 	REQUIRE(result.error.empty());
-	CHECK(contains(result.bytes, std::string{"\xFF\xEE\x00\x0E" "Adobe\x00\x64\x00\x00\x00\x00\x02", 16}));
+	CHECK(contains(result.bytes, std::string{"\xFF\xEE\x00\x0E"
+	                                         "Adobe\x00\x64\x00\x00\x00\x00\x02",
+	                                         16}));
 	CHECK_FALSE(contains(result.bytes, std::string{"\x12\x34\x56\x78", 4}));
 
 	SECTION("an APP14 that is not Adobe's, or too short, is dropped")
@@ -240,7 +241,7 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 		for(std::size_t length = 1; length < valid.bytes.size(); ++length)
 		{
 			const std::vector<char> buffer(valid.bytes.begin(), valid.bytes.begin() + static_cast<long>(length));
-			const auto result = media::strip_jpeg(std::string_view{buffer.data(), buffer.size()});
+			const auto              result = media::strip_jpeg(std::string_view{buffer.data(), buffer.size()});
 			// No assertion on which answer: a prefix ending exactly at EOI is
 			// legitimately complete. The assertion is that this loop returns.
 			(void)result;
@@ -470,7 +471,7 @@ TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][pn
 		for(std::size_t length = 1; length < valid.bytes.size(); ++length)
 		{
 			const std::vector<char> buffer(valid.bytes.begin(), valid.bytes.begin() + static_cast<long>(length));
-			const auto result = media::strip_png(std::string_view{buffer.data(), buffer.size()});
+			const auto              result = media::strip_png(std::string_view{buffer.data(), buffer.size()});
 			CHECK_FALSE(result.error.empty());
 		}
 	}
@@ -487,7 +488,7 @@ TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][pn
 		std::string corrupt{"\x89PNG\r\n\x1a\n", 8};
 		corrupt += png_chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
 		// A valid IDAT whose data is then altered, leaving the CRC stale.
-		auto idat = png_chunk("IDAT", "compressed image data");
+		auto idat             = png_chunk("IDAT", "compressed image data");
 		idat[idat.size() - 5] = static_cast<char>(idat[idat.size() - 5] ^ 0xFF);
 		corrupt += idat;
 		corrupt += png_chunk("IEND", "");
@@ -548,17 +549,15 @@ TEST_CASE("strip_png is safe to call from several threads at once", "[upload_gua
 	builder.chunk("IDAT", "compressed image data");
 	builder.chunk("IEND", "");
 
-	constexpr int             thread_count = 8;
-	std::vector<std::thread>  threads;
-	std::vector<int>          succeeded(thread_count, 0);
+	constexpr int            thread_count = 8;
+	std::vector<std::thread> threads;
+	std::vector<int>         succeeded(thread_count, 0);
 	for(int i = 0; i < thread_count; ++i)
 	{
-		threads.emplace_back(
-		  [&builder, &succeeded, i]
-		  {
-			  const auto result = media::strip_png(builder.bytes);
-			  succeeded[static_cast<std::size_t>(i)] = result.error.empty() ? 1 : 0;
-		  });
+		threads.emplace_back([&builder, &succeeded, i] {
+			const auto result                      = media::strip_png(builder.bytes);
+			succeeded[static_cast<std::size_t>(i)] = result.error.empty() ? 1 : 0;
+		});
 	}
 	for(auto& t: threads)
 	{
@@ -872,8 +871,8 @@ TEST_CASE("stripping refuses malformed WebPs", "[upload_guard][webp]")
 	for(std::size_t tail = 1; tail < 8; ++tail)
 	{
 		INFO("trailing bytes: " << tail);
-		CHECK(refused(media::strip_webp(riff_webp(webp_chunk("VP8 ", "lossy picture data") +
-		                                          std::string{"VP8 \x01\x00\x00"}.substr(0, tail)))));
+		CHECK(refused(media::strip_webp(
+		  riff_webp(webp_chunk("VP8 ", "lossy picture data") + std::string{"VP8 \x01\x00\x00"}.substr(0, tail)))));
 	}
 
 	// The same inside an animation frame.
@@ -927,11 +926,11 @@ TEST_CASE("stripping refuses malformed WebPs", "[upload_guard][webp]")
 
 TEST_CASE("strip_metadata routes a WebP to strip_webp", "[upload_guard][dispatch][webp]")
 {
-	const auto input = webp_file({
-	  {"VP8X", vp8x_payload(vp8x_exif)},
-	  {"VP8 ", "lossy picture data"},
-	  {"EXIF", "GPSLatitude 41.8781"},
-	});
+	const auto input  = webp_file({
+    {"VP8X", vp8x_payload(vp8x_exif)},
+    {"VP8 ", "lossy picture data"},
+    {"EXIF", "GPSLatitude 41.8781"},
+  });
 	const auto result = media::strip_metadata(input);
 	REQUIRE(result.error.empty());
 	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));

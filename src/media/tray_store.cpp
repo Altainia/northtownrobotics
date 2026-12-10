@@ -30,14 +30,10 @@ namespace media
 		}
 	}
 
-	std::string accept_tray_upload(tray_db&                     tray,
-	                               const std::filesystem::path& media_dir,
-	                               const std::set<std::string>& taken_keys,
-	                               const std::string&           bytes,
-	                               const std::string&           original_name,
-	                               long long                    uploader,
-	                               std::string_view             date,
-	                               tray_photo*                  out)
+	std::string accept_tray_upload(tray_db& tray, const std::filesystem::path& media_dir,
+	                               const std::set<std::string>& taken_keys, const std::string& bytes,
+	                               const std::string& original_name, long long uploader, std::string_view date,
+	                               tray_photo* out)
 	{
 		auto prepared = prepare_upload(bytes);
 		if(!prepared.error.empty())
@@ -45,7 +41,7 @@ namespace media
 			return prepared.error;
 		}
 
-		const auto dir = media_dir / std::string{tray_dirname};
+		const auto      dir = media_dir / std::string{tray_dirname};
 		std::error_code ec;
 		std::filesystem::create_directories(dir, ec);
 		if(ec)
@@ -55,7 +51,7 @@ namespace media
 
 		// The temp file first, so every later step is a rename or a row.
 		static std::atomic<unsigned> serial{0};
-		const auto                   temp = dir / (".upload-" + std::to_string(::getpid()) + "-" + std::to_string(serial++));
+		const auto temp = dir / (".upload-" + std::to_string(::getpid()) + "-" + std::to_string(serial++));
 		{
 			std::ofstream f{temp, std::ios::binary};
 			f.write(prepared.bytes.data(), static_cast<std::streamsize>(prepared.bytes.size()));
@@ -148,8 +144,7 @@ namespace media
 						return used;
 					}
 				}
-				const auto path =
-				  resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
+				const auto path = resolve_within(media_dir, tray_dirname, std::string{tray_dirname} + "/" + photo.file);
 				if(!path.has_value())
 				{
 					return "That photo's file could not be found, so nothing was deleted.";
@@ -172,9 +167,8 @@ namespace media
 		catch(const Wt::Dbo::Exception& e)
 		{
 			const bool lock = db::is_lock_fault(e);
-			std::cerr << "media: deleting tray photo " << id << " failed"
-			          << (lock ? " (the database was busy)" : "") << (file_removed ? " after its file was removed" : "")
-			          << ": " << e.what() << "\n";
+			std::cerr << "media: deleting tray photo " << id << " failed" << (lock ? " (the database was busy)" : "")
+			          << (file_removed ? " after its file was removed" : "") << ": " << e.what() << "\n";
 			if(file_removed)
 			{
 				// The row stays, naming a file that is gone; a second Delete

@@ -74,8 +74,7 @@ namespace auth
 			return true;
 		}
 		const auto port = authority.substr(colon + 1);
-		return !port.empty() && port.size() <= 5 &&
-		       port.find_first_not_of("0123456789") == std::string_view::npos;
+		return !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string_view::npos;
 	}
 
 	// Wt's GoogleService, with its own redirect resource moved beneath the
@@ -133,7 +132,7 @@ namespace auth
 	}
 
 	google_sign_in::google_sign_in(const std::optional<std::string>& e2e_base):
-	    m_service(std::make_unique<service_type>(m_auth))
+	  m_service(std::make_unique<service_type>(m_auth))
 	{
 		if(e2e_base.has_value())
 		{
@@ -254,8 +253,8 @@ namespace auth
 		// only on this press.
 		const auto press = google_returns::shared().begin(app->makeAbsoluteUrl(app->url(app->internalPath())),
 		                                                  std::move(state_url), std::move(browser));
-		m_handle     = press.handle;
-		m_finish_url = google.finish_path() + "?press=" + m_handle;
+		m_handle         = press.handle;
+		m_finish_url     = google.finish_path() + "?press=" + m_handle;
 		// In this press's own response, which only the presser receives.
 		app->setCookie(make_google_nonce_cookie(m_handle, press.nonce, secure));
 
@@ -448,10 +447,9 @@ namespace auth
 		};
 		google_http_answer refused{302, std::string{paths::members_path}, {}, {}};
 		const auto         refuse_other_browser = [&](const std::string& handle) {
-			returns.forget(handle);
-			add_cookie(refused, make_google_nonce_removal(handle, secure));
-			add_cookie(refused,
-			           make_google_notice_cookie(returns.tell(google_returns::notice::other_browser), secure));
+      returns.forget(handle);
+      add_cookie(refused, make_google_nonce_removal(handle, secure));
+      add_cookie(refused, make_google_notice_cookie(returns.tell(google_returns::notice::other_browser), secure));
 		};
 
 		if(error != nullptr)
@@ -547,7 +545,8 @@ namespace auth
 			return std::nullopt;
 		}
 		return "Google sign-in is off, and " + std::to_string(google_only) +
-		       (google_only == 1 ? " account signs in only with Google: it has" : " accounts sign in only with Google: they have") +
+		       (google_only == 1 ? " account signs in only with Google: it has"
+		                         : " accounts sign in only with Google: they have") +
 		       " no way in until Google is on again or a coach sends a claim link "
 		       "(Manage in /admin/accounts shows \"Google (off)\").";
 	}
@@ -593,7 +592,8 @@ namespace auth
 		// returns there; a success has already chosen its landing.
 		const auto tell = [&](google_returns::notice what) {
 			const bool refused = what != google_returns::notice::set_up;
-			add_cookie(answer, make_google_notice_cookie(returns.tell(what, refused ? taken->kept : tab_return{}), secure));
+			add_cookie(answer,
+			           make_google_notice_cookie(returns.tell(what, refused ? taken->kept : tab_return{}), secure));
 		};
 		const auto     choice = browser_id_for(cookie(std::string{browser_cookie_name_for(secure)}));
 		google_recheck again;
@@ -669,8 +669,9 @@ namespace auth
 			return;
 		}
 		write_answer(google_callback_answer(m_google, request.getParameter("state"), request.getParameter("code"),
-		                             request.getParameter("error"), cookies_of(request), request.urlScheme() == "https"),
-		      response);
+		                                    request.getParameter("error"), cookies_of(request),
+		                                    request.urlScheme() == "https"),
+		             response);
 	}
 
 	google_finish_resource::google_finish_resource(std::string db_path): m_db_path{std::move(db_path)} {}
@@ -686,7 +687,8 @@ namespace auth
 		try
 		{
 			user_db users{m_db_path};
-			write_answer(google_finish_answer(users, request.getParameter("press"), cookies_of(request), secure), response);
+			write_answer(google_finish_answer(users, request.getParameter("press"), cookies_of(request), secure),
+			             response);
 		}
 		catch(const std::exception& e)
 		{

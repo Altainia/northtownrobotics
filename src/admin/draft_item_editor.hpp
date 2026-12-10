@@ -112,8 +112,7 @@ namespace admin
 		// The draft a write saves. The default: the snapshot, the
 		// placements, and the album changes given (or the form's: the copy's,
 		// else the saved draft's).
-		virtual draft_payload payload_for(const Entry&                             state,
-		                                  std::vector<placement>                   placements,
+		virtual draft_payload payload_for(const Entry& state, std::vector<placement> placements,
 		                                  std::optional<std::vector<album_change>> album_changes);
 		// The fields' typing the entry cannot hold, by field id (an event's
 		// picker that does not read): kept in the working copy's raw fields,
@@ -157,7 +156,7 @@ namespace admin
 		std::optional<Entry> submittable(const std::string& refused);
 		// An album change from the album editor: a store like any other.
 		album_write write_typed(const std::function<void(std::vector<placement>&)>& edit,
-		                        std::vector<album_change>                          changes);
+		                        std::vector<album_change>                           changes);
 
 		// The re-checks a press runs before it writes: the sign-in, then the
 		// grant (drafting / publishing), then that the item is still there.
@@ -196,10 +195,10 @@ namespace admin
 
 		// References to the stores, never to the render_context, which is a
 		// stack temporary.
-		content_db&           m_content;
-		revision_db&          m_revisions;
-		draft_db&             m_drafts;
-		auth::user_db&        m_users;
+		content_db&    m_content;
+		revision_db&   m_revisions;
+		draft_db&      m_drafts;
+		auth::user_db& m_users;
 		// render_context's own sign-out callback: a press by an account that
 		// has since been REMOVED must end the session rather than merely
 		// refuse (revocation.hpp).
@@ -223,18 +222,18 @@ namespace admin
 		// them).
 		std::optional<Wt::WDateTime> m_copy_at;
 		bool                         m_copy_unreadable{false};
-		Entry                       m_saved;
-		Entry                       m_base;
-		bool                       m_draft_unreadable{false};
+		Entry                        m_saved;
+		Entry                        m_base;
+		bool                         m_draft_unreadable{false};
 		// The copy's placements (or the draft's), each image place's live
 		// words where they hold none (with_live_words), and any made in the
 		// picker since.
-		std::vector<placement>     m_placements;
+		std::vector<placement> m_placements;
 		// The form's placements when it shows what is saved: the draft's as
 		// stored, or, with no draft, the image place's live words.
-		std::vector<placement>     m_saved_placements;
+		std::vector<placement> m_saved_placements;
 		// The album changes the form holds: the copy's, else the draft's.
-		std::vector<album_change>  m_album_changes;
+		std::vector<album_change> m_album_changes;
 		// The tray photos the last draft_check accepted the image key for
 		// (draft_refusal::tray_keys), re-checked by the save that follows it.
 		mutable std::set<std::string> m_checked_tray_keys;
@@ -245,7 +244,7 @@ namespace admin
 
 		// A COPY of the context: the picker's handlers fire long after the
 		// render that built this screen has returned.
-		render_context                      m_ctx;
+		render_context m_ctx;
 		// Built in the constructor, outside m_body (which build() clears),
 		// never in an Ajax update. Null for a kind with no image
 		// (item_traits::has_image).
@@ -256,7 +255,7 @@ namespace admin
 		frame_state frame_now() const;
 		void        build_title();
 		// One build of the form from m_base, m_placements and m_album_changes.
-		void        build_form();
+		void build_form();
 	};
 
 	extern template class draft_item_editor<robot_entry>;

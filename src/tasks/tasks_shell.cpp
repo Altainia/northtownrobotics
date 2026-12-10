@@ -111,9 +111,8 @@ namespace tasks
 
 	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx)
 	{
-		const auto* const info = find_screen(path);
-		const auto        perms =
-		  permissions_for(ctx.session.capabilities, ctx.tasks_store.settings());
+		const auto* const info  = find_screen(path);
+		const auto        perms = permissions_for(ctx.session.capabilities, ctx.tasks_store.settings());
 		// What a mark made on the screen after this render runs (the quick
 		// look's): the bell's count and list. A copy of the callback, never
 		// `ctx` (a stack local gone when this render returns).
@@ -128,17 +127,17 @@ namespace tasks
 		// never numeric, so the two cannot collide.
 		if(const auto filter = board_filter_from(path); filter.has_value())
 		{
-			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
+			auto          shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
 			board_options options;
 			options.filter         = *filter;
 			options.formats        = ctx.formats;
 			options.zone           = attendance::team_zone().value_or(nullptr);
 			options.header_actions = shell->heading_actions();
 			// For the quick look's editor, as the task page passes them.
-			options.media_dir      = ctx.media_dir;
-			options.site_url       = ctx.site_url;
+			options.media_dir = ctx.media_dir;
+			options.site_url  = ctx.site_url;
 			// The quick look marks its task read, as the task page does.
-			options.on_viewed      = follow_marks;
+			options.on_viewed = follow_marks;
 			// ctx.users itself: the board keeps the reference to name the
 			// people on its cards, and ctx is the stack local that dies when
 			// this render returns.
@@ -179,8 +178,7 @@ namespace tasks
 			{
 				return nullptr;
 			}
-			auto shell =
-			  std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings);
+			auto shell = std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings);
 			shell->body()->addNew<settings_view>(
 			  ctx.tasks_store, check, ctx.session.user_id,
 			  // Captures the address of the LONG-LIVED object ctx.users
@@ -225,16 +223,16 @@ namespace tasks
 			const char* const title = route->action == type_route::add    ? "Add a type"
 			                          : route->action == type_route::edit ? "Edit type"
 			                                                              : "Delete this type?";
-			auto shell = std::make_unique<tasks_shell>(screen::settings, title, perms.manage_settings);
+			auto              shell = std::make_unique<tasks_shell>(screen::settings, title, perms.manage_settings);
 			if(route->action == type_route::remove)
 			{
 				shell->body()->addNew<delete_type_page>(ctx.tasks_store, check, route->id);
 			}
 			else
 			{
-				shell->body()->addNew<type_page>(
-				  ctx.tasks_store, check,
-				  route->action == type_route::add ? std::nullopt : std::optional<long long>{route->id});
+				shell->body()->addNew<type_page>(ctx.tasks_store, check,
+				                                 route->action == type_route::add ? std::nullopt
+				                                                                  : std::optional<long long>{route->id});
 			}
 			return shell;
 		}
@@ -250,21 +248,20 @@ namespace tasks
 			// walked through ids to read names that list withholds.
 			if(spec->filter.who == timeline_filter::person)
 			{
-				const auto holders =
-				  ctx.users.list_users_with_capability(auth::actor::user(ctx.session.user_id), auth::capability::use_task_board);
-				if(std::ranges::none_of(holders, [id = spec->filter.person_id](const auth::capability_holder& h) {
-					   return h.id == id;
-				   }))
+				const auto holders = ctx.users.list_users_with_capability(auth::actor::user(ctx.session.user_id),
+				                                                          auth::capability::use_task_board);
+				if(std::ranges::none_of(
+				     holders, [id = spec->filter.person_id](const auth::capability_holder& h) { return h.id == id; }))
 				{
 					return nullptr;
 				}
 			}
-			auto shell = std::make_unique<tasks_shell>(screen::timeline, "Timeline", perms.manage_settings);
+			auto             shell = std::make_unique<tasks_shell>(screen::timeline, "Timeline", perms.manage_settings);
 			timeline_options options;
 			options.spec    = *spec;
 			options.formats = ctx.formats;
 			// Today, and the default window's Monday, in the team's zone.
-			options.zone      = attendance::team_zone().value_or(nullptr);
+			options.zone = attendance::team_zone().value_or(nullptr);
 			// For the quick look's editor, as the task page passes them.
 			options.media_dir = ctx.media_dir;
 			options.site_url  = ctx.site_url;
@@ -299,10 +296,9 @@ namespace tasks
 			{
 				return nullptr;
 			}
-			auto shell =
-			  std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings);
-			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, check,
-			                                         ctx.session.user_id, ctx.site_url);
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings);
+			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, check, ctx.session.user_id,
+			                                         ctx.site_url);
 			return shell;
 		}
 
@@ -342,9 +338,9 @@ namespace tasks
 			auto* const confirm = shell->body()->addNew<ui::confirm_popup>("task-confirm");
 			shell->body()->insertWidget(
 			  0, std::make_unique<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
-			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
-			                                   ctx.formats, attendance::team_zone().value_or(nullptr),
-			                                   editor_host::page, popup_host{}, confirm));
+			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url, ctx.formats,
+			                                   attendance::team_zone().value_or(nullptr), editor_host::page,
+			                                   popup_host{}, confirm));
 			return shell;
 		}
 

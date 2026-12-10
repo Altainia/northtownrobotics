@@ -153,10 +153,8 @@ namespace
 	// simply invalid JSON, which is only marginally louder, and a half-written
 	// robots.json is *optional* and would seed a partial robot list without
 	// complaint.
-	bool write_atomically(const std::filesystem::path& temp,
-	                      const std::filesystem::path& target,
-	                      const std::string&           text,
-	                      std::vector<std::string>&    errors)
+	bool write_atomically(const std::filesystem::path& temp, const std::filesystem::path& target,
+	                      const std::string& text, std::vector<std::string>& errors)
 	{
 		{
 			std::ofstream out{temp, std::ios::binary | std::ios::trunc};
@@ -201,19 +199,17 @@ namespace admin
 		// silently, because a page that is not on the public site is a page
 		// nobody notices is gone.
 		auto pages = db.load_pages(false);
-		std::ranges::sort(pages,
-		          [](const page_entry& a, const page_entry& b)
-		          {
-			          // Slug breaks the tie, and it has to: nav_order is not
-			          // unique, and an unpublished page's is routinely 0, so
-			          // nav_order alone leaves the order of several pages to
-			          // whatever SQLite happened to return this time.
-			          if(a.nav_order != b.nav_order)
-			          {
-				          return a.nav_order < b.nav_order;
-			          }
-			          return a.slug < b.slug;
-		          });
+		std::ranges::sort(pages, [](const page_entry& a, const page_entry& b) {
+			// Slug breaks the tie, and it has to: nav_order is not
+			// unique, and an unpublished page's is routinely 0, so
+			// nav_order alone leaves the order of several pages to
+			// whatever SQLite happened to return this time.
+			if(a.nav_order != b.nav_order)
+			{
+				return a.nav_order < b.nav_order;
+			}
+			return a.slug < b.slug;
+		});
 
 		Wt::Json::Array page_rows;
 		for(const auto& page: pages)
@@ -234,11 +230,8 @@ namespace admin
 			// sort below; the robots and events sorts differ from their
 			// queries and are pinned by
 			// `the exported order is the exporter's, not the query's`.
-			std::ranges::stable_sort(snapshot.sections,
-			                 [](const section_entry& a, const section_entry& b)
-			                 {
-				                 return a.ordinal < b.ordinal;
-			                 });
+			std::ranges::stable_sort(
+			  snapshot.sections, [](const section_entry& a, const section_entry& b) { return a.ordinal < b.ordinal; });
 
 			// Renumbered 1..n rather than exported as stored. seed_loader
 			// derives a section's ordinal from its position in the array and
@@ -260,18 +253,16 @@ namespace admin
 
 		// ── Robots ───────────────────────────────────────────────────────────
 		auto robots = db.load_robots();
-		std::ranges::sort(robots,
-		          [](const robot_entry& a, const robot_entry& b)
-		          {
-			          // Newest year first, matching load_robots() and the
-			          // public robots page. Two robots in one year is ordinary
-			          // — an FRC and an FTC build — so the slug breaks the tie.
-			          if(a.year != b.year)
-			          {
-				          return a.year > b.year;
-			          }
-			          return a.slug < b.slug;
-		          });
+		std::ranges::sort(robots, [](const robot_entry& a, const robot_entry& b) {
+			// Newest year first, matching load_robots() and the
+			// public robots page. Two robots in one year is ordinary
+			// — an FRC and an FTC build — so the slug breaks the tie.
+			if(a.year != b.year)
+			{
+				return a.year > b.year;
+			}
+			return a.slug < b.slug;
+		});
 
 		Wt::Json::Array robot_rows;
 		for(const auto& robot: robots)
@@ -294,23 +285,21 @@ namespace admin
 		// tie, so it is not reachable today — which is exactly why it would
 		// have been found the hard way. See the note on the sections sort above
 		// for why the line stays at all.
-		std::ranges::stable_sort(sponsors,
-		          [](const sponsor_entry& a, const sponsor_entry& b)
-		          {
-			          // Tier, then position within it, then name. sort_order
-			          // restarts at 1 in every tier and is not unique even
-			          // there — content/sponsors.json already ships duplicates
-			          // across tiers — so all three are needed.
-			          if(a.tier != b.tier)
-			          {
-				          return a.tier < b.tier;
-			          }
-			          if(a.sort_order != b.sort_order)
-			          {
-				          return a.sort_order < b.sort_order;
-			          }
-			          return a.name < b.name;
-		          });
+		std::ranges::stable_sort(sponsors, [](const sponsor_entry& a, const sponsor_entry& b) {
+			// Tier, then position within it, then name. sort_order
+			// restarts at 1 in every tier and is not unique even
+			// there — content/sponsors.json already ships duplicates
+			// across tiers — so all three are needed.
+			if(a.tier != b.tier)
+			{
+				return a.tier < b.tier;
+			}
+			if(a.sort_order != b.sort_order)
+			{
+				return a.sort_order < b.sort_order;
+			}
+			return a.name < b.name;
+		});
 
 		Wt::Json::Array sponsor_rows;
 		for(const auto& sponsor: sponsors)
@@ -323,20 +312,18 @@ namespace admin
 
 		// ── Events ───────────────────────────────────────────────────────────
 		auto events = db.load_events_all();
-		std::ranges::sort(events,
-		          [](const event_entry& a, const event_entry& b)
-		          {
-			          const auto a_key = time_key(a.starts_at);
-			          const auto b_key = time_key(b.starts_at);
-			          if(a_key != b_key)
-			          {
-				          return a_key < b_key;
-			          }
-			          // Two events can start at the same minute — a regional
-			          // and an outreach shift on one Saturday morning — and a
-			          // season has no ordering of its own.
-			          return a.title < b.title;
-		          });
+		std::ranges::sort(events, [](const event_entry& a, const event_entry& b) {
+			const auto a_key = time_key(a.starts_at);
+			const auto b_key = time_key(b.starts_at);
+			if(a_key != b_key)
+			{
+				return a_key < b_key;
+			}
+			// Two events can start at the same minute — a regional
+			// and an outreach shift on one Saturday morning — and a
+			// season has no ordering of its own.
+			return a.title < b.title;
+		});
 
 		Wt::Json::Array event_rows;
 		for(const auto& event: events)

@@ -46,11 +46,11 @@ namespace
 	asset_entry to_entry(const Wt::Dbo::ptr<asset_record>& r)
 	{
 		asset_entry e;
-		e.id       = r.id();
-		e.key      = r->key;
-		e.path     = r->path;
-		e.width    = r->width;
-		e.height   = r->height;
+		e.id         = r.id();
+		e.key        = r->key;
+		e.path       = r->path;
+		e.width      = r->width;
+		e.height     = r->height;
 		e.small_copy = r->small_copy;
 		return e;
 	}
@@ -147,15 +147,13 @@ media_db::media_db(const std::string& db_path)
 {
 	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 	m_conn    = conn.get();
-	db::open_domain(
-	  m_dbo, std::move(conn), "media",
-	  [](Wt::Dbo::Session& session) {
-		  session.mapClass<asset_record>("asset");
-		  session.mapClass<media_item_record>("media_item");
-		  session.mapClass<alumni_record>("alumni");
-		  session.mapClass<staff_record>("staff");
-		  session.mapClass<place_record>("place");
-	  });
+	db::open_domain(m_dbo, std::move(conn), "media", [](Wt::Dbo::Session& session) {
+		session.mapClass<asset_record>("asset");
+		session.mapClass<media_item_record>("media_item");
+		session.mapClass<alumni_record>("alumni");
+		session.mapClass<staff_record>("staff");
+		session.mapClass<place_record>("place");
+	});
 	// createTables() builds no index: the place key's is made here.
 	Wt::Dbo::Transaction t{m_dbo};
 	m_dbo.execute(place_index_sql);
@@ -185,7 +183,7 @@ long long media_db::transactions_opened() const
 void media_db::upsert_asset(const asset_entry& e)
 {
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                 existing = m_dbo.find<asset_record>().where("key = ?").bind(e.key).resultValue();
+	auto                existing = m_dbo.find<asset_record>().where("key = ?").bind(e.key).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<asset_record>();
@@ -201,7 +199,7 @@ void media_db::upsert_asset(const asset_entry& e)
 void media_db::upsert_media_item(const media_item_entry& e)
 {
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                 existing = m_dbo.find<media_item_record>()
+	auto                existing = m_dbo.find<media_item_record>()
 	                  .where("asset_key = ? and album = ?")
 	                  .bind(e.asset_key)
 	                  .bind(e.album)
@@ -213,8 +211,8 @@ void media_db::upsert_media_item(const media_item_entry& e)
 		// Set here as well as below, because it is half the identity: an
 		// insert that left it to the assignment further down would briefly
 		// exist as a row this same function could not find again.
-		r->album     = e.album;
-		existing     = m_dbo.add(std::move(r));
+		r->album = e.album;
+		existing = m_dbo.add(std::move(r));
 	}
 	set_if_changed(existing, &media_item_record::year, e.year);
 	set_if_changed(existing, &media_item_record::album, e.album);
@@ -226,7 +224,7 @@ void media_db::upsert_media_item(const media_item_entry& e)
 void media_db::upsert_alumni(const alumni_entry& e)
 {
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                 existing =
+	auto                existing =
 	  m_dbo.find<alumni_record>().where("name = ? and grad_year = ?").bind(e.name).bind(e.grad_year).resultValue();
 	if(!existing)
 	{
@@ -245,7 +243,7 @@ void media_db::upsert_alumni(const alumni_entry& e)
 void media_db::upsert_staff(const staff_entry& e)
 {
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                 existing =
+	auto                existing =
 	  m_dbo.find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
 	if(!existing)
 	{
@@ -263,9 +261,9 @@ void media_db::upsert_staff(const staff_entry& e)
 
 void media_db::upsert_place(const media::place_entry& e)
 {
-	const auto           place = media::to_string(e.key);
+	const auto          place = media::to_string(e.key);
 	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                 existing = m_dbo.find<place_record>().where("place = ?").bind(place).resultValue();
+	auto                existing = m_dbo.find<place_record>().where("place = ?").bind(place).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<place_record>();
@@ -279,7 +277,8 @@ void media_db::upsert_place(const media::place_entry& e)
 int media_db::prune_assets(const std::vector<std::string>& keep_keys)
 {
 	const std::unordered_set<std::string> keep{keep_keys.begin(), keep_keys.end()};
-	return prune<asset_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
+	return prune<asset_record>(*m_conn, m_dbo,
+	                           [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
 }
 
 int media_db::prune_staff(const std::vector<std::pair<std::string, std::string>>& keep_name_role)
@@ -298,9 +297,11 @@ int media_db::prune_alumni(const std::vector<std::pair<std::string, int>>& keep_
 
 int media_db::prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album)
 {
-	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(), keep_asset_key_album.end()};
-	return prune<media_item_record>(
-	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains({r->asset_key, r->album}); });
+	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(),
+	                                                         keep_asset_key_album.end()};
+	return prune<media_item_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) {
+		return keep.contains({r->asset_key, r->album});
+	});
 }
 
 int media_db::prune_places(const std::vector<media::place_key>& keep_places)
@@ -310,7 +311,8 @@ int media_db::prune_places(const std::vector<media::place_key>& keep_places)
 	{
 		keep.insert(media::to_string(key));
 	}
-	return prune<place_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<place_record>& r) { return keep.contains(r->place); });
+	return prune<place_record>(*m_conn, m_dbo,
+	                           [&](const Wt::Dbo::ptr<place_record>& r) { return keep.contains(r->place); });
 }
 
 std::optional<media::place_entry> media_db::find_place(const media::place_key& key)

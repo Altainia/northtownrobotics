@@ -221,9 +221,8 @@ TEST_CASE("setting, verifying and removing an address are all recorded in the au
 	REQUIRE(db.remove_email(id, auth::actor::user(id)) == auth::email_error::none);
 
 	const auto events = db.events_for(id);
-	const auto has = [&events](const std::string& type) {
-		return std::any_of(events.begin(), events.end(),
-		                   [&type](const auto& e) { return e.event_type == type; });
+	const auto has    = [&events](const std::string& type) {
+    return std::any_of(events.begin(), events.end(), [&type](const auto& e) { return e.event_type == type; });
 	};
 	CHECK(has("email_set"));
 	CHECK(has("email_verified"));
@@ -316,7 +315,8 @@ TEST_CASE("a Student cannot have an address set, by themselves or by a coach", "
 	const auto    coach   = make_coach(db, "rivera");
 	const auto    student = make_student(db, "sam");
 
-	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(student)) == auth::email_error::student_account);
+	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(student)) ==
+	      auth::email_error::student_account);
 	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(coach)) == auth::email_error::student_account);
 	CHECK(db.email_for(student).address.empty());
 
@@ -336,8 +336,8 @@ TEST_CASE("a verification link is not minted for a Student", "[email][student]")
 
 TEST_CASE("changing a member to Student clears the address, its links and its unsent mail", "[email][student]")
 {
-	const auto path = test_support::unique_temp_path("student-email").string() + ".sqlite3";
-	mail::queue outbox{path};
+	const auto    path = test_support::unique_temp_path("student-email").string() + ".sqlite3";
+	mail::queue   outbox{path};
 	auth::user_db db{path};
 	const auto    coach  = make_coach(db, "rivera");
 	const auto    sam    = make_member(db, "sam");
@@ -399,8 +399,8 @@ TEST_CASE("a Student made a mentor starts with no address and may then add one",
 
 TEST_CASE("a Student row hand-set to a verified address is never mailed", "[email][student]")
 {
-	const auto path = test_support::unique_temp_path("student-handset").string() + ".sqlite3";
-	auth::user_db db{path};
+	const auto                        path = test_support::unique_temp_path("student-handset").string() + ".sqlite3";
+	auth::user_db                     db{path};
 	std::vector<auth::sign_in_notice> notices;
 	db.set_sign_in_notice_writer([&](Wt::Dbo::Session&, const auth::sign_in_notice& n) { notices.push_back(n); });
 	const auto created = db.create_user("sam", "Sam", auth::role::student, auth::actor::system());

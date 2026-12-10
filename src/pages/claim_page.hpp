@@ -81,20 +81,20 @@ private:
 	// name the page was drawn with (once normalized), which is no choice.
 	std::optional<std::string> typed_name() const;
 
-	std::string                                    m_raw_token;
-	auth::user_db&                                 m_users;
-	std::function<void()>                          m_on_redeemed;
-	const auth::google_sign_in*                    m_google{nullptr};
+	std::string                 m_raw_token;
+	auth::user_db&              m_users;
+	std::function<void()>       m_on_redeemed;
+	const auth::google_sign_in* m_google{nullptr};
 	// The browser id a Google press is bound to (the constructor's).
-	std::string                                    m_browser_id;
+	std::string m_browser_id;
 	// The form's parts, while the form is shown; null otherwise.
-	Wt::WText*                                     m_summary{nullptr};
-	std::optional<form_field>                      m_password;
-	std::optional<form_field>                      m_name;
-	std::string                                    m_rendered_name;
+	Wt::WText*                m_summary{nullptr};
+	std::optional<form_field> m_password;
+	std::optional<form_field> m_name;
+	std::string               m_rendered_name;
 	// Google's answer to the last press, held until the next press or this
 	// page's end (never destroyed by a rebuild: the answer that rebuilds is
 	// its own); and the name typed when it was pressed.
-	std::unique_ptr<auth::google_attempt>          m_attempt;
-	std::optional<std::string>                     m_google_name;
+	std::unique_ptr<auth::google_attempt> m_attempt;
+	std::optional<std::string>            m_google_name;
 };

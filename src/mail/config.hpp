@@ -66,9 +66,8 @@ namespace mail
 	// the std::string reader this module uses, and treating blank as a real
 	// value would let `-e NORTHTOWN_SMTP_HOST=` silently disable mail while
 	// the file plainly says otherwise.
-	std::function<std::string(const char*)> prefer_environment(
-	    std::function<std::string(const char*)> environment,
-	    std::function<std::string(const char*)> file);
+	std::function<std::string(const char*)> prefer_environment(std::function<std::string(const char*)> environment,
+	                                                           std::function<std::string(const char*)> file);
 
 	// Minutes from midnight for a strict "HH:MM", or nullopt.
 	//

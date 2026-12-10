@@ -103,24 +103,31 @@ namespace
 		return take(data, size);
 	}
 
-	std::string be16(std::uint32_t v) { return {static_cast<char>(v >> 8), static_cast<char>(v)}; }
+	std::string be16(std::uint32_t v)
+	{
+		return {static_cast<char>(v >> 8), static_cast<char>(v)};
+	}
 	std::string be32s(std::uint32_t v)
 	{
 		return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8),
 		        static_cast<char>(v)};
 	}
-	std::string s15f16(double v) { return be32s(static_cast<std::uint32_t>(static_cast<std::int32_t>(v * 65536.0))); }
+	std::string s15f16(double v)
+	{
+		return be32s(static_cast<std::uint32_t>(static_cast<std::int32_t>(v * 65536.0)));
+	}
 
 	// A minimal matrix/TRC RGB profile with Display P3's primaries (D50
 	// adapted) and a 2.2 gamma: enough for a real colour conversion.
 	std::string display_p3_profile()
 	{
-		const auto xyz = [](double x, double y, double z)
-		{ return std::string("XYZ \0\0\0\0", 8) + s15f16(x) + s15f16(y) + s15f16(z); };
+		const auto xyz = [](double x, double y, double z) {
+			return std::string("XYZ \0\0\0\0", 8) + s15f16(x) + s15f16(y) + s15f16(z);
+		};
 		const std::string gamma = std::string("curv\0\0\0\0", 8) + be32s(1) + be16(0x0233) + be16(0);
 		const std::string text  = std::string("text\0\0\0\0", 8) + "none" + std::string(1, '\0');
-		const std::string desc  = std::string("desc\0\0\0\0", 8) + be32s(3) + "P3" + std::string(1, '\0')
-		                         + std::string(4 + 4 + 2 + 1 + 67, '\0');
+		const std::string desc  = std::string("desc\0\0\0\0", 8) + be32s(3) + "P3" + std::string(1, '\0') +
+		                         std::string(4 + 4 + 2 + 1 + 67, '\0');
 
 		struct tag
 		{
@@ -137,8 +144,8 @@ namespace
 		                            {"gTRC", gamma},
 		                            {"bTRC", gamma}};
 
-		std::string table = be32s(static_cast<std::uint32_t>(tags.size()));
-		std::string body;
+		std::string   table = be32s(static_cast<std::uint32_t>(tags.size()));
+		std::string   body;
 		std::uint32_t offset = 128 + 4 + 12 * static_cast<std::uint32_t>(tags.size());
 		for(const auto& t: tags)
 		{
@@ -249,9 +256,9 @@ TEST_CASE("over 100 megapixels is refused before decoding", "[image_shrink]")
 	std::size_t size = 0;
 	REQUIRE(vips_pngsave_buffer(black, &data, &size, "compression", 9, nullptr) == 0);
 	g_object_unref(black);
-	const std::string png = take(data, size);
-	const auto start  = std::chrono::steady_clock::now();
-	const auto result = media::shrink_image(png);
+	const std::string png    = take(data, size);
+	const auto        start  = std::chrono::steady_clock::now();
+	const auto        result = media::shrink_image(png);
 	CHECK(result.error.find("100 megapixels") != std::string::npos);
 	CHECK(result.bytes.empty());
 	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
@@ -313,11 +320,13 @@ TEST_CASE("image_size reads a raster's size from its header, turned as it is sho
 	CHECK(webp->width == 640);
 
 	// An SVG has no pixel size to read, and garbage none at all.
-	CHECK_FALSE(media::image_size(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>)").has_value());
+	CHECK_FALSE(
+	  media::image_size(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>)").has_value());
 	CHECK_FALSE(media::image_size("not an image").has_value());
 }
 
-TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentence", "[image_shrink][prepare_upload]")
+TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentence",
+          "[image_shrink][prepare_upload]")
 {
 	// Truncated: the scan data cut short and no end-of-image marker. libvips
 	// would decode it leniently and pad it grey; the structure check is what
@@ -337,7 +346,7 @@ TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentenc
 	}
 
 	// One byte inside the IDAT data changed: its CRC no longer matches.
-	auto png = make_png16(400, 300);
+	auto       png  = make_png16(400, 300);
 	const auto idat = png.find("IDAT");
 	REQUIRE(idat != std::string::npos);
 	png[idat + 4 + 10] = static_cast<char>(png[idat + 4 + 10] ^ 0x5a);
@@ -352,20 +361,20 @@ TEST_CASE("prepare_upload refuses a damaged raster with strip_metadata's sentenc
 	CHECK(whole.width == 800);
 }
 
-TEST_CASE("make_small_copy is 800 on the long side, in the same format, as small_copy_size says", "[image_shrink][small_copy]")
+TEST_CASE("make_small_copy is 800 on the long side, in the same format, as small_copy_size says",
+          "[image_shrink][small_copy]")
 {
 	struct shape
 	{
-		std::string bytes;
+		std::string       bytes;
 		media::image_kind kind;
-		int width;
-		int height;
+		int               width;
+		int               height;
 	};
-	for(const auto& [bytes, kind, width, height]:
-	    {shape{make_jpeg(2400, 1080), media::image_kind::jpeg, 2400, 1080},
-	     shape{make_png16(1080, 2400), media::image_kind::png, 1080, 2400},
-	     shape{make_webp(2400, 600), media::image_kind::webp, 2400, 600},
-	     shape{make_jpeg(1000, 999), media::image_kind::jpeg, 1000, 999}})
+	for(const auto& [bytes, kind, width, height]: {shape{make_jpeg(2400, 1080), media::image_kind::jpeg, 2400, 1080},
+	                                               shape{make_png16(1080, 2400), media::image_kind::png, 1080, 2400},
+	                                               shape{make_webp(2400, 600), media::image_kind::webp, 2400, 600},
+	                                               shape{make_jpeg(1000, 999), media::image_kind::jpeg, 1000, 999}})
 	{
 		INFO(width << "x" << height);
 		const auto copy = media::make_small_copy(bytes);

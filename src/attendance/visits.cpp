@@ -13,7 +13,8 @@ namespace attendance
 		std::vector<entry_view> counting(year_month_day day, std::vector<entry_view> entries, const time_zone* zone)
 		{
 			const auto [start, end] = day_bounds(day, zone);
-			std::erase_if(entries, [start, end](const entry_view& e) { return e.voided || e.at < start || e.at >= end; });
+			std::erase_if(entries,
+			              [start, end](const entry_view& e) { return e.voided || e.at < start || e.at >= end; });
 			// By time, then by id, so two entries at the same second always
 			// pair the same way.
 			std::ranges::sort(entries, {}, [](const entry_view& e) { return std::tuple{e.at, e.id}; });
@@ -39,7 +40,8 @@ namespace attendance
 		}
 	} // namespace
 
-	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries, const time_zone* zone)
+	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries,
+	                                            const time_zone* zone)
 	{
 		const auto                 kept = counting(day, std::move(entries), zone);
 		std::vector<counted_entry> out;
@@ -52,7 +54,8 @@ namespace attendance
 	}
 
 	std::vector<labelled_entry> label_entries(year_month_day day, const std::vector<entry_view>& entries,
-	                                          const time_zone* zone, const std::map<long long, std::string>& added_by,
+	                                          const time_zone*                        zone,
+	                                          const std::map<long long, std::string>& added_by,
 	                                          const std::map<long long, std::string>& set_aside_reasons)
 	{
 		std::map<long long, bool> counted;
@@ -104,7 +107,8 @@ namespace attendance
 		return out;
 	}
 
-	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now, const time_zone* zone)
+	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now,
+	                      const time_zone* zone)
 	{
 		const auto kept = counting(day, std::move(entries), zone);
 
@@ -136,7 +140,8 @@ namespace attendance
 		return record;
 	}
 
-	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now, const time_zone* zone)
+	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now,
+	                                    const time_zone* zone)
 	{
 		std::set<std::chrono::sys_days> touched;
 		for(const auto& e: entries)

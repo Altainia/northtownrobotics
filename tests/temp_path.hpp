@@ -60,14 +60,17 @@ namespace test_support
 	inline std::filesystem::path unique_temp_path(std::string_view stem)
 	{
 		static std::atomic<int> serial{0};
-		auto path = std::filesystem::temp_directory_path() /
+		auto                    path = std::filesystem::temp_directory_path() /
 		            (std::string{stem} + "-" + std::to_string(::getpid()) + "-" + std::to_string(serial.fetch_add(1)));
-		auto& scratch = detail::registry();
+		auto&                  scratch = detail::registry();
 		const std::scoped_lock held{scratch.lock};
 		scratch.paths.push_back(path);
 		return path;
 	}
 
 	// The exit step, callable early: remove every path handed out so far.
-	inline void remove_scratch() { detail::registry().remove_all(); }
+	inline void remove_scratch()
+	{
+		detail::registry().remove_all();
+	}
 } // namespace test_support

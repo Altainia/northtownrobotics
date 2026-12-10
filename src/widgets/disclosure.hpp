@@ -58,11 +58,8 @@ namespace ui
 	// `style` is a code constant, never input, and is refused
 	// (std::invalid_argument) unless it is lower-case letters, digits and
 	// hyphens; `summary` is plain text.
-	inline Wt::WContainerWidget* add_disclosure(Wt::WContainerWidget* parent,
-	                                            const std::string&    id,
-	                                            const std::string&    style,
-	                                            const std::string&    summary,
-	                                            bool                  open)
+	inline Wt::WContainerWidget* add_disclosure(Wt::WContainerWidget* parent, const std::string& id,
+	                                            const std::string& style, const std::string& summary, bool open)
 	{
 		if(!detail::plain_class_name(style))
 		{
@@ -72,8 +69,8 @@ namespace ui
 		holder->setId(id);
 		holder->setStyleClass(style + "-holder");
 		holder->setTemplateText(Wt::WString::fromUTF8(R"(<details class=")" + style + R"(")" +
-		                                              (open ? R"( open="open")" : "") + R"(><summary class=")" + style +
-		                                              R"(-summary">${summary}</summary>${body}</details>)"),
+		                                              (open ? R"( open="open")" : "") + R"(><summary class=")" +
+		                                              style + R"(-summary">${summary}</summary>${body}</details>)"),
 		                        Wt::TextFormat::XHTML);
 		auto text = std::make_unique<Wt::WText>();
 		set_plain_text(text.get(), summary);

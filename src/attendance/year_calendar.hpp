@@ -99,7 +99,7 @@ namespace attendance
 	// `labelled_by` (the section's heading), and by the year's own heading
 	// when there are several.
 	void add_calendar(Wt::WContainerWidget* parent, std::string_view labelled_by,
-	                  const std::vector<calendar_year>& years,
+	                  const std::vector<calendar_year>&                       years,
 	                  const std::function<std::string(const calendar_year&)>& range_for,
-	                  const std::function<std::string(year_month_day)>&        href_for);
+	                  const std::function<std::string(year_month_day)>&       href_for);
 } // namespace attendance

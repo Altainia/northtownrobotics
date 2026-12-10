@@ -47,14 +47,14 @@ namespace admin
 	const item_editor_words& item_words<robot_entry>()
 	{
 		static const item_editor_words words{.shell_title  = "Edit robot",
-		  .publish_live = "Publish this draft? The robot's page changes at once.",
-		  .publish_new  = "Publish this robot? Its page goes on the site at once.",
-		  .off_where    = "the site",
-		  .unpublished  = "Unpublished. The robot's page is off the site; it "
-		                  "stays here, with its draft, and can be published again.",
-		  .publish      = publish_robot_draft,
-		  .unpublish    = unpublish_robot,
-		  .describe     = describe_robot_publish};
+		                                     .publish_live = "Publish this draft? The robot's page changes at once.",
+		                                     .publish_new  = "Publish this robot? Its page goes on the site at once.",
+		                                     .off_where    = "the site",
+		                                     .unpublished  = "Unpublished. The robot's page is off the site; it "
+		                                                     "stays here, with its draft, and can be published again.",
+		                                     .publish      = publish_robot_draft,
+		                                     .unpublish    = unpublish_robot,
+		                                     .describe     = describe_robot_publish};
 		return words;
 	}
 
@@ -83,8 +83,8 @@ namespace admin
 			// is built on the stack by the page controller and lives only for the
 			// duration of the render, while these handlers fire long after it has
 			// gone. Same reasoning as page_editor.cpp.
-			content_db&           m_content;
-			draft_db&             m_drafts;
+			content_db& m_content;
+			draft_db&   m_drafts;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -104,7 +104,7 @@ namespace admin
 			// about what just happened must survive the rebuild that happened
 			// because of it.
 			attach_status("robot-list-summary", /*with_live_region=*/false);
-			m_body    = body()->addNew<Wt::WContainerWidget>();
+			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
@@ -184,7 +184,8 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New robot", ui::button_kind::primary, "new-robot");
 			create->clicked().connect([this] { create_robot(); });
 
-			auto* const rows = ui::add_scrolling_table(m_body, "All robots", {"Name", "Year", "Slug", "Season", "On the site"});
+			auto* const rows =
+			  ui::add_scrolling_table(m_body, "All robots", {"Name", "Year", "Slug", "Season", "On the site"});
 
 			for(const auto& robot: m_content.load_robots())
 			{
@@ -194,8 +195,7 @@ namespace admin
 				auto* const name_cell = row->addNew<Wt::WContainerWidget>();
 				name_cell->setHtmlTagName("td");
 
-				auto* const link =
-				  name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(robot.id)));
+				auto* const link = name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(robot.id)));
 				// Format before text: a robot name is person-typed.
 				set_plain_text(link, robot.name);
 				// Every row's link would otherwise be named by the robot alone,
@@ -226,54 +226,51 @@ namespace admin
 			robot_editor_screen(const robot_entry& robot, const render_context& ctx);
 
 		private:
-			void reset_fields() override;
-			void build_fields(Wt::WContainerWidget* parent) override;
-			robot_entry form_state() const override;
+			void                   reset_fields() override;
+			void                   build_fields(Wt::WContainerWidget* parent) override;
+			robot_entry            form_state() const override;
 			std::vector<placement> form_placements(const robot_entry& state) const override;
-			bool valid(robot_entry& state, const std::string& refused) override;
-			void mark_image(const robot_entry& state, const draft_field_mark& mark) override
+			bool                   valid(robot_entry& state, const std::string& refused) override;
+			void                   mark_image(const robot_entry& state, const draft_field_mark& mark) override
 			{
 				m_hero.mark(state.hero_asset_key, mark);
 			}
-			draft_payload payload_for(const robot_entry&                       state,
-			                          std::vector<placement>                   placements,
+			draft_payload payload_for(const robot_entry& state, std::vector<placement> placements,
 			                          std::optional<std::vector<album_change>> album_changes) override;
 
 			void build_gallery(Wt::WContainerWidget* parent);
 
-			form_field m_year;
-			form_field m_name;
-			form_field m_slug;
-			form_field m_season;
-			form_field m_description;
-			form_field m_specs;
-			form_field m_awards;
-			form_field m_hero_asset_key;
+			form_field         m_year;
+			form_field         m_name;
+			form_field         m_slug;
+			form_field         m_season;
+			form_field         m_description;
+			form_field         m_specs;
+			form_field         m_awards;
+			form_field         m_hero_asset_key;
 			placed_image_field m_hero;
 			// The gallery: the album named by the slug, edited in the draft.
 			std::unique_ptr<album_draft_editor> m_album;
 		};
 
 		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
-		  draft_item_editor{robot.id, ctx,
-		                    item_words<robot_entry>()},
+		  draft_item_editor{robot.id, ctx, item_words<robot_entry>()},
 		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker,
 			  album_draft_host{
-			    .kind_noun = "robot",
-			    .may_write = [this](const std::string& verb) { return may_write_draft(verb); },
-			    .exists    = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
+			    .kind_noun     = "robot",
+			    .may_write     = [this](const std::string& verb) { return may_write_draft(verb); },
+			    .exists        = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
 			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
 			    .saved_changes = [this] { return m_album_changes; },
-			    .write =
-			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
-			    { return write_typed(edit, std::move(changes)); },
-			    .rebuilt      = [this] { rebuilt(); },
-			    .report_stale = [this] { report(std::string{other_tab_words}); },
-			    .report       = [this](const std::string& message) { report(message); },
-			    .announce     = [this](const std::string& message) { announce(message); }});
+			    .write         = [this](const std::function<void(std::vector<placement>&)>& edit,
+                          std::vector<album_change> changes) { return write_typed(edit, std::move(changes)); },
+			    .rebuilt       = [this] { rebuilt(); },
+			    .report_stale  = [this] { report(std::string{other_tab_words}); },
+			    .report        = [this](const std::string& message) { report(message); },
+			    .announce      = [this](const std::string& message) { announce(message); }});
 			load();
 			build();
 		}
@@ -303,8 +300,9 @@ namespace admin
 			m_slug = add_form_field(form, "robot-slug", "Slug", std::make_unique<Wt::WLineEdit>(), true);
 			// The slug's help sits right under its field, where it is read.
 			auto* const help =
-			  add_paragraph(form, "The robot's page is at /robots/<slug>. Lowercase letters, digits and hyphens only. "
-			                      "Its gallery is the album with the same name, and moves with it when published.",
+			  add_paragraph(form,
+			                "The robot's page is at /robots/<slug>. Lowercase letters, digits and hyphens only. "
+			                "Its gallery is the album with the same name, and moves with it when published.",
 			                "field-help");
 			help->setId("robot-slug-help");
 			// add_form_field already pointed aria-describedby at the error
@@ -315,12 +313,11 @@ namespace admin
 			// type=number is a native input attribute, so the field still
 			// constrains input with JavaScript off.
 			m_year.control->setAttributeValue("type", "number");
-			m_season      = add_form_field(form, "robot-season", "Season", std::make_unique<Wt::WLineEdit>(), false);
-			m_description = add_form_field(form, "robot-description", "Description",
-			                               std::make_unique<Wt::WTextArea>(), false);
-			m_specs       = add_form_field(form, "robot-specs", "Specifications",
-			                               std::make_unique<Wt::WTextArea>(), false);
-			m_awards      = add_form_field(form, "robot-awards", "Awards", std::make_unique<Wt::WTextArea>(), false);
+			m_season = add_form_field(form, "robot-season", "Season", std::make_unique<Wt::WLineEdit>(), false);
+			m_description =
+			  add_form_field(form, "robot-description", "Description", std::make_unique<Wt::WTextArea>(), false);
+			m_specs  = add_form_field(form, "robot-specs", "Specifications", std::make_unique<Wt::WTextArea>(), false);
+			m_awards = add_form_field(form, "robot-awards", "Awards", std::make_unique<Wt::WTextArea>(), false);
 			m_hero_asset_key = add_form_field(form, "robot-hero-asset-key", "Hero image asset key",
 			                                  std::make_unique<Wt::WLineEdit>(), false);
 
@@ -345,10 +342,11 @@ namespace admin
 			// built.
 			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot.hero_asset_key));
 
-			m_hero.build(form, *m_picker, m_hero_asset_key,
-			             "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
-			             [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
-			             [this] { m_frame->mark_dirty(); });
+			m_hero.build(
+			  form, *m_picker, m_hero_asset_key,
+			  "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
+			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
+			  [this] { m_frame->mark_dirty(); });
 
 			build_gallery(parent);
 		}
@@ -365,12 +363,12 @@ namespace admin
 			              "field-help");
 			// The album the robot has now, and the one the draft's changes
 			// name: a draft's new slug takes the album there on publish.
-			m_album->build(group, album_block{.prefix        = "robot-gallery",
-			                                  .names         = [this]
-			                                  { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
-			                                  .follow        = nullptr,
-			                                  .add_label     = {},
-			                                  .heading_level = 4});
+			m_album->build(
+			  group, album_block{.prefix    = "robot-gallery",
+			                     .names     = [this] { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
+			                     .follow    = nullptr,
+			                     .add_label = {},
+			                     .heading_level = 4});
 		}
 
 		robot_entry robot_editor_screen::form_state() const
@@ -436,8 +434,7 @@ namespace admin
 			return false;
 		}
 
-		draft_payload robot_editor_screen::payload_for(const robot_entry&                       state,
-		                                               std::vector<placement>                   placements,
+		draft_payload robot_editor_screen::payload_for(const robot_entry& state, std::vector<placement> placements,
 		                                               std::optional<std::vector<album_change>> album_changes)
 		{
 			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_changes));
@@ -461,7 +458,7 @@ namespace admin
 	} // namespace
 
 	std::string describe_robot_change(const robot_entry& before, const robot_entry& after,
-	                             const std::vector<std::string>& also)
+	                                  const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 

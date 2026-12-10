@@ -63,18 +63,18 @@ namespace admin
 		private:
 			void build();
 
-			contact_db&           m_store;
+			contact_db& m_store;
 			// Asked whether contact is set up at all (contact::contact_in_use).
-			content_db&           m_content;
+			content_db& m_content;
 			// Whose "New" tags these are. Read marks are per person, and only
 			// ever drive the viewer's own markers — no screen says who else
 			// has read a message.
-			long long             m_viewer_id{0};
+			long long m_viewer_id{0};
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
-			bool                  m_show_handled{false};
-			Wt::WContainerWidget* m_rows_host{nullptr};
+			bool                        m_show_handled{false};
+			Wt::WContainerWidget*       m_rows_host{nullptr};
 		};
 
 		inbox_list_screen::inbox_list_screen(const render_context& ctx, bool show_handled):
@@ -125,8 +125,8 @@ namespace admin
 
 			// The way between the two views, above the list so it is reached
 			// before fifteen rows of links rather than after them.
-			auto* const toggle_view = m_rows_host->addNew<Wt::WAnchor>(
-			  ui::page_link(m_show_handled ? inbox_path() : all_path()));
+			auto* const toggle_view =
+			  m_rows_host->addNew<Wt::WAnchor>(ui::page_link(m_show_handled ? inbox_path() : all_path()));
 			toggle_view->setId("inbox-view-toggle");
 			toggle_view->setStyleClass("inbox-view-toggle");
 			// In this session, so the page keeps its scroll: the toggle changes
@@ -136,9 +136,8 @@ namespace admin
 
 			if(submissions.empty())
 			{
-				add_paragraph(m_rows_host,
-				              m_show_handled ? "Nobody has sent a message through the contact form yet."
-				                             : "There are no unhandled messages.")
+				add_paragraph(m_rows_host, m_show_handled ? "Nobody has sent a message through the contact form yet."
+				                                          : "There are no unhandled messages.")
 				  ->setId("inbox-empty");
 				return;
 			}
@@ -178,8 +177,8 @@ namespace admin
 				// The subject is the link, bold on a new row (_admin.scss). Its name is
 				// the subject, then the sender as hidden text, so two messages with one
 				// subject differ in a screen reader's list of links.
-				auto* const open = ui::add_data_cell(row, "inbox-subject")
-				                     ->addNew<Wt::WAnchor>(ui::page_link(detail_path(submission.id)));
+				auto* const open =
+				  ui::add_data_cell(row, "inbox-subject")->addNew<Wt::WAnchor>(ui::page_link(detail_path(submission.id)));
 				ui::add_text(open, contact::subject_or_placeholder(submission.subject));
 				ui::add_text(open, ", from " + submission.name, "visually-hidden");
 
@@ -218,30 +217,30 @@ namespace admin
 			// the same ids: the delete is a hard one, with no undo.
 			ui::confirmation delete_question();
 
-			contact_db&              m_store;
-			auth::user_db&           m_users;
+			contact_db&    m_store;
+			auth::user_db& m_users;
 			// render_context's own sign-out callback, copied by value the way
 			// members_section copies it. remove() needs it because a delete
 			// pressed by an account that has since been REMOVED must end the
 			// session rather than merely refuse the press — see revocation.hpp.
-			std::function<void()>    m_on_signed_out;
+			std::function<void()> m_on_signed_out;
 			// The header's refresh, copied by value for the same reason: a
 			// mark or a delete changes what the mail icon counts, for this
 			// viewer as for everyone, and handle_path's own refresh ran
 			// before the press.
-			std::function<void()>    m_refresh_notifications;
-			auth::session_data&      m_session;
+			std::function<void()> m_refresh_notifications;
+			auth::session_data&   m_session;
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
-			contact_submission_entry m_entry;
+			contact_submission_entry    m_entry;
 
 			Wt::WContainerWidget* m_host{nullptr};
 			// The delete's question, outside m_host: a <dialog> is built on
 			// the full render, never in an Ajax update.
-			ui::confirm_popup*    m_confirm{nullptr};
+			ui::confirm_popup* m_confirm{nullptr};
 			// Without JavaScript: the question stands where the button was.
-			bool                  m_asking{false};
+			bool m_asking{false};
 		};
 
 		inbox_detail_screen::inbox_detail_screen(contact_submission_entry entry, const render_context& ctx):
@@ -290,17 +289,17 @@ namespace admin
 			// heading with nothing to announce: the mail panel's wording stands in.
 			add_heading(m_host, "h2", m_entry.subject.empty() ? std::string{"(no subject)"} : m_entry.subject);
 
-			auto* const facts = add_table(m_host, "Who sent this and when", {"Field", "Value"});
-			const auto  add_fact = [facts](const std::string& label, const std::string& value, const std::string& id)
-			{
-				auto* const row = add_row(facts);
-				add_row_header(row, label);
-				add_cell(row, value)->setId(id);
+			auto* const facts    = add_table(m_host, "Who sent this and when", {"Field", "Value"});
+			const auto  add_fact = [facts](const std::string& label, const std::string& value, const std::string& id) {
+        auto* const row = add_row(facts);
+        add_row_header(row, label);
+        add_cell(row, value)->setId(id);
 			};
 
 			add_fact("From", m_entry.name, "inbox-name");
 			add_fact("Email", m_entry.email, "inbox-email");
-			add_fact("Received", ui::full_when(m_entry.received_at, m_formats, attendance::team_zone().value_or(nullptr)),
+			add_fact("Received",
+			         ui::full_when(m_entry.received_at, m_formats, attendance::team_zone().value_or(nullptr)),
 			         "inbox-received");
 			add_fact("Status", status_word(m_entry.handled), "inbox-status");
 			// Recorded by the contact form's rate limiter and shown because it
@@ -328,9 +327,10 @@ namespace admin
 			// because the site cannot know whether a mail was sent. Not an
 			// external link (mailto:), so no target. Absent without an address.
 			{
-				const auto* const zone = attendance::team_zone().value_or(nullptr);
-				const auto  received = ui::long_day(m_entry.received_at, m_formats, zone);
-				const auto href = contact::reply_mailto(m_entry.email, m_entry.subject, m_entry.body, received, m_entry.name);
+				const auto* const zone     = attendance::team_zone().value_or(nullptr);
+				const auto        received = ui::long_day(m_entry.received_at, m_formats, zone);
+				const auto        href =
+				  contact::reply_mailto(m_entry.email, m_entry.subject, m_entry.body, received, m_entry.name);
 				if(!href.empty())
 				{
 					auto* const reply = actions->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, href));
@@ -342,7 +342,7 @@ namespace admin
 
 			auto* const toggle = ui::add_button(actions, m_entry.handled ? "Mark as unhandled" : "Mark as handled",
 			                                    ui::button_kind::primary, "inbox-mark-handled");
-			const bool next = !m_entry.handled;
+			const bool  next   = !m_entry.handled;
 			toggle->clicked().connect([this, next] { mark(next); });
 
 			// Not offered at all to a session that may no longer edit this
@@ -362,8 +362,7 @@ namespace admin
 				// Without JavaScript: the question in place of the button, as
 				// the popup asks it, with the same ids.
 				auto c      = delete_question();
-				c.on_cancel = [this]
-				{
+				c.on_cancel = [this] {
 					auto* const self = this;
 					self->m_asking   = false;
 					self->build();
@@ -374,17 +373,15 @@ namespace admin
 			}
 			auto* const destroy =
 			  ui::add_button(actions, "Delete this message permanently…", ui::button_kind::destructive, "inbox-delete");
-			destroy->clicked().connect(
-			  [this, destroy]
-			  {
-				  if(Wt::WApplication::instance()->environment().ajax())
-				  {
-					  m_confirm->ask(delete_question(), *destroy);
-					  return;
-				  }
-				  m_asking = true;
-				  build();
-			  });
+			destroy->clicked().connect([this, destroy] {
+				if(Wt::WApplication::instance()->environment().ajax())
+				{
+					m_confirm->ask(delete_question(), *destroy);
+					return;
+				}
+				m_asking = true;
+				build();
+			});
 		}
 
 		ui::confirmation inbox_detail_screen::delete_question()
@@ -401,15 +398,15 @@ namespace admin
 			  .action_kind  = ui::button_kind::destructive,
 			  .id           = "inbox-delete-confirm",
 			  .must_type    = std::nullopt,
-			  .on_confirm   = [this](const std::string&)
-			  {
-				  auto* const self = this;
-				  self->m_asking   = false;
-				  self->remove();
-				  // The message is gone with its opener, or a refusal says why:
-				  // focus goes there (a no-op without the popup open).
-				  self->m_confirm->focus_after(self->status(), self->m_host->findById("inbox-deleted"));
-			  },
+			  .on_confirm =
+			    [this](const std::string&) {
+				    auto* const self = this;
+				    self->m_asking   = false;
+				    self->remove();
+				    // The message is gone with its opener, or a refusal says why:
+				    // focus goes there (a no-op without the popup open).
+				    self->m_confirm->focus_after(self->status(), self->m_host->findById("inbox-deleted"));
+			    },
 			  .on_cancel = {},
 			  .details   = {},
 			};

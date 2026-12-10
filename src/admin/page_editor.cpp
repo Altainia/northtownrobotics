@@ -65,7 +65,8 @@ namespace admin
 
 	std::string page_publish_question(bool live)
 	{
-		return live ? "Publish this draft? The live page changes at once." : "Publish this page? It goes on the site at once.";
+		return live ? "Publish this draft? The live page changes at once."
+		            : "Publish this page? It goes on the site at once.";
 	}
 
 	namespace
@@ -124,9 +125,9 @@ namespace admin
 			// on the stack by the page controller and lives only for the
 			// duration of the render, while these handlers fire long after it
 			// has gone. The databases outlive the application session.
-			content_db&           m_content;
-			draft_db&             m_drafts;
-			revision_db&          m_revisions;
+			content_db&  m_content;
+			draft_db&    m_drafts;
+			revision_db& m_revisions;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -147,7 +148,7 @@ namespace admin
 			// about what just happened must survive the rebuild that happened
 			// because of it.
 			attach_status("page-list-summary", /*with_live_region=*/false);
-			m_body    = body()->addNew<Wt::WContainerWidget>();
+			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
@@ -240,7 +241,8 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New page", ui::button_kind::primary, "new-page");
 			create->clicked().connect([this] { create_page(); });
 
-			auto* const rows = ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
+			auto* const rows =
+			  ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
 
 			std::set<long long> drafted;
 			for(const auto& draft: m_drafts.all())
@@ -259,8 +261,7 @@ namespace admin
 				auto* const slug_cell = row->addNew<Wt::WContainerWidget>();
 				slug_cell->setHtmlTagName("td");
 
-				auto* const link =
-				  slug_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(page.slug)));
+				auto* const link = slug_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(page.slug)));
 				// Format before text: a slug is derived from person-typed text.
 				set_plain_text(link, page.slug);
 				// Every row's link would otherwise be named by its slug alone,
@@ -359,8 +360,8 @@ namespace admin
 			// What the shared frame shows: the live row, the draft, and this
 			// session's rights as they are now.
 			frame_state frame_now() const;
-			void build_page_fields(Wt::WContainerWidget* parent);
-			void build_sections(Wt::WContainerWidget* parent);
+			void        build_page_fields(Wt::WContainerWidget* parent);
+			void        build_sections(Wt::WContainerWidget* parent);
 
 			// Preview: stores the form, then opens the preview of this
 			// person's copy, or the draft's when there is none.
@@ -415,15 +416,15 @@ namespace admin
 			void show_placement_fields(long long id, const std::string& key, const placement* with);
 			void hide_placement_fields(long long id);
 			// After the key field changes: the fields follow the key.
-			void key_changed(long long id);
+			void          key_changed(long long id);
 			section_form* section_form_for(long long id);
 
 			// See page_list_screen: references to the stores, never to the
 			// render_context, which is a stack temporary.
-			content_db&           m_content;
-			revision_db&          m_revisions;
-			draft_db&             m_drafts;
-			auth::user_db&        m_users;
+			content_db&    m_content;
+			revision_db&   m_revisions;
+			draft_db&      m_drafts;
+			auth::user_db& m_users;
 			// render_context's own sign-out callback, copied by value the way
 			// members_section copies it. The delete handlers need it because a
 			// press by an account that has since been REMOVED must end the
@@ -448,21 +449,21 @@ namespace admin
 			// Discard them).
 			std::optional<Wt::WDateTime> m_copy_at;
 			bool                         m_copy_unreadable{false};
-			page_snapshot               m_saved;
-			page_snapshot               m_base;
-			bool                       m_draft_unreadable{false};
+			page_snapshot                m_saved;
+			page_snapshot                m_base;
+			bool                         m_draft_unreadable{false};
 			// The copy's placements (or the draft's), and any made in the
 			// picker since they were loaded: what the next write carries
 			// (placements_for).
-			std::vector<placement>     m_placements;
+			std::vector<placement> m_placements;
 			// The form's placements when it shows what is saved: the draft's
 			// as stored, or, with no draft, the image places' live words.
-			std::vector<placement>     m_saved_placements;
+			std::vector<placement> m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
-			std::vector<album_change>  m_album_changes;
+			std::vector<album_change> m_album_changes;
 			// The tray photos the last valid_draft accepted image keys for
 			// (draft_refusal::tray_keys), re-checked by the save after it.
-			std::set<std::string>      m_checked_tray_keys;
+			std::set<std::string> m_checked_tray_keys;
 
 			Wt::WText*            m_title_text{nullptr};
 			Wt::WContainerWidget* m_title_pills{nullptr};
@@ -478,10 +479,10 @@ namespace admin
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
 			// built this screen has returned.
-			render_context            m_ctx;
+			render_context m_ctx;
 			// One picker for every image-key field here, outside m_body,
 			// which build() clears, and built here, never in an Ajax update.
-			ui::modal_dialog*         m_picker{nullptr};
+			ui::modal_dialog* m_picker{nullptr};
 			// The draft banner, the bottom bar, "This page" and the
 			// confirmations (draft_editor_frame.hpp), over m_body and the
 			// screen's one confirmation popup.
@@ -527,14 +528,14 @@ namespace admin
 			// The confirmation popup, like the picker outside m_body.
 			auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 			m_frame            = std::make_unique<draft_editor_frame>(
-              m_body, form_id,
-              frame_words{.kind_noun    = "page",
+        m_body, form_id,
+        frame_words{.kind_noun    = "page",
 			                         .this_heading = "This page",
 			                         .delete_label = "Delete page…",
 			                         .publish_id   = "publish-page",
 			                         .this_id      = "this-page"},
-              *dialog, ctx,
-              working_hooks{.owner     = ctx.session.user_id,
+        *dialog, ctx,
+        working_hooks{.owner     = ctx.session.user_id,
 			                           .kind      = entity_kind::page,
 			                           .id        = page.id,
 			                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
@@ -549,36 +550,35 @@ namespace admin
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker,
 			  album_draft_host{
-			    .kind_noun = "page",
-			    .may_write = [this](const std::string& verb) { return may_write_draft(verb); },
-			    .exists    = [this] { return m_live.has_value() && m_content.find_page_by_id(m_page_id).has_value(); },
-			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
+			    .kind_noun  = "page",
+			    .may_write  = [this](const std::string& verb) { return may_write_draft(verb); },
+			    .exists     = [this] { return m_live.has_value() && m_content.find_page_by_id(m_page_id).has_value(); },
+			    .placements = [this]() -> const std::vector<placement>& { return m_placements; },
 			    .saved_changes = [this] { return m_album_changes; },
 			    // A store like any other (working-copy spec): no Submit
 			    // checks, which Submit and Publish ask.
 			    .write =
-			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes)
-			    {
-				    const auto state  = form_state();
-				    auto       placed = placements_for(state);
-				    edit(placed);
-				    auto payload          = payload_of(state, std::move(placed));
-				    payload.album_changes = std::move(changes);
-				    const auto outcome    = m_frame->store_now(std::move(payload));
-				    if(!outcome.has_value())
-				    {
-					    return album_write{.refusal = status().summary()->text().toUTF8()};
-				    }
-				    if(*outcome == store_outcome::failed)
-				    {
-					    return album_write{.saved = draft_save::failed, .refusal = std::string{working_failed_words}};
-				    }
-				    if(*outcome == store_outcome::other_tab)
-				    {
-					    return album_write{.saved = draft_save::stale, .refusal = std::string{other_tab_words}};
-				    }
-				    return album_write{.saved = draft_save::saved};
-			    },
+			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes) {
+				      const auto state  = form_state();
+				      auto       placed = placements_for(state);
+				      edit(placed);
+				      auto payload          = payload_of(state, std::move(placed));
+				      payload.album_changes = std::move(changes);
+				      const auto outcome    = m_frame->store_now(std::move(payload));
+				      if(!outcome.has_value())
+				      {
+					      return album_write{.refusal = status().summary()->text().toUTF8()};
+				      }
+				      if(*outcome == store_outcome::failed)
+				      {
+					      return album_write{.saved = draft_save::failed, .refusal = std::string{working_failed_words}};
+				      }
+				      if(*outcome == store_outcome::other_tab)
+				      {
+					      return album_write{.saved = draft_save::stale, .refusal = std::string{other_tab_words}};
+				      }
+				      return album_write{.saved = draft_save::saved};
+			      },
 			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
@@ -595,7 +595,8 @@ namespace admin
 			m_frame->mark_clean();
 		}
 
-		draft_payload page_editor_screen::payload_of(const page_snapshot& state, std::vector<placement> placements) const
+		draft_payload page_editor_screen::payload_of(const page_snapshot&   state,
+		                                             std::vector<placement> placements) const
 		{
 			draft_payload payload;
 			payload.snapshot_json = to_json(state);
@@ -715,13 +716,12 @@ namespace admin
 			std::optional<page_snapshot> parsed;
 			if(m_draft.has_value())
 			{
-				parsed = page_from_json(m_draft->payload.snapshot_json);
+				parsed             = page_from_json(m_draft->payload.snapshot_json);
 				m_draft_unreadable = !parsed.has_value();
 			}
 			// The live row's identity and state, whatever the draft (or the
 			// copy) says: neither is theirs to change.
-			const auto owned = [this](page_snapshot& snapshot)
-			{
+			const auto owned = [this](page_snapshot& snapshot) {
 				snapshot.page.id        = m_live->id;
 				snapshot.page.published = m_live->published;
 				for(auto& section: snapshot.sections)
@@ -737,9 +737,9 @@ namespace admin
 			// show them, so an untouched form, a draft saved before every
 			// place carried words included, is no change: Publish keeps a
 			// place's live words when the draft has none.
-			m_saved_placements = with_live_words(
-			  m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
-			  page_image_places(m_saved));
+			m_saved_placements =
+			  with_live_words(m_ctx, m_draft.has_value() ? m_draft->payload.placements : std::vector<placement>{},
+			                  page_image_places(m_saved));
 			m_placements = m_saved_placements;
 
 			// This person's working copy: the form starts from it. One that
@@ -783,7 +783,7 @@ namespace admin
 			std::vector<section_entry> sections;
 			for(const auto& fields: m_sections)
 			{
-				const auto found = std::ranges::find(m_base.sections, fields.id, &section_entry::id);
+				const auto    found = std::ranges::find(m_base.sections, fields.id, &section_entry::id);
 				section_entry entry = found != m_base.sections.end() ? *found : section_entry{};
 				entry.id            = fields.id;
 				// The editor knows which page it is editing. Never the form.
@@ -902,22 +902,21 @@ namespace admin
 
 		frame_state page_editor_screen::frame_now() const
 		{
-			return frame_state{
-			  .live             = m_live->published,
-			  .draft            = m_draft,
-			  .draft_unreadable = m_draft_unreadable,
-			  // A History revert (or any other recorded change to the live
-			  // page) since the draft was started.
-			  .draft_older = m_draft.has_value() &&
-			                 m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) !=
-			                   m_draft->based_on_revision,
-			  .publisher      = publish_refusal(m_session, {}).empty(),
-			  .may_delete     = true,
-			  .preview_path   = preview_path(m_live->slug),
-			  .unsaved_from          = m_copy_at,
-			  .unsaved_unreadable    = m_copy_unreadable,
-			  .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
-			  .has_copy              = m_copy_found.has_value()};
+			return frame_state{.live             = m_live->published,
+			                   .draft            = m_draft,
+			                   .draft_unreadable = m_draft_unreadable,
+			                   // A History revert (or any other recorded change to the live
+			                   // page) since the draft was started.
+			                   .draft_older = m_draft.has_value() &&
+			                                  m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) !=
+			                                    m_draft->based_on_revision,
+			                   .publisher             = publish_refusal(m_session, {}).empty(),
+			                   .may_delete            = true,
+			                   .preview_path          = preview_path(m_live->slug),
+			                   .unsaved_from          = m_copy_at,
+			                   .unsaved_unreadable    = m_copy_unreadable,
+			                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
+			                   .has_copy              = m_copy_found.has_value()};
 		}
 
 		void page_editor_screen::build_title()
@@ -951,8 +950,8 @@ namespace admin
 			m_title = add_form_field(form, "page-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
 			m_nav_label =
 			  add_form_field(form, "page-nav-label", "Navigation label", std::make_unique<Wt::WLineEdit>(), false);
-			m_meta_description =
-			  add_form_field(form, "page-meta-description", "Meta description", std::make_unique<Wt::WTextArea>(), false);
+			m_meta_description = add_form_field(form, "page-meta-description", "Meta description",
+			                                    std::make_unique<Wt::WTextArea>(), false);
 			m_nav_order =
 			  add_form_field(form, "page-nav-order", "Navigation order", std::make_unique<Wt::WLineEdit>(), false);
 			// type=number is a native input attribute, so the field still
@@ -1003,9 +1002,8 @@ namespace admin
 				auto* const block_heading = block->addNew<Wt::WText>();
 				block_heading->setHtmlTagName("h4");
 				block_heading->setInline(false);
-				set_plain_text(block_heading,
-				               "Section " + std::to_string(section.ordinal) + " — " +
-				                 (info != nullptr ? std::string{info->label} : "type not recognized"));
+				set_plain_text(block_heading, "Section " + std::to_string(section.ordinal) + " — " +
+				                                (info != nullptr ? std::string{info->label} : "type not recognized"));
 
 				section_form fields;
 				fields.id = section.id;
@@ -1036,10 +1034,9 @@ namespace admin
 					notice->setHtmlTagName("p");
 					notice->setInline(false);
 					notice->setStyleClass("field-help section-unknown-type");
-					set_plain_text(notice,
-					               "This section's type, '" + section.type +
-					                 "', is not one this site can render, so the section shows nothing on the page. "
-					                 "Its type is left alone unless you choose a different one below.");
+					set_plain_text(notice, "This section's type, '" + section.type +
+					                         "', is not one this site can render, so the section shows nothing on the page. "
+					                         "Its type is left alone unless you choose a different one below.");
 				}
 
 				// Straight off the registry, so a type added there is
@@ -1068,8 +1065,7 @@ namespace admin
 
 				if(info != nullptr && content::uses_field(type_info, content::section_field::body))
 				{
-					fields.body =
-					  add_form_field(block, prefix + "-body", "Body", std::make_unique<Wt::WTextArea>(), false);
+					fields.body = add_form_field(block, prefix + "-body", "Body", std::make_unique<Wt::WTextArea>(), false);
 					fields.body.control->setValueText(Wt::WString::fromUTF8(section.body));
 					auto* const area = dynamic_cast<Wt::WTextArea*>(fields.body.control);
 					ui::add_md_editor(area, prefix + "-body", m_ctx.site_url);
@@ -1080,11 +1076,8 @@ namespace admin
 					// The label comes from the registry, not from the column
 					// name. `gallery` overloads asset_key to name an ALBUM.
 					const auto asset_id = prefix + "-asset-key";
-					fields.asset_key    = add_form_field(block,
-					                                     asset_id,
-					                                     std::string{type_info.asset_key_label},
-					                                     std::make_unique<Wt::WLineEdit>(),
-					                                     false);
+					fields.asset_key    = add_form_field(block, asset_id, std::string{type_info.asset_key_label},
+					                                     std::make_unique<Wt::WLineEdit>(), false);
 					fields.asset_key.control->setValueText(Wt::WString::fromUTF8(section.asset_key));
 
 					auto* const help = add_paragraph(block, std::string{type_info.asset_key_help}, "field-help");
@@ -1104,23 +1097,21 @@ namespace admin
 						const auto where = placement_where(section.id);
 						add_choose_image_button(
 						  block, *m_picker, m_ctx, fields.asset_key,
-						  "Image for section " + std::to_string(section.ordinal) + " of " +
-						    m_title_text->text().toUTF8(),
+						  "Image for section " + std::to_string(section.ordinal) + " of " + m_title_text->text().toUTF8(),
 						  [this](const std::string& message) { announce(message); },
 						  placement_hook{.where   = where,
-						                 .current = [this, where]() -> std::optional<placement>
-						                 {
+						                 .current = [this, where]() -> std::optional<placement> {
 							                 const auto found = std::ranges::find(m_placements, where, &placement::where);
 							                 return found != m_placements.end() ? std::optional{*found} : std::nullopt;
 						                 },
-						                 .placed = [this, id = section.id](const placement& made, const picker_review&)
-						                 {
-							                 std::erase_if(m_placements, [&made](const placement& p)
-							                               { return p.where == made.where; });
-							                 m_placements.push_back(made);
-							                 show_placement_fields(id, made.key, &made);
-							                 return true;
-						                 }},
+						                 .placed =
+						                   [this, id = section.id](const placement& made, const picker_review&) {
+							                   std::erase_if(m_placements,
+							                                 [&made](const placement& p) { return p.where == made.where; });
+							                   m_placements.push_back(made);
+							                   show_placement_fields(id, made.key, &made);
+							                   return true;
+						                   }},
 						  // A pick is a change the server marks: it stays one
 						  // whatever the field then holds, until a save.
 						  [this] { m_frame->mark_dirty(); });
@@ -1132,8 +1123,8 @@ namespace admin
 						// place's live words), never another place's.
 						fields.place = add_place_fields(block, prefix);
 						fields.place.box->hide();
-						const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-						                                         { return p.where == where && p.key == section.asset_key; });
+						const auto placed = std::ranges::find_if(
+						  m_placements, [&](const placement& p) { return p.where == where && p.key == section.asset_key; });
 						if(!section.asset_key.empty() && (!visible || visible->contains(section.asset_key)))
 						{
 							fields.place_key = section.asset_key;
@@ -1158,10 +1149,9 @@ namespace admin
 						{
 							display->addItem(std::string{option.label});
 						}
-						display->setCurrentIndex(
-						  static_cast<int>(content::gallery_display_of(section.gallery_display)));
-						const auto display_id = prefix + "-display";
-						fields.display = add_form_field(block, display_id, "Display", std::move(display), false);
+						display->setCurrentIndex(static_cast<int>(content::gallery_display_of(section.gallery_display)));
+						const auto display_id    = prefix + "-display";
+						fields.display           = add_form_field(block, display_id, "Display", std::move(display), false);
 						auto* const display_help = add_paragraph(
 						  block,
 						  "Grid shows every photo in the same frame. Strip shows one row that slides sideways, "
@@ -1174,13 +1164,13 @@ namespace admin
 
 						auto* const field = fields.asset_key.control;
 						m_album->build(block, album_block{.prefix = prefix,
-						                                  .names  = [field]
-						                                  {
-							                                  const auto name = trim(field->valueText().toUTF8());
-							                                  return album_names{.live = name, .draft = name};
-						                                  },
-						                                  .follow        = field,
-						                                  .add_label     = "Add image to this album: section " +
+						                                  .names =
+						                                    [field] {
+							                                    const auto name = trim(field->valueText().toUTF8());
+							                                    return album_names{.live = name, .draft = name};
+						                                    },
+						                                  .follow    = field,
+						                                  .add_label = "Add image to this album: section " +
 						                                               std::to_string(section.ordinal),
 						                                  .heading_level = 5});
 					}
@@ -1195,16 +1185,14 @@ namespace admin
 					remove->setAttributeValue("aria-label", "Delete section " + std::to_string(section.ordinal) + "…");
 					const auto target  = section.id;
 					const auto ordinal = section.ordinal;
-					remove->clicked().connect(
-					  [this, target, ordinal, prefix]
-					  {
-						  m_frame->ask({.title         = "Delete section " + std::to_string(ordinal),
-						       .question      = "Delete section " + std::to_string(ordinal) +
-						                   " from this draft? The live page keeps it until the draft is published.",
-						       .confirm_label = "Delete section",
-						       .confirm_id    = prefix + "-delete-confirm",
-						       .action        = [this, target] { remove_section(target); }});
-					  });
+					remove->clicked().connect([this, target, ordinal, prefix] {
+						m_frame->ask({.title    = "Delete section " + std::to_string(ordinal),
+						              .question = "Delete section " + std::to_string(ordinal) +
+						                          " from this draft? The live page keeps it until the draft is published.",
+						              .confirm_label = "Delete section",
+						              .confirm_id    = prefix + "-delete-confirm",
+						              .action        = [this, target] { remove_section(target); }});
+					});
 				}
 
 				m_sections.push_back(fields);
@@ -1327,8 +1315,7 @@ namespace admin
 		std::vector<placement> page_editor_screen::placements_for(const page_snapshot& state) const
 		{
 			// The placement fields, when shown for the key the section has.
-			const auto typed = [this](const section_entry& section) -> const section_form*
-			{
+			const auto typed = [this](const section_entry& section) -> const section_form* {
 				const auto form = std::ranges::find(m_sections, section.id, &section_form::id);
 				if(form == m_sections.end() || form->place.box == nullptr || form->place.box->isHidden() ||
 				   section.asset_key.empty() || form->place_key != section.asset_key)
@@ -1337,8 +1324,7 @@ namespace admin
 				}
 				return &*form;
 			};
-			const auto from_fields = [](placement& p, const section_form& form)
-			{
+			const auto from_fields = [](placement& p, const section_form& form) {
 				const auto words = form.place.get();
 				p.alt_text       = words.alt_text;
 				p.credit         = words.credit;
@@ -1355,8 +1341,8 @@ namespace admin
 				}
 				// Only while its section is in `state` showing the key it was
 				// written for.
-				const auto section = std::ranges::find_if(state.sections, [&p](const section_entry& s)
-				                                          { return placement_where(s.id) == p.where; });
+				const auto section = std::ranges::find_if(
+				  state.sections, [&p](const section_entry& s) { return placement_where(s.id) == p.where; });
 				if(section == state.sections.end() || section->asset_key != p.key)
 				{
 					continue;
@@ -1439,9 +1425,9 @@ namespace admin
 			}
 			// This section's own words for the image named now, or none:
 			// never the words another image had here.
-			const auto where  = placement_where(id);
-			const auto placed = std::ranges::find_if(m_placements, [&](const placement& p)
-			                                         { return p.where == where && p.key == key; });
+			const auto where = placement_where(id);
+			const auto placed =
+			  std::ranges::find_if(m_placements, [&](const placement& p) { return p.where == where && p.key == key; });
 			show_placement_fields(id, key, placed != m_placements.end() ? &*placed : nullptr);
 		}
 
@@ -1486,7 +1472,8 @@ namespace admin
 				report(*refusal);
 				return;
 			}
-			if(!m_frame->end_copy() && m_drafts.find_unsaved(m_session.user_id, entity_kind::page, m_page_id).has_value())
+			if(!m_frame->end_copy() &&
+			   m_drafts.find_unsaved(m_session.user_id, entity_kind::page, m_page_id).has_value())
 			{
 				report("Your changes could not be discarded. Try again in a moment.");
 				return;
@@ -1717,13 +1704,14 @@ namespace admin
 			// What the question describes is what may be published: a draft
 			// saved before the press, where there was none, is refused.
 			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
-			m_frame->ask({.title         = "Publish page",
-			     .question      = page_publish_question(m_live->published),
-			     .confirm_label = "Publish",
-			     .confirm_id    = "publish-confirm",
-			     .action        = [this, version] { publish_now(version); },
-			     .confirm_kind  = ui::button_kind::primary,
-			     .details       = [this, preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
+			m_frame->ask(
+			  {.title         = "Publish page",
+			   .question      = page_publish_question(m_live->published),
+			   .confirm_label = "Publish",
+			   .confirm_id    = "publish-confirm",
+			   .action        = [this, version] { publish_now(version); },
+			   .confirm_kind  = ui::button_kind::primary,
+			   .details       = [this, preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
 		}
 
 		void page_editor_screen::publish_now(std::optional<int> draft_version)
@@ -1830,7 +1818,7 @@ namespace admin
 	} // namespace
 
 	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after,
-	                             const std::vector<std::string>& also)
+	                                 const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 

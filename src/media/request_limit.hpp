@@ -28,9 +28,15 @@ namespace media
 	// maximumRequestSize, the value Wt enforces) as each session starts, so
 	// an operator who raises max-request-size raises every limit stated from
 	// it. Tests set it through test_support::request_limit_guard.
-	inline void set_max_request_bytes(std::int64_t bytes) { detail::max_request_bytes.store(bytes); }
+	inline void set_max_request_bytes(std::int64_t bytes)
+	{
+		detail::max_request_bytes.store(bytes);
+	}
 
-	inline std::int64_t max_request_bytes() { return detail::max_request_bytes.load(); }
+	inline std::int64_t max_request_bytes()
+	{
+		return detail::max_request_bytes.load();
+	}
 
 	// What a request carries besides the file (the multipart boundaries, a
 	// key or alt-text field, Wt's own form fields), kept out of every size a

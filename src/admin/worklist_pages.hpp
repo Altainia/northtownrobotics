@@ -55,5 +55,6 @@ namespace admin
 	// The Image list problems page's body: what is wrong with
 	// media/manifest.json (unreadable, or `errors` from validation) and a
 	// link to Media, which fixes it; a sentence instead when nothing is.
-	void add_image_list_problems(Wt::WContainerWidget* parent, bool unreadable, const std::vector<std::string>& errors);
+	void add_image_list_problems(Wt::WContainerWidget* parent, bool unreadable,
+	                             const std::vector<std::string>& errors);
 } // namespace admin

@@ -57,7 +57,7 @@ TEST_CASE("an SVG is accepted as svg, rebuilt by the cleaner, its notes handed b
 	                        "width=\"10\" height=\"10\"><metadata>m</metadata>"
 	                        "<image width=\"1\" height=\"1\" xlink:href=\"data:image/png;base64,AAAA\"/>"
 	                        "<rect width=\"1\" height=\"1\"/></svg>";
-	const auto result = tasks::accept_attachment("diagram.svg", svg, board_limit);
+	const auto        result = tasks::accept_attachment("diagram.svg", svg, board_limit);
 	REQUIRE(result.has_value());
 	CHECK(result->kind == "svg");
 	CHECK_FALSE(contains(result->bytes, "<metadata"));
@@ -70,10 +70,10 @@ TEST_CASE("an SVG is accepted as svg, rebuilt by the cleaner, its notes handed b
 TEST_CASE("an SVG with <script> is cleaned or refused, as clean_svg decides", "[attachment]")
 {
 	// Review Focus 3: the attachment takes the site's verdict, whatever it is.
-	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
-	                        "<script>alert(document.cookie)</script><rect width=\"1\" height=\"1\"/></svg>";
-	const auto site   = media::prepare_upload(svg);
-	const auto result = tasks::accept_attachment("evil.svg", svg, board_limit);
+	const std::string svg    = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+	                           "<script>alert(document.cookie)</script><rect width=\"1\" height=\"1\"/></svg>";
+	const auto        site   = media::prepare_upload(svg);
+	const auto        result = tasks::accept_attachment("evil.svg", svg, board_limit);
 	if(site.error.empty())
 	{
 		REQUIRE(result.has_value());
@@ -119,7 +119,7 @@ TEST_CASE("a 41 MB JPEG is refused", "[attachment]")
 TEST_CASE("a STEP of the limit + 1 byte is refused as too_large", "[attachment]")
 {
 	// Review Focus 3.
-	const std::size_t limit = 5u * 1024u * 1024u;
+	const std::size_t limit  = 5u * 1024u * 1024u;
 	const auto        result = tasks::accept_attachment("bracket.step", std::string(limit + 1, 's'), limit);
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::attachment_error::too_large);
@@ -129,7 +129,7 @@ TEST_CASE("a STEP of the limit + 1 byte is refused as too_large", "[attachment]"
 
 TEST_CASE("a STEP at the limit is accepted", "[attachment]")
 {
-	const std::size_t limit  = 5u * 1024u * 1024u;
+	const std::size_t limit = 5u * 1024u * 1024u;
 	const std::string bytes(limit, 's');
 	const auto        result = tasks::accept_attachment("bracket.step", bytes, limit);
 	REQUIRE(result.has_value());
@@ -149,8 +149,8 @@ TEST_CASE("the ceiling is max-request-size less 2 MB, and the template still say
 	// template's, so the two must agree.
 	const auto config = text::read_file(std::filesystem::path{NTR_SOURCE_DIR} / "wt_config.template.xml");
 	REQUIRE(config.has_value());
-	CHECK(contains(*config, "<max-request-size>" + std::to_string(media::template_max_request_kb) +
-	                          "</max-request-size>"));
+	CHECK(contains(*config,
+	               "<max-request-size>" + std::to_string(media::template_max_request_kb) + "</max-request-size>"));
 
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(20480LL * 1024);
@@ -161,8 +161,8 @@ TEST_CASE("the ceiling is max-request-size less 2 MB, and the template still say
 
 TEST_CASE("a .step file is accepted by extension and passes through byte for byte", "[attachment]")
 {
-	const std::string bytes = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
-	const auto result = tasks::accept_attachment("bracket.step", bytes, board_limit);
+	const std::string bytes  = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n";
+	const auto        result = tasks::accept_attachment("bracket.step", bytes, board_limit);
 	REQUIRE(result.has_value());
 	CHECK(result->kind == "step");
 	CHECK(result->bytes == bytes);
@@ -226,7 +226,8 @@ TEST_CASE("a .html is refused as disallowed_type", "[attachment]")
 	// The case that matters most: markup served to a browser is the whole
 	// of stored XSS, and the CSP on the serving path is a second line of
 	// defence, not the first.
-	const auto result = tasks::accept_attachment("report.html", "<script>alert(document.cookie)</script>", board_limit);
+	const auto result =
+	  tasks::accept_attachment("report.html", "<script>alert(document.cookie)</script>", board_limit);
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::attachment_error::disallowed_type);
 
@@ -266,7 +267,8 @@ TEST_CASE("a file named .png that is not a PNG is refused as not_an_image", "[at
 TEST_CASE("a real JPEG named .step is treated as an image", "[attachment]")
 {
 	// Sniff before extension: the bytes are the truth, so it is stripped.
-	const auto result = tasks::accept_attachment("not_actually_cad.step", vips_fixtures::make_jpeg(20, 20), board_limit);
+	const auto result =
+	  tasks::accept_attachment("not_actually_cad.step", vips_fixtures::make_jpeg(20, 20), board_limit);
 	REQUIRE(result.has_value());
 	CHECK(result->kind == "jpeg");
 }
@@ -353,9 +355,9 @@ TEST_CASE("an image under an allow-listed name is still an image", "[attachment]
 {
 	// Sniff before extension: an SVG called notes.txt is cleaned and stored
 	// as an SVG, never as text a browser might be talked into rendering.
-	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><metadata>m</metadata>"
-	                        "<rect width=\"1\" height=\"1\"/></svg>";
-	const auto result = tasks::accept_attachment("notes.txt", svg, board_limit);
+	const std::string svg    = "<svg xmlns=\"http://www.w3.org/2000/svg\"><metadata>m</metadata>"
+	                           "<rect width=\"1\" height=\"1\"/></svg>";
+	const auto        result = tasks::accept_attachment("notes.txt", svg, board_limit);
 	REQUIRE(result.has_value());
 	CHECK(result->kind == "svg");
 	CHECK_FALSE(contains(result->bytes, "<metadata"));

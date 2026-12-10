@@ -27,8 +27,10 @@ TEST_CASE("a valid verification link confirms the address and says so")
 	auth::user_db db{":memory:"};
 	const auto    created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
-	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) == auth::email_error::none);
-	const auto token = db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
+	        auth::email_error::none);
+	const auto token =
+	  db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	verify_page page{*token, db};
@@ -63,8 +65,10 @@ TEST_CASE("the page never prints the token it was given")
 	auth::user_db db{":memory:"};
 	const auto    created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
-	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) == auth::email_error::none);
-	const auto token = db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
+	        auth::email_error::none);
+	const auto token =
+	  db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	verify_page page{*token, db};
@@ -83,8 +87,10 @@ TEST_CASE("the page never prints the address either")
 	auth::user_db db{":memory:"};
 	const auto    created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
-	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) == auth::email_error::none);
-	const auto token = db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
+	        auth::email_error::none);
+	const auto token =
+	  db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	verify_page page{*token, db};
@@ -100,8 +106,10 @@ TEST_CASE("the verify page is a form page in both states")
 	auth::user_db db{":memory:"};
 	const auto    created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
-	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) == auth::email_error::none);
-	const auto token = db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
+	REQUIRE(db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
+	        auth::email_error::none);
+	const auto token =
+	  db.mint_verification_token(created->user_id, auth::actor::user(created->user_id), "ada@example.org");
 	REQUIRE(token.has_value());
 
 	verify_page good{*token, db};

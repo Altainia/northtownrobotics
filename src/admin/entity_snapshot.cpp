@@ -111,8 +111,7 @@ namespace
 	// silently overwrite one or the other on serialise.
 	bool has_entity_kind(const Wt::Json::Object& obj, admin::entity_kind kind)
 	{
-		return obj.contains("entity_kind") &&
-		       get_string(obj, "entity_kind") == std::string(admin::to_string(kind));
+		return obj.contains("entity_kind") && get_string(obj, "entity_kind") == std::string(admin::to_string(kind));
 	}
 
 	Wt::Json::Object robot_to_object(const robot_entry& e)
@@ -152,14 +151,14 @@ namespace admin
 	{
 		switch(kind)
 		{
-			case entity_kind::page:
-				return "page";
-			case entity_kind::robot:
-				return "robot";
-			case entity_kind::sponsor:
-				return "sponsor";
-			case entity_kind::event:
-				return "event";
+		case entity_kind::page:
+			return "page";
+		case entity_kind::robot:
+			return "robot";
+		case entity_kind::sponsor:
+			return "sponsor";
+		case entity_kind::event:
+			return "event";
 		}
 		return "";
 	}
@@ -247,15 +246,15 @@ namespace admin
 	std::string to_json(const event_entry& e)
 	{
 		Wt::Json::Object obj;
-		obj["entity_kind"] = put_string(std::string(to_string(entity_kind::event)));
-		obj["title"]       = put_string(e.title);
-		obj["starts_at"]   = put_string(put_datetime(e.starts_at));
-		obj["ends_at"]     = put_string(put_datetime(e.ends_at));
-		obj["location"]    = put_string(e.location);
-		obj["description"] = put_string(e.description);
-		obj["season"]      = e.season;
-		obj["kind"]        = put_string(e.kind);
-		obj["published"]   = e.published;
+		obj["entity_kind"]  = put_string(std::string(to_string(entity_kind::event)));
+		obj["title"]        = put_string(e.title);
+		obj["starts_at"]    = put_string(put_datetime(e.starts_at));
+		obj["ends_at"]      = put_string(put_datetime(e.ends_at));
+		obj["location"]     = put_string(e.location);
+		obj["description"]  = put_string(e.description);
+		obj["season"]       = e.season;
+		obj["kind"]         = put_string(e.kind);
+		obj["published"]    = e.published;
 		obj["all_day"]      = e.all_day;
 		obj["has_end_time"] = e.has_end_time;
 		obj["has_end_date"] = e.has_end_date;
@@ -270,7 +269,7 @@ namespace admin
 			return std::nullopt;
 		}
 
-		page_snapshot snap;
+		page_snapshot           snap;
 		const Wt::Json::Object& page_obj = root->get("page");
 		snap.page.slug                   = get_string(page_obj, "slug");
 		snap.page.title                  = get_string(page_obj, "title");
@@ -294,8 +293,7 @@ namespace admin
 				section.body      = get_string(section_obj, "body");
 				section.asset_key = get_string(section_obj, "asset_key");
 				// Written only for a gallery section; absent reads as automatic.
-				section.gallery_display =
-				  content::normalize_gallery_display(get_string(section_obj, "gallery_display"));
+				section.gallery_display = content::normalize_gallery_display(get_string(section_obj, "gallery_display"));
 				snap.sections.push_back(std::move(section));
 			}
 		}
@@ -303,10 +301,7 @@ namespace admin
 		// A revert writes these straight back, so a snapshot that lost the
 		// ordering would silently reorder a page on restore.
 		std::ranges::sort(snap.sections,
-		          [](const section_entry& a, const section_entry& b)
-		          {
-			          return a.ordinal < b.ordinal;
-		          });
+		                  [](const section_entry& a, const section_entry& b) { return a.ordinal < b.ordinal; });
 
 		return snap;
 	}

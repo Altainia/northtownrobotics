@@ -50,8 +50,8 @@ TEST_CASE("transport encryption defaults to starttls, and is read when supplied"
 	const auto defaults = mail::config_from(env_from({{"NORTHTOWN_SMTP_HOST", "h"}}));
 	CHECK(defaults.smtp_encryption == "starttls");
 
-	const auto supplied = mail::config_from(
-	  env_from({{"NORTHTOWN_SMTP_HOST", "h"}, {"NORTHTOWN_SMTP_ENCRYPTION", "none"}}));
+	const auto supplied =
+	  mail::config_from(env_from({{"NORTHTOWN_SMTP_HOST", "h"}, {"NORTHTOWN_SMTP_ENCRYPTION", "none"}}));
 	CHECK(supplied.smtp_encryption == "none");
 }
 
@@ -71,8 +71,8 @@ TEST_CASE("digest times default, and are read when supplied")
 
 TEST_CASE("the digest zone: NORTHTOWN_DIGEST_TZ wins, then NORTHTOWN_TIMEZONE, then America/Chicago")
 {
-	CHECK(mail::config_from(env_from({{"NORTHTOWN_DIGEST_TZ", "America/Denver"},
-	                                  {"NORTHTOWN_TIMEZONE", "America/New_York"}}))
+	CHECK(mail::config_from(
+	        env_from({{"NORTHTOWN_DIGEST_TZ", "America/Denver"}, {"NORTHTOWN_TIMEZONE", "America/New_York"}}))
 	        .digest_timezone == "America/Denver");
 	CHECK(mail::config_from(env_from({{"NORTHTOWN_TIMEZONE", "America/New_York"}})).digest_timezone ==
 	      "America/New_York");
@@ -106,9 +106,9 @@ TEST_CASE("an unparseable time of day is refused rather than coerced")
 
 TEST_CASE("a value set only in the config file is used")
 {
-	const auto read = mail::prefer_environment(env_from({}),
-	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
-	const auto c    = mail::config_from(read);
+	const auto read =
+	  mail::prefer_environment(env_from({}), env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	const auto c = mail::config_from(read);
 	CHECK(c.smtp_host == "smtp.file.example");
 	CHECK(c.configured());
 }
@@ -116,7 +116,7 @@ TEST_CASE("a value set only in the config file is used")
 TEST_CASE("the environment beats the config file for the same setting")
 {
 	const auto read = mail::prefer_environment(env_from({{"NORTHTOWN_SMTP_HOST", "smtp.env.example"}}),
-	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	                                           env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
 	CHECK(mail::config_from(read).smtp_host == "smtp.env.example");
 }
 
@@ -124,12 +124,11 @@ TEST_CASE("the two sources combine per setting, not all-or-nothing")
 {
 	// The case an operator actually lands in: credentials kept out of the
 	// image in the environment, everything else written down in the file.
-	const auto read = mail::prefer_environment(
-	    env_from({{"NORTHTOWN_SMTP_PASSWORD", "from-the-environment"}}),
-	    env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"},
-	              {"NORTHTOWN_SMTP_USER", "site@example.org"},
-	              {"NORTHTOWN_SMTP_PASSWORD", "from-the-file"}}));
-	const auto c = mail::config_from(read);
+	const auto read = mail::prefer_environment(env_from({{"NORTHTOWN_SMTP_PASSWORD", "from-the-environment"}}),
+	                                           env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"},
+	                                                     {"NORTHTOWN_SMTP_USER", "site@example.org"},
+	                                                     {"NORTHTOWN_SMTP_PASSWORD", "from-the-file"}}));
+	const auto c    = mail::config_from(read);
 	CHECK(c.smtp_host == "smtp.file.example");
 	CHECK(c.smtp_user == "site@example.org");
 	CHECK(c.smtp_password == "from-the-environment");
@@ -142,7 +141,7 @@ TEST_CASE("an empty environment value does not mask the config file")
 	// "not set" is what makes `docker run -e NORTHTOWN_SMTP_HOST=` fall
 	// through to the file rather than silently disabling mail.
 	const auto read = mail::prefer_environment(env_from({{"NORTHTOWN_SMTP_HOST", ""}}),
-	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	                                           env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
 	CHECK(mail::config_from(read).smtp_host == "smtp.file.example");
 }
 

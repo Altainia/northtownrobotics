@@ -34,7 +34,7 @@ TEST_CASE("a tracked form and its Save button carry form_dirty.js's attributes",
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
-	auto* const form = root.addNew<Wt::WContainerWidget>();
+	auto* const                form = root.addNew<Wt::WContainerWidget>();
 	ui::track_dirty(form, "robot-form-3");
 	auto* const save  = root.addNew<Wt::WPushButton>("Save");
 	auto* const again = root.addNew<Wt::WPushButton>("Saved ✓");
@@ -59,8 +59,8 @@ TEST_CASE("a status line and a second action follow the form with their own word
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
-	auto* const status  = root.addNew<Wt::WText>("No unsaved changes");
-	auto* const publish = root.addNew<Wt::WPushButton>("Publish…");
+	auto* const                status  = root.addNew<Wt::WText>("No unsaved changes");
+	auto* const                publish = root.addNew<Wt::WPushButton>("Publish…");
 	ui::follow_dirty_label(status, "page-editor-form", "Unsaved changes", "No unsaved changes");
 	ui::follow_dirty_label(publish, "page-editor-form", "Save & publish…", "Publish draft…");
 	ui::disable_when_clean(publish, "editor-bar-status", false);
@@ -79,8 +79,8 @@ TEST_CASE("a form id is refused unless it is letters, digits, '_' and '-'", "[di
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
-	auto* const form = root.addNew<Wt::WContainerWidget>();
-	auto* const save = root.addNew<Wt::WPushButton>("Save");
+	auto* const                form = root.addNew<Wt::WContainerWidget>();
+	auto* const                save = root.addNew<Wt::WPushButton>("Save");
 	for(const char* bad: {"x');alert(1);('", "", "a b", "a\\b", "a\"b", "a.b"})
 	{
 		INFO(bad);
@@ -103,7 +103,7 @@ TEST_CASE("mark_saved relabels the Save button for the clean form", "[dirty_form
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
-	auto* const save = root.addNew<Wt::WPushButton>("Save");
+	auto* const                save = root.addNew<Wt::WPushButton>("Save");
 	ui::follow_dirty(save, "f", "Save", "s");
 	ui::mark_saved(save, "f");
 	CHECK(has(render(*save), R"(data-clean-label="Saved ✓")"));
@@ -115,7 +115,7 @@ TEST_CASE("mark_saved with a refused id leaves the Save button as it was", "[dir
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
-	auto* const save = root.addNew<Wt::WPushButton>("Save");
+	auto* const                save = root.addNew<Wt::WPushButton>("Save");
 	ui::follow_dirty(save, "f", "Save", "s");
 	CHECK_THROWS_AS(ui::mark_saved(save, "x');alert(1);('"), std::invalid_argument);
 	const auto html = render(*save);

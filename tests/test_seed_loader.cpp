@@ -426,7 +426,7 @@ TEST_CASE("a page slugged with any claimed prefix is refused")
 		const std::string slug{paths::take_segment(sv)};
 
 		const std::string body = std::string{R"({"pages": [{"slug": ")"} + slug +
-		                          R"(", "title": "Nope", "nav_label": "Nope", "nav_order": 1, "published": true}]})";
+		                         R"(", "title": "Nope", "nav_label": "Nope", "nav_order": 1, "published": true}]})";
 
 		const auto dir = make_content_dir("reserved-" + slug);
 		write_file(dir / "pages.json", body);

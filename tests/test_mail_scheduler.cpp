@@ -62,7 +62,7 @@ TEST_CASE("a digest missed while the site was down goes out late, not never")
 
 TEST_CASE("an evening recipient and a morning recipient are due at different times")
 {
-	constexpr int six_pm = 18 * 60;
+	constexpr int six_pm       = 18 * 60;
 	const auto    morning_only = at(2026, 3, 2, 8, 0);
 
 	CHECK(mail::is_due(morning_only, half_seven, std::nullopt));

@@ -4,12 +4,11 @@
 
 namespace mail
 {
-	bool is_due(const Wt::WDateTime&                now_local,
-	            int                                 minutes_from_midnight,
+	bool is_due(const Wt::WDateTime& now_local, int minutes_from_midnight,
 	            const std::optional<Wt::WDateTime>& watermark)
 	{
-		const auto today_at = Wt::WDateTime{now_local.date(),
-		                                    Wt::WTime{minutes_from_midnight / 60, minutes_from_midnight % 60}};
+		const auto today_at =
+		  Wt::WDateTime{now_local.date(), Wt::WTime{minutes_from_midnight / 60, minutes_from_midnight % 60}};
 
 		// Not yet their time today.
 		if(now_local < today_at)
@@ -34,9 +33,9 @@ namespace mail
 	{
 		try
 		{
-			const std::chrono::zoned_time zoned{iana_zone, utc.toTimePoint()};
-			const auto                    local = zoned.get_local_time();
-			const auto days  = std::chrono::floor<std::chrono::days>(local);
+			const std::chrono::zoned_time     zoned{iana_zone, utc.toTimePoint()};
+			const auto                        local = zoned.get_local_time();
+			const auto                        days  = std::chrono::floor<std::chrono::days>(local);
 			const std::chrono::year_month_day ymd{days};
 			const std::chrono::hh_mm_ss       hms{local - days};
 
@@ -56,5 +55,8 @@ namespace mail
 		}
 	}
 
-	Wt::WDateTime local_now(const std::string& iana_zone) { return to_local(Wt::WDateTime::currentDateTime(), iana_zone); }
+	Wt::WDateTime local_now(const std::string& iana_zone)
+	{
+		return to_local(Wt::WDateTime::currentDateTime(), iana_zone);
+	}
 } // namespace mail

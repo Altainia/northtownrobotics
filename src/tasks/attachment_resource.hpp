@@ -68,7 +68,7 @@ public:
 	// Resolve request_path under <root>/tasks, or nothing if it escapes,
 	// names something that is not a regular file there, or is empty.
 	static std::optional<std::filesystem::path> safe_resolve(const std::filesystem::path& root,
-	                                                          const std::string&           request_path);
+	                                                         const std::string&           request_path);
 
 	// True for the image kinds (tasks::is_image_attachment_kind) -- these
 	// render inline. Everything else downloads; see disposition_for_kind. An

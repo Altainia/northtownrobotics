@@ -7,8 +7,7 @@
 namespace ui
 {
 	header_panel::header_panel(header_panel_config config):
-	  m_config{std::move(config)},
-	  m_outside{this, "outsideClick", m_config.outside_key}
+	  m_config{std::move(config)}, m_outside{this, "outsideClick", m_config.outside_key}
 	{
 		setStyleClass(m_config.id_prefix + "-badge");
 
@@ -92,7 +91,8 @@ namespace ui
 		// The numeral only for a non-zero count: a "0" beside the icon reads
 		// as something to look at when there is nothing.
 		const auto n = m_config.count();
-		ui::set_icon_button(m_toggle, m_config.glyph, m_config.name_for(n), n == 0 ? std::string{} : std::to_string(n));
+		ui::set_icon_button(m_toggle, m_config.glyph, m_config.name_for(n),
+		                    n == 0 ? std::string{} : std::to_string(n));
 
 		m_panel->clear();
 		m_config.fill(m_panel);

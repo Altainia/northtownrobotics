@@ -31,7 +31,8 @@ TEST_CASE("malformed payload JSON reads as empty and never throws", "[draft_payl
 	}
 }
 
-TEST_CASE("a placement saved before Decorative reads as not decorative, and Decorative round-trips", "[draft_payload]")
+TEST_CASE("a placement saved before Decorative reads as not decorative, and Decorative round-trips",
+          "[draft_payload]")
 {
 	const auto v = admin::placements_from_json(
 	  R"([{"where":"section:1","key":"k","alt_text":"A","credit":"","caption":"","from_tray":false,"base_alt":"A"}])");
@@ -39,16 +40,16 @@ TEST_CASE("a placement saved before Decorative reads as not decorative, and Deco
 	CHECK_FALSE(v.front().decorative);
 	CHECK(v.front().alt_text == "A");
 
-	const std::vector<admin::placement> decorative{{.where = "robot-hero", .key = "k", .credit = "Ava", .decorative = true}};
+	const std::vector<admin::placement> decorative{
+	  {.where = "robot-hero", .key = "k", .credit = "Ava", .decorative = true}};
 	CHECK(admin::placements_from_json(admin::placements_to_json(decorative)) == decorative);
 	CHECK(decorative.front().words() == media::place_words{.alt_text = {}, .credit = "Ava", .decorative = true});
 }
 
 TEST_CASE("raw fields round-trip through JSON, and none is no JSON at all", "[draft_payload][working]")
 {
-	const std::map<std::string, std::string> v{{"event-starts-date", "2026-13-40"},
-	                                           {"event-ends-time", "nine \"ish\"\n<b>"},
-	                                           {"empty", ""}};
+	const std::map<std::string, std::string> v{
+	  {"event-starts-date", "2026-13-40"}, {"event-ends-time", "nine \"ish\"\n<b>"}, {"empty", ""}};
 	CHECK(admin::raw_fields_from_json(admin::raw_fields_to_json(v)) == v);
 	CHECK(admin::raw_fields_to_json({}).empty());
 	CHECK(admin::raw_fields_from_json("").empty());

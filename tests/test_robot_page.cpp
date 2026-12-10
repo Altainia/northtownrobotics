@@ -71,7 +71,8 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 	hero.alt_text  = "Dennis on the field";
 	hero.from_tray = true;
 	payload.placements.push_back(hero);
-	payload.album_changes.push_back({.album = "dennis-copperbottom-2017", .key = "robot.gallery", .add = true, .caption = "In the pits"});
+	payload.album_changes.push_back(
+	  {.album = "dennis-copperbottom-2017", .key = "robot.gallery", .add = true, .caption = "In the pits"});
 	admin::placement gallery;
 	gallery.where    = "album:dennis-copperbottom-2017";
 	gallery.key      = "robot.gallery";
@@ -107,7 +108,11 @@ TEST_CASE("a robot's hero is drawn with the words of its place, robot:<id>", "[r
 	                         .asset_key = "robot.pits",
 	                         .ordinal   = 1,
 	                         .words     = {.alt_text = "The pit crew at work"}});
-	media.upsert_media_item({.year = 2017, .album = "dennis-copperbottom-2017", .caption = "Undescribed", .asset_key = "robot.hero", .ordinal = 2});
+	media.upsert_media_item({.year      = 2017,
+	                         .album     = "dennis-copperbottom-2017",
+	                         .caption   = "Undescribed",
+	                         .asset_key = "robot.hero",
+	                         .ordinal   = 2});
 	live_images live{media};
 
 	auto robot           = dennis();
@@ -125,8 +130,12 @@ TEST_CASE("a robot's hero is drawn with the words of its place, robot:<id>", "[r
 	}
 
 	// Another robot's place is not this one's.
-	media.upsert_place({.key = {.kind = media::place_kind::robot, .id = 4}, .image_key = "robot.hero", .words = {.alt_text = "Robot four"}});
-	media.upsert_place({.key = {.kind = media::place_kind::robot, .id = 3}, .image_key = "robot.hero", .words = {.alt_text = "Dennis lifting a cube"}});
+	media.upsert_place({.key       = {.kind = media::place_kind::robot, .id = 4},
+	                    .image_key = "robot.hero",
+	                    .words     = {.alt_text = "Robot four"}});
+	media.upsert_place({.key       = {.kind = media::place_kind::robot, .id = 3},
+	                    .image_key = "robot.hero",
+	                    .words     = {.alt_text = "Dennis lifting a cube"}});
 	robot_page page{robot, live, "https://northtownrobotics.com"};
 	const auto html = render(page);
 	CHECK(html.find("alt=\"Dennis lifting a cube\"") != std::string::npos);

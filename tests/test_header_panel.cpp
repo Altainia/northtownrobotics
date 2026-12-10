@@ -59,9 +59,8 @@ namespace
 			  .id_prefix   = "thing",
 			  .glyph       = ui::icon::envelope,
 			  .outside_key = "ntThingOutside",
-			  .name_for    = [](std::size_t n) {
-				  return n == 0 ? std::string{"Things"} : "Things: " + std::to_string(n) + " new";
-			  },
+			  .name_for =
+			    [](std::size_t n) { return n == 0 ? std::string{"Things"} : "Things: " + std::to_string(n) + " new"; },
 			  .fill =
 			    [this](Wt::WContainerWidget* panel) {
 				    ++fills;
@@ -119,7 +118,7 @@ TEST_CASE("a press opens the panel and fills it", "[header_panel]")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	fake_host        host;
+	fake_host host;
 	host.count = 2;
 	ui::header_panel panel{host.config(live_actor())};
 	panel.refresh();
@@ -152,7 +151,7 @@ TEST_CASE("close() empties it and returns focus to the button", "[header_panel]"
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	fake_host        host;
+	fake_host host;
 	host.count = 1;
 	ui::header_panel panel{host.config(live_actor())};
 	panel.refresh();
@@ -192,7 +191,7 @@ TEST_CASE("a press whose actor_check answers signed-out opens nothing", "[header
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	fake_host        host;
+	fake_host host;
 	host.count = 4;
 	ui::header_panel panel{host.config(signed_out_actor())};
 	panel.refresh();

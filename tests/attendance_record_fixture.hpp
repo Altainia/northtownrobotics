@@ -27,7 +27,10 @@ namespace
 	using namespace std::chrono;
 	using namespace std::chrono_literals;
 
-	const time_zone* chicago() { return locate_zone("America/Chicago"); }
+	const time_zone* chicago()
+	{
+		return locate_zone("America/Chicago");
+	}
 
 	sys_seconds local(year_month_day day, hours h, minutes m = 0min)
 	{
@@ -61,8 +64,8 @@ namespace
 			store.set_clock([this] { return now; });
 			root  = fixture.users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, auth::actor::user(root))->user_id;
-			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
-			ria   = fixture.users.create_user("ria", "Ria", auth::role::student, auth::actor::user(root))->user_id;
+			sam = fixture.users.create_user("sam", "Sam Student", auth::role::student, auth::actor::user(root))->user_id;
+			ria = fixture.users.create_user("ria", "Ria", auth::role::student, auth::actor::user(root))->user_id;
 			sign_in(coach, auth::role::coach);
 		}
 
@@ -92,12 +95,12 @@ namespace
 			static int serial = 0;
 			const auto n      = std::to_string(++serial);
 			return store
-			  .add_entry(attendance::new_entry{.user_id         = who,
-			                                   .occurred_at     = at,
-			                                   .received_at     = at + 1s,
-			                                   .terminal_id     = 1,
-			                                   .client_entry_id = "00000000-0000-4000-8000-" +
-			                                                      std::string(12 - n.size(), '0') + n,
+			  .add_entry(attendance::new_entry{.user_id     = who,
+			                                   .occurred_at = at,
+			                                   .received_at = at + 1s,
+			                                   .terminal_id = 1,
+			                                   .client_entry_id =
+			                                     "00000000-0000-4000-8000-" + std::string(12 - n.size(), '0') + n,
 			                                   .source = attendance::entry_source::terminal})
 			  .id;
 		}
@@ -144,7 +147,10 @@ namespace
 		return render(*found);
 	}
 
-	bool has(Wt::WWidget& root, const std::string& id) { return find_by_id<Wt::WWidget>(root, id) != nullptr; }
+	bool has(Wt::WWidget& root, const std::string& id)
+	{
+		return find_by_id<Wt::WWidget>(root, id) != nullptr;
+	}
 
 	// A disclosure's markup, from its <details> (ui::add_disclosure puts the
 	// id on the element around it). Empty when there is none.

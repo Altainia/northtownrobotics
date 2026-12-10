@@ -13,7 +13,7 @@ namespace test_support
 	class request_limit_guard
 	{
 	public:
-		request_limit_guard() : m_saved{media::max_request_bytes()} {}
+		request_limit_guard(): m_saved{media::max_request_bytes()} {}
 		~request_limit_guard() { media::set_max_request_bytes(m_saved); }
 		request_limit_guard(const request_limit_guard&)            = delete;
 		request_limit_guard& operator=(const request_limit_guard&) = delete;

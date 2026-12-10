@@ -40,10 +40,8 @@ namespace attendance
 
 		// Every person with entries in the range, each with their days
 		// derived: what both screens are built from.
-		std::map<long long, std::vector<day_record>> days_by_person(attendance_db&        store,
-		                                                            const resolved_range& range,
-		                                                            sys_seconds           now,
-		                                                            const time_zone*      zone)
+		std::map<long long, std::vector<day_record>> days_by_person(attendance_db& store, const resolved_range& range,
+		                                                            sys_seconds now, const time_zone* zone)
 		{
 			const auto [from, to] = range_bounds(range, zone);
 			std::map<long long, std::vector<day_record>> out;
@@ -65,18 +63,18 @@ namespace attendance
 		{
 			const auto by_name = [](const student_totals& x) { return std::tuple{text::to_lower(x.name), x.id}; };
 			const auto key     = [&order](const student_totals& x) -> long long {
-				switch(order.column)
-				{
-				case sort_column::hours:
-					return x.sum.hours.count();
-				case sort_column::days:
-					return x.sum.days;
-				case sort_column::unknown_days:
-					return x.sum.unknown_days;
-				case sort_column::name:
-					return 0;
-				}
-				return 0;
+        switch(order.column)
+        {
+        case sort_column::hours:
+          return x.sum.hours.count();
+        case sort_column::days:
+          return x.sum.days;
+        case sort_column::unknown_days:
+          return x.sum.unknown_days;
+        case sort_column::name:
+          return 0;
+        }
+        return 0;
 			};
 			if(order.column == sort_column::name)
 			{
@@ -145,9 +143,10 @@ namespace attendance
 				const bool by_day = r.kind == screen_kind::by_day;
 				ui::add_heading(body(), "h2", by_day ? "Team by day" : "Students");
 				// The order now showing, which a sort in place changes.
-				m_season = add_range_form(body(), range, status(), [this, by_day](const std::optional<range_text>& chosen) {
-					return by_day ? by_day_path(chosen) : table_path(chosen, m_sort);
-				});
+				m_season =
+				  add_range_form(body(), range, status(), [this, by_day](const std::optional<range_text>& chosen) {
+					  return by_day ? by_day_path(chosen) : table_path(chosen, m_sort);
+				  });
 
 				const auto days = days_by_person(m_store, range, at, *zone);
 				if(by_day)
@@ -166,7 +165,8 @@ namespace attendance
 				std::vector<student_totals> rows;
 				for(const auto& [user_id, records]: days)
 				{
-					rows.push_back(student_totals{.id = user_id, .name = person_name(m_users, user_id), .sum = sum(records)});
+					rows.push_back(
+					  student_totals{.id = user_id, .name = person_name(m_users, user_id), .sum = sum(records)});
 				}
 				if(rows.empty())
 				{
@@ -284,8 +284,7 @@ namespace attendance
 					auto* const name_cell = tr->addNew<Wt::WContainerWidget>();
 					name_cell->setHtmlTagName("th");
 					name_cell->setAttributeValue("scope", "row");
-					auto* const name = name_cell->addNew<Wt::WAnchor>(
-					  ui::page_link(record_path(row.id, m_carried)));
+					auto* const name = name_cell->addNew<Wt::WAnchor>(ui::page_link(record_path(row.id, m_carried)));
 					name->setId("attendance-name-" + id);
 					ui::set_plain_text(name, row.name);
 					ui::add_cell(tr, total_hours_text(row.sum.hours, row.sum.unknown_days))->setId("attendance-hours-" + id);
@@ -354,12 +353,10 @@ namespace attendance
 
 				build_chart(per_day, range);
 
-				const auto days_text =
-				  std::to_string(per_day.size()) + (per_day.size() == 1 ? " day" : " days");
+				const auto  days_text  = std::to_string(per_day.size()) + (per_day.size() == 1 ? " day" : " days");
 				auto* const disclosure = ui::add_disclosure(body(), "by-day-days-holder", "by-day-days",
 				                                            "Show the table (" + days_text + ")", m_route.days_open);
-				auto* const rows =
-				  ui::add_table(disclosure, "Students per day, " + range.label, {"Day", "Students"});
+				auto* const rows = ui::add_table(disclosure, "Students per day, " + range.label, {"Day", "Students"});
 				rows->parent()->setId("by-day-table");
 				// Monday is ISO weekday 1, Sunday 7.
 				std::array<int, 8> students_on{};
@@ -429,9 +426,9 @@ namespace attendance
 				Wt::WApplication::instance()->require("/js/calendar.js?v=" BUILD_VERSION);
 			}
 
-			attendance_db&              m_store;
-			auth::user_db&              m_users;
-			display::date_format        m_formats;
+			attendance_db&       m_store;
+			auth::user_db&       m_users;
+			display::date_format m_formats;
 			// The sign-in re-check the in-place sort runs first.
 			ui::actor_check             m_check;
 			route                       m_route;

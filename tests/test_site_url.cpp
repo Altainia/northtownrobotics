@@ -33,16 +33,15 @@ TEST_CASE("a blank site URL counts as unset, not as an empty base")
 
 TEST_CASE("a well-formed site URL is used as given, with nothing to say")
 {
-	for(const char* good: {"https://northtownrobotics.com",
-	                        "http://localhost:9090",
-	                        "https://staging.example.org:8443",
-	                        // A reverse proxy may mount the site under a path
-	                        // prefix it strips; that is a deployment this
-	                        // check must not refuse.
-	                        "https://example.org/robotics",
-	                        // Schemes are case-insensitive and browsers follow
-	                        // them, so this is odd rather than broken.
-	                        "HTTPS://northtownrobotics.com"})
+	for(const char* good:
+	    {"https://northtownrobotics.com", "http://localhost:9090", "https://staging.example.org:8443",
+	     // A reverse proxy may mount the site under a path
+	     // prefix it strips; that is a deployment this
+	     // check must not refuse.
+	     "https://example.org/robotics",
+	     // Schemes are case-insensitive and browsers follow
+	     // them, so this is odd rather than broken.
+	     "HTTPS://northtownrobotics.com"})
 	{
 		INFO("value: " << good);
 		const auto resolved = site_url::resolve(good);
@@ -53,8 +52,8 @@ TEST_CASE("a well-formed site URL is used as given, with nothing to say")
 
 TEST_CASE("a site URL with no scheme is reported")
 {
-	for(const char* bad: {"northtownrobotics.com", "//northtownrobotics.com",
-	                       "htp://northtownrobotics.com", "ftp://northtownrobotics.com"})
+	for(const char* bad: {"northtownrobotics.com", "//northtownrobotics.com", "htp://northtownrobotics.com",
+	                      "ftp://northtownrobotics.com"})
 	{
 		INFO("value: " << bad);
 		const auto resolved = site_url::resolve(bad);

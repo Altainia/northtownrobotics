@@ -137,8 +137,7 @@ namespace admin
 		// (its id is stable, so the rebuilt bar's copy is the one focused); a
 		// modified click and a visitor without JavaScript follow the href
 		// (ui::in_session).
-		const auto add_tab = [](Wt::WContainerWidget* list, std::string_view path, std::string_view label)
-		{
+		const auto add_tab = [](Wt::WContainerWidget* list, std::string_view path, std::string_view label) {
 			auto* const li = list->addNew<Wt::WContainerWidget>();
 			li->setHtmlTagName("li");
 			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(std::string{path}));
@@ -186,8 +185,8 @@ namespace admin
 				if(content_list == nullptr)
 				{
 					// Named by the Content tab's own visible word.
-					auto* const region = ui::add_scroll_region(navigation, "admin-tab-content",
-					                                           "admin-nav-row admin-nav-content");
+					auto* const region =
+					  ui::add_scroll_region(navigation, "admin-tab-content", "admin-nav-row admin-nav-content");
 					region->setId("admin-nav-content");
 					content_list = region->addNew<Wt::WContainerWidget>();
 					content_list->setHtmlTagName("ul");
@@ -303,7 +302,7 @@ namespace admin
 			{
 				continue;
 			}
-			const auto rest = std::string_view{path}.substr(item.prefix.size());
+			const auto                 rest  = std::string_view{path}.substr(item.prefix.size());
 			constexpr std::string_view draft = "/preview/draft";
 			if(rest.ends_with(draft))
 			{
@@ -377,63 +376,63 @@ namespace admin
 
 		switch(info->id)
 		{
-			case screen::dashboard:
-			{
-				// A drafter's overview holds only the drafts tile: the image
-				// worklists and the glance read the media and contact stores a
-				// drafter does not manage (dashboard_view.cpp).
-				return make_dashboard(ctx);
-			}
-			case screen::pages:
-			{
-				return make_page_list(ctx);
-			}
-			case screen::robots:
-			{
-				return make_robot_list(ctx);
-			}
-			case screen::sponsors:
-			{
-				return make_sponsor_list(ctx);
-			}
-			case screen::events:
-			{
-				return make_event_list(ctx);
-			}
-			case screen::history:
-			{
-				return make_history_view(ctx);
-			}
-			case screen::photos:
-			{
-				return make_photo_tray_view(ctx);
-			}
-			case screen::media:
-			{
-				return make_media_editor(ctx);
-			}
-			case screen::inbox:
-			{
-				return make_inbox_list(ctx);
-			}
-			case screen::people:
-			{
-				// /admin/media/people: its own tab, under Media in the URL.
-				// Exact, as every find_screen match is, so
-				// /admin/media/people/anything resolves to nothing.
-				return make_people_editor(ctx);
-			}
-			case screen::documents:
-			{
-				return make_documents_screen(path, ctx);
-			}
-			default:
-				// Every screen enum value is handled above; this is a
-				// defensive fallback rather than a reachable case. Resolves
-				// to nothing, which routing turns into the site's 404 — the
-				// same answer a typo gets, rather than an empty frame that
-				// looks like a working screen.
-				return nullptr;
+		case screen::dashboard:
+		{
+			// A drafter's overview holds only the drafts tile: the image
+			// worklists and the glance read the media and contact stores a
+			// drafter does not manage (dashboard_view.cpp).
+			return make_dashboard(ctx);
+		}
+		case screen::pages:
+		{
+			return make_page_list(ctx);
+		}
+		case screen::robots:
+		{
+			return make_robot_list(ctx);
+		}
+		case screen::sponsors:
+		{
+			return make_sponsor_list(ctx);
+		}
+		case screen::events:
+		{
+			return make_event_list(ctx);
+		}
+		case screen::history:
+		{
+			return make_history_view(ctx);
+		}
+		case screen::photos:
+		{
+			return make_photo_tray_view(ctx);
+		}
+		case screen::media:
+		{
+			return make_media_editor(ctx);
+		}
+		case screen::inbox:
+		{
+			return make_inbox_list(ctx);
+		}
+		case screen::people:
+		{
+			// /admin/media/people: its own tab, under Media in the URL.
+			// Exact, as every find_screen match is, so
+			// /admin/media/people/anything resolves to nothing.
+			return make_people_editor(ctx);
+		}
+		case screen::documents:
+		{
+			return make_documents_screen(path, ctx);
+		}
+		default:
+			// Every screen enum value is handled above; this is a
+			// defensive fallback rather than a reachable case. Resolves
+			// to nothing, which routing turns into the site's 404 — the
+			// same answer a typo gets, rather than an empty frame that
+			// looks like a working screen.
+			return nullptr;
 		}
 	}
 
@@ -480,10 +479,10 @@ namespace admin
 		{
 			const auto id      = admin_screens[i].id;
 			const bool allowed = access != admin_access::full ? may_open(access, admin_screens[i].path)
-			                   : id == screen::terminals ? viewer.user_role == auth::role::admin
-			                   : id == screen::accounts
-			                     ? auth::can(viewer.capabilities, auth::capability::manage_users)
-			                     : true;
+			                     : id == screen::terminals    ? viewer.user_role == auth::role::admin
+			                     : id == screen::accounts
+			                       ? auth::can(viewer.capabilities, auth::capability::manage_users)
+			                       : true;
 			if(!allowed && m_tabs[i] != nullptr)
 			{
 				if(id == screen::inbox)
@@ -498,8 +497,7 @@ namespace admin
 	}
 
 	// Every screen in the admin frame gets the Inbox tab's count from here.
-	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen,
-	                                                     const render_context&        ctx);
+	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen, const render_context& ctx);
 
 	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
 	{
@@ -516,8 +514,7 @@ namespace admin
 		return finish_frame(make_accounts_screen(path, ctx), ctx);
 	}
 
-	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen,
-	                                                     const render_context&        ctx)
+	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen, const render_context& ctx)
 	{
 		// Every admin screen is an admin_shell; the cast is the honest way to
 		// say so without making every make_* factory return the concrete type.

@@ -22,10 +22,7 @@ namespace
 	// set_team_zone_name is process-wide; put it back after each case.
 	struct restore_zone
 	{
-		~restore_zone()
-		{
-			attendance::set_team_zone_name("");
-		}
+		~restore_zone() { attendance::set_team_zone_name(""); }
 	};
 } // namespace
 

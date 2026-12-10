@@ -45,14 +45,15 @@ namespace admin
 	const item_editor_words& item_words<sponsor_entry>()
 	{
 		static const item_editor_words words{.shell_title  = "Edit sponsor",
-		  .publish_live = "Publish this draft? The sponsors page changes at once.",
-		  .publish_new  = "Publish this sponsor? It goes on the sponsors page at once.",
-		  .off_where    = "the sponsors page",
-		  .unpublished  = "Unpublished. The sponsor is off the sponsors page; it "
-		                  "stays here, with its draft, and can be published again.",
-		  .publish      = publish_sponsor_draft,
-		  .unpublish    = unpublish_sponsor,
-		  .describe     = describe_sponsor_publish};
+		                                     .publish_live = "Publish this draft? The sponsors page changes at once.",
+		                                     .publish_new =
+		                                       "Publish this sponsor? It goes on the sponsors page at once.",
+		                                     .off_where   = "the sponsors page",
+		                                     .unpublished = "Unpublished. The sponsor is off the sponsors page; it "
+		                                                    "stays here, with its draft, and can be published again.",
+		                                     .publish     = publish_sponsor_draft,
+		                                     .unpublish   = unpublish_sponsor,
+		                                     .describe    = describe_sponsor_publish};
 		return words;
 	}
 
@@ -82,7 +83,10 @@ namespace admin
 		// nothing at all off a red dot.
 		// Whether the sponsors page shows this sponsor: Live, in a tier it
 		// draws.
-		bool is_shown(const sponsor_entry& sponsor) { return sponsor.published && tier_is_renderable(sponsor.tier); }
+		bool is_shown(const sponsor_entry& sponsor)
+		{
+			return sponsor.published && tier_is_renderable(sponsor.tier);
+		}
 
 		std::string shown_word(const sponsor_entry& sponsor)
 		{
@@ -107,8 +111,8 @@ namespace admin
 			// A reference to the store, never to the render_context: that struct
 			// is a stack temporary that dies with the render, while these
 			// handlers fire long afterwards.
-			content_db&           m_content;
-			draft_db&             m_drafts;
+			content_db& m_content;
+			draft_db&   m_drafts;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -125,7 +129,7 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("sponsor-list-summary", /*with_live_region=*/false);
-			m_body    = body()->addNew<Wt::WContainerWidget>();
+			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
@@ -195,8 +199,7 @@ namespace admin
 				auto* const name_cell = row->addNew<Wt::WContainerWidget>();
 				name_cell->setHtmlTagName("td");
 
-				auto* const link =
-				  name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(sponsor.id)));
+				auto* const link = name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(sponsor.id)));
 				// Format before text: a sponsor name is person-typed.
 				set_plain_text(link, sponsor.name);
 				// The visible text stays inside the accessible name, as WCAG
@@ -228,12 +231,12 @@ namespace admin
 			sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx);
 
 		private:
-			void reset_fields() override;
-			void build_fields(Wt::WContainerWidget* parent) override;
-			sponsor_entry form_state() const override;
+			void                   reset_fields() override;
+			void                   build_fields(Wt::WContainerWidget* parent) override;
+			sponsor_entry          form_state() const override;
 			std::vector<placement> form_placements(const sponsor_entry& state) const override;
-			bool valid(sponsor_entry& state, const std::string& refused) override;
-			void mark_image(const sponsor_entry& state, const draft_field_mark& mark) override
+			bool                   valid(sponsor_entry& state, const std::string& refused) override;
+			void                   mark_image(const sponsor_entry& state, const draft_field_mark& mark) override
 			{
 				m_logo.mark(state.logo_asset_key, mark);
 			}
@@ -253,8 +256,7 @@ namespace admin
 		};
 
 		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
-		  draft_item_editor{sponsor.id, ctx,
-		                    item_words<sponsor_entry>()},
+		  draft_item_editor{sponsor.id, ctx, item_words<sponsor_entry>()},
 		  m_logo{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
 			load();
@@ -333,14 +335,15 @@ namespace admin
 			m_url = add_form_field(form, "sponsor-url", "Website", std::make_unique<Wt::WLineEdit>(), false);
 			m_url.control->setValueText(Wt::WString::fromUTF8(sponsor.url));
 
-			m_logo_asset_key = add_form_field(form, "sponsor-logo-asset-key", "Logo asset key",
-			                                  std::make_unique<Wt::WLineEdit>(), false);
+			m_logo_asset_key =
+			  add_form_field(form, "sponsor-logo-asset-key", "Logo asset key", std::make_unique<Wt::WLineEdit>(), false);
 			// Before the button: its preview reads the field's value as it is
 			// built.
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor.logo_asset_key));
-			m_logo.build(form, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
-			             [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
-			             [this] { m_frame->mark_dirty(); });
+			m_logo.build(
+			  form, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
+			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
+			  [this] { m_frame->mark_dirty(); });
 
 			m_sort_order =
 			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);
@@ -444,7 +447,7 @@ namespace admin
 	}
 
 	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after,
-	                             const std::vector<std::string>& also)
+	                                    const std::vector<std::string>& also)
 	{
 		std::vector<std::string> changed;
 

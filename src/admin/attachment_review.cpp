@@ -75,22 +75,22 @@ namespace admin
 			void build_row(const tasks::attachment_review_entry& entry, bool can_take_down, bool may_look);
 			// Remove's question: in m_confirm with JavaScript, in the row
 			// (build_confirm) without.
-			void ask_remove(const tasks::attachment_review_entry& entry, const Wt::WWidget& opener);
+			void             ask_remove(const tasks::attachment_review_entry& entry, const Wt::WWidget& opener);
 			ui::confirmation remove_question(const tasks::attachment_review_entry& entry);
-			void build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
-			void remove_now(long long id);
-			void open_task(long long attachment_id, long long task_id);
+			void             build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
+			void             remove_now(long long id);
+			void             open_task(long long attachment_id, long long task_id);
 
 			std::string uploader_name(long long user_id) const;
 
-			tasks::task_db&       m_db;
+			tasks::task_db& m_db;
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
 			// The team's zone, read at the start of each build().
 			const std::chrono::time_zone* m_zone{nullptr};
-			auth::user_db&        m_users;
-			std::filesystem::path m_media_dir;
+			auth::user_db&                m_users;
+			std::filesystem::path         m_media_dir;
 			// render_context's own sign-out callback, copied by value the way
 			// members_section copies it: the std::function captures the
 			// WApplication that owns this widget tree, never the stack-local
@@ -145,14 +145,14 @@ namespace admin
 			Wt::WContainerWidget* m_host{nullptr};
 			// The "Attachments" heading: where focus goes when nothing nearer
 			// is left (a removed row, a task that no longer opens).
-			Wt::WWidget*          m_list_heading{nullptr};
+			Wt::WWidget* m_list_heading{nullptr};
 
 			// Built with the screen, outside m_host, never rebuilt: Wt cannot
 			// create a <dialog> in an Ajax update. m_confirm asks Remove's
 			// question and the quick look's own (Revert changes…, a comment's
 			// Delete).
-			ui::confirm_popup*    m_confirm{nullptr};
-			ui::modal_dialog*     m_task_dialog{nullptr};
+			ui::confirm_popup* m_confirm{nullptr};
+			ui::modal_dialog*  m_task_dialog{nullptr};
 			// Each task name's link as last built, by attachment id: the name
 			// that row draws, and the task it opens. m_looked_from is the
 			// attachment whose task name was pressed last: a quick look's close
@@ -163,7 +163,7 @@ namespace admin
 				Wt::WAnchor* anchor{nullptr};
 			};
 			std::map<long long, task_link_ref> m_task_links;
-			long long                         m_looked_from{0};
+			long long                          m_looked_from{0};
 			std::unique_ptr<tasks::quick_look> m_quick_look;
 		};
 
@@ -190,7 +190,7 @@ namespace admin
 			// question's close (which puts focus back in the editor) must come
 			// after the editor's own changes, or dialog.js takes the editor's
 			// fields' baselines from the values a revert is replacing.
-			m_confirm = body()->addNew<ui::confirm_popup>("attachment-review-confirm");
+			m_confirm    = body()->addNew<ui::confirm_popup>("attachment-review-confirm");
 			m_quick_look = std::make_unique<tasks::quick_look>(
 			  *m_task_dialog,
 			  tasks::quick_look_deps{.db        = m_db,
@@ -211,25 +211,24 @@ namespace admin
 			    // the board": it says what happened to the task instead.
 			    // Never read here: the quick look uses `where` only when `gone`
 			    // is empty, and `gone` is set.
-			    .where  = "board",
-			    .gone   = "is archived or was deleted.",
-			    .redraw = [this] { build(); },
-			    .link_for =
-			      [this](long long task_id) -> Wt::WWidget* {
-				      // The name that was pressed, else any row's for that task.
-				      if(const auto pressed = m_task_links.find(m_looked_from); pressed != m_task_links.end())
-				      {
-					      return pressed->second.anchor;
-				      }
-				      for(const auto& [attachment, ref]: m_task_links)
-				      {
-					      if(ref.task_id == task_id)
-					      {
-						      return ref.anchor;
-					      }
-				      }
-				      return nullptr;
-			      },
+			    .where    = "board",
+			    .gone     = "is archived or was deleted.",
+			    .redraw   = [this] { build(); },
+			    .link_for = [this](long long task_id) -> Wt::WWidget* {
+				    // The name that was pressed, else any row's for that task.
+				    if(const auto pressed = m_task_links.find(m_looked_from); pressed != m_task_links.end())
+				    {
+					    return pressed->second.anchor;
+				    }
+				    for(const auto& [attachment, ref]: m_task_links)
+				    {
+					    if(ref.task_id == task_id)
+					    {
+						    return ref.anchor;
+					    }
+				    }
+				    return nullptr;
+			    },
 			    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_list_heading; },
 			    .announce       = [this](const std::string& words) { announce(words); },
 			    .held           = {},
@@ -285,11 +284,10 @@ namespace admin
 			// screen was constructed at all.
 			const auto permissions = tasks::permissions_for(m_session.capabilities, m_db.settings());
 
-			add_paragraph(m_host,
-			              "Every file attached to a task on the board, newest first — photographs, drawings and "
-			              "documents alike, including the ones on archived tasks, which is where the oldest "
-			              "photographs are. Removing a file deletes it from the server, so Remove asks to be "
-			              "confirmed before it acts.");
+			add_paragraph(m_host, "Every file attached to a task on the board, newest first — photographs, drawings and "
+			                      "documents alike, including the ones on archived tasks, which is where the oldest "
+			                      "photographs are. Removing a file deletes it from the server, so Remove asks to be "
+			                      "confirmed before it acts.");
 
 			// BEFORE the list, and before the empty-state return below.
 			//
@@ -367,8 +365,8 @@ namespace admin
 				auto* const failed = add_paragraph(
 				  m_host,
 				  "The attachment folder could not be read, so nothing below has been checked against it — this "
-				  "is not a report that everything matches, and not a report that anything is missing. "
-				  + (orphans.errors.empty() ? std::string{} : orphans.errors.front()),
+				  "is not a report that everything matches, and not a report that anything is missing. " +
+				    (orphans.errors.empty() ? std::string{} : orphans.errors.front()),
 				  "delete-warning");
 				failed->setId("attachment-orphans-failed");
 				return;
@@ -390,7 +388,7 @@ namespace admin
 				return;
 			}
 
-			const auto count = orphans.disagreement_count();
+			const auto  count = orphans.disagreement_count();
 			auto* const summary =
 			  add_paragraph(m_host,
 			                std::to_string(count) + (count == 1 ? " thing does not match up between this server's "
@@ -418,11 +416,10 @@ namespace admin
 				// leaving a coach to infer it: these bytes are live to every
 				// member of the task board right now, and nothing in the
 				// database records that they exist.
-				add_paragraph(m_host,
-				              "These are still being served to everyone on the task board, and no attachment "
-				              "record mentions them — which is what a takedown whose file deletion failed leaves "
-				              "behind. If one of these is a photograph somebody asked to have removed, it has "
-				              "not been removed.");
+				add_paragraph(m_host, "These are still being served to everyone on the task board, and no attachment "
+				                      "record mentions them — which is what a takedown whose file deletion failed leaves "
+				                      "behind. If one of these is a photograph somebody asked to have removed, it has "
+				                      "not been removed.");
 
 				auto* const list = m_host->addNew<Wt::WContainerWidget>();
 				list->setHtmlTagName("ul");
@@ -443,10 +440,9 @@ namespace admin
 			{
 				add_heading(m_host, "h3", "Attachments whose file is gone");
 
-				add_paragraph(m_host,
-				              "These appear in the list below, but the file itself is not on this server: the "
-				              "thumbnail and the download link are both broken, and removing one of them here "
-				              "would report success having deleted nothing.");
+				add_paragraph(m_host, "These appear in the list below, but the file itself is not on this server: the "
+				                      "thumbnail and the download link are both broken, and removing one of them here "
+				                      "would report success having deleted nothing.");
 
 				auto* const list = m_host->addNew<Wt::WContainerWidget>();
 				list->setHtmlTagName("ul");
@@ -459,9 +455,8 @@ namespace admin
 					// display_name is the uploader's own filename — the same
 					// person-typed text every other renderer on this screen
 					// sets plain first.
-					set_plain_text(text, row.display_name + " · attachment " + std::to_string(row.id) + " on task "
-					                       + std::to_string(row.task_id) + " · expected at "
-					                       + row.expected_path.string());
+					set_plain_text(text, row.display_name + " · attachment " + std::to_string(row.id) + " on task " +
+					                       std::to_string(row.task_id) + " · expected at " + row.expected_path.string());
 				}
 			}
 
@@ -469,11 +464,10 @@ namespace admin
 			{
 				add_heading(m_host, "h3", "Files nothing here recognizes");
 
-				add_paragraph(m_host,
-				              "These are not named the way an attachment is stored, so nothing on this site can "
-				              "serve them — a part-finished upload, an editor's backup copy, or something put "
-				              "there by hand. They are listed because something nothing on this site wrote is in "
-				              "the folder, which is worth knowing even though it is not reachable.");
+				add_paragraph(m_host, "These are not named the way an attachment is stored, so nothing on this site can "
+				                      "serve them — a part-finished upload, an editor's backup copy, or something put "
+				                      "there by hand. They are listed because something nothing on this site wrote is in "
+				                      "the folder, which is worth knowing even though it is not reachable.");
 
 				auto* const list = m_host->addNew<Wt::WContainerWidget>();
 				list->setHtmlTagName("ul");
@@ -547,12 +541,10 @@ namespace admin
 			// Not optional, ever: this is what makes alt="" honest rather than
 			// a loophole, and what someone who cannot see the image gets in
 			// its place.
-			set_plain_text(caption,
-			               std::format("{} · {} · {} · {}",
-			                           entry.display_name,
-			                           text::human_size(static_cast<std::uintmax_t>(entry.byte_size)),
-			                           uploader_name(entry.uploader_id),
-			                           ui::short_when(entry.created_at, m_formats, m_zone)));
+			set_plain_text(caption, std::format("{} · {} · {} · {}", entry.display_name,
+			                                    text::human_size(static_cast<std::uintmax_t>(entry.byte_size)),
+			                                    uploader_name(entry.uploader_id),
+			                                    ui::short_when(entry.created_at, m_formats, m_zone)));
 
 			// The alt text in full, on its own line, because it is one of the
 			// two person-identifying fields a reviewer is reading this screen
@@ -585,9 +577,9 @@ namespace admin
 			// exist, and tasks are archived rather than deleted — so this is
 			// consistency with the query's own choice to surface orphans, not
 			// a live defect being fixed.
-			task_link->setText(Wt::WString::fromUTF8(
-			  entry.task_title.empty() ? "task " + std::to_string(entry.task_id) + " (no longer on the board)"
-			                           : entry.task_title));
+			task_link->setText(Wt::WString::fromUTF8(entry.task_title.empty() ? "task " + std::to_string(entry.task_id) +
+			                                                                      " (no longer on the board)"
+			                                                                  : entry.task_title));
 			m_task_links[entry.id] = {entry.task_id, task_link};
 
 			// A live task opens in the quick look on a plain click, as a card's
@@ -599,8 +591,7 @@ namespace admin
 			{
 				ui::in_place(task_link);
 				task_link->clicked().connect(
-				  [this, attachment_id = entry.id, task_id = entry.task_id](const Wt::WMouseEvent& event)
-				  {
+				  [this, attachment_id = entry.id, task_id = entry.task_id](const Wt::WMouseEvent& event) {
 					  if(event.modifiers().empty())
 					  {
 						  open_task(attachment_id, task_id);
@@ -637,7 +628,8 @@ namespace admin
 			auto* const actions = row->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
 
-			auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive, "attachment-remove-" + id_text);
+			auto* const remove =
+			  ui::add_button(actions, "Remove", ui::button_kind::destructive, "attachment-remove-" + id_text);
 			// Opens the question and nothing else. This press must never
 			// reach remove_attachment — see the header's rule about the undo
 			// that does not exist.
@@ -660,8 +652,7 @@ namespace admin
 			  // The warning (with its <strong>) and the reason field, in the
 			  // popup and in the row alike.
 			  .details =
-			    [this, id_text](Wt::WContainerWidget* box)
-			    {
+			    [this, id_text](Wt::WContainerWidget* box) {
 				    // On the screen, not in window.confirm: the admin surface works
 				    // with JavaScript off, so a scripted dialog is not the gate. The
 				    // emphasis is a real <strong> element because set_plain_text
@@ -717,7 +708,7 @@ namespace admin
 		}
 
 		void attachment_review_screen::ask_remove(const tasks::attachment_review_entry& entry,
-		                                          const Wt::WWidget& opener)
+		                                          const Wt::WWidget&                    opener)
 		{
 			auto* const app = Wt::WApplication::instance();
 			if(app == nullptr || !app->environment().ajax())
@@ -729,8 +720,7 @@ namespace admin
 				return;
 			}
 			auto question       = remove_question(entry);
-			question.on_confirm = [this, id = entry.id](const std::string&)
-			{
+			question.on_confirm = [this, id = entry.id](const std::string&) {
 				remove_now(id);
 				// The row (or, refused, the screen's words) is what is left:
 				// the summary when it says something, else the list's heading.
@@ -740,15 +730,14 @@ namespace admin
 			m_confirm->ask(std::move(question), opener);
 		}
 
-		void attachment_review_screen::build_confirm(Wt::WContainerWidget* row,
+		void attachment_review_screen::build_confirm(Wt::WContainerWidget*                 row,
 		                                             const tasks::attachment_review_entry& entry)
 		{
 			auto question       = remove_question(entry);
 			question.on_confirm = [this, id = entry.id](const std::string&) { remove_now(id); };
-			question.on_cancel  = [this]
-			{
-				m_confirming.reset();
-				build();
+			question.on_cancel  = [this] {
+        m_confirming.reset();
+        build();
 			};
 			auto* const box = ui::add_inline_confirmation(row, std::move(question));
 			box->setId("attachment-remove-confirm-box-" + std::to_string(entry.id));
@@ -777,9 +766,8 @@ namespace admin
 			if(!tasks::permissions_for(m_session.capabilities, m_db.settings()).take_down_attachments)
 			{
 				build();
-				report(actor == actor_state::signed_out
-				         ? signed_out_message("removed")
-				         : access_changed_message("removed", "take down task attachments"));
+				report(actor == actor_state::signed_out ? signed_out_message("removed")
+				                                        : access_changed_message("removed", "take down task attachments"));
 				return;
 			}
 
@@ -813,10 +801,10 @@ namespace admin
 				// remain in <dir>" and it is the same class of half-finished
 				// takedown.
 				report("Removed from the board, but the file itself could not be deleted from the server, so the "
-				       "takedown is NOT complete: it is still being served to everyone on the board. Delete "
-				       + outcome.file_path.string() + " by hand — the server said: " + outcome.file_error
-				       + ". The removal is recorded on the task's timeline either way, and this screen can no "
-				         "longer list this file.");
+				       "takedown is NOT complete: it is still being served to everyone on the board. Delete " +
+				       outcome.file_path.string() + " by hand — the server said: " + outcome.file_error +
+				       ". The removal is recorded on the task's timeline either way, and this screen can no "
+				       "longer list this file.");
 				return;
 			}
 

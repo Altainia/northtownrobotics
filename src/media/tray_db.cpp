@@ -32,9 +32,8 @@ namespace media
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		db::open_domain(m_dbo, std::move(conn), "tray", [](Wt::Dbo::Session& session) {
-			session.mapClass<tray_record>("photo_tray");
-		});
+		db::open_domain(m_dbo, std::move(conn), "tray",
+		                [](Wt::Dbo::Session& session) { session.mapClass<tray_record>("photo_tray"); });
 	}
 
 	long long tray_db::add(const tray_photo& p)
@@ -45,7 +44,8 @@ namespace media
 			throw std::logic_error{"tray_db::add called from inside an existing transaction on this connection"};
 		}
 
-		const int taken = m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(p.key).resultValue();
+		const int taken =
+		  m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(p.key).resultValue();
 		if(taken > 0)
 		{
 			return 0;
@@ -118,7 +118,7 @@ namespace media
 		return true;
 	}
 
-	std::optional<std::string> tray_db::remove_after(long long                                          id,
+	std::optional<std::string> tray_db::remove_after(long long                                            id,
 	                                                 const std::function<std::string(const tray_photo&)>& before)
 	{
 		db::read_then_write t{*m_conn, m_dbo};
@@ -150,7 +150,7 @@ namespace media
 
 	std::vector<std::string> tray_db::keys_on(std::string_view yyyy_mm_dd)
 	{
-		const std::string prefix = "photo." + std::string{yyyy_mm_dd} + "-";
+		const std::string        prefix = "photo." + std::string{yyyy_mm_dd} + "-";
 		std::vector<std::string> out;
 		for(const auto& p: list())
 		{

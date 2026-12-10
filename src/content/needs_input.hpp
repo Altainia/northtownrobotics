@@ -33,7 +33,10 @@ namespace content
 	// identity, so a page titled with a marker is the ordinary 404, exactly as
 	// an unpublished one is (an administrator still previews it). The nav
 	// also leaves out a page whose nav label is not shown text (nav::build).
-	inline bool is_for_visitors(const page_entry& page) { return page.published && !is_needs_input(page.title); }
+	inline bool is_for_visitors(const page_entry& page)
+	{
+		return page.published && !is_needs_input(page.title);
+	}
 
 	// The banner an administrator previewing the page reads, saying why a
 	// visitor cannot see it; empty when a visitor can. Text, not a color: a
@@ -60,5 +63,8 @@ namespace content
 	// Whether a visitor may reach this robot's page: published (Live, not Not
 	// on site), and named with text. A robot's name is its page's h1 and
 	// identity, so one named with a marker is the ordinary 404 too.
-	inline bool is_for_visitors(const robot_entry& robot) { return robot.published && !is_needs_input(robot.name); }
+	inline bool is_for_visitors(const robot_entry& robot)
+	{
+		return robot.published && !is_needs_input(robot.name);
+	}
 } // namespace content

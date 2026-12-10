@@ -14,7 +14,8 @@ namespace test_support
 		admin::draft_payload base;
 		base.snapshot_json = "test_support::put_copy: never a payload";
 		const auto current = db.find_unsaved(owner, kind, entity_id);
-		const auto result  = db.store_working(owner, kind, entity_id, payload, base, current ? current->copy_version : 0);
+		const auto result =
+		  db.store_working(owner, kind, entity_id, payload, base, current ? current->copy_version : 0);
 		return result.outcome == admin::store_outcome::stored || result.outcome == admin::store_outcome::unchanged;
 	}
 } // namespace test_support

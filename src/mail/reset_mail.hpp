@@ -21,6 +21,5 @@ namespace mail
 	// can read the username from one click, and already holds a complete
 	// takeover token for that account anyway, so the username is the smaller
 	// of the two things they have. Omitting it is tidiness, not a boundary.
-	message compose_password_reset(const std::string& to, const std::string& raw_token,
-	                               const std::string& site_url);
+	message compose_password_reset(const std::string& to, const std::string& raw_token, const std::string& site_url);
 } // namespace mail

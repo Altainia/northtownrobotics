@@ -48,28 +48,28 @@ namespace admin
 	{
 		switch(draft.kind)
 		{
-			case entity_kind::page:
+		case entity_kind::page:
+		{
+			const auto page = content.find_page_by_id(draft.entity_id);
+			if(!page.has_value())
 			{
-				const auto page = content.find_page_by_id(draft.entity_id);
-				if(!page.has_value())
-				{
-					return std::nullopt;
-				}
-				auto title = draft_title(draft, *page);
-				auto label = draft_label(entity_kind::page, title);
-				return draft_subject{.kind        = entity_kind::page,
-				                     .id          = page->id,
-				                     .title       = std::move(title),
-				                     .label       = std::move(label),
-				                     .editor_path = std::format("{}/{}", path_for(screen::pages), page->slug),
-				                     .live        = page->published};
+				return std::nullopt;
 			}
-			case entity_kind::robot:
-				return item_subject<robot_entry>(draft, content);
-			case entity_kind::sponsor:
-				return item_subject<sponsor_entry>(draft, content);
-			case entity_kind::event:
-				return item_subject<event_entry>(draft, content);
+			auto title = draft_title(draft, *page);
+			auto label = draft_label(entity_kind::page, title);
+			return draft_subject{.kind        = entity_kind::page,
+			                     .id          = page->id,
+			                     .title       = std::move(title),
+			                     .label       = std::move(label),
+			                     .editor_path = std::format("{}/{}", path_for(screen::pages), page->slug),
+			                     .live        = page->published};
+		}
+		case entity_kind::robot:
+			return item_subject<robot_entry>(draft, content);
+		case entity_kind::sponsor:
+			return item_subject<sponsor_entry>(draft, content);
+		case entity_kind::event:
+			return item_subject<event_entry>(draft, content);
 		}
 		return std::nullopt;
 	}

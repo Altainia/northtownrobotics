@@ -67,9 +67,8 @@ namespace
 	// different things, this form answers "does this username exist?" and
 	// "does this member have a confirmed address?" for anybody who asks, and
 	// most members of this team are minors.
-	constexpr auto reset_response =
-	  "If that account has a confirmed email address, a link is on its way. "
-	  "It works once and expires in 7 days.";
+	constexpr auto reset_response = "If that account has a confirmed email address, a link is on its way. "
+	                                "It works once and expires in 7 days.";
 
 	// The same sentence is not enough on its own: the WORK behind it differs
 	// enormously. An account that exists and has a confirmed address runs a
@@ -131,7 +130,9 @@ namespace
 	                   std::function<void()> save)
 	{
 		card->addNew<ui::scripted_slot>(
-		  [](Wt::WContainerWidget* slot) { ui::add_paragraph(slot, "Saved as you change it.", "field-help card-saved-note"); },
+		  [](Wt::WContainerWidget* slot) {
+			  ui::add_paragraph(slot, "Saved as you change it.", "field-help card-saved-note");
+		  },
 		  [button_id, button_class, save](Wt::WContainerWidget* slot) {
 			  auto* const button = ui::add_button(slot, "Save", ui::button_kind::secondary, button_id);
 			  button->addStyleClass(button_class);
@@ -144,8 +145,7 @@ namespace
 	// is, in one line under the name. The address is the member's own, on
 	// their own page. A Student holds none and can add none, so their line
 	// says nothing about one.
-	std::string account_summary(const auth::session_data& session, bool password_set,
-	                            const auth::email_state& email)
+	std::string account_summary(const auth::session_data& session, bool password_set, const auth::email_state& email)
 	{
 		auto line = session.username + " · " + std::string{auth::role_label(session.user_role)} + " · " +
 		            (password_set ? "password set" : "password not set");
@@ -162,25 +162,16 @@ namespace
 	}
 } // namespace
 
-members_section::members_section(const section_entry&                    section,
-                                 auth::user_db&                          users,
-                                 auth::session_data&                     session,
-                                 contact::rate_limiter&                  login_ip_limiter,
-                                 contact::rate_limiter&                  login_username_limiter,
-                                 contact::rate_limiter&                  email_limiter,
-                                 contact::rate_limiter&                  reset_limiter,
-                                 std::string                             source_ip,
-                                 std::function<void(const std::string&)> on_signed_in,
-                                 std::function<void()>                   on_sign_out,
-                                 tasks::task_db&                         tasks_store,
-                                 mail::service&                          mail_service,
-                                 std::string                             site_url,
-                                 std::function<void()>                   on_display_prefs_saved,
-                                 std::string                             sign_in_notice,
-                                 std::function<void()>                   on_signed_out,
-                                 const auth::google_sign_in*             google,
-                                 std::function<auth::tab_return()>       google_return,
-                                 std::string                             account_notice):
+members_section::members_section(const section_entry& section, auth::user_db& users, auth::session_data& session,
+                                 contact::rate_limiter& login_ip_limiter,
+                                 contact::rate_limiter& login_username_limiter,
+                                 contact::rate_limiter& email_limiter, contact::rate_limiter& reset_limiter,
+                                 std::string source_ip, std::function<void(const std::string&)> on_signed_in,
+                                 std::function<void()> on_sign_out, tasks::task_db& tasks_store,
+                                 mail::service& mail_service, std::string site_url,
+                                 std::function<void()> on_display_prefs_saved, std::string sign_in_notice,
+                                 std::function<void()> on_signed_out, const auth::google_sign_in* google,
+                                 std::function<auth::tab_return()> google_return, std::string account_notice):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -399,7 +390,8 @@ void members_section::build_signin_form()
 	{
 		auto* const google = m_body->addNew<Wt::WContainerWidget>();
 		google->setStyleClass("signin-google");
-		auto* const button = ui::add_button(google, "Sign in with Google", ui::button_kind::secondary, "signin-google");
+		auto* const button =
+		  ui::add_button(google, "Sign in with Google", ui::button_kind::secondary, "signin-google");
 		button->setAttributeValue("formnovalidate", "formnovalidate");
 		button->clicked().connect([this] {
 			// A fresh process per press: a person who came back without
@@ -721,8 +713,7 @@ void members_section::build_reset_form()
 		{
 			if(const auto request = m_users.begin_password_reset(typed); request.has_value())
 			{
-				m_mail.send_now(
-				  mail::compose_password_reset(request->address, request->raw_token, m_site_url));
+				m_mail.send_now(mail::compose_password_reset(request->address, request->raw_token, m_site_url));
 			}
 		}
 		catch(const std::exception& e)
@@ -814,7 +805,8 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	// in and no password.
 	const auto stored = m_users.find_user_by_id(m_session.user_id);
 	m_account_summary = ui::add_paragraph(
-	  words, account_summary(m_session, stored.has_value() && stored->password_set, m_users.email_for(m_session.user_id)),
+	  words,
+	  account_summary(m_session, stored.has_value() && stored->password_set, m_users.email_for(m_session.user_id)),
 	  "account-summary");
 
 	auto* const actions = card->addNew<Wt::WContainerWidget>();
@@ -829,8 +821,7 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	// so nobody gets two links to one place.
 	if(admin::access_of(m_session) != admin::admin_access::none)
 	{
-		auto* const site =
-		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path}), "Site admin");
+		auto* const site = actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path}), "Site admin");
 		ui::style_as_button(site, ui::button_kind::secondary);
 		site->addStyleClass("account-site-admin");
 	}
@@ -903,29 +894,29 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	name_row->setStyleClass("signin-name-row");
 	auto* const name_line = name_row->addNew<Wt::WContainerWidget>();
 	ui::add_text(name_line, "Display name: ");
-	m_signin_name = ui::add_text(
-	  name_line, auth::name_or_username(m_session.display_name, m_session.username));
+	m_signin_name = ui::add_text(name_line, auth::name_or_username(m_session.display_name, m_session.username));
 	m_signin_name->setId("signin-name");
 	if(auth::can(m_session.capabilities, auth::capability::change_own_name))
 	{
-		name_row->addNew<ui::scripted_slot>(
-		          [this](Wt::WContainerWidget* slot) {
-			          auto* const open =
-			            ui::add_button(slot, "Change name…", ui::button_kind::secondary, "change-name-open");
-			          open->clicked().connect(this, &members_section::open_change_name);
-		          },
-		          [](Wt::WContainerWidget* slot) {
-			          auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_name_path}));
-			          ui::set_plain_text(link, "Change name…");
-			          link->setId("change-name-link");
-			          ui::style_as_button(link, ui::button_kind::secondary);
-			          link->addStyleClass("script-needed");
-		          })
+		name_row
+		  ->addNew<ui::scripted_slot>(
+		    [this](Wt::WContainerWidget* slot) {
+			    auto* const open = ui::add_button(slot, "Change name…", ui::button_kind::secondary, "change-name-open");
+			    open->clicked().connect(this, &members_section::open_change_name);
+		    },
+		    [](Wt::WContainerWidget* slot) {
+			    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_name_path}));
+			    ui::set_plain_text(link, "Change name…");
+			    link->setId("change-name-link");
+			    ui::style_as_button(link, ui::button_kind::secondary);
+			    link->addStyleClass("script-needed");
+		    })
 		  ->setStyleClass("change-name-slot");
 	}
 	else
 	{
-		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help")->setId("change-name-coach-note");
+		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help")
+		  ->setId("change-name-coach-note");
 	}
 
 	// The ways in, one row each: Password, then Google (spec
@@ -1044,7 +1035,7 @@ void members_section::open_method(ui::method_change change)
       // the popup (emptying it destroys the form) as its last act. The
       // answer comes back to this session (link_answered).
       m_link->start(std::move(mark),
-                    [this](bool linked, std::string_view sentence) { link_answered(linked, sentence); });
+		                  [this](bool linked, std::string_view sentence) { link_answered(linked, sentence); });
       m_methods_dialog->close();
     },
     [this](std::string_view sentence) { method_changed(sentence); });
@@ -1094,13 +1085,14 @@ void members_section::open_change_name()
 	auto* const content = m_name_dialog->content();
 	content->clear();
 	// One new div, so everything below it is written as HTML.
-	auto* const holder = content->addNew<Wt::WContainerWidget>();
+	auto* const           holder = content->addNew<Wt::WContainerWidget>();
 	ui::name_form_options options{
 	  .id      = "change-name",
 	  .current = auth::name_or_username(m_session.display_name, m_session.username),
-	  .submit  = [this](std::string typed) {
-		  return m_users.set_display_name(auth::actor::user(m_session.user_id), m_session.user_id, typed);
-	  },
+	  .submit =
+	    [this](std::string typed) {
+		    return m_users.set_display_name(auth::actor::user(m_session.user_id), m_session.user_id, typed);
+	    },
 	  .stored = [this]() -> std::optional<std::string> {
 		  const auto now = m_users.find_user_by_id(m_session.user_id);
 		  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)}
@@ -1240,9 +1232,9 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 		const auto current = std::ranges::find(m_digest_offered, prefs.digest_at_minutes);
 		// An unrecognised stored value falls back to "off" rather than to some
 		// arbitrary nearby time: mail nobody asked for is the worse failure.
-		m_digest_select->setCurrentIndex(current == m_digest_offered.end()
-		                                   ? 0
-		                                   : static_cast<int>(std::ranges::distance(m_digest_offered.begin(), current)));
+		m_digest_select->setCurrentIndex(current == m_digest_offered.end() ? 0
+		                                                                   : static_cast<int>(std::ranges::distance(
+		                                                                       m_digest_offered.begin(), current)));
 
 		if(!m_users.verified_email(m_session.user_id).has_value())
 		{
@@ -1289,17 +1281,16 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 			// posted "-5" survives and would otherwise end the session with
 			// an internal error. Index 0 is "Don't email me", the right
 			// landing spot for a nonsense value.
-			const auto chosen = m_digest_select->currentIndex();
-			next.digest_at_minutes =
-			  chosen > 0 && chosen < static_cast<int>(m_digest_offered.size())
-			    ? m_digest_offered.at(static_cast<std::size_t>(chosen))
-			    : -1;
+			const auto chosen      = m_digest_select->currentIndex();
+			next.digest_at_minutes = chosen > 0 && chosen < static_cast<int>(m_digest_offered.size())
+			                           ? m_digest_offered.at(static_cast<std::size_t>(chosen))
+			                           : -1;
 		}
 		// Only the three fields this card owns: "Show read notifications"
 		// belongs to the notification list, and a whole-row set_prefs would
 		// write back a copy read before a toggle made in another tab.
-		m_tasks_store.set_digest_prefs(m_session.user_id, next.watch_on_assign,
-		                               next.watch_on_create, next.digest_at_minutes);
+		m_tasks_store.set_digest_prefs(m_session.user_id, next.watch_on_assign, next.watch_on_create,
+		                               next.digest_at_minutes);
 		m_task_status.announce("Saved.");
 	};
 
@@ -1382,7 +1373,8 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	order->addItem("Day first (19 November 2026)");
 	order->addItem("Year first (2026 November 19)");
 	const auto current = std::ranges::find(orders, prefs.order);
-	order->setCurrentIndex(current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
+	order->setCurrentIndex(
+	  current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
 
 	const auto save = [this, clock, order] {
 		// ui::actor_check's call-site rule: nothing after a sign-out.
@@ -1395,11 +1387,11 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 		// as the default rather than indexing out of range.
 		const auto clock_index = clock->currentIndex();
 		const auto order_index = order->currentIndex();
-		const auto next        = auth::display_prefs{
-		         .order     = order_index >= 0 && order_index < static_cast<int>(orders.size())
-		                        ? orders.at(static_cast<std::size_t>(order_index))
-		                        : display::order_setting::browser,
-		         .clock_24h = clock_index == 1};
+		const auto next =
+		  auth::display_prefs{.order     = order_index >= 0 && order_index < static_cast<int>(orders.size())
+		                                     ? orders.at(static_cast<std::size_t>(order_index))
+		                                     : display::order_setting::browser,
+		                      .clock_24h = clock_index == 1};
 
 		if(!m_users.set_display_prefs(m_session.user_id, next))
 		{
@@ -1576,7 +1568,8 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		// this closes: without it, a second session that changed the address
 		// again between this call and the one above could make this mint
 		// capture an address this call never saved.
-		const auto token = m_users.mint_verification_token(m_session.user_id, auth::actor::user(m_session.user_id), typed);
+		const auto token =
+		  m_users.mint_verification_token(m_session.user_id, auth::actor::user(m_session.user_id), typed);
 		if(token.has_value())
 		{
 			// A real link exists to send, whether or not m_mail can actually
@@ -1592,9 +1585,9 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			m.subject = "Confirm your Northtown Robotics email address";
 			m.body    = "Somebody added this address to a Northtown Robotics account.\n\n"
 			            "Confirm it by opening this link:\n\n  " +
-			            m_site_url + std::string{paths::verify_prefix} + *token +
-			            "\n\nIf that was not you, ignore this message — nothing will be sent here "
-			            "unless the link is opened.\n";
+			         m_site_url + std::string{paths::verify_prefix} + *token +
+			         "\n\nIf that was not you, ignore this message — nothing will be sent here "
+			         "unless the link is opened.\n";
 			m.kind = mail::message_kind::immediate;
 			m_mail.send_now(m);
 		}
@@ -1641,11 +1634,11 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 ui::confirmation members_section::email_remove_question(const auth::email_state& state)
 {
 	return ui::confirmation{
-	  .question = "Remove " + state.address + " from your account?",
-	  .explanation =
-	    state.verified ? "Password reset links and task summary emails stop. To use it again you would add it and "
-	                     "confirm it by mail again."
-	                   : "The confirmation link we sent will stop working.",
+	  .question     = "Remove " + state.address + " from your account?",
+	  .explanation  = state.verified
+	                    ? "Password reset links and task summary emails stop. To use it again you would add it and "
+	                      "confirm it by mail again."
+	                    : "The confirmation link we sent will stop working.",
 	  .safe_label   = "Keep it",
 	  .action_label = "Remove email",
 	  .action_kind  = ui::button_kind::destructive,
@@ -1736,9 +1729,9 @@ void members_section::confirm_email_removal()
 	const auto current = m_users.email_for(m_session.user_id);
 	if(current.address != m_remove_asked->address)
 	{
-		m_remove_asked = current.address.empty() ? std::nullopt
-		                                         : std::optional{remove_question{.user_id = m_session.user_id,
-		                                                                         .address = current.address}};
+		m_remove_asked = current.address.empty()
+		                   ? std::nullopt
+		                   : std::optional{remove_question{.user_id = m_session.user_id, .address = current.address}};
 		keep_email_draft();
 		rebuild();
 		if(in_popup)
@@ -1768,45 +1761,20 @@ void members_section::confirm_email_removal()
 	}
 }
 
-std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
-                                                  auth::user_db&                          users,
-                                                  auth::session_data&                     session,
-                                                  contact::rate_limiter&                  login_ip_limiter,
-                                                  contact::rate_limiter&                  login_username_limiter,
-                                                  contact::rate_limiter&                  email_limiter,
-                                                  contact::rate_limiter&                  reset_limiter,
-                                                  std::string                             source_ip,
-                                                  std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_sign_out,
-                                                  tasks::task_db&                         tasks_store,
-                                                  mail::service&                          mail_service,
-                                                  std::string                             site_url,
-                                                  std::function<void()>                   on_display_prefs_saved,
-                                                  std::string                             sign_in_notice,
-                                                  std::function<void()>                   on_signed_out,
-                                                  const auth::google_sign_in*             google,
-                                                  std::function<auth::tab_return()>       google_return,
-                                                  std::string                             account_notice)
+std::unique_ptr<Wt::WWidget> make_members_section(
+  const section_entry& section, auth::user_db& users, auth::session_data& session,
+  contact::rate_limiter& login_ip_limiter, contact::rate_limiter& login_username_limiter,
+  contact::rate_limiter& email_limiter, contact::rate_limiter& reset_limiter, std::string source_ip,
+  std::function<void(const std::string&)> on_signed_in, std::function<void()> on_sign_out,
+  tasks::task_db& tasks_store, mail::service& mail_service, std::string site_url,
+  std::function<void()> on_display_prefs_saved, std::string sign_in_notice, std::function<void()> on_signed_out,
+  const auth::google_sign_in* google, std::function<auth::tab_return()> google_return, std::string account_notice)
 {
-	return std::make_unique<members_section>(section,
-	                                         users,
-	                                         session,
-	                                         login_ip_limiter,
-	                                         login_username_limiter,
-	                                         email_limiter,
-	                                         reset_limiter,
-	                                         std::move(source_ip),
-	                                         std::move(on_signed_in),
-	                                         std::move(on_sign_out),
-	                                         tasks_store,
-	                                         mail_service,
-	                                         std::move(site_url),
-	                                         std::move(on_display_prefs_saved),
-	                                         std::move(sign_in_notice),
-	                                         std::move(on_signed_out),
-	                                         google,
-	                                         std::move(google_return),
-	                                         std::move(account_notice));
+	return std::make_unique<members_section>(
+	  section, users, session, login_ip_limiter, login_username_limiter, email_limiter, reset_limiter,
+	  std::move(source_ip), std::move(on_signed_in), std::move(on_sign_out), tasks_store, mail_service,
+	  std::move(site_url), std::move(on_display_prefs_saved), std::move(sign_in_notice), std::move(on_signed_out),
+	  google, std::move(google_return), std::move(account_notice));
 }
 
 members_section::~members_section() = default;
@@ -1847,9 +1815,9 @@ void members_section::google_answered(const auth::google_answer& answer)
 	}
 	auto* const summary = m_signin_summary;
 	const auto  say     = [summary](std::string_view sentence) {
-		ui::set_plain_text(summary, std::string{sentence});
-		summary->show();
-		summary->setFocus();
+    ui::set_plain_text(summary, std::string{sentence});
+    summary->show();
+    summary->setFocus();
 	};
 
 	switch(answer.what)
@@ -1890,8 +1858,7 @@ void members_section::google_answered(const auth::google_answer& answer)
 	{
 		// The finish step's own address (a resource, with the press's
 		// handle), never a page link: it is not one of the app's paths.
-		auto* const go =
-		  note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
+		auto* const go = note->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, m_google_attempt->finish_url()});
 		go->setId("signin-google-continue-link");
 		ui::set_plain_text(go, "Continue");
 		m_google_attempt->finish(candidate, answer.identity, found->event_baseline, landing, false, std::move(kept));

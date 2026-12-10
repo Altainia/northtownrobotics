@@ -141,8 +141,8 @@ TEST_CASE("the sponsor editor offers a tier picker, not a free-text field")
 	s.tier = "Foundations";
 	s.id   = fx.content.add_sponsor(s);
 
-	auto       ctx = fx.context();
-	auto       ed  = admin::make_sponsor_editor(s.id, ctx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = render(*ed);
 
@@ -168,8 +168,8 @@ TEST_CASE("a sponsor whose stored tier is unrenderable is flagged in the editor"
 	s.tier = "Busines";
 	s.id   = fx.content.add_sponsor(s);
 
-	auto       ctx  = fx.context();
-	auto       ed   = admin::make_sponsor_editor(s.id, ctx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = render(*ed);
 
@@ -192,8 +192,8 @@ TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 	r.description = "NEEDS-INPUT: the live page sits behind a member login.";
 	r.id          = fx.content.add_robot(r);
 
-	auto       ctx  = fx.context();
-	auto       ed   = admin::make_robot_editor(r.id, ctx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = render(*ed);
 
@@ -233,8 +233,8 @@ TEST_CASE("the event editor accepts an event with no end time")
 	e.season    = 2027;
 	e.id        = fx.content.add_event(e);
 
-	auto       ctx  = fx.context();
-	auto       ed   = admin::make_event_editor(e.id, ctx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = render(*ed);
 
@@ -424,7 +424,7 @@ TEST_CASE("a robot publish records the state it replaced, not the state it produ
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	robot_entry    r;
+	robot_entry r;
 	r.name = "Robbie";
 	r.slug = "robbie-2014";
 	r.year = 2014;
@@ -465,7 +465,7 @@ TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	robot_entry    first;
+	robot_entry first;
 	first.name = "Robbie";
 	first.slug = "robbie-2014";
 	first.year = 2014;
@@ -512,7 +512,8 @@ namespace
 		const auto file = "img/photo-" + album + "-" + std::to_string(n) + ".png";
 		fx.write_media_file(file);
 		doc.assets.push_back(asset_entry{.key = key, .path = file});
-		doc.media_items.push_back(media_item_entry{.year = 2024, .album = album, .caption = "", .asset_key = key, .ordinal = n});
+		doc.media_items.push_back(
+		  media_item_entry{.year = 2024, .album = album, .caption = "", .asset_key = key, .ordinal = n});
 	}
 
 	std::size_t photos_in(editor_fixture& fx, const std::string& album)
@@ -599,7 +600,7 @@ TEST_CASE("a robot slug carrying a separator is refused")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	robot_entry    r;
+	robot_entry r;
 	r.name = "Robbie";
 	r.slug = "robbie-2014";
 	r.year = 2014;
@@ -637,9 +638,9 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	// A real signed-in administrator: the editor re-reads this account's row
 	// before it deletes anything, so a session with no row behind it is one
 	// the delete control now refuses to act for.
-	const auto me = fx.sign_in_as(auth::role::admin);
-	auto           ctx  = fx.context();
-	auto           list = admin::make_robot_list(ctx);
+	const auto me   = fx.sign_in_as(auth::role::admin);
+	auto       ctx  = fx.context();
+	auto       list = admin::make_robot_list(ctx);
 	REQUIRE(list != nullptr);
 
 	CHECK(fx.content.load_robots().empty());
@@ -674,8 +675,10 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	CHECK_FALSE(fx.content.find_robot("new-robot").has_value());
 
 	// Working copies of both robots, two people's of the one deleted.
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
-	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
+	REQUIRE(
+	  test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, created.front().id, admin::draft_payload{}));
+	REQUIRE(test_support::put_copy(fx.drafts, me + 100, admin::entity_kind::robot, created.front().id,
+	                               admin::draft_payload{}));
 	const auto other = fx.content.find_robot("new-robot-2", false);
 	REQUIRE(other.has_value());
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, other->id, admin::draft_payload{}));
@@ -718,7 +721,7 @@ TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	sponsor_entry  s;
+	sponsor_entry s;
 	s.name = "Typo Inc";
 	s.tier = "Busines";
 	s.id   = fx.content.add_sponsor(s);
@@ -763,7 +766,7 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	sponsor_entry  s;
+	sponsor_entry s;
 	s.name = "Typo Inc";
 	s.tier = "Busines";
 	s.id   = fx.content.add_sponsor(s);
@@ -828,7 +831,7 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	sponsor_entry  s;
+	sponsor_entry s;
 	s.name = "Example Foundation";
 	// Deliberately NOT the first tier. "Business" is index 0, which is also
 	// where a picker that wrongly carried a sentinel would land — so a test
@@ -836,8 +839,8 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 	s.tier = "Foundations";
 	s.id   = fx.content.add_sponsor(s);
 
-	auto       ctx  = fx.context();
-	auto       ed   = admin::make_sponsor_editor(s.id, ctx);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = render(*ed);
 
@@ -916,7 +919,8 @@ TEST_CASE("the sponsors list says which sponsors the site cannot show")
 	CHECK_FALSE(admin::tier_is_renderable(""));
 }
 
-TEST_CASE("the sponsors list says a Not-on-site sponsor is not on the site, and the list screens say new ones start so")
+TEST_CASE(
+  "the sponsors list says a Not-on-site sponsor is not on the site, and the list screens say new ones start so")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -951,8 +955,8 @@ TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 	// A real signed-in administrator — see the robots case above for why the
 	// delete control no longer acts for a hand-built session.
 	fx.sign_in_as(auth::role::admin);
-	auto           ctx  = fx.context();
-	auto           list = admin::make_sponsor_list(ctx);
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
 	REQUIRE(list != nullptr);
 
 	click(*list, "new-sponsor");
@@ -992,7 +996,7 @@ TEST_CASE("an event with no end time saves and stays empty")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	event_entry    e;
+	event_entry e;
 	e.title     = "Build session";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
 	e.season    = 2027;
@@ -1026,7 +1030,7 @@ TEST_CASE("an unparseable or backwards event time is refused")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	event_entry    e;
+	event_entry e;
 	e.title     = "Kickoff";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
 	e.season    = 2026;
@@ -1153,8 +1157,7 @@ TEST_CASE("Has an end time unticked clears ends_at's time")
 	auto again = admin::make_event_editor(e.id, ctx);
 	tick(*again, "event-ends-later-day", false);
 	click(*again, "save-draft");
-	const auto none =
-	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
+	const auto none = admin::event_from_json(fx.drafts.find(admin::entity_kind::event, e.id)->payload.snapshot_json);
 	REQUIRE(none.has_value());
 	CHECK_FALSE(none->has_end_date);
 	CHECK_FALSE(none->ends_at.isValid());
@@ -1288,7 +1291,7 @@ TEST_CASE("an event save records the state it replaced")
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
 	fx.sign_in_as(auth::role::admin);
-	event_entry    e;
+	event_entry e;
 	e.title     = "Kickoff";
 	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
 	e.season    = 2026;
@@ -1329,8 +1332,8 @@ TEST_CASE("the events list creates an event and the editor deletes it")
 	// A real signed-in administrator — see the robots case above for why the
 	// delete control no longer acts for a hand-built session.
 	fx.sign_in_as(auth::role::admin);
-	auto           ctx  = fx.context();
-	auto           list = admin::make_event_list(ctx);
+	auto ctx  = fx.context();
+	auto list = admin::make_event_list(ctx);
 	REQUIRE(list != nullptr);
 
 	click(*list, "new-event");
@@ -1376,8 +1379,8 @@ TEST_CASE("the events list creates an event and the editor deletes it")
 TEST_CASE("each change summary names what actually changed")
 {
 	robot_entry robot_before;
-	robot_before.name = "Robbie";
-	robot_before.slug = "robbie-2014";
+	robot_before.name       = "Robbie";
+	robot_before.slug       = "robbie-2014";
 	robot_entry robot_after = robot_before;
 	robot_after.slug        = "robbie";
 
@@ -1386,7 +1389,7 @@ TEST_CASE("each change summary names what actually changed")
 	CHECK(robot_summary.find("name") == std::string::npos);
 
 	sponsor_entry sponsor_before;
-	sponsor_before.tier = "Busines";
+	sponsor_before.tier         = "Busines";
 	sponsor_entry sponsor_after = sponsor_before;
 	sponsor_after.tier          = "Business";
 
@@ -1397,7 +1400,7 @@ TEST_CASE("each change summary names what actually changed")
 	CHECK(sponsor_summary.find("Business") != std::string::npos);
 
 	event_entry event_before;
-	event_before.title   = "Kickoff";
+	event_before.title        = "Kickoff";
 	event_before.ends_at      = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{17, 0}};
 	event_before.has_end_time = true;
 	event_entry event_after   = event_before;
@@ -1480,8 +1483,7 @@ TEST_CASE("every entity screen carries one h1, unskipped headings and scoped col
 	// why they are pinned: nothing here would notice a screen that grew its own
 	// <h1>, opened at <h3>, or hand-built a table without scope — and all three
 	// are silent for anyone reading the screen with their eyes.
-	const auto check_screen = [](const std::string& name, Wt::WWidget& screen)
-	{
+	const auto check_screen = [](const std::string& name, Wt::WWidget& screen) {
 		INFO("screen: " << name);
 		const auto html = render(screen);
 
@@ -2182,7 +2184,8 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a drafter's sponsor editor saves tier and order in a draft, with Preview but no Publish, Unpublish or Delete")
+TEST_CASE(
+  "a drafter's sponsor editor saves tier and order in a draft, with Preview but no Publish, Unpublish or Delete")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2260,8 +2263,9 @@ TEST_CASE("a second Save draft over a newer sponsor draft is refused and keeps t
 	click(*other, "save-draft");
 	CHECK(text_of(*other, "sponsor-editor-summary") == admin::stale_copy_sentence("sponsor"));
 	CHECK(value_of(*other, "sponsor-name") == "Acme Industries");
-	CHECK(admin::sponsor_from_json(fx.drafts.find(admin::entity_kind::sponsor, sponsor)->payload.snapshot_json)->name ==
-	      "Acme Robotics");
+	CHECK(
+	  admin::sponsor_from_json(fx.drafts.find(admin::entity_kind::sponsor, sponsor)->payload.snapshot_json)->name ==
+	  "Acme Robotics");
 }
 
 TEST_CASE("a tray photo as the sponsor's logo needs its alt text before the draft saves")
@@ -2445,8 +2449,9 @@ TEST_CASE("a second Save draft over a newer event draft is refused and keeps the
 	click(*other, "save-draft");
 	CHECK(text_of(*other, "event-editor-summary") == admin::stale_copy_sentence("event"));
 	CHECK(value_of(*other, "event-location") == "The library");
-	CHECK(admin::event_from_json(fx.drafts.find(admin::entity_kind::event, event)->payload.snapshot_json)->location ==
-	      "The cafeteria");
+	CHECK(
+	  admin::event_from_json(fx.drafts.find(admin::entity_kind::event, event)->payload.snapshot_json)->location ==
+	  "The cafeteria");
 }
 
 TEST_CASE("an event's Publish… with an end time that is not a time refuses rather than dropping it")
@@ -2493,7 +2498,8 @@ TEST_CASE("without JavaScript a coach's event Publish asks in the page, and Unpu
 	type_into(*ed, "event-title", "Season kickoff");
 	click(*ed, "save-draft");
 	click(*ed, "publish-event");
-	CHECK(text_of(*ed, "editor-confirm-question") == "Publish this draft? The schedule and Upcoming Events change at once.");
+	CHECK(text_of(*ed, "editor-confirm-question") ==
+	      "Publish this draft? The schedule and Upcoming Events change at once.");
 	CHECK(fx.content.find_event_by_id(event)->title == "Kickoff");
 	click(*ed, "publish-confirm");
 	CHECK(fx.content.find_event_by_id(event)->title == "Season kickoff");
@@ -2538,7 +2544,7 @@ namespace
 		type_into(*ed, "robot-hero-asset-key", state.hero_asset_key);
 		click(*ed, "save-draft");
 		return fx.drafts.find(admin::entity_kind::robot, state.id).has_value() ? std::string{}
-		                                                                      : text_of(*ed, "robot-editor-summary");
+		                                                                       : text_of(*ed, "robot-editor-summary");
 	}
 
 	std::string sponsor_editor_refusal(editor_fixture& fx, const sponsor_entry& state)
@@ -2571,7 +2577,7 @@ namespace
 		type_into(*ed, "event-end-date", end_date);
 		click(*ed, "save-draft");
 		return fx.drafts.find(admin::entity_kind::event, state.id).has_value() ? std::string{}
-		                                                                      : text_of(*ed, "event-editor-summary");
+		                                                                       : text_of(*ed, "event-editor-summary");
 	}
 } // namespace
 
@@ -2612,7 +2618,8 @@ TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same wo
 	state.slug           = t.slug;
 	state.hero_asset_key = t.key;
 	auto       ctx       = fx.context();
-	const auto base      = std::optional{admin::item_draft_base<robot_entry>{.live = *fx.content.find_robot_by_id(robot)}};
+	const auto base =
+	  std::optional{admin::item_draft_base<robot_entry>{.live = *fx.content.find_robot_by_id(robot)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2669,21 +2676,22 @@ TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and complete
 		std::string        sentence;
 		admin::draft_field field;
 	};
-	const auto t = GENERATE_COPY(
-	  typed{"", "https://acme.example.org", "", "the sponsor needs a name.", admin::draft_field::name},
-	  typed{"Acme", "javascript:fetch('/admin')", "", "the sponsor's website is not a web address.",
-	        admin::draft_field::url},
-	  typed{"Acme", "https://acme.example.org", "staff.coach-rivera", "the logo key is not one you can use.",
-	        admin::draft_field::image},
-	  typed{"Acme", "https://acme.example.org", photo.key, "Describe this image, or tick Decorative.",
-	        admin::draft_field::image});
+	const auto t =
+	  GENERATE_COPY(typed{"", "https://acme.example.org", "", "the sponsor needs a name.", admin::draft_field::name},
+	                typed{"Acme", "javascript:fetch('/admin')", "", "the sponsor's website is not a web address.",
+	                      admin::draft_field::url},
+	                typed{"Acme", "https://acme.example.org", "staff.coach-rivera",
+	                      "the logo key is not one you can use.", admin::draft_field::image},
+	                typed{"Acme", "https://acme.example.org", photo.key, "Describe this image, or tick Decorative.",
+	                      admin::draft_field::image});
 
 	auto state           = *fx.content.find_sponsor_by_id(sponsor);
 	state.name           = t.name;
 	state.url            = t.url;
 	state.logo_asset_key = t.key;
 	auto       ctx       = fx.context();
-	const auto base      = std::optional{admin::item_draft_base<sponsor_entry>{.live = *fx.content.find_sponsor_by_id(sponsor)}};
+	const auto base =
+	  std::optional{admin::item_draft_base<sponsor_entry>{.live = *fx.content.find_sponsor_by_id(sponsor)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2719,25 +2727,27 @@ TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same w
 		std::string        sentence;
 		admin::draft_field field;
 	};
-	const auto t = GENERATE(
-	  typed{"", "2026-01-10", "09:00", "", "", "the event needs a title.", admin::draft_field::title},
-	  typed{"Kickoff", "10 January 2026", "09:00", "", "", "the date must read like 2026-03-12.",
-	        admin::draft_field::starts_at},
-	  typed{"Kickoff", "2026-01-10", "09:00", "08:00", "", "it would end before it starts.",
-	        admin::draft_field::ends_at},
-	  typed{"Kickoff", "2026-01-10", "09:00", "", "2026-01-09", "the end date must be after the start date.",
-	        admin::draft_field::end_date});
+	const auto t =
+	  GENERATE(typed{"", "2026-01-10", "09:00", "", "", "the event needs a title.", admin::draft_field::title},
+	           typed{"Kickoff", "10 January 2026", "09:00", "", "", "the date must read like 2026-03-12.",
+	                 admin::draft_field::starts_at},
+	           typed{"Kickoff", "2026-01-10", "09:00", "08:00", "", "it would end before it starts.",
+	                 admin::draft_field::ends_at},
+	           typed{"Kickoff", "2026-01-10", "09:00", "", "2026-01-09",
+	                 "the end date must be after the start date.", admin::draft_field::end_date});
 
-	auto state      = *fx.content.find_event_by_id(event);
-	state.title     = t.title;
-	state.starts_at = Wt::WDateTime::fromString(t.date + "T" + t.start, admin::datetime_format);
+	auto state         = *fx.content.find_event_by_id(event);
+	state.title        = t.title;
+	state.starts_at    = Wt::WDateTime::fromString(t.date + "T" + t.start, admin::datetime_format);
 	state.has_end_time = !t.end_time.empty();
 	state.has_end_date = !t.end_date.empty();
-	state.ends_at      = state.has_end_date ? Wt::WDateTime::fromString(t.end_date + "T00:00", admin::datetime_format)
-	                     : state.has_end_time ? Wt::WDateTime::fromString(t.date + "T" + t.end_time, admin::datetime_format)
-	                                          : Wt::WDateTime{};
-	auto       ctx  = fx.context();
-	const auto base = std::optional{admin::item_draft_base<event_entry>{.live = *fx.content.find_event_by_id(event)}};
+	state.ends_at  = state.has_end_date ? Wt::WDateTime::fromString(t.end_date + "T00:00", admin::datetime_format)
+	                 : state.has_end_time
+	                   ? Wt::WDateTime::fromString(t.date + "T" + t.end_time, admin::datetime_format)
+	                   : Wt::WDateTime{};
+	auto       ctx = fx.context();
+	const auto base =
+	  std::optional{admin::item_draft_base<event_entry>{.live = *fx.content.find_event_by_id(event)}};
 	REQUIRE(base.has_value());
 	const auto refusal = admin::item_draft_refusal(ctx, state, {}, *base);
 	CHECK(refusal.sentence == t.sentence);
@@ -2830,8 +2840,8 @@ TEST_CASE("a copy made over a draft is stale once the draft is saved again, and 
 	CHECK(season_of_copy(fx, robot) == "Typed once");
 
 	// Someone saves the draft; the copy, typed on, is still stored and stale.
-	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me, 0) ==
-	        admin::draft_save::saved);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me,
+	                       0) == admin::draft_save::saved);
 	auto ed = admin::make_robot_editor(robot, ctx);
 	type_into(*ed, "robot-season", "Typed twice");
 	click(*ed, "preview-draft");
@@ -2852,9 +2862,11 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 	// Someone else's copy of the same robot is never this person's.
-	REQUIRE(test_support::put_copy(fx.drafts, me + 1000, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Not mine")));
+	REQUIRE(test_support::put_copy(fx.drafts, me + 1000, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Not mine")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2864,7 +2876,8 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	REQUIRE(copy.has_value());
 	CHECK(text_of(*ed, "unsaved-note-text") ==
-	      "Your changes from " + ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	      "Your changes from " +
+	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
 	        " aren't submitted yet.");
 	CHECK(find_by_id<Wt::WPushButton>(*ed, "discard-mine") != nullptr);
 	CHECK_FALSE(find_by_id<Wt::WPushButton>(*ed, "discard-mine")->isHidden());
@@ -2891,7 +2904,8 @@ TEST_CASE("Discard draft… ends this person's copy with it, and Discard my chan
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2907,7 +2921,8 @@ TEST_CASE("Discard draft… ends this person's copy with it, and Discard my chan
 	// A draft and a copy, then Discard my changes…: asked first, in the popup.
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted again"),
 	                       std::nullopt, me, 0) == admin::draft_save::saved);
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept again")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept again")));
 	auto again = admin::make_robot_editor(robot, ctx);
 	click(*again, "discard-mine");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*again, "editor-dialog");
@@ -2935,10 +2950,11 @@ TEST_CASE("Submit from a loaded copy whose base is stale is refused and keeps th
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 	// Someone saves the draft after the copy was made.
-	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me, 0) ==
-	        admin::draft_save::saved);
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer"), version, me,
+	                       0) == admin::draft_save::saved);
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2967,7 +2983,8 @@ TEST_CASE("Submit for review ends the copy")
 	const auto     robot = add_sparky(fx);
 	const auto     me    = fx.sign_in_as(auth::role::admin);
 	// A copy made with no draft, and still none: its base holds.
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -2988,7 +3005,8 @@ TEST_CASE("Publish from a loaded copy submits it on Publish, publishes, and ends
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
 	const auto     me    = fx.sign_in_as(auth::role::admin);
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -3015,7 +3033,8 @@ TEST_CASE("Publish from a loaded copy submits it on Publish, publishes, and ends
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same"), std::nullopt, me,
 	                       0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Same")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Same")));
 	auto same = admin::make_robot_editor(robot, ctx);
 	click(*same, "publish-robot");
 	CHECK(fx.drafts.find(admin::entity_kind::robot, robot)->version == version);
@@ -3071,7 +3090,8 @@ TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Kept")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Kept")));
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(robot, ctx);
@@ -3113,18 +3133,19 @@ TEST_CASE("a copy that cannot be read is said so, with Discard my changes…")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	editor_fixture fx;
-	const auto     robot = add_sparky(fx);
-	const auto     me    = fx.sign_in_as(auth::role::admin);
+	editor_fixture       fx;
+	const auto           robot = add_sparky(fx);
+	const auto           me    = fx.sign_in_as(auth::role::admin);
 	admin::draft_payload broken;
 	broken.snapshot_json = "{not json";
 	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, broken));
 
-	auto ctx = fx.context();
-	auto ed  = admin::make_robot_editor(robot, ctx);
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_robot_editor(robot, ctx);
 	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	CHECK(text_of(*ed, "unsaved-note-text") ==
-	      "Your changes from " + ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
+	      "Your changes from " +
+	        ui::short_when(copy->saved_at, ctx.formats, attendance::team_zone().value_or(nullptr)) +
 	        " could not be read, so this shows what is saved.");
 	CHECK(value_of(*ed, "robot-season").empty());
 	click(*ed, "discard-mine");
@@ -3173,9 +3194,10 @@ TEST_CASE("a robot copy made with no draft is stale once the robot was published
 	CHECK(text_of(*ed, "robot-editor-summary") == admin::stale_copy_sentence("robot"));
 }
 
-TEST_CASE("an event's Preview is refused while a time does not parse, with the editor's sentence and the typing kept")
+TEST_CASE(
+  "an event's Preview is refused while a time does not parse, with the editor's sentence and the typing kept")
 {
-	const bool scripted = GENERATE(true, false);
+	const bool                 scripted = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(scripted);
 	Wt::WApplication app{env};
@@ -3238,12 +3260,14 @@ TEST_CASE("Discard my changes in a tab whose copy another tab replaced keeps the
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Drafted"), std::nullopt,
 	                       me, 0) == admin::draft_save::saved);
 	const auto version = fx.drafts.find(admin::entity_kind::robot, robot)->version;
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Older")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Older")));
 
 	auto ctx    = fx.context();
 	auto loaded = admin::make_robot_editor(robot, ctx);
 	// Another tab of the same person stores newer typing.
-	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot, sparky_with_season(fx, robot, "Newer")));
+	REQUIRE(test_support::put_copy(fx.drafts, me, admin::entity_kind::robot, robot,
+	                               sparky_with_season(fx, robot, "Newer")));
 
 	click(*loaded, "discard-mine");
 	click(*loaded, "discard-mine-confirm");
@@ -3267,7 +3291,7 @@ TEST_CASE("the robot's hero fields start from its own place's words, and Decorat
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
-	const auto sparky = add_sparky(fx);
+	const auto  sparky = add_sparky(fx);
 	robot_entry other;
 	other.name           = "Tim";
 	other.slug           = "tim";
@@ -3280,12 +3304,15 @@ TEST_CASE("the robot's hero fields start from its own place's words, and Decorat
 		REQUIRE(fx.content.update_robot(r));
 	}
 	const auto place_of = [](long long id) { return media::place_key{.kind = media::place_kind::robot, .id = id}; };
-	REQUIRE(fx.seed_described({"robot.hero"},
-	                          {{.key = place_of(sparky), .image_key = "robot.hero",
-	                            .words = {.alt_text = "Sparky lifting a crate", .credit = "Ava", .decorative = false}},
-	                           {.key = place_of(tim), .image_key = "robot.hero",
-	                            .words = {.alt_text = "Tim at the regional", .credit = {}, .decorative = false}}})
-	          .ok);
+	REQUIRE(
+	  fx.seed_described({"robot.hero"},
+	                    {{.key       = place_of(sparky),
+	                      .image_key = "robot.hero",
+	                      .words     = {.alt_text = "Sparky lifting a crate", .credit = "Ava", .decorative = false}},
+	                     {.key       = place_of(tim),
+	                      .image_key = "robot.hero",
+	                      .words     = {.alt_text = "Tim at the regional", .credit = {}, .decorative = false}}})
+	    .ok);
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_robot_editor(sparky, ctx);
@@ -3335,7 +3362,8 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 	const auto draft = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
 	REQUIRE(draft->payload.album_changes.size() == 1);
-	const auto placed = std::ranges::find(draft->payload.placements, std::string{"album:sparky"}, &admin::placement::where);
+	const auto placed =
+	  std::ranges::find(draft->payload.placements, std::string{"album:sparky"}, &admin::placement::where);
 	REQUIRE(placed != draft->payload.placements.end());
 	CHECK(placed->decorative);
 }
@@ -3397,11 +3425,12 @@ TEST_CASE("an untouched robot draft saved before per-place words is no change, a
 		live.hero_asset_key = "robot.hero";
 		REQUIRE(fx.content.update_robot(live));
 	}
-	REQUIRE(fx.seed_described({"robot.hero"},
-	                          {media::place_entry{.key       = {.kind = media::place_kind::robot, .id = robot},
-	                                              .image_key = "robot.hero",
-	                                              .words = {.alt_text = "Live words", .credit = {}, .decorative = false}}})
-	          .ok);
+	REQUIRE(
+	  fx.seed_described({"robot.hero"},
+	                    {media::place_entry{.key       = {.kind = media::place_kind::robot, .id = robot},
+	                                        .image_key = "robot.hero",
+	                                        .words = {.alt_text = "Live words", .credit = {}, .decorative = false}}})
+	    .ok);
 	// Saved before every place had to be described: no placement for it.
 	auto snap        = *fx.content.find_robot_by_id(robot);
 	snap.description = "Sparky, drafted.";
@@ -3432,12 +3461,12 @@ namespace
 	long long add_build_session(editor_fixture& fx)
 	{
 		event_entry e;
-		e.title     = "Build session";
-		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
-		e.ends_at   = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{20, 30}};
+		e.title        = "Build session";
+		e.starts_at    = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+		e.ends_at      = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{20, 30}};
 		e.has_end_time = true;
-		e.season    = 2027;
-		e.published = true;
+		e.season       = 2027;
+		e.published    = true;
 		return fx.content.add_event(e);
 	}
 } // namespace
@@ -3451,10 +3480,10 @@ TEST_CASE("an opened robot, sponsor or event editor stores nothing while nothing
 	const auto     me    = fx.sign_in_as(auth::role::admin);
 	const auto     robot = add_sparky(fx);
 	sponsor_entry  s;
-	s.name    = "Acme";
-	s.tier    = "Business";
-	s.url     = "https://acme.example";
-	s.id      = fx.content.add_sponsor(s);
+	s.name           = "Acme";
+	s.tier           = "Business";
+	s.url            = "https://acme.example";
+	s.id             = fx.content.add_sponsor(s);
 	const auto event = add_build_session(fx);
 	auto       ctx   = fx.context();
 
@@ -3475,16 +3504,17 @@ TEST_CASE("an opened robot, sponsor or event editor stores nothing while nothing
 	}
 }
 
-TEST_CASE("a robot's typing is stored as a copy, Submit for review hands it to the draft, and an album add is a store",
-          "[working]")
+TEST_CASE(
+  "a robot's typing is stored as a copy, Submit for review hands it to the draft, and an album add is a store",
+  "[working]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
 	Wt::WApplication app{env};
 
-	editor_fixture fx;
-	const auto     me    = fx.sign_in_as(auth::role::admin);
-	const auto     robot = add_sparky(fx);
+	editor_fixture           fx;
+	const auto               me    = fx.sign_in_as(auth::role::admin);
+	const auto               robot = add_sparky(fx);
 	media::manifest_document doc;
 	seed_album_photo(fx, doc, "elsewhere", 1);
 	REQUIRE(fx.seed_manifest(doc).ok);
@@ -3524,12 +3554,12 @@ TEST_CASE("a sponsor's Submit for review refuses a stale copy with the sentence 
 	editor_fixture fx;
 	const auto     me = fx.sign_in_as(auth::role::admin);
 	sponsor_entry  s;
-	s.name    = "Acme";
-	s.tier    = "Business";
-	s.url     = "https://acme.example";
-	s.id      = fx.content.add_sponsor(s);
-	auto ctx  = fx.context();
-	auto ed   = admin::make_sponsor_editor(s.id, ctx);
+	s.name   = "Acme";
+	s.tier   = "Business";
+	s.url    = "https://acme.example";
+	s.id     = fx.content.add_sponsor(s);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
 
 	type_into(*ed, "sponsor-name", "Acme Corp");
 	store_typing(*ed, "sponsor-editor-form");
@@ -3550,12 +3580,12 @@ TEST_CASE("a sponsor's store after the sign-in ended elsewhere retires the tab a
 	editor_fixture fx;
 	const auto     me = fx.sign_in_as(auth::role::admin);
 	sponsor_entry  s;
-	s.name    = "Acme";
-	s.tier    = "Business";
-	s.url     = "https://acme.example";
-	s.id      = fx.content.add_sponsor(s);
-	auto ctx  = fx.context();
-	auto ed   = admin::make_sponsor_editor(s.id, ctx);
+	s.name   = "Acme";
+	s.tier   = "Business";
+	s.url    = "https://acme.example";
+	s.id     = fx.content.add_sponsor(s);
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
 
 	type_into(*ed, "sponsor-name", "Typed after the sign-in ended");
 	fx.session.token_hash = "ended-elsewhere";
@@ -3564,7 +3594,8 @@ TEST_CASE("a sponsor's store after the sign-in ended elsewhere retires the tab a
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::sponsor, s.id).has_value());
 }
 
-TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Submit, Publish and Preview", "[working]")
+TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Submit, Publish and Preview",
+          "[working]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};

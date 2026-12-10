@@ -130,9 +130,7 @@ namespace attendance
 		  ->setId("attendance-no-zone");
 	}
 
-	Wt::WAnchor* add_range_form(Wt::WContainerWidget*                                        parent,
-	                            const resolved_range&                                        range,
-	                            status_region&                                               status,
+	Wt::WAnchor* add_range_form(Wt::WContainerWidget* parent, const resolved_range& range, status_region& status,
 	                            std::function<std::string(const std::optional<range_text>&)> path_for)
 	{
 		if(range.problem.has_value())

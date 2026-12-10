@@ -166,9 +166,9 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event preserve their ids t
 	content_db db{":memory:"};
 
 	robot_entry r;
-	r.slug        = "tim-2016";
-	r.name        = "Tim";
-	r.year        = 2016;
+	r.slug         = "tim-2016";
+	r.name         = "Tim";
+	r.year         = 2016;
 	const auto rid = db.add_robot(r);
 	REQUIRE(rid > 0);
 	REQUIRE(db.delete_robot(rid));
@@ -389,9 +389,9 @@ TEST_CASE("find_robot does not return an unpublished robot")
 {
 	content_db  db{":memory:"};
 	robot_entry r;
-	r.slug      = "new-robot";
-	r.name      = "Untitled robot";
-	r.published = false;
+	r.slug        = "new-robot";
+	r.name        = "Untitled robot";
+	r.published   = false;
 	const auto id = db.add_robot(r);
 
 	CHECK_FALSE(db.find_robot("new-robot").has_value());
@@ -461,9 +461,9 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event keep published=false
 	content_db db{":memory:"};
 
 	robot_entry r;
-	r.slug        = "hidden-robot";
-	r.name        = "Hidden";
-	r.published   = false;
+	r.slug         = "hidden-robot";
+	r.name         = "Hidden";
+	r.published    = false;
 	const auto rid = db.add_robot(r);
 	REQUIRE(db.delete_robot(rid));
 	REQUIRE(db.restore_robot(r, rid));
@@ -493,9 +493,9 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event keep published=false
 
 	// And a Live one comes back Live: the column is written, not defaulted.
 	robot_entry live;
-	live.slug        = "live-robot";
-	live.name        = "Live";
-	const auto lid   = db.add_robot(live);
+	live.slug      = "live-robot";
+	live.name      = "Live";
+	const auto lid = db.add_robot(live);
 	REQUIRE(db.delete_robot(lid));
 	REQUIRE(db.restore_robot(live, lid));
 	CHECK(db.find_robot("live-robot").has_value());

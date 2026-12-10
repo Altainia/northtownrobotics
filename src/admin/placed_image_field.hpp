@@ -56,7 +56,8 @@ namespace admin
 	// a form that lays out its own alt text field (the picker's placement
 	// step), which puts it first as add_place_fields does: its row clears
 	// `alt_id` when ticked and marks it aria-required while unticked.
-	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id, const std::string& alt_id);
+	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
+	                                      const std::string& alt_id);
 
 	// What one item's image field is called (drafts Part B): a robot's hero,
 	// a sponsor's logo.
@@ -93,13 +94,9 @@ namespace admin
 		// key changed (typed and left, or picked), for the editor to judge its
 		// form by its fields again; `on_picked` runs after a pick, for the
 		// editor to mark its form dirty whatever the field then holds.
-		void build(Wt::WContainerWidget*                   form,
-		           ui::modal_dialog&                       picker,
-		           const form_field&                       key,
-		           std::string                             title,
-		           std::function<void(const std::string&)> announce,
-		           std::function<void()>                   on_key_changed,
-		           std::function<void()>                   on_picked);
+		void build(Wt::WContainerWidget* form, ui::modal_dialog& picker, const form_field& key, std::string title,
+		           std::function<void(const std::string&)> announce, std::function<void()> on_key_changed,
+		           std::function<void()> on_picked);
 		// Forgets the widgets, before the editor clears what build() made.
 		void reset();
 

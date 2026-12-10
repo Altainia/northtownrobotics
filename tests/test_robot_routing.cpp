@@ -30,8 +30,17 @@ TEST_CASE("unknown paths have no legacy mapping")
 
 TEST_CASE("every retired path maps to a distinct modern slug")
 {
-	const std::vector<std::string> legacy{
-	  "robbie-14", "guido-15", "tim-16", "dennis-copperbottom-17", "king-scott-18", "tim-v2-19-1", "heckroot-copperbot-20", "ritter-critter-22", "win-nguyen-23-1", "louis-the-xvi-v-24-1", "unnamed-robot-25-1"};
+	const std::vector<std::string> legacy{"robbie-14",
+	                                      "guido-15",
+	                                      "tim-16",
+	                                      "dennis-copperbottom-17",
+	                                      "king-scott-18",
+	                                      "tim-v2-19-1",
+	                                      "heckroot-copperbot-20",
+	                                      "ritter-critter-22",
+	                                      "win-nguyen-23-1",
+	                                      "louis-the-xvi-v-24-1",
+	                                      "unnamed-robot-25-1"};
 
 	std::vector<std::string> modern;
 	for(const auto& path: legacy)
@@ -91,9 +100,9 @@ TEST_CASE("a robot page draws no section whose text is a marker")
 	Wt::WApplication           app{env};
 	media_db                   media{":memory:"};
 
-	live_images                images{media};
-	robot_page page{gap_robot(), images, "https://northtownrobotics.com"};
-	const auto html = render(page);
+	live_images images{media};
+	robot_page  page{gap_robot(), images, "https://northtownrobotics.com"};
+	const auto  html = render(page);
 	CHECK(html.find("NEEDS-INPUT") == std::string::npos);
 	CHECK(html.find(">About<") == std::string::npos);
 	CHECK(html.find(">Specifications<") == std::string::npos);
@@ -108,9 +117,10 @@ TEST_CASE("a robot page's gallery heading needs a photo that resolves")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	media_db                   media{":memory:"};
-	media.upsert_media_item({.year = 2017, .album = "dennis-copperbottom-2017", .caption = "", .asset_key = "robot.gone"});
+	media.upsert_media_item(
+	  {.year = 2017, .album = "dennis-copperbottom-2017", .caption = "", .asset_key = "robot.gone"});
 
-	live_images                images{media};
-	robot_page page{gap_robot(), images, "https://northtownrobotics.com"};
+	live_images images{media};
+	robot_page  page{gap_robot(), images, "https://northtownrobotics.com"};
 	CHECK(render(page).find(">Gallery<") == std::string::npos);
 }

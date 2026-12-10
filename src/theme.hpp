@@ -55,9 +55,12 @@ namespace theme
 	{
 		switch(c)
 		{
-			case choice::dark: return "dark";
-			case choice::light: return "light";
-			case choice::auto_: break;
+		case choice::dark:
+			return "dark";
+		case choice::light:
+			return "light";
+		case choice::auto_:
+			break;
 		}
 		return "";
 	}
@@ -67,9 +70,12 @@ namespace theme
 	{
 		switch(c)
 		{
-			case choice::dark: return "dark";
-			case choice::light: return "light";
-			case choice::auto_: break;
+		case choice::dark:
+			return "dark";
+		case choice::light:
+			return "light";
+		case choice::auto_:
+			break;
 		}
 		return "auto";
 	}
@@ -82,7 +88,7 @@ namespace theme
 	// left literal would arrive as a '+' rather than the space it stood for.
 	inline std::string switch_href(choice c, std::string_view return_path)
 	{
-		constexpr std::string_view hex = "0123456789ABCDEF";
+		constexpr std::string_view hex              = "0123456789ABCDEF";
 		constexpr std::string_view unreserved_marks = "-_.!~*'()";
 
 		std::string out{"/theme/"};

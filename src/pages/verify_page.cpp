@@ -22,10 +22,9 @@ verify_page::verify_page(const std::string& raw_token, auth::user_db& users)
 	body->setInline(false);
 	body->setHtmlTagName("p");
 	body->setTextFormat(Wt::TextFormat::Plain);
-	body->setText(confirmed
-	                ? "Your email address is confirmed. The site can now send you a password reset "
-	                  "link and, if you turn them on, task notifications."
-	                : "This link may already have been used, it may have expired, or the address on "
-	                  "the account may have changed since it was sent. Sign in and ask for a new one "
-	                  "from the Members page.");
+	body->setText(confirmed ? "Your email address is confirmed. The site can now send you a password reset "
+	                          "link and, if you turn them on, task notifications."
+	                        : "This link may already have been used, it may have expired, or the address on "
+	                          "the account may have changed since it was sent. Sign in and ask for a new one "
+	                          "from the Members page.");
 }

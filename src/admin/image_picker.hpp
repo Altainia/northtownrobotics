@@ -111,11 +111,12 @@ namespace admin
 	// what is visible and which keys are tray photos from that one list, so
 	// a Delete between two reads cannot make a key visible yet not a tray
 	// photo to re-check at the save.
-	std::set<std::string> drafter_visible_keys(const render_context& ctx, const std::vector<media::tray_photo>& tray);
+	std::set<std::string> drafter_visible_keys(const render_context&                 ctx,
+	                                           const std::vector<media::tray_photo>& tray);
 
 	struct picker_options
 	{
-		std::string title;       // "Hero image for Unnamed Robot (2025)"
+		std::string title; // "Hero image for Unnamed Robot (2025)"
 		// The key the caller's field names now: the Add tab's key field and
 		// the adopt form's key, each only when the image list has no image
 		// under it (a listed key would only be refused). Otherwise the Add
@@ -142,7 +143,7 @@ namespace admin
 		// drawn in the picker_review host — for the album flow (Task 7). `review` still runs first
 		// for Use when both are set. After an upload or adopt the dialog is mark_clean()ed first.
 		std::function<void(const picker_review& step, const std::string& key)> finish_step{};
-		picker_scope scope{};
+		picker_scope                                                           scope{};
 		// Whether the Choose tab offers the tray too (always, for a drafter).
 		// Only where the choice carries its alt text in a placement — the page
 		// editor — since a tray photo has none of its own.
@@ -153,10 +154,8 @@ namespace admin
 	// a successful upload, inside the dialog's close, so it may call
 	// modal_dialog::return_focus_to for that close. It does not fire for a
 	// Close, an Escape, or a refused upload.
-	void open_image_picker(ui::modal_dialog&                               dialog,
-	                       const render_context&                           ctx,
-	                       const picker_options&                           options,
-	                       std::function<void(const std::string& key)>     chosen);
+	void open_image_picker(ui::modal_dialog& dialog, const render_context& ctx, const picker_options& options,
+	                       std::function<void(const std::string& key)> chosen);
 
 	// Adds a "Choose image…" button to `parent`, after the child of `parent`
 	// that holds `field.control` (pass the container the field was added
@@ -218,11 +217,8 @@ namespace admin
 	// then calls `on_picked`, where the host marks its form dirty
 	// (ui::mark_changed): a pick is a change the server marks, never judged
 	// by the field's value alone.
-	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
-	                                         ui::modal_dialog&                       dialog,
-	                                         const render_context&                   ctx,
-	                                         const form_field&                       field,
-	                                         std::string                             title,
+	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* parent, ui::modal_dialog& dialog,
+	                                         const render_context& ctx, const form_field& field, std::string title,
 	                                         std::function<void(const std::string&)> announce,
 	                                         std::optional<placement_hook>           placements = std::nullopt,
 	                                         std::function<void()>                   on_picked  = {});
@@ -236,9 +232,7 @@ namespace admin
 	class image_picker: public Wt::WContainerWidget
 	{
 	public:
-		image_picker(ui::modal_dialog&                           dialog,
-		             const render_context&                       ctx,
-		             const picker_options&                       options,
+		image_picker(ui::modal_dialog& dialog, const render_context& ctx, const picker_options& options,
 		             std::function<void(const std::string& key)> chosen);
 
 		// The Add tab's upload, given the bytes the browser delivered
@@ -254,9 +248,9 @@ namespace admin
 	private:
 		struct tile
 		{
-			Wt::WContainerWidget*    button{nullptr};
-			std::string              key;
-			std::string              file_name;
+			Wt::WContainerWidget* button{nullptr};
+			std::string           key;
+			std::string           file_name;
 			// The words of every place that shows it, for the search.
 			std::vector<std::string> words;
 		};
@@ -310,9 +304,9 @@ namespace admin
 
 		ui::modal_dialog& m_dialog;
 		// picker_scope, or a session without administer_site.
-		bool              m_drafter{false};
-		bool              m_show_tray{false};
-		Wt::WFileUpload*  m_tray_file{nullptr};
+		bool             m_drafter{false};
+		bool             m_show_tray{false};
+		Wt::WFileUpload* m_tray_file{nullptr};
 		// A COPY of the context, for media_editor_screen's m_ctx reason: the
 		// handlers here fire long after the render that built the editor has
 		// returned, and every member is a reference to a session-scoped
@@ -326,7 +320,7 @@ namespace admin
 		std::function<void(const picker_review&, const std::string&)> m_review_step;
 		// picker_options::finish_step, and on_adopted.
 		std::function<void(const picker_review&, const std::string&)> m_finish_step;
-		std::function<void(const std::string& key)>                     m_on_adopted;
+		std::function<void(const std::string& key)>                   m_on_adopted;
 		// Where the review and finish steps are drawn: each step in a child
 		// of its own, so a step replaced from inside its own button's click
 		// is hidden there rather than deleted under that click.
@@ -338,27 +332,27 @@ namespace admin
 		Wt::WContainerWidget* m_choose_panel{nullptr};
 		Wt::WContainerWidget* m_add_panel{nullptr};
 
-		Wt::WLineEdit*        m_search{nullptr};
-		Wt::WText*            m_matches{nullptr};
-		Wt::WContainerWidget* m_use_row{nullptr};
-		Wt::WPushButton*      m_use{nullptr};
-		std::vector<tile>     m_tiles;
+		Wt::WLineEdit*             m_search{nullptr};
+		Wt::WText*                 m_matches{nullptr};
+		Wt::WContainerWidget*      m_use_row{nullptr};
+		Wt::WPushButton*           m_use{nullptr};
+		std::vector<tile>          m_tiles;
 		std::optional<std::size_t> m_picked;
 
 		// The unlisted group, and the adopt form drawn in m_adopt.
-		std::string                    m_prefill_key;
-		std::vector<unlisted_tile>     m_unlisted;
-		std::optional<std::size_t>     m_adopting;
-		Wt::WContainerWidget*          m_adopt{nullptr};
-		std::unique_ptr<key_chooser>   m_chooser;
+		std::string                  m_prefill_key;
+		std::vector<unlisted_tile>   m_unlisted;
+		std::optional<std::size_t>   m_adopting;
+		Wt::WContainerWidget*        m_adopt{nullptr};
+		std::unique_ptr<key_chooser> m_chooser;
 		// Whether an upload or adopt has changed the image list since the
 		// Choose tab was built, so a Back from the finish step rebuilds it.
-		bool                           m_list_changed{false};
+		bool m_list_changed{false};
 		// Set by finish(): what chosen() is given when the close it starts runs.
 		std::optional<std::string> m_finished_key;
 		// Whether that key came from an adopt, which on_adopted, when set,
 		// is told of instead of chosen().
-		bool                       m_finished_adopted{false};
+		bool m_finished_adopted{false};
 		// notes_sentence of the upload or adopt that finished, "" for a Use:
 		// complete() clears it on a Use, so a Back from an upload's finish
 		// step and a Use of another image does not carry the upload's notes.

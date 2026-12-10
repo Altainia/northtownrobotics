@@ -135,7 +135,7 @@ namespace tasks
 				// every row it never reached as having lost its file, which is
 				// indistinguishable from a store that really had lost them.
 				return attachment_orphan_report{.listing_failed = true,
-				                                .errors = {describe(dir, "Could not finish reading", ec)}};
+				                                .errors         = {describe(dir, "Could not finish reading", ec)}};
 			}
 		}
 
@@ -179,7 +179,7 @@ namespace tasks
 		// are sorted: without this the screen would reorder itself between
 		// rebuilds, which reads as though something changed.
 		std::ranges::sort(report.files_without_rows,
-		          [](const orphan_file& a, const orphan_file& b) { return a.stored_name < b.stored_name; });
+		                  [](const orphan_file& a, const orphan_file& b) { return a.stored_name < b.stored_name; });
 		std::ranges::sort(report.unrecognised_files);
 
 		// Nothing above deletes, renames, or writes anything. Read-only is the

@@ -21,7 +21,8 @@ TEST_CASE("parse_choice accepts exactly the three lowercase names", "[theme]")
 TEST_CASE("from_cookie treats anything unrecognised as Auto", "[theme]")
 {
 	const std::string junk(4096, 'x');
-	for(const std::string raw: {std::string{"DARK"}, std::string{"dark;x"}, std::string{"light "}, junk, std::string{}})
+	for(const std::string raw:
+	    {std::string{"DARK"}, std::string{"dark;x"}, std::string{"light "}, junk, std::string{}})
 	{
 		CHECK(theme::from_cookie(&raw) == theme::choice::auto_);
 	}
@@ -69,17 +70,8 @@ TEST_CASE("safe_return encodes what a path may hold", "[theme]")
 
 TEST_CASE("safe_return turns everything off the site into the home page", "[theme]")
 {
-	for(const char* bad: {"",
-	                      "//evil.org",
-	                      "/\\evil.org",
-	                      "/%5Cevil.org",
-	                      "/%2F%2Fevil.org",
-	                      "/%2f/evil.org",
-	                      "https://evil.org",
-	                      "http:/evil.org",
-	                      "evil.org",
-	                      "/a://b",
-	                      "/%3A%2F%2Fx"})
+	for(const char* bad: {"", "//evil.org", "/\\evil.org", "/%5Cevil.org", "/%2F%2Fevil.org", "/%2f/evil.org",
+	                      "https://evil.org", "http:/evil.org", "evil.org", "/a://b", "/%3A%2F%2Fx"})
 	{
 		INFO("value: " << bad);
 		CHECK(theme::safe_return(bad) == "/");

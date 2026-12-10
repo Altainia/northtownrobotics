@@ -66,16 +66,23 @@ namespace tasks
 			}
 		}
 
-		std::chrono::year_month_day day_of(const Wt::WDate& date) { return ui::calendar_day(date); }
+		std::chrono::year_month_day day_of(const Wt::WDate& date)
+		{
+			return ui::calendar_day(date);
+		}
 
 		std::string caption_suffix(const timeline_filter& filter, const std::string& person_name)
 		{
 			switch(filter.who)
 			{
-				case timeline_filter::mine: return ", your tasks";
-				case timeline_filter::unassigned: return ", unassigned tasks";
-				case timeline_filter::person: return ", " + person_name + "'s tasks";
-				case timeline_filter::all: break;
+			case timeline_filter::mine:
+				return ", your tasks";
+			case timeline_filter::unassigned:
+				return ", unassigned tasks";
+			case timeline_filter::person:
+				return ", " + person_name + "'s tasks";
+			case timeline_filter::all:
+				break;
 			}
 			return {};
 		}
@@ -83,11 +90,7 @@ namespace tasks
 
 	timeline_view::timeline_view(task_db& db, auth::user_db& users, ui::actor_check check, long long viewer_id,
 	                             timeline_options options):
-	  m_db{db},
-	  m_users{users},
-	  m_check{std::move(check)},
-	  m_viewer_id{viewer_id},
-	  m_options{std::move(options)}
+	  m_db{db}, m_users{users}, m_check{std::move(check)}, m_viewer_id{viewer_id}, m_options{std::move(options)}
 	{
 		setStyleClass("timeline-view");
 
@@ -142,7 +145,7 @@ namespace tasks
 		// over the quick look. After the dialog: the question's close puts
 		// focus back in the editor, and must run after the editor's own
 		// changes in the same update (widgets' scripts run in tree order).
-		m_confirm = addNew<ui::confirm_popup>("timeline-confirm");
+		m_confirm    = addNew<ui::confirm_popup>("timeline-confirm");
 		m_quick_look = std::make_unique<quick_look>(
 		  *m_dialog,
 		  quick_look_deps{.db        = m_db,
@@ -156,24 +159,22 @@ namespace tasks
 		                  .on_viewed = m_options.on_viewed,
 		                  .confirm   = m_confirm},
 		  quick_look_host{
-		    .where  = "timeline",
-		    .redraw = [this] { redraw(); },
-		    .link_for =
-		      [this](long long task_id) -> Wt::WWidget* {
-			      const auto found = m_name_links.find(task_id);
-			      return found == m_name_links.end() ? nullptr : found->second;
-		      },
+		    .where    = "timeline",
+		    .redraw   = [this] { redraw(); },
+		    .link_for = [this](long long task_id) -> Wt::WWidget* {
+			    const auto found = m_name_links.find(task_id);
+			    return found == m_name_links.end() ? nullptr : found->second;
+		    },
 		    // A task whose dates or people moved it off this view has no name
 		    // to return to: Today, which every view has.
 		    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_today_link; },
 		    .announce       = [this](const std::string& words) { m_status.announce(words); },
 		    .held           = {},
 		    // A task deleted outright is named as this view last drew it.
-		    .known_title =
-		      [this](long long task_id) -> std::optional<std::string> {
-			      const auto found = m_titles.find(task_id);
-			      return found == m_titles.end() ? std::nullopt : std::optional{found->second};
-		      },
+		    .known_title = [this](long long task_id) -> std::optional<std::string> {
+			    const auto found = m_titles.find(task_id);
+			    return found == m_titles.end() ? std::nullopt : std::optional{found->second};
+		    },
 		    .focused = {},
 		  });
 
@@ -183,11 +184,20 @@ namespace tasks
 	// Out of line: quick_look is complete here.
 	timeline_view::~timeline_view() = default;
 
-	void timeline_view::open_quick_look_for_test(long long task_id) { m_quick_look->open(task_id); }
+	void timeline_view::open_quick_look_for_test(long long task_id)
+	{
+		m_quick_look->open(task_id);
+	}
 
-	task_editor* timeline_view::quick_look_for_test() const { return m_quick_look->editor(); }
+	task_editor* timeline_view::quick_look_for_test() const
+	{
+		return m_quick_look->editor();
+	}
 
-	void timeline_view::close_dialog_for_test() { m_dialog->browser_closed().emit(m_dialog->open_serial()); }
+	void timeline_view::close_dialog_for_test()
+	{
+		m_dialog->browser_closed().emit(m_dialog->open_serial());
+	}
 
 	const std::string& timeline_view::focus_returned_to_for_test() const
 	{
@@ -203,9 +213,9 @@ namespace tasks
 		// Today drops the date, so it is this week's Monday whenever followed.
 		auto* const steps = add_tag(controls, "div", "timeline-steps");
 		auto        moved = [&](int by) {
-			timeline_spec next = spec;
-			next.from          = day_of(m_from.addDays(by));
-			return next;
+      timeline_spec next = spec;
+      next.from          = day_of(m_from.addDays(by));
+      return next;
 		};
 		ui::style_as_button(add_view_link(steps, moved(-spec.days), "Previous", "timeline-previous"),
 		                    ui::button_kind::secondary);
@@ -227,8 +237,8 @@ namespace tasks
 			timeline_spec sized = spec;
 			sized.days          = days;
 			auto* const item    = add_tag(sizes, "li", "");
-			auto* const link    = add_view_link(item, sized, std::to_string(days) + " days",
-			                                    "timeline-days-" + std::to_string(days));
+			auto* const link =
+			  add_view_link(item, sized, std::to_string(days) + " days", "timeline-days-" + std::to_string(days));
 			style_chip(link, days == spec.days);
 		}
 
@@ -239,11 +249,11 @@ namespace tasks
 		ui::add_text(whose, "Whose", "timeline-controls-label")->setId("timeline-whose-label");
 		auto* const chips = add_tag(whose, "ul", "timeline-chips");
 		const auto  chip  = [&](enum timeline_filter::who who, const std::string& label, const std::string& id) {
-			timeline_spec filtered = spec;
-			filtered.filter        = {who, 0};
-			auto* const item       = add_tag(chips, "li", "");
-			auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id);
-			style_chip(link, who == spec.filter.who);
+      timeline_spec filtered = spec;
+      filtered.filter        = {who, 0};
+      auto* const item       = add_tag(chips, "li", "");
+      auto* const link       = add_view_link(item, filtered, label, "timeline-who-" + id);
+      style_chip(link, who == spec.filter.who);
 		};
 		chip(timeline_filter::all, "Everyone", "all");
 		chip(timeline_filter::mine, "Mine", "mine");
@@ -293,8 +303,8 @@ namespace tasks
 		timeline_spec next = m_options.spec;
 		// Oneself is Mine: /person/<own id> is not a second spelling of it
 		// that the select would hand out.
-		next.filter = person_id == m_viewer_id ? timeline_filter{timeline_filter::mine, 0}
-		                                       : timeline_filter{timeline_filter::person, person_id};
+		next.filter      = person_id == m_viewer_id ? timeline_filter{timeline_filter::mine, 0}
+		                                            : timeline_filter{timeline_filter::person, person_id};
 		const auto  path = timeline_path(next);
 		auto* const app  = Wt::WApplication::instance();
 		if(app->environment().ajax())
@@ -345,10 +355,10 @@ namespace tasks
 		// does nothing).
 		Wt::WContainerWidget* header_row = nullptr;
 		auto* const           first_body = ui::add_scrolling_table(
-          region,
-          "Timeline, " + display::date_range(day_of(m_from), day_of(window_end), m_options.formats) +
-            caption_suffix(m_options.spec.filter, m_person_name),
-          &header_row, "timeline-table");
+      region,
+      "Timeline, " + display::date_range(day_of(m_from), day_of(window_end), m_options.formats) +
+        caption_suffix(m_options.spec.filter, m_person_name),
+      &header_row, "timeline-table");
 		auto* const table = dynamic_cast<Wt::WContainerWidget*>(first_body->parent());
 		// Each type is its own <tbody>; the empty one add_table made goes.
 		table->removeWidget(first_body);
@@ -496,9 +506,9 @@ namespace tasks
 		if(layout.undated > 0)
 		{
 			// A counted note, never a silent drop.
-			ui::add_paragraph(region, layout.undated == 1 ? "1 task has no dates and is not shown"
-			                                              : std::to_string(layout.undated) +
-			                                                  " tasks have no dates and are not shown");
+			ui::add_paragraph(region, layout.undated == 1
+			                            ? "1 task has no dates and is not shown"
+			                            : std::to_string(layout.undated) + " tasks have no dates and are not shown");
 		}
 	}
 } // namespace tasks

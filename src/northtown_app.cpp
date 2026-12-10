@@ -135,26 +135,27 @@ namespace
 	constexpr std::string_view account_gone_notice = "This account no longer exists, so you've been signed out.";
 } // namespace
 
-northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
-                             std::filesystem::path media_dir, mail::service& mail_service,
-                             std::string site_url): Wt::WApplication{env},
-                                                                                       m_content{std::make_unique<content_db>(db_path)},
-                                                                                       m_media{std::make_unique<media_db>(db_path)},
-                                                                                       m_contact{std::make_unique<contact_db>(db_path)},
-                                                                                       m_users{std::make_unique<auth::user_db>(db_path)},
-                                                                                       m_revisions{std::make_unique<admin::revision_db>(db_path)},
-                                                                                       m_tray{std::make_unique<media::tray_db>(db_path)},
-                                                                                       m_drafts{std::make_unique<admin::draft_db>(db_path)},
-                                                                                       m_tasks{std::make_unique<tasks::task_db>(db_path)},
-                                                                                       m_attendance{std::make_unique<attendance::attendance_db>(db_path)},
-                                                                                       m_documents{std::make_unique<documents::document_db>(db_path)},
-                                                                                       m_manifest{manifest},
-                                                                                       m_media_dir{std::move(media_dir)},
-                                                                                       m_mail{mail_service},
-                                                                                       m_site_url{std::move(site_url)},
-                                                                                       m_source_ip{env.clientAddress()},
-                                                                                       m_accept_language{env.headerValue("Accept-Language")},
-                                                                                       m_secure_connection{env.urlScheme() == "https"}
+northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path,
+                             media::manifest_writer& manifest, std::filesystem::path media_dir,
+                             mail::service& mail_service, std::string site_url):
+  Wt::WApplication{env},
+  m_content{std::make_unique<content_db>(db_path)},
+  m_media{std::make_unique<media_db>(db_path)},
+  m_contact{std::make_unique<contact_db>(db_path)},
+  m_users{std::make_unique<auth::user_db>(db_path)},
+  m_revisions{std::make_unique<admin::revision_db>(db_path)},
+  m_tray{std::make_unique<media::tray_db>(db_path)},
+  m_drafts{std::make_unique<admin::draft_db>(db_path)},
+  m_tasks{std::make_unique<tasks::task_db>(db_path)},
+  m_attendance{std::make_unique<attendance::attendance_db>(db_path)},
+  m_documents{std::make_unique<documents::document_db>(db_path)},
+  m_manifest{manifest},
+  m_media_dir{std::move(media_dir)},
+  m_mail{mail_service},
+  m_site_url{std::move(site_url)},
+  m_source_ip{env.clientAddress()},
+  m_accept_language{env.headerValue("Accept-Language")},
+  m_secure_connection{env.urlScheme() == "https"}
 {
 	setTitle("Northtown Robotics");
 
@@ -230,8 +231,8 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// clear_sign_in keeps it, and verify_session_token never replaces it:
 	// the cookie is authoritative. Read under the name this connection sets.
 	{
-		auto browser = auth::browser_id_for(
-		  env.getCookie(std::string{auth::browser_cookie_name_for(m_secure_connection)}));
+		auto browser =
+		  auth::browser_id_for(env.getCookie(std::string{auth::browser_cookie_name_for(m_secure_connection)}));
 		if(browser.minted)
 		{
 			setCookie(auth::make_browser_cookie(browser.id, m_secure_connection));
@@ -265,7 +266,8 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// cookie again. Added here because a meta header must be set before the
 	// first render; the page also carries a link, for a browser that ignores
 	// the refresh.
-	if(auth::needs_same_site_reload(env.getCookie(std::string{auth::session_cookie_name_for(m_secure_connection)}) != nullptr,
+	if(auth::needs_same_site_reload(env.getCookie(std::string{auth::session_cookie_name_for(m_secure_connection)}) !=
+	                                  nullptr,
 	                                env.headerValue("Sec-Fetch-Site"), internalPath()))
 	{
 		m_same_site_reload_path = internalPath();
@@ -367,7 +369,10 @@ void northtown_app::retire_children(Wt::WContainerWidget& area)
 	}
 }
 
-void northtown_app::retire_content() { retire_children(*m_shell->content()); }
+void northtown_app::retire_content()
+{
+	retire_children(*m_shell->content());
+}
 
 void northtown_app::end_sign_in()
 {
@@ -375,9 +380,8 @@ void northtown_app::end_sign_in()
 	// clears the session, so refresh_session can be asked again what it saw.
 	// The sign-in ended means another browser ended it (a claim, a reset, a
 	// Sign out); anything else means the account is gone or unreadable.
-	const bool sign_in_ended =
-	  admin::cause_of_sign_out(*m_users, m_session) == admin::sign_out_cause::sign_in_ended;
-	const std::string from = internalPath();
+	const bool sign_in_ended = admin::cause_of_sign_out(*m_users, m_session) == admin::sign_out_cause::sign_in_ended;
+	const std::string from   = internalPath();
 	if(sign_in_ended)
 	{
 		// For a navigation this is the path being navigated to: handle_path
@@ -849,9 +853,9 @@ void northtown_app::populate_member_area()
 	{
 		const auto owner_id = m_session.user_id;
 		auto       shown    = [this, owner_id] {
-			return m_session.logged_in && m_session.user_id == owner_id &&
-			       auth::can(m_session.capabilities, auth::capability::administer_site) &&
-			       contact::contact_in_use(*m_content, *m_contact);
+      return m_session.logged_in && m_session.user_id == owner_id &&
+             auth::can(m_session.capabilities, auth::capability::administer_site) &&
+             contact::contact_in_use(*m_content, *m_contact);
 		};
 		// Where the focus goes when the icon hides under it: the bell beside
 		// it when that is shown, else the page's own heading, never <body>.
@@ -881,14 +885,13 @@ void northtown_app::populate_member_area()
 		// times save (which refreshes the badge) redraws the sentences in the
 		// new order.
 		auto attendance = [this, owner_id] {
-			return attendance::bell_notices(*m_attendance, m_session, owner_id,
-			                                std::chrono::time_point_cast<std::chrono::seconds>(
-			                                  std::chrono::system_clock::now()),
-			                                m_formats);
+			return attendance::bell_notices(
+			  *m_attendance, m_session, owner_id,
+			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()), m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
-		  *m_tasks, m_session.user_id, *m_users,
-		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(attendance));
+		  *m_tasks, m_session.user_id, *m_users, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
+		  std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
 		m_member_controls.push_back({"notification-toggle", m_notification_badge});
 	}
@@ -941,63 +944,63 @@ void northtown_app::set_google(const auth::google_sign_in* google)
 
 render_context northtown_app::make_render_context()
 {
-	return render_context{
-	                      .content = *m_content,
-	                      .media = *m_media,
-	                      .contact_store = *m_contact,
-	                      .contact_limiter = shared_limiter(),
-	                      .users = *m_users,
-	                      .session = m_session,
-	                      .revisions = *m_revisions,
-	                      .tray = *m_tray,
-	                      .drafts = *m_drafts,
-	                      .login_ip_limiter = shared_login_ip_limiter(),
+	return render_context{.content                = *m_content,
+	                      .media                  = *m_media,
+	                      .contact_store          = *m_contact,
+	                      .contact_limiter        = shared_limiter(),
+	                      .users                  = *m_users,
+	                      .session                = m_session,
+	                      .revisions              = *m_revisions,
+	                      .tray                   = *m_tray,
+	                      .drafts                 = *m_drafts,
+	                      .login_ip_limiter       = shared_login_ip_limiter(),
 	                      .login_username_limiter = shared_login_username_limiter(),
-	                      .source_ip = m_source_ip,
-	                      .on_signed_in = [this](const std::string& raw_session_token) {
-		                      // A new Wt session id the moment this session gains an
-		                      // identity. Without it, a session id an attacker obtained
-		                      // or planted BEFORE sign-in (a ?wtd= link, a shared
-		                      // machine, a leaked log line) is still valid after it, and
-		                      // now carries the member's capabilities: session fixation.
-		                      // Wt's own changeSessionId() documentation recommends
-		                      // exactly this call after authentication. Wt 4.15 (#14703)
-		                      // also refreshes links to private resources on rotation,
-		                      // which is what used to make the call awkward to adopt.
-		                      // It is a no-op until the page has rendered, which a
-		                      // sign-in always follows.
-		                      changeSessionId();
-		                      m_session_token = raw_session_token;
-		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
-		                      // members_section has already set m_session to the new
-		                      // member (it holds it by reference) before calling this,
-		                      // so the rebuild below is for them — the bell and their
-		                      // links appear now, not after a reload. Their Dates and
-		                      // times setting came with the session, so the format
-		                      // follows it before anything is drawn.
-		                      recompute_formats();
-		                      populate_member_area();
-		                      // Back to the page this tab was on when its last sign-in
-		                      // ended, now, in this response, when it is the same
-		                      // account signing in again: someone else signing in on
-		                      // this tab lands on My account, as a plain sign-in does.
-		                      // Navigating retires the members section whose handler
-		                      // is running, which then stops (it is off the page).
-		                      m_sign_in_notice.clear();
-		                      const auto target    = std::exchange(m_return_path, std::string{});
-		                      const auto target_id = std::exchange(m_return_user_id, 0);
-		                      if(!target.empty() && target_id == m_session.user_id)
-		                      {
-			                      navigate_now(target);
-		                      }
-	                      },
+	                      .source_ip              = m_source_ip,
+	                      .on_signed_in =
+	                        [this](const std::string& raw_session_token) {
+		                        // A new Wt session id the moment this session gains an
+		                        // identity. Without it, a session id an attacker obtained
+		                        // or planted BEFORE sign-in (a ?wtd= link, a shared
+		                        // machine, a leaked log line) is still valid after it, and
+		                        // now carries the member's capabilities: session fixation.
+		                        // Wt's own changeSessionId() documentation recommends
+		                        // exactly this call after authentication. Wt 4.15 (#14703)
+		                        // also refreshes links to private resources on rotation,
+		                        // which is what used to make the call awkward to adopt.
+		                        // It is a no-op until the page has rendered, which a
+		                        // sign-in always follows.
+		                        changeSessionId();
+		                        m_session_token = raw_session_token;
+		                        setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
+		                        // members_section has already set m_session to the new
+		                        // member (it holds it by reference) before calling this,
+		                        // so the rebuild below is for them — the bell and their
+		                        // links appear now, not after a reload. Their Dates and
+		                        // times setting came with the session, so the format
+		                        // follows it before anything is drawn.
+		                        recompute_formats();
+		                        populate_member_area();
+		                        // Back to the page this tab was on when its last sign-in
+		                        // ended, now, in this response, when it is the same
+		                        // account signing in again: someone else signing in on
+		                        // this tab lands on My account, as a plain sign-in does.
+		                        // Navigating retires the members section whose handler
+		                        // is running, which then stops (it is off the page).
+		                        m_sign_in_notice.clear();
+		                        const auto target    = std::exchange(m_return_path, std::string{});
+		                        const auto target_id = std::exchange(m_return_user_id, 0);
+		                        if(!target.empty() && target_id == m_session.user_id)
+		                        {
+			                        navigate_now(target);
+		                        }
+	                        },
 	                      .on_signed_out = [this] { end_sign_in(); },
-	                      .sign_out = [this] { forget_session(ending::sign_out); },
-	                      .manifest = m_manifest,
-	                      .media_dir = m_media_dir,
-	                      .tasks_store = *m_tasks,
-	                      .mail = m_mail,
-	                      .site_url = m_site_url,
+	                      .sign_out      = [this] { forget_session(ending::sign_out); },
+	                      .manifest      = m_manifest,
+	                      .media_dir     = m_media_dir,
+	                      .tasks_store   = *m_tasks,
+	                      .mail          = m_mail,
+	                      .site_url      = m_site_url,
 	                      .email_limiter = shared_email_limiter(),
 	                      .reset_limiter = shared_reset_limiter(),
 	                      // The badge's own per-request refresh ran in handle_path
@@ -1006,7 +1009,7 @@ render_context northtown_app::make_render_context()
 	                      // marking its message read) asks for one more. A member
 	                      // with no badge has nothing to refresh.
 	                      .refresh_notifications = [this] { refresh_badge(); },
-	                      .formats = m_formats,
+	                      .formats               = m_formats,
 	                      // The Dates and times save. members_section has already
 	                      // put the new choice in m_session.prefs. The bell is
 	                      // redrawn here; the screen is not re-dispatched, because
@@ -1016,35 +1019,38 @@ render_context northtown_app::make_render_context()
 	                      // is still running, and its own controls already show
 	                      // the new choice. A later screen reads m_formats when it
 	                      // is drawn.
-	                      .on_display_prefs_saved = [this] {
-		                      recompute_formats();
-		                      refresh_badge();
-	                      },
+	                      .on_display_prefs_saved =
+	                        [this] {
+		                        recompute_formats();
+		                        refresh_badge();
+	                        },
 	                      .sign_in_notice = m_sign_in_notice,
-	                      .attendance = m_attendance.get(),
+	                      .attendance     = m_attendance.get(),
 	                      // A page published, unpublished or deleted: this
 	                      // tab's public nav follows at once (drafts spec §8);
 	                      // other sessions on their next page load.
 	                      // The mail icon follows too: a contact page published
 	                      // or unpublished can turn contact on or off.
-	                      .on_nav_changed = [this] {
-		                      m_shell->set_items(nav::build(m_content->load_pages(false)));
-		                      if(m_mail_badge)
-		                      {
-			                      m_mail_badge->refresh();
-		                      }
-	                      },
+	                      .on_nav_changed =
+	                        [this] {
+		                        m_shell->set_items(nav::build(m_content->load_pages(false)));
+		                        if(m_mail_badge)
+		                        {
+			                        m_mail_badge->refresh();
+		                        }
+	                        },
 	                      .documents = m_documents.get(),
-	                      .google = shared_google().load(),
+	                      .google    = shared_google().load(),
 	                      // The page this tab was on when its last sign-in ended, and
 	                      // whose: a Google sign-in lands there in the new Wt session
 	                      // the finish step opens, for the same account (as
 	                      // on_signed_in's rule, auth::landing_for), and a refused
 	                      // finish hands it on to that session's /members.
-	                      .google_return = [this] {
-		                      return auth::tab_return{std::exchange(m_return_path, std::string{}),
-		                                              std::exchange(m_return_user_id, 0)};
-	                      },
+	                      .google_return =
+	                        [this] {
+		                        return auth::tab_return{std::exchange(m_return_path, std::string{}),
+		                                                std::exchange(m_return_user_id, 0)};
+	                        },
 	                      .account_notice = m_account_notice};
 }
 
@@ -1367,7 +1373,7 @@ bool northtown_app::try_account_path(const std::string& path)
 		// The page itself says when the account's state no longer offers it.
 		setTitle(std::string{change == ui::method_change::link_google     ? "Link Google account"
 		                     : change == ui::method_change::unlink_google ? "Unlink Google"
-		                                                                   : "Remove password"} +
+		                                                                  : "Remove password"} +
 		         " | Northtown Robotics");
 		m_shell->content()->addWidget(ui::make_method_change_page(make_render_context(), *change));
 		return true;
@@ -1433,9 +1439,10 @@ bool northtown_app::try_attendance_path(const std::string& path)
 	if(verdict.what == attendance::decision::kind::render)
 	{
 		auto ctx    = make_render_context();
-		auto screen = route.kind == attendance::screen_kind::record        ? attendance::make_student_record_view(ctx, route)
-		              : route.kind == attendance::screen_kind::correct_day ? attendance::make_correct_day_page(ctx, route)
-		                                                                   : attendance::make_attendance_view(ctx, route);
+		auto screen = route.kind == attendance::screen_kind::record ? attendance::make_student_record_view(ctx, route)
+		              : route.kind == attendance::screen_kind::correct_day
+		                ? attendance::make_correct_day_page(ctx, route)
+		                : attendance::make_attendance_view(ctx, route);
 		if(screen)
 		{
 			setTitle("Attendance | Northtown Robotics");

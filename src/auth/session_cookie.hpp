@@ -112,7 +112,7 @@ namespace auth
 	{
 		std::string id;
 		// True when `id` is new and must be set as the cookie.
-		bool        minted{false};
+		bool minted{false};
 	};
 
 	// The id a new Wt session uses: the presented cookie's value when it is

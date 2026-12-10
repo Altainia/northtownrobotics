@@ -15,9 +15,9 @@ namespace
 {
 	struct writer_fixture
 	{
-		std::filesystem::path root;
-		std::filesystem::path db_path;
-		media_db              db;
+		std::filesystem::path  root;
+		std::filesystem::path  db_path;
+		media_db               db;
 		media::manifest_writer writer;
 
 		explicit writer_fixture(const std::string& stem):
@@ -61,12 +61,11 @@ namespace
 		{
 			media::manifest_document document;
 			asset_entry              asset;
-			asset.key      = "logo.site";
-			asset.path     = "img/logo.png";
+			asset.key  = "logo.site";
+			asset.path = "img/logo.png";
 			document.assets.push_back(asset);
 			return document;
 		}
-
 	};
 } // namespace
 
@@ -111,7 +110,8 @@ TEST_CASE("a save asked not to rescan writes the file and leaves the database al
 	CHECK_FALSE(fixture.db.find_asset("logo.site").has_value());
 }
 
-TEST_CASE("a save refuses a document that would fail validation and leaves the file untouched", "[manifest_writer]")
+TEST_CASE("a save refuses a document that would fail validation and leaves the file untouched",
+          "[manifest_writer]")
 {
 	writer_fixture fixture{"writer-invalid"};
 	fixture.write_image("logo.png");
@@ -219,8 +219,7 @@ TEST_CASE("the manifest on disk is never a partial document", "[manifest_writer]
 	int strays = 0;
 	for(const auto& entry: std::filesystem::directory_iterator{fixture.root})
 	{
-		if(entry.path().filename().string().find("manifest.json") == 0 &&
-		   entry.path().filename() != "manifest.json")
+		if(entry.path().filename().string().find("manifest.json") == 0 && entry.path().filename() != "manifest.json")
 		{
 			++strays;
 		}
@@ -228,8 +227,9 @@ TEST_CASE("the manifest on disk is never a partial document", "[manifest_writer]
 	CHECK(strays == 0);
 }
 
-TEST_CASE("a save refuses when the manifest on disk cannot be parsed, rather than laundering the typo into a takedown",
-          "[manifest_writer]")
+TEST_CASE(
+  "a save refuses when the manifest on disk cannot be parsed, rather than laundering the typo into a takedown",
+  "[manifest_writer]")
 {
 	writer_fixture fixture{"writer-unreadable"};
 	fixture.write_image("logo.png");
@@ -238,8 +238,8 @@ TEST_CASE("a save refuses when the manifest on disk cannot be parsed, rather tha
 	// startup would.
 	media::manifest_document good;
 	asset_entry              asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
+	asset.key  = "logo.site";
+	asset.path = "img/logo.png";
 	good.assets.push_back(asset);
 
 	staff_entry staff;
@@ -358,15 +358,15 @@ TEST_CASE("a save refuses when the backup cannot be written, leaving the file an
 	// already covers, and the specific branch a reviewer found unpinned.
 	std::filesystem::create_directories(fixture.writer.backups_dir());
 	std::filesystem::permissions(fixture.writer.backups_dir(),
-	                              std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
-	                              std::filesystem::perm_options::replace);
+	                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+	                             std::filesystem::perm_options::replace);
 
 	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
 
 	// Restore write permission before any assertion below can abort the test
 	// and before the fixture destructor's remove_all() runs over this tree.
 	std::filesystem::permissions(fixture.writer.backups_dir(), std::filesystem::perms::owner_all,
-	                              std::filesystem::perm_options::replace);
+	                             std::filesystem::perm_options::replace);
 
 	CHECK_FALSE(result.ok);
 	REQUIRE_FALSE(result.errors.empty());
@@ -384,23 +384,22 @@ TEST_CASE("a save preserves the manifest's file mode instead of resetting it on 
 
 	// An operator tightened the mode by hand at some point.
 	std::filesystem::permissions(fixture.root / "manifest.json",
-	                              std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-	                              std::filesystem::perm_options::replace);
+	                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+	                             std::filesystem::perm_options::replace);
 
 	const auto loaded = fixture.writer.load();
 	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
 	REQUIRE(result.ok);
 
-	struct stat after
-	{
-	};
+	struct stat after{};
 	REQUIRE(::stat((fixture.root / "manifest.json").c_str(), &after) == 0);
 	// rename() replaces the inode outright, so nothing about the previous
 	// mode survives unless the writer goes out of its way to carry it over.
 	CHECK((after.st_mode & 07777) == (S_IRUSR | S_IWUSR));
 }
 
-TEST_CASE("saving into a store with no manifest at all creates one that is not world-readable", "[manifest_writer]")
+TEST_CASE("saving into a store with no manifest at all creates one that is not world-readable",
+          "[manifest_writer]")
 {
 	writer_fixture fixture{"writer-fresh-mode"};
 	fixture.write_image("logo.png");
@@ -409,9 +408,7 @@ TEST_CASE("saving into a store with no manifest at all creates one that is not w
 	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
 	REQUIRE(result.ok);
 
-	struct stat after
-	{
-	};
+	struct stat after{};
 	REQUIRE(::stat((fixture.root / "manifest.json").c_str(), &after) == 0);
 	// No previous file to preserve the mode of: this is the file that would
 	// otherwise land at whatever the temp file's open() mode defaulted to.
@@ -429,9 +426,7 @@ TEST_CASE("a save creates the backups directory at a private mode", "[manifest_w
 	REQUIRE(result.ok);
 	REQUIRE_FALSE(result.backup.empty());
 
-	struct stat backups
-	{
-	};
+	struct stat backups{};
 	REQUIRE(::stat(fixture.writer.backups_dir().c_str(), &backups) == 0);
 	// The backups directory holds full copies of every manifest this store
 	// has ever had — every staff email, every alumni entry — so it gets the
@@ -451,10 +446,10 @@ TEST_CASE("purging removes every backup, not only the ones naming a person", "[m
 	auto document = fixture.one_described_asset();
 	for(int i = 0; i < 3; ++i)
 	{
-		const auto loaded = fixture.writer.load();
+		const auto  loaded = fixture.writer.load();
 		staff_entry coach;
-		coach.name = i == 1 ? "A Person Asking To Be Removed" : "Someone Else";
-		coach.role = "Mentor";
+		coach.name     = i == 1 ? "A Person Asking To Be Removed" : "Someone Else";
+		coach.role     = "Mentor";
 		document.staff = {coach};
 		REQUIRE(fixture.writer.save(document, loaded.on_disk_text).ok);
 	}
@@ -560,8 +555,8 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 	// manifest, still live on the site (the rescan that would have pruned
 	// them never completed), every backup intact (purge_backups() never
 	// ran), and no message at all.
-	const auto root = std::filesystem::temp_directory_path() /
-	                  ("writer-rescan-incomplete-" + std::to_string(::getpid()));
+	const auto root =
+	  std::filesystem::temp_directory_path() / ("writer-rescan-incomplete-" + std::to_string(::getpid()));
 	std::error_code ec;
 	std::filesystem::remove_all(root, ec);
 	std::filesystem::create_directories(root / "img");
@@ -576,8 +571,8 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 		}
 	} cleanup{root};
 
-	media_db                 db{(root / "northtown.db").string()};
-	writer_with_delete_hook  writer{db, root};
+	media_db                db{(root / "northtown.db").string()};
+	writer_with_delete_hook writer{db, root};
 
 	const auto image_path = root / "img" / "logo.png";
 	{
@@ -587,8 +582,8 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 
 	media::manifest_document document;
 	asset_entry              asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
+	asset.key  = "logo.site";
+	asset.path = "img/logo.png";
 	document.assets.push_back(asset);
 
 	const auto loaded = writer.load();
@@ -614,7 +609,8 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 	CHECK(buffer.str().find("logo.site") != std::string::npos);
 }
 
-TEST_CASE("a save adding a place to a manifest that had no places is an ordinary save", "[manifest_writer][places]")
+TEST_CASE("a save adding a place to a manifest that had no places is an ordinary save",
+          "[manifest_writer][places]")
 {
 	// A manifest without "places" has none; the first place is written like
 	// any other, and an image's hand-written "alt" is not carried along.
@@ -627,8 +623,9 @@ TEST_CASE("a save adding a place to a manifest that had no places is an ordinary
 	REQUIRE(loaded.errors.empty());
 
 	auto candidate = loaded.document;
-	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
-	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	candidate.places.push_back({.key       = {media::place_kind::section, 4},
+	                            .image_key = "logo.site",
+	                            .words     = {.alt_text = "Our logo", .credit = "", .decorative = false}});
 	REQUIRE(fixture.writer.save(candidate, loaded.on_disk_text).ok);
 
 	const auto written = fixture.read_manifest();
@@ -648,8 +645,9 @@ TEST_CASE("a save adding a place to a manifest with places is an ordinary save",
 	const auto loaded = fixture.writer.load();
 	REQUIRE(loaded.errors.empty());
 	auto candidate = loaded.document;
-	candidate.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
-	                            .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	candidate.places.push_back({.key       = {media::place_kind::section, 4},
+	                            .image_key = "logo.site",
+	                            .words     = {.alt_text = "Our logo", .credit = "", .decorative = false}});
 	CHECK(fixture.writer.save(candidate, loaded.on_disk_text).ok);
 }
 
@@ -662,7 +660,7 @@ TEST_CASE("a first save with no manifest writes one with places", "[manifest_wri
 	const auto loaded = fixture.writer.load();
 	REQUIRE_FALSE(loaded.exists);
 
-	auto       candidate = loaded.document;
+	auto        candidate = loaded.document;
 	asset_entry asset;
 	asset.key  = "logo.site";
 	asset.path = "img/logo.png";
@@ -676,10 +674,11 @@ TEST_CASE("a first save with no manifest writes one with places", "[manifest_wri
 	CHECK(written.find("logo.site") != std::string::npos);
 
 	// And the next save, adding a place, is an ordinary one.
-	const auto reloaded = fixture.writer.load();
-	auto with_place = reloaded.document;
-	with_place.places.push_back({.key = {media::place_kind::section, 4}, .image_key = "logo.site",
-	                             .words = {.alt_text = "Our logo", .credit = "", .decorative = false}});
+	const auto reloaded   = fixture.writer.load();
+	auto       with_place = reloaded.document;
+	with_place.places.push_back({.key       = {media::place_kind::section, 4},
+	                             .image_key = "logo.site",
+	                             .words     = {.alt_text = "Our logo", .credit = "", .decorative = false}});
 	CHECK(fixture.writer.save(with_place, reloaded.on_disk_text).ok);
 }
 

@@ -14,11 +14,10 @@ namespace
 	// check runs first, but keeping them documents the intent if that floor
 	// ever moves.
 	constexpr std::array common_passwords{
-	  "password",   "password1", "password123", "12345678",   "123456789",  "1234567890",
-	  "qwerty",     "qwertyui",  "qwerty123",   "letmein",    "welcome",    "welcome1",
-	  "iloveyou",   "admin",     "administrator", "abc12345", "monkey",     "dragon",
-	  "sunshine",   "princess",  "football",    "baseball",   "robotics",   "robotics1",
-	  "northtown",  "stinger",   "sting-r",     "team5098",   "changeme",   "trustno1",
+	  "password",  "password1", "password123", "12345678", "123456789", "1234567890", "qwerty",        "qwertyui",
+	  "qwerty123", "letmein",   "welcome",     "welcome1", "iloveyou",  "admin",      "administrator", "abc12345",
+	  "monkey",    "dragon",    "sunshine",    "princess", "football",  "baseball",   "robotics",      "robotics1",
+	  "northtown", "stinger",   "sting-r",     "team5098", "changeme",  "trustno1",
 	};
 } // namespace
 

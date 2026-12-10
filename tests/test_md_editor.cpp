@@ -79,21 +79,21 @@ namespace
 
 	struct fixture
 	{
-		Wt::Test::WTestEnvironment env;
+		Wt::Test::WTestEnvironment        env;
 		std::unique_ptr<Wt::WApplication> app;
-		Wt::WContainerWidget       root;
-		Wt::WTextArea*             field{nullptr};
-		ui::md_editor*             editor{nullptr};
+		Wt::WContainerWidget              root;
+		Wt::WTextArea*                    field{nullptr};
+		ui::md_editor*                    editor{nullptr};
 
 		explicit fixture(bool ajax = true)
 		{
 			env.setAjax(ajax);
-			app       = std::make_unique<Wt::WApplication>(env);
-			auto made = add_form_field(&root, "robot-description", "Description", std::make_unique<Wt::WTextArea>(),
-			                           false);
-			field     = dynamic_cast<Wt::WTextArea*>(made.control);
+			app = std::make_unique<Wt::WApplication>(env);
+			auto made =
+			  add_form_field(&root, "robot-description", "Description", std::make_unique<Wt::WTextArea>(), false);
+			field = dynamic_cast<Wt::WTextArea*>(made.control);
 			// The field's own parent, found by the editor.
-			editor    = ui::add_md_editor(field, "robot-description", "https://northtownrobotics.com");
+			editor = ui::add_md_editor(field, "robot-description", "https://northtownrobotics.com");
 		}
 
 		std::string preview_html() { return render(*find_by_id(&root, "robot-description-preview")); }
@@ -200,7 +200,7 @@ TEST_CASE("Preview marks a link to another site as opening in a new tab", "[md_e
 
 TEST_CASE("without JavaScript a Preview button renders below", "[md_editor]")
 {
-	fixture f{false};
+	fixture     f{false};
 	auto* const button = dynamic_cast<Wt::WPushButton*>(find_by_id(&f.root, "robot-description-preview-button"));
 	REQUIRE(button != nullptr);
 	f.field->setText("A **bold** claim");

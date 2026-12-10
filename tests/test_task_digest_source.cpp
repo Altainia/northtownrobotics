@@ -36,11 +36,8 @@ namespace
 		return created->user_id;
 	}
 
-	long long make_member(auth::user_db&     users,
-	                      const std::string& username,
-	                      const std::string& display_name,
-	                      auth::role         user_role,
-	                      long long          admin_id)
+	long long make_member(auth::user_db& users, const std::string& username, const std::string& display_name,
+	                      auth::role user_role, long long admin_id)
 	{
 		const auto created = users.create_user(username, display_name, user_role, auth::actor::user(admin_id));
 		REQUIRE(created.has_value());
@@ -113,8 +110,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("an opted-in member with a verified address and the board is a recipient",
-          "[task_digest_source]")
+TEST_CASE("an opted-in member with a verified address and the board is a recipient", "[task_digest_source]")
 {
 	// The positive control. Without it, a guard that rejected EVERYONE would
 	// pass every other case in this file.
@@ -136,8 +132,7 @@ TEST_CASE("an opted-in member with a verified address and the board is a recipie
 	CHECK(recipients[0].items[0].actor_name == "Root");
 }
 
-TEST_CASE("a member whose role no longer holds use_task_board is sent nothing",
-          "[task_digest_source]")
+TEST_CASE("a member whose role no longer holds use_task_board is sent nothing", "[task_digest_source]")
 {
 	// The concrete case: a student moved to parent. role::parent holds no
 	// capabilities at all, and change_role purges neither the digest
@@ -200,8 +195,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
-TEST_CASE("one member's failing due check does not cost everybody else their digest",
-          "[task_digest_source]")
+TEST_CASE("one member's failing due check does not cost everybody else their digest", "[task_digest_source]")
 {
 	// docs/known-issues.md promises that "one bad address or one corrupt row
 	// must not stop everybody after it in the list from being mailed". The
@@ -246,8 +240,8 @@ TEST_CASE("one member's failing due check does not cost everybody else their dig
 	};
 
 	// The failure is logged, not thrown; keep it out of the test's output.
-	std::ostringstream captured;
-	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::ostringstream                       captured;
+	auto* const                              old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
 	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, throws_for_ada));
 	std::cerr.rdbuf(old_buf);
@@ -259,8 +253,7 @@ TEST_CASE("one member's failing due check does not cost everybody else their dig
 	CHECK(captured.str().find("task digest") != std::string::npos);
 }
 
-TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not propagated",
-          "[task_digest_source]")
+TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not propagated", "[task_digest_source]")
 {
 	// The test above injects at the due check. This one injects at
 	// unread_for itself, AFTER the due check, so the per-candidate try is
@@ -280,9 +273,9 @@ TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not p
 	hide_notifications(file.path());
 	REQUIRE_THROWS(board.unread_for(ada, 0));
 
-	recording_predicate asked;
-	std::ostringstream captured;
-	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	recording_predicate                      asked;
+	std::ostringstream                       captured;
+	auto* const                              old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
 	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, asked.as_predicate()));
 	std::cerr.rdbuf(old_buf);
@@ -316,8 +309,8 @@ TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_so
 	hide_notifications(file.path());
 	REQUIRE_THROWS(board.unread_for(ada, 0));
 
-	std::ostringstream captured;
-	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::ostringstream                       captured;
+	auto* const                              old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
 	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, never_due));
 	std::cerr.rdbuf(old_buf);
@@ -327,8 +320,7 @@ TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_so
 	CHECK(captured.str().empty());
 }
 
-TEST_CASE("the predicate is asked with the member's verified address and chosen time",
-          "[task_digest_source]")
+TEST_CASE("the predicate is asked with the member's verified address and chosen time", "[task_digest_source]")
 {
 	// mail's watermark rows are keyed by ADDRESS, so a predicate handed a user
 	// id, or an unverified address, or the wrong minute would look up the
@@ -343,7 +335,7 @@ TEST_CASE("the predicate is asked with the member's verified address and chosen 
 	opt_in_with_unread(board, ada, admin);
 
 	recording_predicate asked;
-	const auto recipients = tasks::digest_recipients(board, users, asked.as_predicate());
+	const auto          recipients = tasks::digest_recipients(board, users, asked.as_predicate());
 
 	REQUIRE(asked.calls.size() == 1);
 	CHECK(asked.calls[0].first == "ada@example.org");
@@ -351,8 +343,7 @@ TEST_CASE("the predicate is asked with the member's verified address and chosen 
 	CHECK(recipients.size() == 1);
 }
 
-TEST_CASE("a candidate the capability gate rejects is never asked about at all",
-          "[task_digest_source]")
+TEST_CASE("a candidate the capability gate rejects is never asked about at all", "[task_digest_source]")
 {
 	// Ordering, not politeness: the predicate is asked AFTER the role gate.
 	// Asking first would put a demoted member's address to mail's watermark
@@ -373,8 +364,7 @@ TEST_CASE("a candidate the capability gate rejects is never asked about at all",
 	CHECK(asked.calls.empty());
 }
 
-TEST_CASE("a candidate with no verified address is never asked about at all",
-          "[task_digest_source]")
+TEST_CASE("a candidate with no verified address is never asked about at all", "[task_digest_source]")
 {
 	// The other half of the ordering: the predicate needs a real address to
 	// key on, so it cannot be asked before verified_email() has answered. An
@@ -394,8 +384,7 @@ TEST_CASE("a candidate with no verified address is never asked about at all",
 	CHECK(asked.calls.empty());
 }
 
-TEST_CASE("a throwing predicate costs one member their digest, not the list",
-          "[task_digest_source]")
+TEST_CASE("a throwing predicate costs one member their digest, not the list", "[task_digest_source]")
 {
 	// The predicate reads mail's watermark row through resultValue(), which
 	// throws on a duplicate — a real anomaly the outbox has no unique index
@@ -427,8 +416,8 @@ TEST_CASE("a throwing predicate costs one member their digest, not the list",
 		return true;
 	};
 
-	std::ostringstream captured;
-	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::ostringstream                       captured;
+	auto* const                              old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
 	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, throws_for_ada));
 	std::cerr.rdbuf(old_buf);
@@ -449,7 +438,8 @@ TEST_CASE("a recipient's digest is in their own Dates and times setting", "[task
 	const auto grace = make_member(users, "grace", "Grace", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	verify_address(users, grace, "grace@example.org");
-	REQUIRE(users.set_display_prefs(ada, auth::display_prefs{.order = display::order_setting::year_first, .clock_24h = true}));
+	REQUIRE(users.set_display_prefs(
+	  ada, auth::display_prefs{.order = display::order_setting::year_first, .clock_24h = true}));
 	opt_in_with_unread(board, ada, admin);
 	opt_in_with_unread(board, grace, admin);
 
@@ -485,10 +475,10 @@ TEST_CASE("an assignment and its removal reach the digest as English, not tokens
 	prefs.digest_at_minutes = 8 * 60;
 	board.set_prefs(ada, prefs);
 
-	auto create         = minimal_task("Chassis mount");
-	create.assignee_ids = {ada};
-	const auto id       = board.create_task(create, admin);
-	const auto task     = *board.find_task(id);
+	auto create               = minimal_task("Chassis mount");
+	create.assignee_ids       = {ada};
+	const auto           id   = board.create_task(create, admin);
+	const auto           task = *board.find_task(id);
 	tasks::update_fields f;
 	f.title = task.title;
 	REQUIRE(board.update_task(id, f, task.version, admin).has_value());
@@ -519,9 +509,9 @@ TEST_CASE("someone else editing or deleting a member's comment reaches their dig
 	board.set_prefs(ada, prefs);
 
 	const std::vector<tasks::roster_entry> roster{{ada, "Ada"}, {admin, "Root"}};
-	const auto task_id = board.create_task(minimal_task("Chassis mount"), admin);
-	const auto first   = board.post_comment(task_id, ada, "first", roster);
-	const auto second  = board.post_comment(task_id, ada, "second", roster);
+	const auto                             task_id = board.create_task(minimal_task("Chassis mount"), admin);
+	const auto                             first   = board.post_comment(task_id, ada, "first", roster);
+	const auto                             second  = board.post_comment(task_id, ada, "second", roster);
 	REQUIRE(first != 0);
 	REQUIRE(second != 0);
 	const auto versions = board.comments_for(task_id);

@@ -58,7 +58,7 @@ TEST_CASE("export writes the four fixture files the seed loader reads")
 
 TEST_CASE("export then seed then export produces identical text")
 {
-	const auto first_dir = make_dir("round-one");
+	const auto first_dir  = make_dir("round-one");
 	const auto second_dir = make_dir("round-two");
 
 	content_db original{":memory:"};
@@ -444,8 +444,7 @@ TEST_CASE("row order does not depend on insertion order")
 	// query. The brief's round-trip check cannot see this: one page, one
 	// robot, one sponsor and one event have only one possible order, so
 	// deleting every sort in the exporter leaves it green.
-	const auto fill = [](content_db& db, bool reversed)
-	{
+	const auto fill = [](content_db& db, bool reversed) {
 		const auto page_slugs = std::vector<std::string>{"about", "frc", "ftc-1"};
 		const auto years      = std::vector<int>{2019, 2020, 2021};
 
@@ -454,8 +453,8 @@ TEST_CASE("row order does not depend on insertion order")
 			const auto at = reversed ? 2 - i : i;
 
 			page_entry p;
-			p.slug      = page_slugs[static_cast<std::size_t>(at)];
-			p.title     = "Title " + p.slug;
+			p.slug  = page_slugs[static_cast<std::size_t>(at)];
+			p.title = "Title " + p.slug;
 			// One nav_order shared by all three, so the slug tiebreak is what
 			// decides — a sort on nav_order alone would pass here by accident.
 			p.nav_order = 3;
@@ -575,8 +574,7 @@ TEST_CASE("the exported order is the exporter's, not the query's")
 	//  - load_events_all orders by `starts_at DESC` while a fixture reads
 	//    chronologically, so dropping the exporter's sort silently reverses
 	//    every exported event list and nothing else notices.
-	const auto position = [&dir](const char* file, const std::string& needle)
-	{
+	const auto position = [&dir](const char* file, const std::string& needle) {
 		const auto text = read_file(dir / file);
 		const auto at   = text.find(needle);
 		INFO("looking for " << needle << " in " << file);
@@ -695,8 +693,8 @@ TEST_CASE("a failure mid-write leaves the file it was replacing untouched")
 	// like its cause.
 	struct file_size_limit
 	{
-		rlimit                        original{};
-		void                          (*previous_handler)(int){nullptr};
+		rlimit original{};
+		void (*previous_handler)(int){nullptr};
 
 		file_size_limit(rlim_t bytes)
 		{
@@ -1049,7 +1047,7 @@ TEST_CASE("an export carries no description, even of a fixture that had one")
 	}
 	CHECK(exported.find("logo.site") != std::string::npos);
 	for(const auto* words: {"Fixture alt words", "Fixture section credit", "Fixture robot credit",
-	                         "Fixture logo credit", "\"alt\"", "\"credit\"", "\"decorative\""})
+	                        "Fixture logo credit", "\"alt\"", "\"credit\"", "\"decorative\""})
 	{
 		INFO(words);
 		CHECK(exported.find(words) == std::string::npos);

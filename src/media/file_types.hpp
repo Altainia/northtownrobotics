@@ -55,9 +55,9 @@ namespace media
 	// its bytes, never its name.
 	inline std::optional<std::string> file_kind_for_name(std::string_view client_filename)
 	{
-		const auto sep = client_filename.find_last_of("/\\");
+		const auto sep  = client_filename.find_last_of("/\\");
 		const auto base = sep == std::string_view::npos ? client_filename : client_filename.substr(sep + 1);
-		const auto dot = base.find_last_of('.');
+		const auto dot  = base.find_last_of('.');
 		if(dot == std::string_view::npos || dot == 0 || dot == base.size() - 1)
 		{
 			return std::nullopt;
@@ -74,35 +74,104 @@ namespace media
 	// unknown are application/octet-stream.
 	constexpr std::string_view mime_for_kind(std::string_view kind)
 	{
-		if(kind == "jpeg") { return "image/jpeg"; }
-		if(kind == "png") { return "image/png"; }
-		if(kind == "webp") { return "image/webp"; }
-		if(kind == "svg") { return "image/svg+xml"; }
-		if(kind == "pdf") { return "application/pdf"; }
-		if(kind == "csv") { return "text/csv"; }
-		if(kind == "txt") { return "text/plain"; }
-		if(kind == "docx") { return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; }
-		if(kind == "xlsx") { return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; }
-		if(kind == "pptx") { return "application/vnd.openxmlformats-officedocument.presentationml.presentation"; }
+		if(kind == "jpeg")
+		{
+			return "image/jpeg";
+		}
+		if(kind == "png")
+		{
+			return "image/png";
+		}
+		if(kind == "webp")
+		{
+			return "image/webp";
+		}
+		if(kind == "svg")
+		{
+			return "image/svg+xml";
+		}
+		if(kind == "pdf")
+		{
+			return "application/pdf";
+		}
+		if(kind == "csv")
+		{
+			return "text/csv";
+		}
+		if(kind == "txt")
+		{
+			return "text/plain";
+		}
+		if(kind == "docx")
+		{
+			return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+		}
+		if(kind == "xlsx")
+		{
+			return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+		}
+		if(kind == "pptx")
+		{
+			return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+		}
 		return "application/octet-stream";
 	}
 
 	// What a person reads for a kind; "File" for one not listed.
 	constexpr std::string_view type_label(std::string_view kind)
 	{
-		if(kind == "pdf") { return "PDF"; }
-		if(kind == "docx") { return "Word"; }
-		if(kind == "xlsx") { return "Excel"; }
-		if(kind == "pptx") { return "PowerPoint"; }
-		if(kind == "csv") { return "CSV"; }
-		if(kind == "txt") { return "Text"; }
-		if(kind == "step") { return "STEP"; }
-		if(kind == "stl") { return "STL"; }
-		if(kind == "f3d") { return "F3D"; }
-		if(kind == "jpeg") { return "JPEG"; }
-		if(kind == "png") { return "PNG"; }
-		if(kind == "webp") { return "WebP"; }
-		if(kind == "svg") { return "SVG"; }
+		if(kind == "pdf")
+		{
+			return "PDF";
+		}
+		if(kind == "docx")
+		{
+			return "Word";
+		}
+		if(kind == "xlsx")
+		{
+			return "Excel";
+		}
+		if(kind == "pptx")
+		{
+			return "PowerPoint";
+		}
+		if(kind == "csv")
+		{
+			return "CSV";
+		}
+		if(kind == "txt")
+		{
+			return "Text";
+		}
+		if(kind == "step")
+		{
+			return "STEP";
+		}
+		if(kind == "stl")
+		{
+			return "STL";
+		}
+		if(kind == "f3d")
+		{
+			return "F3D";
+		}
+		if(kind == "jpeg")
+		{
+			return "JPEG";
+		}
+		if(kind == "png")
+		{
+			return "PNG";
+		}
+		if(kind == "webp")
+		{
+			return "WebP";
+		}
+		if(kind == "svg")
+		{
+			return "SVG";
+		}
 		return "File";
 	}
 

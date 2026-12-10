@@ -72,7 +72,8 @@ namespace ui
 
 		switch(m_options.cancel)
 		{
-		case name_form_cancel::close_dialog: {
+		case name_form_cancel::close_dialog:
+		{
 			// A close request, as the dialog's own Close is: with a name typed
 			// it asks "Discard what you've entered?" first (dialog.js).
 			auto* const cancel = add_button(actions, "Cancel", button_kind::secondary, m_options.id + "-cancel");
@@ -80,7 +81,8 @@ namespace ui
 			cancel->setAttributeValue("data-dialog-action", "request-close");
 			break;
 		}
-		case name_form_cancel::link: {
+		case name_form_cancel::link:
+		{
 			auto* const back = actions->addNew<Wt::WAnchor>(page_link(m_options.cancel_path));
 			set_plain_text(back, "Cancel");
 			back->setId(m_options.id + "-cancel");

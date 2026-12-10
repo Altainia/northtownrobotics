@@ -24,7 +24,7 @@ public:
 	std::optional<contact_submission_entry> find(long long id);
 	// Counted in SQL: the mail icon asks it (through contact::contact_in_use)
 	// on every page an administrator opens.
-	std::size_t                             submission_count();
+	std::size_t submission_count();
 
 	// Newest first. Whole entries rather than a summary row: the site's entire
 	// submission history is a few hundred short messages, and a summary type

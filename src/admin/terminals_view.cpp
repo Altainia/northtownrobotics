@@ -115,16 +115,16 @@ namespace admin
 			std::string                                    m_fresh_name;
 			// The terminal whose Revoke is being asked in its row, without
 			// JavaScript only.
-			std::optional<long long>                       m_confirming;
+			std::optional<long long> m_confirming;
 
 			Wt::WContainerWidget* m_host{nullptr};
 			// Revoke's question, outside m_host: a <dialog> is built on the
 			// full render, never in an Ajax update.
-			ui::confirm_popup*    m_confirm{nullptr};
+			ui::confirm_popup* m_confirm{nullptr};
 			// "Terminals", rebuilt with m_host: where focus goes once a
 			// revoke has redrawn the row its opener sat in.
-			Wt::WWidget*          m_terminals_heading{nullptr};
-			form_field            m_name;
+			Wt::WWidget* m_terminals_heading{nullptr};
+			form_field   m_name;
 		};
 
 		terminals_screen::terminals_screen(const render_context& ctx):
@@ -150,13 +150,14 @@ namespace admin
 		{
 			m_host->clear();
 			m_terminals_heading = nullptr;
-			m_name = form_field{};
+			m_name              = form_field{};
 
 			const auto zone = attendance::team_zone();
 
 			add_paragraph(m_host,
 			              "The door terminal is the numpad by the door that students type their attendance number "
-			              "into. It sends what was typed to " + m_site_url + std::string{paths::attendance_terminal_path} +
+			              "into. It sends what was typed to " +
+			                m_site_url + std::string{paths::attendance_terminal_path} +
 			                ", signed with a key it is given here. Register each terminal once, put its key on the "
 			                "terminal, and revoke the key if the terminal is lost, replaced or given away. The "
 			                "terminal's builders follow docs/attendance-terminal-protocol.md.",
@@ -179,10 +180,9 @@ namespace admin
 				panel->setId("terminal-key-panel");
 				panel->setStyleClass("terminal-key-panel");
 				add_heading(panel, "h2", "The key for " + m_fresh_name);
-				add_paragraph(panel,
-				              "Put this key on the terminal now. It is shown only this once: the site keeps only a "
-				              "fingerprint of it, and cannot show it again. If it is lost before it reaches the "
-				              "terminal, register the terminal again and revoke this one.");
+				add_paragraph(panel, "Put this key on the terminal now. It is shown only this once: the site keeps only a "
+				                     "fingerprint of it, and cannot show it again. If it is lost before it reaches the "
+				                     "terminal, register the terminal again and revoke this one.");
 				auto* const key = panel->addNew<Wt::WText>();
 				key->setHtmlTagName("code");
 				key->setId("terminal-key");
@@ -201,10 +201,11 @@ namespace admin
 			// and an empty required field would stop every Revoke button
 			// below from submitting. Checked here instead.
 			m_name = add_form_field(form, "terminal-name", "Terminal name, such as Front door", std::move(edit), false);
-			auto* const submit = ui::add_button(form, "Register terminal", ui::button_kind::primary, "terminal-register");
+			auto* const submit =
+			  ui::add_button(form, "Register terminal", ui::button_kind::primary, "terminal-register");
 			submit->clicked().connect([this] { register_now(); });
 
-			const auto terminals = m_store.terminals();
+			const auto                       terminals = m_store.terminals();
 			std::map<long long, std::string> names;
 			for(const auto& terminal: terminals)
 			{
@@ -225,8 +226,8 @@ namespace admin
 				return;
 			}
 
-			auto* const rows =
-			  ui::add_scrolling_table(m_host, "Registered terminals", {"Name", "Registered", "Last heard from", "Key", "Action"});
+			auto* const rows = ui::add_scrolling_table(m_host, "Registered terminals",
+			                                           {"Name", "Registered", "Last heard from", "Key", "Action"});
 			rows->parent()->setId("terminals-table");
 			for(const auto& terminal: terminals)
 			{
@@ -236,7 +237,9 @@ namespace admin
 				add_cell(row, when(terminal.registered_at, zone, m_formats));
 				add_cell(row, terminal.last_seen_at.has_value() ? when(*terminal.last_seen_at, zone, m_formats) : "Never",
 				         "terminal-last-seen");
-				add_cell(row, terminal.revoked_at.has_value() ? "Revoked " + when(*terminal.revoked_at, zone, m_formats) : "Works",
+				add_cell(row,
+				         terminal.revoked_at.has_value() ? "Revoked " + when(*terminal.revoked_at, zone, m_formats)
+				                                         : "Works",
 				         "terminal-state");
 
 				auto* const action = add_data_cell(row);
@@ -249,8 +252,7 @@ namespace admin
 					// Without JavaScript: the question in place of Revoke, as
 					// the popup asks it, with the same ids.
 					auto c      = revoke_question(terminal.id, terminal.name);
-					c.on_cancel = [this]
-					{
+					c.on_cancel = [this] {
 						auto* const self = this;
 						self->m_confirming.reset();
 						self->build();
@@ -258,8 +260,8 @@ namespace admin
 					ui::add_inline_confirmation(action, std::move(c), ui::inline_focus::safe);
 					continue;
 				}
-				auto* const revoke =
-				  ui::add_button(action, "Revoke", ui::button_kind::destructive, "terminal-revoke-" + std::to_string(terminal.id));
+				auto* const revoke = ui::add_button(action, "Revoke", ui::button_kind::destructive,
+				                                    "terminal-revoke-" + std::to_string(terminal.id));
 				revoke->addStyleClass("terminal-revoke");
 				revoke->setAttributeValue("aria-label", Wt::WString::fromUTF8("Revoke " + terminal.name));
 				revoke->clicked().connect([this, revoke, id = terminal.id, name = terminal.name] {
@@ -288,15 +290,15 @@ namespace admin
 			  .action_kind  = ui::button_kind::destructive,
 			  .id           = "terminal-revoke",
 			  .must_type    = std::nullopt,
-			  .on_confirm   = [this, id, name](const std::string&)
-			  {
-				  auto* const self = this;
-				  const auto  n    = name;
-				  self->revoke_now(id, n);
-				  // The row was redrawn under its opener, or a refusal says
-				  // why: focus goes there (a no-op without the popup open).
-				  self->m_confirm->focus_after(self->status(), self->m_terminals_heading);
-			  },
+			  .on_confirm =
+			    [this, id, name](const std::string&) {
+				    auto* const self = this;
+				    const auto  n    = name;
+				    self->revoke_now(id, n);
+				    // The row was redrawn under its opener, or a refusal says
+				    // why: focus goes there (a no-op without the popup open).
+				    self->m_confirm->focus_after(self->status(), self->m_terminals_heading);
+			    },
 			  .on_cancel = {},
 			  .details   = {},
 			};
@@ -325,8 +327,8 @@ namespace admin
 				                        std::to_string(total) + ".");
 			}
 
-			auto* const rows =
-			  ui::add_scrolling_table(m_host, "Refused entries, newest first", {"Received", "Terminal", "Number", "Typed at", "Why"});
+			auto* const rows = ui::add_scrolling_table(m_host, "Refused entries, newest first",
+			                                           {"Received", "Terminal", "Number", "Typed at", "Why"});
 			rows->parent()->setId("refusals-table");
 			for(const auto& entry: refused)
 			{

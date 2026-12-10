@@ -305,9 +305,9 @@ namespace attendance
 		case screen_kind::own_record:
 			if(session.logged_in && session.user_role == auth::role::student)
 			{
-				return decision{.what        = kind::redirect,
-				                .redirect_to = r.days_open ? record_days_path(session.user_id)
-				                                           : record_path(session.user_id)};
+				return decision{.what = kind::redirect,
+				                .redirect_to =
+				                  r.days_open ? record_days_path(session.user_id) : record_path(session.user_id)};
 			}
 			if(may_view_team(session))
 			{
@@ -388,8 +388,8 @@ namespace attendance
 		out.last    = *to;
 		out.season  = false;
 		out.carried = range;
-		out.label   = *from == *to ? short_day(*from, formats)
-		                           : short_day(*from, formats) + " to " + short_day(*to, formats);
+		out.label =
+		  *from == *to ? short_day(*from, formats) : short_day(*from, formats) + " to " + short_day(*to, formats);
 		return out;
 	}
 

@@ -35,26 +35,23 @@ namespace tasks
 		{
 			return "No unread notifications";
 		}
-		std::string name = "Notifications: ";
+		std::string name  = "Notifications: ";
 		bool        first = true;
 		const auto  part  = [&name, &first](std::size_t n, const char* one, const char* many) {
-			if(n == 0)
-			{
-				return;
-			}
-			name += (first ? "" : ", ") + std::to_string(n) + (n == 1 ? one : many);
-			first = false;
+      if(n == 0)
+      {
+        return;
+      }
+      name += (first ? "" : ", ") + std::to_string(n) + (n == 1 ? one : many);
+      first = false;
 		};
 		part(task_unread, " unread", " unread");
 		part(attendance, " attendance notice", " attendance notices");
 		return name;
 	}
 
-	notification_badge::notification_badge(task_db&          db,
-	                                       long long         viewer_id,
-	                                       auth::user_db&    users,
-	                                       ui::actor_check   check,
-	                                       attendance_source attendance):
+	notification_badge::notification_badge(task_db& db, long long viewer_id, auth::user_db& users,
+	                                       ui::actor_check check, attendance_source attendance):
 	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
@@ -79,9 +76,10 @@ namespace tasks
 		  .outside_key = "ntNotifOutside",
 		  // The spoken name says which part is which; the numeral is the
 		  // parts added, one thing to look at.
-		  .name_for = [self](std::size_t) {
-			  return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size());
-		  },
+		  .name_for =
+		    [self](std::size_t) {
+			    return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size());
+		    },
 		  .fill  = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
 		  .count = [self] { return self->total(); },
 		  .check = std::move(check),
@@ -226,7 +224,8 @@ namespace tasks
 		// already the uncapped, newest-first list total() also counted
 		// from, so capping is a plain slice rather than a second query.
 		const std::vector<notification_entry> entries{
-		  all_entries.begin(), all_entries.begin() + static_cast<std::ptrdiff_t>(std::min(panel_cap, all_entries.size()))};
+		  all_entries.begin(),
+		  all_entries.begin() + static_cast<std::ptrdiff_t>(std::min(panel_cap, all_entries.size()))};
 
 		if(entries.empty())
 		{
@@ -256,8 +255,7 @@ namespace tasks
 			// A real link, not a click-handler <div> — it works with JS off
 			// and it is middle-clickable, the same rule board_view.cpp's
 			// cards and notifications_view.cpp's own rows follow.
-			auto* const link = item->addNew<Wt::WAnchor>(
-			  ui::page_link("/tasks/" + std::to_string(entry.task_id)));
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link("/tasks/" + std::to_string(entry.task_id)));
 			// Format before text: a task title is person-typed. WAnchor's
 			// default TextFormat is XHTML, which would let a title
 			// containing markup render as that markup instead of literal

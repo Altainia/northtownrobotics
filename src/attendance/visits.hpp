@@ -55,7 +55,8 @@ namespace attendance
 	// out, then double presses are dropped, then the rest pair up: first with
 	// second, third with fourth. A voided or correction entry is never the
 	// "previous" entry the double-press rule measures from.
-	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now, const time_zone* zone);
+	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now,
+	                      const time_zone* zone);
 
 	// Whether derive_day kept the entry `id` (it was not voided, not a double
 	// press, and on that day): what a terminal reply needs to tell "arrived"
@@ -66,7 +67,8 @@ namespace attendance
 		// True when it begins a visit; false when it ends one.
 		bool arrival{true};
 	};
-	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries, const time_zone* zone);
+	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries,
+	                                            const time_zone* zone);
 
 	// What one entry on a day was, as the record and the correction popup
 	// name it: "Signed in", "Signed out", "Pressed again (not counted)" — a
@@ -100,14 +102,16 @@ namespace attendance
 	// why each set-aside entry was set aside (`set_aside_reasons`, by entry
 	// id, from the voids).
 	std::vector<labelled_entry> label_entries(year_month_day day, const std::vector<entry_view>& entries,
-	                                          const time_zone* zone, const std::map<long long, std::string>& added_by,
+	                                          const time_zone*                        zone,
+	                                          const std::map<long long, std::string>& added_by,
 	                                          const std::map<long long, std::string>& set_aside_reasons);
 
 	// Every local day the entries fall on, oldest first, each built by
 	// derive_day. A day whose entries were all set aside is included (it has
 	// no visits, and sum() does not count it), so the record can show what
 	// was set aside on it.
-	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now, const time_zone* zone);
+	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now,
+	                                    const time_zone* zone);
 
 	struct totals
 	{

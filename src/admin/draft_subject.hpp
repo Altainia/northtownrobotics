@@ -23,14 +23,14 @@ namespace admin
 	{
 		switch(kind)
 		{
-			case entity_kind::page:
-				return "Draft of the " + title + " page";
-			case entity_kind::robot:
-				return "Draft of the robot " + title;
-			case entity_kind::sponsor:
-				return "Draft of the sponsor " + title;
-			case entity_kind::event:
-				return "Draft of the event " + title;
+		case entity_kind::page:
+			return "Draft of the " + title + " page";
+		case entity_kind::robot:
+			return "Draft of the robot " + title;
+		case entity_kind::sponsor:
+			return "Draft of the sponsor " + title;
+		case entity_kind::event:
+			return "Draft of the event " + title;
 		}
 		return "Draft of " + title;
 	}
@@ -44,14 +44,14 @@ namespace admin
 	{
 		switch(kind)
 		{
-			case entity_kind::page:
-				return "Someone's unsaved changes to the " + title + " page";
-			case entity_kind::robot:
-				return "Someone's unsaved changes to the robot " + title;
-			case entity_kind::sponsor:
-				return "Someone's unsaved changes to the sponsor " + title;
-			case entity_kind::event:
-				return "Someone's unsaved changes to the event " + title;
+		case entity_kind::page:
+			return "Someone's unsaved changes to the " + title + " page";
+		case entity_kind::robot:
+			return "Someone's unsaved changes to the robot " + title;
+		case entity_kind::sponsor:
+			return "Someone's unsaved changes to the sponsor " + title;
+		case entity_kind::event:
+			return "Someone's unsaved changes to the event " + title;
 		}
 		return "Someone's unsaved changes to " + title;
 	}
@@ -61,7 +61,8 @@ namespace admin
 	// page's, else the live page's slug.
 	inline std::string draft_title(const draft_entry& draft, const page_entry& live)
 	{
-		if(const auto snap = page_from_json(draft.payload.snapshot_json); snap.has_value() && !snap->page.title.empty())
+		if(const auto snap = page_from_json(draft.payload.snapshot_json);
+		   snap.has_value() && !snap->page.title.empty())
 		{
 			return snap->page.title;
 		}
@@ -82,7 +83,7 @@ namespace admin
 		// Its editor: /admin/pages/<live slug>, /admin/<kind>s/<id>.
 		std::string editor_path;
 		// The live row is on the site.
-		bool        live{false};
+		bool live{false};
 	};
 
 	// Null when the live row is gone (a draft of a deleted item is deleted

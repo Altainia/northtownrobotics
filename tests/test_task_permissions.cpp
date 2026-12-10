@@ -99,8 +99,8 @@ TEST_CASE("each toggle governs exactly its own permission")
 	// invisible to any test that flips them together.
 	struct probe
 	{
-		bool tasks::settings_entry::*toggle;
-		bool tasks::permissions::*   governed;
+		bool tasks::settings_entry::* toggle;
+		bool tasks::permissions::* governed;
 	};
 
 	const probe probes[] = {
@@ -115,8 +115,8 @@ TEST_CASE("each toggle governs exactly its own permission")
 
 	for(const auto& probe: probes)
 	{
-		auto settings             = all_allowed();
-		settings.*(probe.toggle)  = false;
+		auto settings            = all_allowed();
+		settings.*(probe.toggle) = false;
 
 		const auto p        = tasks::permissions_for(member, settings);
 		const auto baseline = tasks::permissions_for(member, all_allowed());
@@ -142,13 +142,11 @@ TEST_CASE("only manage_tasks holders may take down attachments")
 	// someone archive a task.
 	for(const auto role: {auth::role::coach, auth::role::admin})
 	{
-		CHECK(tasks::permissions_for(auth::capabilities_for(role), all_allowed())
-		        .take_down_attachments);
+		CHECK(tasks::permissions_for(auth::capabilities_for(role), all_allowed()).take_down_attachments);
 	}
 	for(const auto role: {auth::role::student, auth::role::mentor, auth::role::parent})
 	{
-		CHECK_FALSE(tasks::permissions_for(auth::capabilities_for(role), all_allowed())
-		              .take_down_attachments);
+		CHECK_FALSE(tasks::permissions_for(auth::capabilities_for(role), all_allowed()).take_down_attachments);
 	}
 }
 

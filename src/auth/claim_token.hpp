@@ -21,7 +21,7 @@ struct claim_token_record
 	// the one chosen; a reset only replaces an existing password (spec
 	// 2026-12-08-google-sign-in). Text, legible by hand; anything but
 	// "reset" reads as a claim.
-	std::string   purpose{"claim"};
+	std::string purpose{"claim"};
 
 	template<class Action>
 	void persist(Action& a)

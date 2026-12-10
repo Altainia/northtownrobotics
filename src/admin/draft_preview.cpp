@@ -85,16 +85,16 @@ namespace admin
 			if(copy_unreadable.has_value())
 			{
 				const auto when = ui::short_when(*copy_unreadable, formats, attendance::team_zone().value_or(nullptr));
-				ui::add_paragraph(note,
-				                  "Your changes from " + when +
-				                    " could not be read, so this shows what is saved. The editor can discard them.")
+				ui::add_paragraph(note, "Your changes from " + when +
+				                          " could not be read, so this shows what is saved. The editor can discard them.")
 				  ->setId("preview-note-copy");
 			}
 		}
 
 		bool may_preview(const auth::session_data& session)
 		{
-			return auth::can(session.capabilities, auth::capability::draft_content) || auth::can(session.capabilities, auth::capability::administer_site);
+			return auth::can(session.capabilities, auth::capability::draft_content) ||
+			       auth::can(session.capabilities, auth::capability::administer_site);
 		}
 
 		// The live image list with the album a robot draft's new slug names
@@ -109,9 +109,10 @@ namespace admin
 		public:
 			renamed_album(image_source& base, std::string live_name, std::string draft_name):
 			  m_base{base}, m_live_name{std::move(live_name)}, m_draft_name{std::move(draft_name)}
-			{}
+			{
+			}
 
-			std::optional<asset_entry> find_asset(const std::string& key) override { return m_base.find_asset(key); }
+			std::optional<asset_entry>    find_asset(const std::string& key) override { return m_base.find_asset(key); }
 			std::vector<media_item_entry> load_album(const std::string& album) override
 			{
 				if(album != m_draft_name)
@@ -126,13 +127,14 @@ namespace admin
 				std::ranges::copy(m_base.load_album(m_draft_name), std::back_inserter(items));
 				return items;
 			}
-			std::string url_for(const asset_entry& a) override { return m_base.url_for(a); }
-			std::optional<media::place_words> words_for(const media::place_key& place, const std::string& image_key) override
+			std::string                       url_for(const asset_entry& a) override { return m_base.url_for(a); }
+			std::optional<media::place_words> words_for(const media::place_key& place,
+			                                            const std::string&      image_key) override
 			{
 				return m_base.words_for(place, image_key);
 			}
-			void        begin_section(long long id) override { m_base.begin_section(id); }
-			void        begin_item(const std::string& where) override { m_base.begin_item(where); }
+			void                       begin_section(long long id) override { m_base.begin_section(id); }
+			void                       begin_item(const std::string& where) override { m_base.begin_item(where); }
 			std::optional<std::string> withheld(const std::string& key) override { return m_base.withheld(key); }
 
 		private:
@@ -156,7 +158,7 @@ namespace admin
 			// place, whose hero or logo placement the draft holds.
 			preview_images(const render_context& ctx, const draft_payload* payload,
 			               std::optional<std::pair<std::string, std::string>> album_rename = std::nullopt,
-			               std::optional<media::place_key>                     item         = std::nullopt):
+			               std::optional<media::place_key>                    item         = std::nullopt):
 			  m_live{ctx.media}
 			{
 				m_top = &m_live;
@@ -194,11 +196,11 @@ namespace admin
 		template<typename Entry>
 		struct preview_subject
 		{
-			Entry                       entry;
-			std::string                 note;
-			std::optional<draft_entry>  draft;
-			bool                        drafted{false};
-			const draft_payload*        payload() const { return drafted ? &draft->payload : nullptr; }
+			Entry                      entry;
+			std::string                note;
+			std::optional<draft_entry> draft;
+			bool                       drafted{false};
+			const draft_payload*       payload() const { return drafted ? &draft->payload : nullptr; }
 		};
 
 		template<typename Entry, typename Parse>
@@ -218,7 +220,7 @@ namespace admin
 				out.note = as_saved_note(noun, true, live.published);
 				return out;
 			}
-			out.entry    = *parsed;
+			out.entry = *parsed;
 			// The live row's identity; everything a visitor reads, the draft's.
 			out.entry.id = live.id;
 			out.note     = std::string{note_draft};

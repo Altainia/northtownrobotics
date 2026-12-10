@@ -122,20 +122,20 @@ namespace
 		long long             user_id{0};
 		std::string           other_browser_token;
 		std::chrono::steady_clock::time_point clock_now{std::chrono::steady_clock::time_point{} + 100s};
-		const auth::google_sign_in* google{nullptr};
-		std::string                 this_browser_token;
-		ui::actor_check check{live_actor()};
+		const auth::google_sign_in*           google{nullptr};
+		std::string                           this_browser_token;
+		ui::actor_check                       check{live_actor()};
 
-		std::vector<std::string> done;
+		std::vector<std::string>     done;
 		std::vector<ui::proved_mark> to_google;
 
 		explicit fixture(bool ajax = true)
 		{
 			env.setAjax(ajax);
-			app             = std::make_unique<Wt::WApplication>(env);
-			google_service  = auth::google_sign_in::from_config(std::nullopt);
+			app            = std::make_unique<Wt::WApplication>(env);
+			google_service = auth::google_sign_in::from_config(std::nullopt);
 			REQUIRE(google_service != nullptr);
-			google = google_service.get();
+			google          = google_service.get();
 			const auto made = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 			REQUIRE(made.has_value());
 			user_id = made->user_id;
@@ -151,7 +151,8 @@ namespace
 
 		void link(const std::string& sub = "sub-alice")
 		{
-			REQUIRE(db.link_google(user_id, password, {sub, "alice@school.example"}).error == auth::credential_error::none);
+			REQUIRE(db.link_google(user_id, password, {sub, "alice@school.example"}).error ==
+			        auth::credential_error::none);
 		}
 
 		ui::sign_in_methods_deps deps()
@@ -192,10 +193,10 @@ namespace
 	// asks.
 	struct form_host
 	{
-		fixture&                         f;
-		Wt::WContainerWidget*            root;
-		ui::confirm_popup*               popup{nullptr};
-		ui::method_change_form*          form{nullptr};
+		fixture&                f;
+		Wt::WContainerWidget*   root;
+		ui::confirm_popup*      popup{nullptr};
+		ui::method_change_form* form{nullptr};
 
 		form_host(fixture& fx, ui::method_change change, ui::method_form_mode mode): f{fx}
 		{
@@ -276,16 +277,16 @@ TEST_CASE("offer_for reads the account as stored, password_set rather than has_p
 
 TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist and Google is on")
 {
-	fixture     f;
-	auto* const list = f.app->root()->addNew<Wt::WContainerWidget>();
-	int         opened_change_password = 0;
+	fixture                        f;
+	auto* const                    list                   = f.app->root()->addNew<Wt::WContainerWidget>();
+	int                            opened_change_password = 0;
 	std::vector<ui::method_change> opened;
-	const ui::sign_in_row_actions actions{.change_password = [&] { ++opened_change_password; },
-	                                      .open = [&](ui::method_change c) { opened.push_back(c); }};
+	const ui::sign_in_row_actions  actions{.change_password = [&] { ++opened_change_password; },
+	                                       .open            = [&](ui::method_change c) { opened.push_back(c); }};
 
-	ui::add_sign_in_rows(list,
-	                     {.google_on = true, .password_set = true, .google_linked = true, .google_email = "a@school.example"},
-	                     actions);
+	ui::add_sign_in_rows(
+	  list, {.google_on = true, .password_set = true, .google_linked = true, .google_email = "a@school.example"},
+	  actions);
 	const auto both = texts(list);
 	CHECK(contains(both, "Password: set"));
 	CHECK(contains(both, "Change password…"));
@@ -315,8 +316,8 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	REQUIRE(find_by_id(list, "google-link-open") != nullptr);
 
 	list->clear();
-	ui::add_sign_in_rows(list, {.google_on = false, .password_set = true, .google_linked = true, .google_email = "a@x.org"},
-	                     actions);
+	ui::add_sign_in_rows(
+	  list, {.google_on = false, .password_set = true, .google_linked = true, .google_email = "a@x.org"}, actions);
 	const auto off = texts(list);
 	CHECK(contains(off, "Google (off)"));
 	CHECK(contains(off, "Linked to a@x.org"));
@@ -329,8 +330,8 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	CHECK_FALSE(contains(render(*list), "Google"));
 
 	list->clear();
-	ui::add_sign_in_rows(list, {.google_on = true, .password_set = false, .google_linked = true, .google_email = "a@x.org"},
-	                     actions);
+	ui::add_sign_in_rows(
+	  list, {.google_on = true, .password_set = false, .google_linked = true, .google_email = "a@x.org"}, actions);
 	const auto google_only = texts(list);
 	CHECK(contains(google_only, "Password: not set"));
 	CHECK_FALSE(contains(google_only, "Change password…"));
@@ -373,7 +374,7 @@ TEST_CASE("without JavaScript each control is a link to its own page")
 
 TEST_CASE("a wrong password is refused on its field and asks nothing")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type("not-the-passphrase");
@@ -391,9 +392,9 @@ TEST_CASE("the sign-in limiters refuse a press before the password is checked")
 	fixture               f;
 	contact::rate_limiter spent{0};
 	f.link();
-	auto deps              = f.deps();
-	auto* const root       = f.app->root()->addNew<Wt::WContainerWidget>();
-	auto* const form       = root->addNew<ui::method_change_form>(
+	auto        deps = f.deps();
+	auto* const root = f.app->root()->addNew<Wt::WContainerWidget>();
+	auto* const form = root->addNew<ui::method_change_form>(
 	  ui::sign_in_methods_deps{.users                  = f.db,
 	                           .session                = f.session,
 	                           .login_ip_limiter       = spent,
@@ -413,7 +414,7 @@ TEST_CASE("the sign-in limiters refuse a press before the password is checked")
 
 TEST_CASE("Unlink asks, with Keep it first, naming that Google sign-in stops")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type(password);
@@ -422,7 +423,7 @@ TEST_CASE("Unlink asks, with Keep it first, naming that Google sign-in stops")
 	const auto words = texts(h.popup);
 	CHECK(contains(words, "You won't be able to sign in with Google."));
 	CHECK(contains(words, "Keep it"));
-	const auto html = render(*h.popup);
+	const auto html   = render(*h.popup);
 	const auto safe   = html.find("id=\"google-unlink-safe\"");
 	const auto action = html.find("id=\"google-unlink-action\"");
 	REQUIRE(safe != std::string::npos);
@@ -435,7 +436,7 @@ TEST_CASE("Unlink asks, with Keep it first, naming that Google sign-in stops")
 
 TEST_CASE("a press of Unlink within a second of the question is ignored, and the question stays")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type(password);
@@ -449,7 +450,7 @@ TEST_CASE("a press of Unlink within a second of the question is ignored, and the
 
 TEST_CASE("Unlink confirmed unlinks, ends every other browser's sign-in and says so")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type(password);
@@ -465,7 +466,7 @@ TEST_CASE("Unlink confirmed unlinks, ends every other browser's sign-in and says
 
 TEST_CASE("Remove password asks, naming that Google is then the only way in, and removes it")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::remove_password, ui::method_form_mode::popup};
 	h.type(password);
@@ -499,7 +500,7 @@ TEST_CASE("Remove password is refused while Google is off")
 
 TEST_CASE("Keep it changes nothing, and the next Continue asks for the password again")
 {
-	fixture   f{false};
+	fixture f{false};
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::page};
 	h.type(password);
@@ -515,7 +516,7 @@ TEST_CASE("Keep it changes nothing, and the next Continue asks for the password 
 
 TEST_CASE("without JavaScript the question is drawn in place, Keep it first and focused")
 {
-	fixture   f{false};
+	fixture f{false};
 	f.link();
 	form_host h{f, ui::method_change::remove_password, ui::method_form_mode::page};
 	h.type(password);
@@ -536,8 +537,8 @@ TEST_CASE("without JavaScript the question is drawn in place, Keep it first and 
 	}
 	// The Continue button is gone while asking, so a second press where it
 	// was never lands on the action.
-	auto* const go = find_by_id(h.root, "password-remove-submit");
-	bool hidden = go == nullptr;
+	auto* const go     = find_by_id(h.root, "password-remove-submit");
+	bool        hidden = go == nullptr;
 	for(auto* at = go; at != nullptr && !hidden; at = at->parent())
 	{
 		hidden = at->isHidden();
@@ -598,8 +599,8 @@ TEST_CASE("Link with the right password leaves for Google holding a proof, never
 
 TEST_CASE("Google's answer for this press links that account, ends nothing and says so")
 {
-	fixture                 f;
-	ui::google_link_runner  runner{f.deps()};
+	fixture                  f;
+	ui::google_link_runner   runner{f.deps()};
 	std::vector<std::string> said;
 	bool                     linked = false;
 	runner.start_for_test(f.mark(), [&](bool ok, std::string_view s) {
@@ -623,8 +624,9 @@ TEST_CASE("a Google account linked to another account is refused with the data l
 	fixture    f;
 	const auto other = f.db.create_user("bob", "Bob", auth::role::student, auth::actor::system());
 	REQUIRE(other.has_value());
-	REQUIRE(f.db.redeem_claim_with_google(other->claim_token, {"sub-bob", "bob@school.example"}, std::nullopt).error ==
-	        auth::claim_error::none);
+	REQUIRE(
+	  f.db.redeem_claim_with_google(other->claim_token, {"sub-bob", "bob@school.example"}, std::nullopt).error ==
+	  auth::claim_error::none);
 
 	ui::google_link_runner runner{f.deps()};
 	std::string            said;
@@ -674,8 +676,7 @@ TEST_CASE("the unlink page shows the form, then the sentence and a link back")
 {
 	fixture f{false};
 	f.link();
-	auto* const page =
-	  f.app->root()->addNew<ui::method_change_page>(f.deps(), ui::method_change::unlink_google);
+	auto* const page = f.app->root()->addNew<ui::method_change_page>(f.deps(), ui::method_change::unlink_google);
 	REQUIRE(page->form() != nullptr);
 	CHECK(contains(texts(page), "Unlink Google"));
 	dynamic_cast<Wt::WLineEdit*>(page->form()->password_field())->setText(password);
@@ -692,8 +693,7 @@ TEST_CASE("a page whose change the account no longer offers says so and offers n
 {
 	fixture f{false};
 	// Nothing linked: nothing to unlink, and no password to remove.
-	auto* const page =
-	  f.app->root()->addNew<ui::method_change_page>(f.deps(), ui::method_change::unlink_google);
+	auto* const page = f.app->root()->addNew<ui::method_change_page>(f.deps(), ui::method_change::unlink_google);
 	CHECK(page->form() == nullptr);
 	CHECK(contains(texts(page), "Back to My account"));
 }
@@ -711,8 +711,10 @@ TEST_CASE("the sign-in notice is queued in the change's transaction for a confir
 	const auto made = db.create_user("alice", "Alice", auth::role::mentor, auth::actor::system());
 	REQUIRE(made.has_value());
 	REQUIRE(db.redeem_claim(made->claim_token, password).error == auth::claim_error::none);
-	REQUIRE(db.set_email(made->user_id, "alice@example.org", auth::actor::user(made->user_id)) == auth::email_error::none);
-	const auto token = db.mint_verification_token(made->user_id, auth::actor::user(made->user_id), "alice@example.org");
+	REQUIRE(db.set_email(made->user_id, "alice@example.org", auth::actor::user(made->user_id)) ==
+	        auth::email_error::none);
+	const auto token =
+	  db.mint_verification_token(made->user_id, auth::actor::user(made->user_id), "alice@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 
@@ -733,7 +735,7 @@ TEST_CASE("the sign-in notice is queued in the change's transaction for a confir
 
 TEST_CASE("Continue empties the password field for every change")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type(password);
@@ -744,8 +746,8 @@ TEST_CASE("Continue empties the password field for every change")
 
 TEST_CASE("an answer after the presser signed out and someone else signed in links nothing and says so")
 {
-	fixture    f;
-	const auto pressed = f.mark();
+	fixture                f;
+	const auto             pressed = f.mark();
 	ui::google_link_runner runner{f.deps()};
 	bool                   called = false;
 	bool                   linked = true;
@@ -776,8 +778,8 @@ TEST_CASE("an answer after the presser signed out and someone else signed in lin
 
 TEST_CASE("an answer after the same account signed in again (a new sign-in) links nothing and says so")
 {
-	fixture    f;
-	const auto pressed = f.mark();
+	fixture                f;
+	const auto             pressed = f.mark();
 	ui::google_link_runner runner{f.deps()};
 	bool                   called = false;
 	bool                   linked = true;
@@ -848,7 +850,7 @@ TEST_CASE("a confirmation more than five minutes after the check says it expired
 
 TEST_CASE("a confirmation after the password changed elsewhere is refused and changes nothing")
 {
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::remove_password, ui::method_form_mode::popup};
 	h.type(password);
@@ -868,7 +870,7 @@ TEST_CASE("Continue empties the field even when the change is no longer offered"
 {
 	// Another tab unlinked Google between drawing the form and the press:
 	// the typed password must not stay in the field (minor 2).
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	REQUIRE(f.db.unlink_google(f.user_id, f.session.token_hash, f.session.browser_id, password).error ==
@@ -883,7 +885,7 @@ TEST_CASE("Continue empties the field even when the change is no longer offered"
 TEST_CASE("a confirmation after the tab signed in again says so, and changes nothing")
 {
 	// other_sign_in at confirm says a sentence, not silence (minor 3).
-	fixture   f;
+	fixture f;
 	f.link();
 	form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 	h.type(password);
@@ -906,7 +908,7 @@ TEST_CASE("a confirmation whose sign-in ended inside the write says so, or leave
 	// check has retired the tab and nothing more is said.
 	SECTION("the screen's check still finds a sign-in")
 	{
-		fixture   f;
+		fixture f;
 		f.link();
 		form_host h{f, ui::method_change::remove_password, ui::method_form_mode::popup};
 		h.type(password);
@@ -925,11 +927,11 @@ TEST_CASE("a confirmation whose sign-in ended inside the write says so, or leave
 		int  asked = 0;
 		bool ended = false;
 		f.check    = [&]() -> std::optional<auth::capability_set> {
-            if(ended && asked++ > 0)
-            {
-                return std::nullopt;
-            }
-            return auth::capabilities_for(auth::role::student);
+      if(ended && asked++ > 0)
+      {
+        return std::nullopt;
+      }
+      return auth::capabilities_for(auth::role::student);
 		};
 		form_host h{f, ui::method_change::unlink_google, ui::method_form_mode::popup};
 		h.type(password);
@@ -970,11 +972,11 @@ TEST_CASE("a Google answer whose sign-in ended inside the link's write says so, 
 		int     asked = 0;
 		bool    ended = false;
 		f.check       = [&]() -> std::optional<auth::capability_set> {
-            if(ended && asked++ > 0)
-            {
-                return std::nullopt;
-            }
-            return auth::capabilities_for(auth::role::student);
+      if(ended && asked++ > 0)
+      {
+        return std::nullopt;
+      }
+      return auth::capabilities_for(auth::role::student);
 		};
 		ui::google_link_runner runner{f.deps()};
 		bool                   called = false;

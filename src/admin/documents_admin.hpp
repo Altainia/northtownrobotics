@@ -46,8 +46,8 @@ namespace admin
 		auth::user_db&          users;
 		// By reference: refresh_actor writes the re-read through it before a
 		// press is honoured.
-		auth::session_data&     session;
-		std::function<void()>   on_signed_out;
+		auth::session_data&   session;
+		std::function<void()> on_signed_out;
 	};
 
 	// The add and edit form for one document, the popup's (#documents-dialog)
@@ -91,7 +91,7 @@ namespace admin
 
 		// False when there is nothing to show a form for: no heading yet
 		// when adding, or the document to edit is gone. sentence() says why.
-		bool ready() const { return m_ready; }
+		bool               ready() const { return m_ready; }
 		const std::string& sentence() const { return m_sentence; }
 
 		// The title field, for the focus when the popup opens.
@@ -105,33 +105,33 @@ namespace admin
 	private:
 		// The Heading select's items and m_heading_ids from `headings`, in
 		// that order, `selected` chosen when it is among them, else the first.
-		void fill_headings(Wt::WComboBox* select, const std::vector<documents::heading_entry>& headings,
-		                   std::optional<long long> selected);
-		void press_save();
-		void uploaded();
-		void server_refused();
-		void clear_errors();
-		void set_roles_error(const std::string& sentence);
-		void set_file_error(const std::string& sentence);
+		void        fill_headings(Wt::WComboBox* select, const std::vector<documents::heading_entry>& headings,
+		                          std::optional<long long> selected);
+		void        press_save();
+		void        uploaded();
+		void        server_refused();
+		void        clear_errors();
+		void        set_roles_error(const std::string& sentence);
+		void        set_file_error(const std::string& sentence);
 		std::string read_spool();
 
-		documents_admin_deps                  m_deps;
-		options                               m_options;
-		bool                                  m_ready{false};
-		std::string                           m_sentence;
-		status_region                         m_status;
+		documents_admin_deps m_deps;
+		options              m_options;
+		bool                 m_ready{false};
+		std::string          m_sentence;
+		status_region        m_status;
 
-		Wt::WFileUpload*        m_file{nullptr};
-		Wt::WText*              m_file_error{nullptr};
-		bool                    m_file_chosen{false};
+		Wt::WFileUpload* m_file{nullptr};
+		Wt::WText*       m_file_error{nullptr};
+		bool             m_file_chosen{false};
 		// Set by Save with JavaScript, until the upload it started arrives.
-		bool                    m_awaiting_upload{false};
-		form_field              m_title;
-		form_field              m_description;
-		form_field              m_heading;
-		std::vector<long long>  m_heading_ids;
-		Wt::WContainerWidget*   m_roles{nullptr};
-		Wt::WText*              m_roles_error{nullptr};
+		bool                                               m_awaiting_upload{false};
+		form_field                                         m_title;
+		form_field                                         m_description;
+		form_field                                         m_heading;
+		std::vector<long long>                             m_heading_ids;
+		Wt::WContainerWidget*                              m_roles{nullptr};
+		Wt::WText*                                         m_roles_error{nullptr};
 		std::vector<std::pair<auth::role, Wt::WCheckBox*>> m_role_boxes;
 	};
 
@@ -180,9 +180,9 @@ namespace admin
 		// "Add a heading first." and nothing opens.
 		void open_document_form(std::optional<long long> id);
 
-		void add_heading_section(const documents::heading_entry&                 heading,
-		                         const std::vector<documents::document_entry>& docs,
-		                         std::size_t index, std::size_t count);
+		void add_heading_section(const documents::heading_entry&               heading,
+		                         const std::vector<documents::document_entry>& docs, std::size_t index,
+		                         std::size_t count);
 		void add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d, std::size_t index,
 		                      std::size_t count);
 		// After a move: focus the same button, or at an end the other one, or
@@ -191,18 +191,18 @@ namespace admin
 		                        const std::string& fallback, long long id, documents::move m,
 		                        const std::vector<long long>& order);
 
-		documents_admin_deps m_deps;
-		status_region        m_status;
+		documents_admin_deps  m_deps;
+		status_region         m_status;
 		Wt::WContainerWidget* m_list{nullptr};
 		Wt::WWidget*          m_add_heading{nullptr};
 		Wt::WWidget*          m_add_document{nullptr};
 
 		// The order reload() drew, for refocusing after a move.
-		std::vector<long long>                        m_heading_order;
-		std::map<long long, std::vector<long long>>   m_document_order;
-		std::map<long long, long long>                m_heading_of;
+		std::vector<long long>                      m_heading_order;
+		std::map<long long, std::vector<long long>> m_document_order;
+		std::map<long long, long long>              m_heading_of;
 		// Rename… buttons by heading id, for the popup's return focus.
-		std::map<long long, Wt::WWidget*>             m_rename_buttons;
+		std::map<long long, Wt::WWidget*> m_rename_buttons;
 
 		// Built once in the constructor: a <dialog> cannot be made in an Ajax
 		// update. Refilled for each use.

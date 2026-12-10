@@ -201,14 +201,9 @@ TEST_CASE("scan never throws on a structurally malformed manifest")
 	// produce errors, not a boot failure.
 	const auto dir = make_media_dir("malformed");
 
-	for(const auto* const manifest: {R"({"assets": {}})",
-	                                 R"({"assets": "oops"})",
-	                                 R"({"assets": null})",
-	                                 R"({"assets": [42]})",
-	                                 R"({"assets": ["not-an-object"]})",
-	                                 R"({"alumni": 7})",
-	                                 R"({"staff": 7})",
-	                                 R"({"media_items": {"album": "2025"}})"})
+	for(const auto* const manifest: {R"({"assets": {}})", R"({"assets": "oops"})", R"({"assets": null})",
+	                                 R"({"assets": [42]})", R"({"assets": ["not-an-object"]})", R"({"alumni": 7})",
+	                                 R"({"staff": 7})", R"({"media_items": {"album": "2025"}})"})
 	{
 		write_file(dir / "manifest.json", manifest);
 
@@ -442,7 +437,8 @@ TEST_CASE("reconciliation_skipped reflects whether pruning ran")
 	// apply, exactly as it must not.
 	const auto remaining = db.load_staff(false);
 	REQUIRE(remaining.size() == 2);
-	REQUIRE(std::any_of(remaining.begin(), remaining.end(), [](const auto& s) { return s.name == "Leaving Coach"; }));
+	REQUIRE(
+	  std::any_of(remaining.begin(), remaining.end(), [](const auto& s) { return s.name == "Leaving Coach"; }));
 }
 
 TEST_CASE("find_unresolved reports referenced keys the store does not have")
@@ -660,7 +656,7 @@ namespace
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-		Wt::Dbo::Transaction t{session};
+		Wt::Dbo::Transaction   t{session};
 		std::vector<long long> out;
 		for(const auto v: session.query<long long>("select version from \"" + table + "\" order by id").resultList())
 		{
@@ -697,7 +693,7 @@ TEST_CASE("a scan writes in one transaction and leaves unchanged rows untouched"
 	// commit, however many rows the image list has.
 	CHECK(db.transactions_opened() - before_first == 1);
 
-	const std::vector<std::string> tables{"asset", "media_item", "alumni", "staff", "place"};
+	const std::vector<std::string>      tables{"asset", "media_item", "alumni", "staff", "place"};
 	std::vector<std::vector<long long>> first;
 	for(const auto& table: tables)
 	{

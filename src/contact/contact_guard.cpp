@@ -58,16 +58,16 @@ namespace contact
 			                                 : std::from_chars(text.data(), end, value);
 			if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0 || value > ceiling)
 			{
-				return {fallback, "warning: " + std::string{variable} + "='" + std::string{text}
-				                    + "' is not a whole number from 1 to " + std::to_string(ceiling)
-				                    + "; using the default of " + std::to_string(fallback) + " per hour"};
+				return {fallback, "warning: " + std::string{variable} + "='" + std::string{text} +
+				                    "' is not a whole number from 1 to " + std::to_string(ceiling) +
+				                    "; using the default of " + std::to_string(fallback) + " per hour"};
 			}
 			if(value == fallback)
 			{
 				return {fallback, std::nullopt};
 			}
-			return {value, std::string{what} + " overridden to " + std::to_string(value)
-			                 + " per hour (test-only; must not be set in production)"};
+			return {value, std::string{what} + " overridden to " + std::to_string(value) +
+			                 " per hour (test-only; must not be set in production)"};
 		}
 	} // namespace
 
@@ -96,7 +96,8 @@ namespace contact
 			return reject_reason::too_fast;
 		}
 
-		if(in.name.size() > lim.max_name || in.email.size() > lim.max_email || in.subject.size() > lim.max_subject || in.body.size() > lim.max_body)
+		if(in.name.size() > lim.max_name || in.email.size() > lim.max_email || in.subject.size() > lim.max_subject ||
+		   in.body.size() > lim.max_body)
 		{
 			return reject_reason::field_too_long;
 		}
@@ -136,9 +137,7 @@ namespace contact
 		return "We could not send that message. Please try again in a few minutes.";
 	}
 
-	rate_limiter::rate_limiter(int max_per_hour): m_max_per_hour{max_per_hour}
-	{
-	}
+	rate_limiter::rate_limiter(int max_per_hour): m_max_per_hour{max_per_hour} {}
 
 	void rate_limiter::sweep_locked(long long now_ms)
 	{

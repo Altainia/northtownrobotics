@@ -73,12 +73,10 @@ namespace admin
 		// editor, and so one revision. `refs` are the section references on
 		// this page; each lands in out.changed or out.skipped. Returns the
 		// page as it was, when anything on it changed.
-		std::optional<page_snapshot> repoint_sections(content_db&                         content,
-		                                              const page_entry&                   page,
+		std::optional<page_snapshot> repoint_sections(content_db& content, const page_entry& page,
 		                                              const std::vector<image_reference>& refs,
-		                                              const std::string&                  from,
-		                                              const std::string&                  to,
-		                                              repoint_outcome&                    out)
+		                                              const std::string& from, const std::string& to,
+		                                              repoint_outcome& out)
 		{
 			std::vector<image_reference> changed;
 			std::vector<image_reference> skipped;
@@ -93,8 +91,8 @@ namespace admin
 			const page_snapshot before{*current, content.load_sections(page.id)};
 			for(const auto& ref: refs)
 			{
-				const auto found = std::ranges::find_if(before.sections,
-				                                        [&ref](const section_entry& s) { return s.id == ref.owner_id; });
+				const auto found =
+				  std::ranges::find_if(before.sections, [&ref](const section_entry& s) { return s.id == ref.owner_id; });
 				// The type as well as the key: a section changed to a gallery
 				// meanwhile holds an album name there, which may still read
 				// the same, and is not this image reference any more.
@@ -132,22 +130,18 @@ namespace admin
 		// &manifest_document::alumni or ::staff; `what` is "alumni photos" or
 		// "staff photos", for the refusals.
 		template<class Entry>
-		void repoint_people(const render_context&                        ctx,
-		                    std::vector<Entry> media::manifest_document::*people,
-		                    reference_kind                               kind,
-		                    const std::string&                           label,
-		                    const std::string&                           what,
-		                    const std::vector<image_reference>&          refs,
-		                    const std::string&                           from,
-		                    const std::string&                           to,
-		                    repoint_outcome&                             out)
+		void repoint_people(const render_context& ctx, std::vector<Entry> media::manifest_document::* people,
+		                    reference_kind kind, const std::string& label, const std::string& what,
+		                    const std::vector<image_reference>& refs, const std::string& from, const std::string& to,
+		                    repoint_outcome& out)
 		{
 			// From the load to the save: see manifest_writer::hold_writes.
 			const auto held   = ctx.manifest.hold_writes();
 			auto       loaded = ctx.manifest.load();
 			if(loaded.parse_failed)
 			{
-				out.error = "The " + what + " were not changed: the image list (media/manifest.json) could not be "
+				out.error = "The " + what +
+				            " were not changed: the image list (media/manifest.json) could not be "
 				            "read.";
 				return;
 			}
@@ -171,20 +165,20 @@ namespace admin
 			{
 				// Not "skipped": nobody is known to have changed them, and
 				// they still name the missing key.
-				out.error = saved.changed_on_disk
-				              ? "The " + what + " were not changed: the image list was changed by someone else "
-				                "meanwhile. Try again."
-				              : "The " + what + " were not changed: the image list (media/manifest.json) has "
-				                "errors to fix on Media first.";
+				out.error = saved.changed_on_disk ? "The " + what +
+				                                      " were not changed: the image list was changed by someone else "
+				                                      "meanwhile. Try again."
+				                                  : "The " + what +
+				                                      " were not changed: the image list (media/manifest.json) has "
+				                                      "errors to fix on Media first.";
 				return;
 			}
 			for(std::size_t i = 0; i < changed; ++i)
 			{
-				out.changed.push_back(i < refs.size() ? refs[i]
-				                                      : image_reference{.kind      = kind,
-				                                                        .key       = from,
-				                                                        .label     = label,
-				                                                        .view_path = refs.front().view_path});
+				out.changed.push_back(
+				  i < refs.size()
+				    ? refs[i]
+				    : image_reference{.kind = kind, .key = from, .label = label, .view_path = refs.front().view_path});
 			}
 			if(refs.size() > changed)
 			{
@@ -193,10 +187,8 @@ namespace admin
 		}
 	} // namespace
 
-	repoint_outcome repoint_references(const render_context& ctx,
-	                                   const missing_image&  missing,
-	                                   const std::string&    chosen_key,
-	                                   long long             actor_user_id)
+	repoint_outcome repoint_references(const render_context& ctx, const missing_image& missing,
+	                                   const std::string& chosen_key, long long actor_user_id)
 	{
 		repoint_outcome out;
 
@@ -265,14 +257,25 @@ namespace admin
 						unplaced.push_back(ref);
 					}
 					break;
-				case reference_kind::robot: robots.push_back(ref); break;
-				case reference_kind::sponsor: sponsors.push_back(ref); break;
-				case reference_kind::alumni: alumni.push_back(ref); break;
-				case reference_kind::staff_photo: staff.push_back(ref); break;
-				case reference_kind::gallery_entry: out.not_editable.push_back(ref); break;
+				case reference_kind::robot:
+					robots.push_back(ref);
+					break;
+				case reference_kind::sponsor:
+					sponsors.push_back(ref);
+					break;
+				case reference_kind::alumni:
+					alumni.push_back(ref);
+					break;
+				case reference_kind::staff_photo:
+					staff.push_back(ref);
+					break;
+				case reference_kind::gallery_entry:
+					out.not_editable.push_back(ref);
+					break;
 				// A draft is changed in its own editor, and its use stays
 				// until it is; the summary said so before the confirm.
-				case reference_kind::draft: break;
+				case reference_kind::draft:
+					break;
 				}
 			}
 			// A section deleted since the summary was drawn.
@@ -312,7 +315,7 @@ namespace admin
 				ctx.drafts.raise_after_live_write(entity_kind::robot, ref.owner_id);
 				auto after           = *before;
 				after.hero_asset_key = chosen_key;
-				recording = true;
+				recording            = true;
 				ctx.revisions.record(entity_kind::robot, ref.owner_id, to_json(*before), actor_user_id,
 				                     describe_robot_change(*before, after));
 				recording = false;
@@ -331,7 +334,7 @@ namespace admin
 				ctx.drafts.raise_after_live_write(entity_kind::sponsor, ref.owner_id);
 				auto after           = *before;
 				after.logo_asset_key = chosen_key;
-				recording = true;
+				recording            = true;
 				ctx.revisions.record(entity_kind::sponsor, ref.owner_id, to_json(*before), actor_user_id,
 				                     describe_sponsor_change(*before, after));
 				recording = false;

@@ -30,8 +30,8 @@ namespace tasks
 		done,
 	};
 
-	inline constexpr std::array<status, 4> all_statuses{
-	  status::todo, status::in_progress, status::review, status::done};
+	inline constexpr std::array<status, 4> all_statuses{status::todo, status::in_progress, status::review,
+	                                                    status::done};
 
 	constexpr std::string_view to_string(status s)
 	{
@@ -190,7 +190,7 @@ namespace tasks
 		bool allow_member_edit_details{true};
 		// Tasks version 7. The largest task attachment that is not an image,
 		// in MB (attachment_limits.hpp); images have the site's own limits.
-		int  max_attachment_mb{40};
+		int max_attachment_mb{40};
 
 		template<class Action>
 		void persist(Action& a)
@@ -227,9 +227,9 @@ namespace tasks
 
 	struct task_comment_record
 	{
-		long long     task_id{0};
-		long long     author_id{0};
-		std::string   body;
+		long long   task_id{0};
+		long long   author_id{0};
+		std::string body;
 		// Soft delete: the row stays so a thread that refers to it still
 		// reads coherently, and so the audit is not a record of something
 		// that no longer exists. The body is cleared when this is set.
@@ -322,10 +322,10 @@ namespace tasks
 		// digest, and is the default: a member verified an address so they
 		// could reset their own password, and turning that into a daily mail
 		// they did not ask for is not ours to decide for them.
-		int       digest_at_minutes{-1};
+		int digest_at_minutes{-1};
 		// Whether /notifications lists read notifications as well as
 		// unread ones. Off by default: the list is a worklist first.
-		bool      show_read_notifications{false};
+		bool show_read_notifications{false};
 
 		template<class Action>
 		void persist(Action& a)
@@ -404,9 +404,9 @@ namespace tasks
 	// across events and comments alike.
 	struct task_notification_record
 	{
-		long long     user_id{0};
-		long long     task_id{0};
-		long long     actor_id{0}; // 0 = the system, as assignee_purged uses
+		long long user_id{0};
+		long long task_id{0};
+		long long actor_id{0}; // 0 = the system, as assignee_purged uses
 		// "commented" | "mentioned" | "comment_edited" | "comment_deleted" | "assigned" | "unassigned" | a
 		// task_event type ("edited", "moved", "archived", …)
 		std::string   kind;
@@ -433,7 +433,7 @@ namespace tasks
 
 	struct task_entry
 	{
-		long long              id{0};
+		long long id{0};
 		// Named task_status, not status: `status` is the enum's own name and
 		// a member of that name shadows the type inside member functions.
 		status                 task_status{status::todo};
@@ -446,13 +446,13 @@ namespace tasks
 		bool                   is_archived{false};
 		std::vector<long long> assignee_ids;
 		// What a version-checked write must be given back. See task_db.
-		int                    version{-1};
+		int version{-1};
 	};
 
 	struct create_fields
 	{
-		std::string            title;
-		std::string            description;
+		std::string title;
+		std::string description;
 		// Fully qualified type AND initializer: an unqualified `status status`
 		// here would declare a member that hides the enum type of its own
 		// name at the point of its own default member initializer (GCC:
@@ -509,9 +509,8 @@ namespace tasks
 		}
 		for(std::size_t i = 1; i < color.size(); ++i)
 		{
-			const char c = color[i];
-			const bool  is_hex_digit =
-			  (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+			const char c            = color[i];
+			const bool is_hex_digit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 			if(!is_hex_digit)
 			{
 				return false;
@@ -546,7 +545,7 @@ namespace tasks
 		bool allow_member_edit_details{true};
 		// Not a permission: the board's limit for an attachment that is not
 		// an image, in MB, 1 to attachment_ceiling_mb().
-		int  max_attachment_mb{40};
+		int max_attachment_mb{40};
 	};
 
 	// THE definition of "this blocker is out of the way", and the only place
@@ -603,18 +602,18 @@ namespace tasks
 
 	struct comment_entry
 	{
-		long long              id{0};
-		long long              task_id{0};
-		long long              author_id{0};
-		std::string            body;
-		bool                   is_deleted{false};
-		Wt::WDateTime          created_at;
+		long long     id{0};
+		long long     task_id{0};
+		long long     author_id{0};
+		std::string   body;
+		bool          is_deleted{false};
+		Wt::WDateTime created_at;
 		// Resolved mention targets, in insertion order. Rendered as the
 		// "Mentioned:" line — the only receipt that a parsed mention
 		// resolved at all.
 		std::vector<long long> mentioned_ids;
 		// What a version-checked comment edit must be given back.
-		int                    version{-1};
+		int version{-1};
 	};
 
 	struct watch_state
@@ -656,9 +655,9 @@ namespace tasks
 	// time, everything else is the row's own.
 	struct notification_entry
 	{
-		long long     task_id{0};
-		std::string   task_title;
-		long long     actor_id{0};
+		long long   task_id{0};
+		std::string task_title;
+		long long   actor_id{0};
 		// "commented" | "mentioned" | "comment_edited" | "comment_deleted" | the task_event type ("edited",
 		// "moved", "assignee_purged", "blocked", "unblocked",
 		// "blocker_added", "blocker_removed", …)
@@ -668,8 +667,8 @@ namespace tasks
 		// name, and what paging counts back from) and whether it has been
 		// read. Last, so the positional initialisers above them keep meaning
 		// what they say.
-		long long     id{0};
-		bool          read{false};
+		long long id{0};
+		bool      read{false};
 	};
 
 	// The attachment kinds that are images, shown inline as <img> and served

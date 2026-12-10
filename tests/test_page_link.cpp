@@ -65,8 +65,8 @@ TEST_CASE("in_session leaves a path it cannot send unmarked, so the click follow
 	Wt::WApplication           app{env};
 	Wt::WContainerWidget       c;
 
-	for(const auto* const path: {"/admin/accounts/role/student/find/O?Brien", "/admin/accounts/find/a\\b",
-	                             "/admin/accounts/find/a#b"})
+	for(const auto* const path:
+	    {"/admin/accounts/role/student/find/O?Brien", "/admin/accounts/find/a\\b", "/admin/accounts/find/a#b"})
 	{
 		INFO(path);
 		auto* const link = c.addNew<Wt::WAnchor>(ui::page_link(path));

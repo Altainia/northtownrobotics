@@ -63,32 +63,32 @@ namespace auth
 // tests/admin_test_fixture.hpp, and tests/test_people_editor.cpp.
 struct render_context
 {
-	content_db&             content;
-	media_db&               media;
-	contact_db&             contact_store;
-	contact::rate_limiter&  contact_limiter;
-	auth::user_db&          users;
+	content_db&            content;
+	media_db&              media;
+	contact_db&            contact_store;
+	contact::rate_limiter& contact_limiter;
+	auth::user_db&         users;
 	// The viewer's session. Mutable because signing in and out through the
 	// members gate updates it in place.
-	auth::session_data&     session;
+	auth::session_data& session;
 	// Content history. Editors record a snapshot on every save; the history
 	// screen reads it. Bundled here for the reason the struct exists —
 	// sub-project 3 adds a dependency without another signature change
 	// across every renderer.
-	admin::revision_db&     revisions;
+	admin::revision_db& revisions;
 	// The photo tray (drafts spec section 4): uploads not yet on the site.
-	media::tray_db&         tray;
+	media::tray_db& tray;
 	// Saved-but-unpublished versions of pages, robots, sponsors and events.
-	admin::draft_db&        drafts;
+	admin::draft_db& drafts;
 	// Sign-in attempts: two limiter instances, not one with two key
 	// namespaces, because the two caps are not the same size. Per-IP is a
 	// flood guard — this site's users are a school behind NAT, so one
 	// address is the normal case for forty people, and a tight shared
 	// budget would lock out classmates over routine typos. Per-username is
 	// what actually stops password guessing, so it stays tight.
-	contact::rate_limiter&  login_ip_limiter;
-	contact::rate_limiter&  login_username_limiter;
-	std::string             source_ip;
+	contact::rate_limiter& login_ip_limiter;
+	contact::rate_limiter& login_username_limiter;
+	std::string            source_ip;
 
 	// Called with the raw session token when a sign-in succeeds, so the
 	// application can set the cookie. Widgets do not touch cookies themselves —
@@ -114,7 +114,7 @@ struct render_context
 	media::manifest_writer& manifest;
 	std::filesystem::path   media_dir;
 
-	tasks::task_db&         tasks_store;
+	tasks::task_db& tasks_store;
 
 	// The one process-wide mail::service — Task 5's members_section panel takes it (and the site
 	// URL below) as its own reference member, exactly as it already does for
@@ -123,18 +123,18 @@ struct render_context
 	// into a widget member is what caused the use-after-return task_editor.hpp
 	// documents. This field only exists so the section renderer that builds
 	// that widget has something to copy the reference out of.
-	mail::service&          mail;
+	mail::service& mail;
 	// The same value main.cpp reads once from NORTHTOWN_SITE_URL for
 	// mail::service itself — copied here, not re-read, so the confirmation
 	// link members_section builds always names the same host mail::service
 	// would use for any other outgoing message.
-	std::string             site_url;
+	std::string site_url;
 
 	// The email panel's own budget, separate from the two sign-in limiters:
 	// spending from THEIR budget on an address save meant ten typo'd saves
 	// could exhaust a member's own sign-in attempts for the hour — see
 	// members_section.cpp's save handler.
-	contact::rate_limiter&  email_limiter;
+	contact::rate_limiter& email_limiter;
 
 	// The forgot-password form's own budget. It used to share
 	// email_limiter's instance, but the two are keyed on different things --
@@ -145,7 +145,7 @@ struct render_context
 	// of the hour. Repeated hourly it prevents a named individual from ever
 	// confirming an address, and so from ever gaining self-service reset.
 	// Same 5/hour cap; it is the sharing that was wrong, not the number.
-	contact::rate_limiter&  reset_limiter;
+	contact::rate_limiter& reset_limiter;
 
 	// Asks the header's notification badge to recompute now. The badge
 	// refreshes once per request, in handle_path, BEFORE the screen is
@@ -155,7 +155,7 @@ struct render_context
 	// their next navigation. Empty-callable safe: a screen checks it before
 	// calling, and a context with no badge (a test, a signed-out visitor)
 	// passes a no-op.
-	std::function<void()>   refresh_notifications;
+	std::function<void()> refresh_notifications;
 
 	// How this viewer reads dates and times: the member's Dates and times
 	// setting over the browser's Accept-Language, or for a signed-out
@@ -167,14 +167,14 @@ struct render_context
 	// Called by the /members Dates and times save once session.prefs holds
 	// the new choice: the application recomputes `formats` and redraws the
 	// bell. Empty-callable safe, like refresh_notifications.
-	std::function<void()>   on_display_prefs_saved;
+	std::function<void()> on_display_prefs_saved;
 
 	// Shown above /members' sign-in form when non-empty: why this tab is
 	// looking at the sign-in page ("You've been signed out. Sign in
 	// again.", or that the account no longer exists). Set by
 	// northtown_app::end_sign_in; cleared once a sign-in succeeds or the
 	// visitor navigates elsewhere.
-	std::string             sign_in_notice;
+	std::string sign_in_notice;
 
 	// The attendance store, for the number field on /admin/accounts. A pointer, and
 	// last, so the contexts tests build field by field need not name it: null

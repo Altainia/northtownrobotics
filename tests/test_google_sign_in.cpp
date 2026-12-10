@@ -39,7 +39,7 @@ TEST_CASE("from_config is null when the redirect endpoint's path is the applicat
 TEST_CASE("from_config builds the service with a distinct redirect path, with no popup")
 {
 	Wt::Test::WTestEnvironment env{"", config_with("https://example.org/oauth2callback")};
-	const auto google = auth::google_sign_in::from_config(std::nullopt);
+	const auto                 google = auth::google_sign_in::from_config(std::nullopt);
 	REQUIRE(google != nullptr);
 	// Google comes back to the configured path, where the site's own
 	// callback answers; Wt's resource sits beneath it, unused.
@@ -57,7 +57,7 @@ TEST_CASE("from_config builds the service with a distinct redirect path, with no
 TEST_CASE("the test-only base points every Google endpoint at it")
 {
 	Wt::Test::WTestEnvironment env{"", config_with("http://127.0.0.1:9120/oauth2callback")};
-	const auto google = auth::google_sign_in::from_config(std::string{"http://127.0.0.1:9123"});
+	const auto                 google = auth::google_sign_in::from_config(std::string{"http://127.0.0.1:9123"});
 	REQUIRE(google != nullptr);
 	CHECK(google->service().authorizationEndpoint() == "http://127.0.0.1:9123/authorize");
 	CHECK(google->service().tokenEndpoint() == "http://127.0.0.1:9123/token");
@@ -77,14 +77,16 @@ TEST_CASE("start makes a process for the current application")
 
 TEST_CASE("the test-only base is honored only on this machine")
 {
-	for(const auto* base: {"http://127.0.0.1:9123", "http://localhost:9123", "http://localhost", "http://127.0.0.1/"})
+	for(const auto* base:
+	    {"http://127.0.0.1:9123", "http://localhost:9123", "http://localhost", "http://127.0.0.1/"})
 	{
 		CAPTURE(base);
 		CHECK(auth::is_local_test_base(base));
 	}
-	for(const auto* base: {"https://evil.example", "http://127.0.0.1.evil.example", "http://localhost.evil.example:1",
-	                       "http://localhost@evil.example", "http://evil.example@127.0.0.1", "localhost:9123",
-	                       "ftp://localhost", "http://", "http://127.0.0.2:9123", "http://[::1]:9123", ""})
+	for(const auto* base:
+	    {"https://evil.example", "http://127.0.0.1.evil.example", "http://localhost.evil.example:1",
+	     "http://localhost@evil.example", "http://evil.example@127.0.0.1", "localhost:9123", "ftp://localhost",
+	     "http://", "http://127.0.0.2:9123", "http://[::1]:9123", ""})
 	{
 		CAPTURE(base);
 		CHECK_FALSE(auth::is_local_test_base(base));
@@ -104,7 +106,8 @@ TEST_CASE("Google stays off while Wt would log what Google answers")
 	// Wt's Auth.OidcService logs the userinfo body (the Google account id and
 	// email) at INFO, and an ID token it cannot read at ERROR: the server's
 	// log-config must leave the category out (wt_config.template.xml).
-	Wt::Test::WTestEnvironment env{"", test_support::google_config_file("https://example.org/oauth2callback", false)};
+	Wt::Test::WTestEnvironment env{"",
+	                               test_support::google_config_file("https://example.org/oauth2callback", false)};
 	CHECK(auth::google_sign_in::from_config(std::nullopt) == nullptr);
 }
 

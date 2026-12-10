@@ -34,8 +34,8 @@ namespace mail
 
 		int        hours   = 0;
 		int        minutes = 0;
-		const auto h = std::from_chars(hhmm.data(), hhmm.data() + 2, hours);
-		const auto m = std::from_chars(hhmm.data() + 3, hhmm.data() + 5, minutes);
+		const auto h       = std::from_chars(hhmm.data(), hhmm.data() + 2, hours);
+		const auto m       = std::from_chars(hhmm.data() + 3, hhmm.data() + 5, minutes);
 		if(h.ec != std::errc{} || m.ec != std::errc{})
 		{
 			return std::nullopt;
@@ -47,12 +47,10 @@ namespace mail
 		return hours * 60 + minutes;
 	}
 
-	std::function<std::string(const char*)> prefer_environment(
-	    std::function<std::string(const char*)> environment,
-	    std::function<std::string(const char*)> file)
+	std::function<std::string(const char*)> prefer_environment(std::function<std::string(const char*)> environment,
+	                                                           std::function<std::string(const char*)> file)
 	{
-		return [environment = std::move(environment),
-		        file        = std::move(file)](const char* name) -> std::string {
+		return [environment = std::move(environment), file = std::move(file)](const char* name) -> std::string {
 			auto value = environment(name);
 			return value.empty() ? file(name) : value;
 		};
@@ -88,8 +86,8 @@ namespace mail
 		// The digest's own setting first, so a deployment that set it keeps
 		// it; then the team's zone, so a site that sets only that gets one
 		// zone everywhere (attendance spec §3); then the old default.
-		c.digest_timezone = or_default(read, "NORTHTOWN_DIGEST_TZ",
-		                               or_default(read, "NORTHTOWN_TIMEZONE", c.digest_timezone));
+		c.digest_timezone =
+		  or_default(read, "NORTHTOWN_DIGEST_TZ", or_default(read, "NORTHTOWN_TIMEZONE", c.digest_timezone));
 		return c;
 	}
 } // namespace mail

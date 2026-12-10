@@ -15,8 +15,8 @@ namespace
 
 TEST_CASE("the matrix is the right size for its version")
 {
-	CHECK(placed("hi").size() == 21);                        // version 1
-	CHECK(placed(std::string(100, 'x')).size() == 41);       // version 6
+	CHECK(placed("hi").size() == 21);                  // version 1
+	CHECK(placed(std::string(100, 'x')).size() == 41); // version 6
 }
 
 TEST_CASE("the three finder patterns are where they must be")
@@ -120,11 +120,11 @@ TEST_CASE("every function-pattern module is marked reserved")
 	// data bit goes missing. Both fail only at the decoder.
 	const auto m = placed("hi");
 	const int  n = m.size();
-	CHECK(m.reserved(0, 0));       // finder
-	CHECK(m.reserved(6, 10));      // timing
-	CHECK(m.reserved(8, 0));       // format information, first copy
-	CHECK(m.reserved(8, n - 1));   // format information, second copy (top-right)
-	CHECK(m.reserved(n - 7, 8));   // format information, second copy (bottom-left)
+	CHECK(m.reserved(0, 0));     // finder
+	CHECK(m.reserved(6, 10));    // timing
+	CHECK(m.reserved(8, 0));     // format information, first copy
+	CHECK(m.reserved(8, n - 1)); // format information, second copy (top-right)
+	CHECK(m.reserved(n - 7, 8)); // format information, second copy (bottom-left)
 	CHECK_FALSE(m.reserved(10, 10));
 }
 
@@ -133,8 +133,8 @@ TEST_CASE("every non-reserved module has been written")
 	// The zigzag walk must consume exactly the available modules. This
 	// catches a walk that terminates early — which leaves a block of the
 	// symbol at its initialised value and decodes to garbage.
-	const auto m = placed(std::string(100, 'x'));
-	int unwritten = 0;
+	const auto m         = placed(std::string(100, 'x'));
+	int        unwritten = 0;
 	for(int r = 0; r < m.size(); ++r)
 	{
 		for(int c = 0; c < m.size(); ++c)
@@ -268,8 +268,7 @@ TEST_CASE("penalty rule 3 scores the finder-like pattern")
 	// column, scores 40 — it is the sequence a decoder mistakes for a
 	// finder. Build one row containing exactly one occurrence.
 	qr::matrix m{1};
-	const bool pattern[]{true, false, true, true, true, false, true,
-	                      false, false, false, false};
+	const bool pattern[]{true, false, true, true, true, false, true, false, false, false, false};
 	for(int i = 0; i < 11; ++i)
 	{
 		m.set(10, i, pattern[i]);
@@ -286,8 +285,7 @@ TEST_CASE("penalty rule 3 scores the finder-like pattern down a column too")
 	// same eleven down column 10, and asserts the same 40. Whichever half
 	// is missing, exactly one of the two now reads zero.
 	qr::matrix m{1};
-	const bool pattern[]{true, false, true, true, true, false, true,
-	                      false, false, false, false};
+	const bool pattern[]{true, false, true, true, true, false, true, false, false, false, false};
 	for(int i = 0; i < 11; ++i)
 	{
 		m.set(i, 10, pattern[i]);
@@ -308,7 +306,7 @@ TEST_CASE("rule 4 scores a balanced matrix at zero")
 	// Exactly half dark scores nothing. Without this, a rule that always
 	// returns 100 passes the test above.
 	qr::matrix m{1};
-	int set_dark = (m.size() * m.size()) / 2;
+	int        set_dark = (m.size() * m.size()) / 2;
 	for(int r = 0; r < m.size() && set_dark > 0; ++r)
 	{
 		for(int c = 0; c < m.size() && set_dark > 0; ++c)
@@ -373,8 +371,8 @@ TEST_CASE("the format bits decode back to the mask actually applied")
 	// from the written bits and compare it against the mask whose pattern
 	// is actually present in the symbol, established independently by
 	// XORing the finalized symbol back against the unmasked placement.
-	for(const std::string& text: {std::string("hi"), std::string(20, 'x'),
-	                              std::string(100, 'x'), std::string(120, 'x')})
+	for(const std::string& text:
+	    {std::string("hi"), std::string(20, 'x'), std::string(100, 'x'), std::string(120, 'x')})
 	{
 		INFO("text length " << text.size());
 		const auto encoded = qr::encode(text);
@@ -439,27 +437,12 @@ TEST_CASE("a finalized symbol matches an independent reference encoder")
 	// explained in the comment on penalty_finderlike / penalty_balance in
 	// matrix.cpp.
 	const char* const reference[]{
-		"111111100111101111111",
-		"100000100110101000001",
-		"101110101101101011101",
-		"101110101100101011101",
-		"101110101001101011101",
-		"100000101100101000001",
-		"111111101010101111111",
-		"000000001011100000000",
-		"101111100000101111100",
-		"011101010010100100001",
-		"001100110101010011110",
-		"111010000100000110100",
-		"111010100001010010101",
-		"000000001001111001001",
-		"111111100010101100010",
-		"100000101111111001001",
-		"101110101000100100100",
-		"101110101110100100100",
-		"101110101001010011100",
-		"100000100110000110100",
-		"111111101011010011110",
+	  "111111100111101111111", "100000100110101000001", "101110101101101011101", "101110101100101011101",
+	  "101110101001101011101", "100000101100101000001", "111111101010101111111", "000000001011100000000",
+	  "101111100000101111100", "011101010010100100001", "001100110101010011110", "111010000100000110100",
+	  "111010100001010010101", "000000001001111001001", "111111100010101100010", "100000101111111001001",
+	  "101110101000100100100", "101110101110100100100", "101110101001010011100", "100000100110000110100",
+	  "111111101011010011110",
 	};
 
 	const auto encoded = qr::encode("hi");

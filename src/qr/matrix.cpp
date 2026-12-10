@@ -6,11 +6,11 @@
 
 namespace qr
 {
-	matrix::matrix(int version)
-	  : size_(modules_for(version))
-	  , dark_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false)
-	  , reserved_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false)
-	  , written_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false)
+	matrix::matrix(int version):
+	  size_(modules_for(version)),
+	  dark_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false),
+	  reserved_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false),
+	  written_(static_cast<std::size_t>(size_) * static_cast<std::size_t>(size_), false)
 	{
 	}
 
@@ -21,7 +21,10 @@ namespace qr
 		written_[i]         = true;
 	}
 
-	void matrix::mark_reserved(int row, int col, bool value) { reserved_[index(row, col)] = value; }
+	void matrix::mark_reserved(int row, int col, bool value)
+	{
+		reserved_[index(row, col)] = value;
+	}
 
 	namespace
 	{
@@ -129,9 +132,12 @@ namespace qr
 			{
 				for(int c: centres)
 				{
-					if(r == first && c == first) continue; // collides with the top-left finder
-					if(r == first && c == last) continue;  // collides with the top-right finder
-					if(r == last && c == first) continue;  // collides with the bottom-left finder
+					if(r == first && c == first)
+						continue; // collides with the top-left finder
+					if(r == first && c == last)
+						continue; // collides with the top-right finder
+					if(r == last && c == first)
+						continue; // collides with the bottom-left finder
 					draw_alignment_pattern(m, r, c);
 				}
 			}
@@ -183,8 +189,8 @@ namespace qr
 		std::uint32_t version_information(int version)
 		{
 			constexpr std::uint32_t generator = 0b1111100100101u; // 0x1F25
-			const std::uint32_t     data       = static_cast<std::uint32_t>(version) << 12;
-			std::uint32_t           remainder  = data;
+			const std::uint32_t     data      = static_cast<std::uint32_t>(version) << 12;
+			std::uint32_t           remainder = data;
 			for(int i = 17; i >= 12; --i)
 			{
 				if(remainder & (1u << i))
@@ -240,12 +246,14 @@ namespace qr
 			const int n = m.size();
 			for(int c = 0; c <= 8; ++c)
 			{
-				if(c == 6) continue;
+				if(c == 6)
+					continue;
 				m.mark_reserved(8, c);
 			}
 			for(int r = 0; r <= 8; ++r)
 			{
-				if(r == 6) continue;
+				if(r == 6)
+					continue;
 				m.mark_reserved(r, 8);
 			}
 			for(int c = n - 8; c <= n - 1; ++c)
@@ -294,7 +302,7 @@ namespace qr
 						if(bit_index < total_bits)
 						{
 							const std::uint8_t byte = codewords[bit_index / 8];
-							bit                      = ((byte >> (7 - (bit_index % 8))) & 1) != 0;
+							bit                     = ((byte >> (7 - (bit_index % 8))) & 1) != 0;
 							++bit_index;
 						}
 						m.set(row, c, bit);
@@ -307,7 +315,7 @@ namespace qr
 
 	matrix place(const symbol_data& data)
 	{
-		matrix m(data.version);
+		matrix    m(data.version);
 		const int n = m.size();
 
 		draw_finder(m, 0, 0);
@@ -331,15 +339,24 @@ namespace qr
 	{
 		switch(mask)
 		{
-		case 0: return (row + col) % 2 == 0;
-		case 1: return row % 2 == 0;
-		case 2: return col % 3 == 0;
-		case 3: return (row + col) % 3 == 0;
-		case 4: return (row / 2 + col / 3) % 2 == 0;
-		case 5: return (row * col) % 2 + (row * col) % 3 == 0;
-		case 6: return ((row * col) % 2 + (row * col) % 3) % 2 == 0;
-		case 7: return ((row + col) % 2 + (row * col) % 3) % 2 == 0;
-		default: return false;
+		case 0:
+			return (row + col) % 2 == 0;
+		case 1:
+			return row % 2 == 0;
+		case 2:
+			return col % 3 == 0;
+		case 3:
+			return (row + col) % 3 == 0;
+		case 4:
+			return (row / 2 + col / 3) % 2 == 0;
+		case 5:
+			return (row * col) % 2 + (row * col) % 3 == 0;
+		case 6:
+			return ((row * col) % 2 + (row * col) % 3) % 2 == 0;
+		case 7:
+			return ((row + col) % 2 + (row * col) % 3) % 2 == 0;
+		default:
+			return false;
 		}
 	}
 
@@ -464,10 +481,14 @@ namespace qr
 				{
 					const bool row_module = m.dark(i, start + k);
 					const bool col_module = m.dark(start + k, i);
-					if(row_module != forward[k]) row_forward = false;
-					if(row_module != backward[k]) row_backward = false;
-					if(col_module != forward[k]) col_forward = false;
-					if(col_module != backward[k]) col_backward = false;
+					if(row_module != forward[k])
+						row_forward = false;
+					if(row_module != backward[k])
+						row_backward = false;
+					if(col_module != forward[k])
+						col_forward = false;
+					if(col_module != backward[k])
+						col_backward = false;
 				}
 				score += (row_forward + row_backward + col_forward + col_backward) * n3;
 			}
@@ -536,7 +557,7 @@ namespace qr
 
 		std::uint32_t format_information(int mask)
 		{
-			const std::uint32_t data = ((ec_level_m_bits << 3) | static_cast<std::uint32_t>(mask)) << 10;
+			const std::uint32_t data      = ((ec_level_m_bits << 3) | static_cast<std::uint32_t>(mask)) << 10;
 			std::uint32_t       remainder = data;
 			for(int i = 14; i >= 10; --i)
 			{
@@ -557,10 +578,14 @@ namespace qr
 		// skipping row 6.
 		std::pair<int, int> format_position_primary(int bit)
 		{
-			if(bit <= 5) return {8, bit};
-			if(bit == 6) return {8, 7};
-			if(bit == 7) return {8, 8};
-			if(bit == 8) return {7, 8};
+			if(bit <= 5)
+				return {8, bit};
+			if(bit == 6)
+				return {8, 7};
+			if(bit == 7)
+				return {8, 8};
+			if(bit == 8)
+				return {7, 8};
 			return {14 - bit, 8}; // bit 9 -> (5, 8) ... bit 14 -> (0, 8)
 		}
 
@@ -569,7 +594,8 @@ namespace qr
 		// then along row 8 rightwards to the right edge for the other eight.
 		std::pair<int, int> format_position_secondary(int bit, int size)
 		{
-			if(bit <= 6) return {size - 1 - bit, 8};
+			if(bit <= 6)
+				return {size - 1 - bit, 8};
 			return {8, size - 15 + bit}; // bit 7 -> (8, size-8) ... bit 14 -> (8, size-1)
 		}
 
@@ -579,7 +605,7 @@ namespace qr
 			const int           n    = m.size();
 			for(int bit = 0; bit < 15; ++bit)
 			{
-				const bool dark = ((bits >> (14 - bit)) & 1u) != 0;
+				const bool dark     = ((bits >> (14 - bit)) & 1u) != 0;
 				const auto [pr, pc] = format_position_primary(bit);
 				const auto [sr, sc] = format_position_secondary(bit, n);
 				m.set(pr, pc, dark);
@@ -631,8 +657,8 @@ namespace qr
 			// written before the penalty rules look at it, not after.
 			write_format_info(candidate, mask);
 
-			const int score = penalty_adjacent(candidate) + penalty_blocks(candidate)
-			                + penalty_finderlike(candidate) + penalty_balance(candidate);
+			const int score = penalty_adjacent(candidate) + penalty_blocks(candidate) + penalty_finderlike(candidate) +
+			                  penalty_balance(candidate);
 
 			// Strictly less: a tie leaves the earlier, lower-numbered mask
 			// in place, as the standard requires.
@@ -648,9 +674,15 @@ namespace qr
 
 	namespace detail
 	{
-		std::uint32_t version_information_for_testing(int version) { return version_information(version); }
+		std::uint32_t version_information_for_testing(int version)
+		{
+			return version_information(version);
+		}
 
-		std::uint32_t format_information_for_testing(int mask) { return format_information(mask); }
+		std::uint32_t format_information_for_testing(int mask)
+		{
+			return format_information(mask);
+		}
 
 		int mask_from_format_for_testing(const matrix& m)
 		{

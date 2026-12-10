@@ -22,6 +22,5 @@ namespace media
 	// attachment_resource) links it without the manifest writer behind
 	// media_store.cpp.
 	std::optional<std::filesystem::path> resolve_within(const std::filesystem::path& media_dir,
-	                                                    std::string_view             subdir,
-	                                                    const std::string&           relative);
+	                                                    std::string_view subdir, const std::string& relative);
 }

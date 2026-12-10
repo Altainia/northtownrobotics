@@ -48,9 +48,7 @@ namespace tasks
 
 	assignee_picker::assignee_picker(std::string id, std::vector<assignee_option> options,
 	                                 std::vector<long long> selected):
-	  m_id{std::move(id)},
-	  m_options{std::move(options)},
-	  m_selected{std::move(selected)}
+	  m_id{std::move(id)}, m_options{std::move(options)}, m_selected{std::move(selected)}
 	{
 		setStyleClass("assignee-picker");
 		std::ranges::sort(m_selected);
@@ -60,7 +58,10 @@ namespace tasks
 
 	assignee_picker::~assignee_picker() = default;
 
-	bool assignee_picker::outside_armed_for_test() const { return m_outside != nullptr && m_outside->armed(); }
+	bool assignee_picker::outside_armed_for_test() const
+	{
+		return m_outside != nullptr && m_outside->armed();
+	}
 
 	const assignee_option* assignee_picker::option_for(long long id) const
 	{
@@ -70,7 +71,7 @@ namespace tasks
 
 	void assignee_picker::build_unscripted(Wt::WContainerWidget* parent)
 	{
-		m_scripted = false;
+		m_scripted       = false;
 		auto* const body = ui::add_disclosure(parent, m_id, "assignee-picker-list", "Assignees", false);
 		auto* const list = add_tag(body, "ul", "assignee-picker-people");
 		for(const auto& option: m_options)
@@ -233,8 +234,8 @@ namespace tasks
 			}
 			m_match_ids.push_back(option.id);
 			auto* const item   = add_tag(m_matches, "li", "");
-			auto* const button =
-			  ui::add_family_button(item, option.name, ui::button_family::option, m_id + "-add-" + std::to_string(option.id));
+			auto* const button = ui::add_family_button(item, option.name, ui::button_family::option,
+			                                           m_id + "-add-" + std::to_string(option.id));
 			button->setAttributeValue("type", "button");
 			button->setAttributeValue("aria-label", Wt::WString::fromUTF8("Add " + option.name));
 			const auto id = option.id;
@@ -262,8 +263,8 @@ namespace tasks
 		}
 		else
 		{
-			ui::set_plain_text(m_match_count, found == 1 ? std::string{"1 person matches."}
-			                                             : std::to_string(found) + " people match.");
+			ui::set_plain_text(m_match_count,
+			                   found == 1 ? std::string{"1 person matches."} : std::to_string(found) + " people match.");
 		}
 	}
 
@@ -369,7 +370,10 @@ namespace tasks
 		refresh_matches();
 	}
 
-	bool assignee_picker::is_selected(long long id) const { return std::ranges::contains(selected(), id); }
+	bool assignee_picker::is_selected(long long id) const
+	{
+		return std::ranges::contains(selected(), id);
+	}
 
 	void assignee_picker::set_for_test(long long id, bool chosen)
 	{

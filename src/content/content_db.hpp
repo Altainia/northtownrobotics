@@ -33,7 +33,7 @@ public:
 	// else): one query, no section bodies read. contact::contact_in_use asks
 	// it on every header refresh and tests the titles itself. Live tables
 	// only, so a draft's sections never count.
-	std::vector<page_entry>    published_pages_with_section(const std::string& type);
+	std::vector<page_entry> published_pages_with_section(const std::string& type);
 
 	long long add_robot(const robot_entry& e);
 	long long add_sponsor(const sponsor_entry& e);
@@ -207,7 +207,7 @@ private:
 	// open", not "is any transaction open". Every method above opens and
 	// closes its own transaction within the call, so those must not read as
 	// nesting.
-	bool             m_scope_open{false};
+	bool m_scope_open{false};
 	// Non-owning: m_dbo owns it. Lets a transaction_scope take the write lock
 	// at its start (BEGIN IMMEDIATE) while every other call keeps the cheaper
 	// deferred BEGIN.

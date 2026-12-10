@@ -25,8 +25,7 @@ namespace
 	}
 
 	// An account with a CONFIRMED address — the only kind a reset may reach.
-	long long make_confirmed_member(auth::user_db& db, const std::string& username,
-	                                const std::string& address)
+	long long make_confirmed_member(auth::user_db& db, const std::string& username, const std::string& address)
 	{
 		const auto id = make_claimed_member(db, username);
 		REQUIRE(db.set_email(id, address, auth::actor::user(id)) == auth::email_error::none);
@@ -120,9 +119,8 @@ TEST_CASE("a reset is recorded in the audit trail, attributed to the system")
 	REQUIRE(db.begin_password_reset("ada").has_value());
 
 	const auto events = db.events_for(id);
-	CHECK(std::any_of(events.begin(), events.end(), [](const auto& e) {
-		return e.event_type == "reset_requested" && e.actor_id == 0;
-	}));
+	CHECK(std::any_of(events.begin(), events.end(),
+	                  [](const auto& e) { return e.event_type == "reset_requested" && e.actor_id == 0; }));
 }
 
 TEST_CASE("a second request supersedes the first, leaving one live link")

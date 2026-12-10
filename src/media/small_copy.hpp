@@ -88,7 +88,8 @@ namespace media
 		{
 			return std::nullopt;
 		}
-		const auto original = std::string{stem.substr(0, stem.size() - detail::small_copy_infix.size())} + std::string{*ext};
+		const auto original =
+		  std::string{stem.substr(0, stem.size() - detail::small_copy_infix.size())} + std::string{*ext};
 		// The original's own copy is this path, or it is no copy at all.
 		return small_copy_path(original) == std::string{relative} ? std::optional{original} : std::nullopt;
 	}

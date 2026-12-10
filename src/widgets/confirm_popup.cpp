@@ -31,14 +31,20 @@ namespace ui
 			}
 		}
 
-		std::string type_to_confirm(const std::string& text) { return "Type " + text + " to confirm."; }
+		std::string type_to_confirm(const std::string& text)
+		{
+			return "Type " + text + " to confirm.";
+		}
 
 		// A must-type refusal, under a field whose label already asks
 		// type_to_confirm(): the error describes the field (aria-describedby),
 		// so repeating the label there would be heard twice.
 		constexpr const char* typed_mismatch = "What you typed does not match.";
 
-		std::string explanation_id(const confirmation& c) { return c.id + "-explanation"; }
+		std::string explanation_id(const confirmation& c)
+		{
+			return c.id + "-explanation";
+		}
 
 		// Counts a running handler for the length of a scope (retire_fill).
 		struct handling
@@ -60,7 +66,10 @@ namespace ui
 			std::string action;
 		};
 
-		answer_ids ids_of(const confirmation& c) { return {c.id + "-safe", c.id + "-action"}; }
+		answer_ids ids_of(const confirmation& c)
+		{
+			return {c.id + "-safe", c.id + "-action"};
+		}
 
 		// What both forms hold below the question.
 		struct parts
@@ -94,8 +103,8 @@ namespace ui
 
 			if(c.must_type)
 			{
-				const auto typed_id = c.id + "-typed";
-				auto* const field   = box->addNew<Wt::WContainerWidget>();
+				const auto  typed_id = c.id + "-typed";
+				auto* const field    = box->addNew<Wt::WContainerWidget>();
 				field->setStyleClass("field confirm-typed");
 				auto* const label = field->addNew<Wt::WLabel>();
 				// Plain: the text to type is a username its owner chose.
@@ -193,7 +202,10 @@ namespace ui
 			return false;
 		}
 
-		std::string typed_text(Wt::WLineEdit* typed) { return typed == nullptr ? std::string{} : typed->text().toUTF8(); }
+		std::string typed_text(Wt::WLineEdit* typed)
+		{
+			return typed == nullptr ? std::string{} : typed->text().toUTF8();
+		}
 	} // namespace
 
 	bool typed_matches(std::string_view typed, std::string_view expected)
@@ -215,15 +227,15 @@ namespace ui
 	{
 		// Refill, never rebuild: the <dialog> was made on the full render.
 		retire_fill();
-		m_current = std::move(c);
+		m_current                = std::move(c);
 		const auto [fill, built] = fill_question(m_dialog, m_current, ids_of(m_current));
-		m_fill        = fill;
-		m_typed       = built.typed;
-		m_typed_error = built.typed_error;
+		m_fill                   = fill;
+		m_typed                  = built.typed;
+		m_typed_error            = built.typed_error;
 		built.safe->clicked().connect([this] {
 			const handling running{m_handling};
 			const auto     serial  = m_dialog->open_serial();
-			auto       current = std::exchange(m_current, confirmation{});
+			auto           current = std::exchange(m_current, confirmation{});
 			if(current.on_cancel)
 			{
 				current.on_cancel();
@@ -251,7 +263,7 @@ namespace ui
 		}
 		const handling running{m_handling};
 		const auto     serial  = m_dialog->open_serial();
-		auto       current = std::exchange(m_current, confirmation{});
+		auto           current = std::exchange(m_current, confirmation{});
 		if(current.on_confirm)
 		{
 			current.on_confirm(typed_text(m_typed));
@@ -337,7 +349,7 @@ namespace ui
 	scripted_answers add_scripted_question(Wt::WContainerWidget* parent, const std::string& dialog_id,
 	                                       const scripted_question& q)
 	{
-		auto* const dialog = add_question_dialog(parent, dialog_id);
+		auto* const        dialog = add_question_dialog(parent, dialog_id);
 		const confirmation c{
 		  .question     = q.question,
 		  .safe_label   = q.safe_label,
@@ -364,10 +376,10 @@ namespace ui
 		auto* const question = add_paragraph(box, c.question, "confirm-question");
 		question->setId(c.id + "-question");
 
-		const auto built   = add_body(box, c, false, ids_of(c));
-		const auto current = std::make_shared<confirmation>(std::move(c));
-		auto* const typed  = built.typed;
-		auto* const error  = built.typed_error;
+		const auto  built   = add_body(box, c, false, ids_of(c));
+		const auto  current = std::make_shared<confirmation>(std::move(c));
+		auto* const typed   = built.typed;
+		auto* const error   = built.typed_error;
 		// Each handler copies what it needs before calling out: the caller
 		// removes this box from on_confirm or on_cancel, which destroys the
 		// lambda that is running.

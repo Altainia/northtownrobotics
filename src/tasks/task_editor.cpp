@@ -83,8 +83,7 @@ namespace tasks
 			{
 				return "Nobody";
 			}
-			return text::join_with(ids, ", ",
-			                       [&users](long long id) { return auth::display_name_for(users, id); });
+			return text::join_with(ids, ", ", [&users](long long id) { return auth::display_name_for(users, id); });
 		}
 
 		std::map<long long, std::string> current_type_names(task_db& db)
@@ -99,8 +98,8 @@ namespace tasks
 	} // namespace
 
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-	                         auth::capability_set viewer_capabilities, ui::actor_check check,
-	                         long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	                         auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
+	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
 	                         display::date_format formats, const std::chrono::time_zone* zone, editor_host host,
 	                         popup_host hooks, ui::confirm_popup* confirm):
 	  m_db{db},
@@ -136,21 +135,21 @@ namespace tasks
 		// first: the "no longer exists" branch returns early, and a stale
 		// pointer left behind would outlive this call into the seams and the
 		// guards in save() and toggle_archive().
-		m_crumb_title      = nullptr;
-		m_heading          = nullptr;
-		m_meta             = nullptr;
-		m_block_marks      = nullptr;
-		m_watch            = nullptr;
-		m_more             = nullptr;
-		m_more_menu        = nullptr;
-		m_more_wrap        = nullptr;
+		m_crumb_title = nullptr;
+		m_heading     = nullptr;
+		m_meta        = nullptr;
+		m_block_marks = nullptr;
+		m_watch       = nullptr;
+		m_more        = nullptr;
+		m_more_menu   = nullptr;
+		m_more_wrap   = nullptr;
 		m_more_outside.disarm();
-		m_archive          = nullptr;
-		m_details_toggle   = nullptr;
-		m_details_body     = nullptr;
-		m_status_select    = nullptr;
-		m_status_text      = nullptr;
-		m_type             = {};
+		m_archive        = nullptr;
+		m_details_toggle = nullptr;
+		m_details_body   = nullptr;
+		m_status_select  = nullptr;
+		m_status_text    = nullptr;
+		m_type           = {};
 		m_type_ids.clear();
 		m_start_date       = {};
 		m_end_date         = {};
@@ -345,9 +344,8 @@ namespace tasks
 		// governs the fields, and the four assignment toggles the picker —
 		// two gates a coach sets independently, so neither alone decides.
 		const bool editable             = m_permissions.edit_details;
-		const bool can_change_assignees = m_permissions.self_assign_unassigned ||
-		                                  m_permissions.self_assign_assigned || m_permissions.abandon ||
-		                                  m_permissions.reassign;
+		const bool can_change_assignees = m_permissions.self_assign_unassigned || m_permissions.self_assign_assigned ||
+		                                  m_permissions.abandon || m_permissions.reassign;
 		if(m_loaded_archived || !(editable || can_change_assignees))
 		{
 			return;
@@ -367,33 +365,33 @@ namespace tasks
 
 		// What is unsaved, and Discard, need the server to hear each change
 		// as it happens: with JavaScript only. Without it the bar is Save.
-		m_save_bar->addNew<ui::scripted_slot>(
-		              [this](Wt::WContainerWidget* slot) {
-			              m_unsaved = ui::add_text(slot, "", "task-unsaved");
-			              m_unsaved->setId("task-unsaved");
-			              // The words follow the form's mark as the person types
-			              // (form_dirty.js), so they never disagree with Save
-			              // changes; refresh_unsaved names the fields once the
-			              // server has heard of them.
-			              ui::follow_dirty_label(
-			                m_unsaved, std::string{task_form_id}, unsaved_generic, no_unsaved);
-			              // Where focus goes when Save changes, holding it, is
-			              // disabled by a save: the summary is hidden then.
-			              m_unsaved->setAttributeValue("tabindex", "-1");
+		m_save_bar
+		  ->addNew<ui::scripted_slot>(
+		    [this](Wt::WContainerWidget* slot) {
+			    m_unsaved = ui::add_text(slot, "", "task-unsaved");
+			    m_unsaved->setId("task-unsaved");
+			    // The words follow the form's mark as the person types
+			    // (form_dirty.js), so they never disagree with Save
+			    // changes; refresh_unsaved names the fields once the
+			    // server has heard of them.
+			    ui::follow_dirty_label(m_unsaved, std::string{task_form_id}, unsaved_generic, no_unsaved);
+			    // Where focus goes when Save changes, holding it, is
+			    // disabled by a save: the summary is hidden then.
+			    m_unsaved->setAttributeValue("tabindex", "-1");
 
-			              // Reverting loses what was typed: it asks first, in the
-			              // screen's popup, naming the fields, with "Keep changes"
-			              // focused. No popup to ask in, no Revert.
-			              if(m_confirm != nullptr)
-			              {
-				              m_revert = ui::add_button(slot, "Revert changes\xE2\x80\xA6", ui::button_kind::secondary,
-				                                        "task-revert");
-				              m_revert->setAttributeValue("type", "button");
-				              m_revert->clicked().connect(this, &task_editor::ask_revert);
-			              }
-			              refresh_unsaved();
-		              },
-		              [](Wt::WContainerWidget*) {})
+			    // Reverting loses what was typed: it asks first, in the
+			    // screen's popup, naming the fields, with "Keep changes"
+			    // focused. No popup to ask in, no Revert.
+			    if(m_confirm != nullptr)
+			    {
+				    m_revert =
+				      ui::add_button(slot, "Revert changes\xE2\x80\xA6", ui::button_kind::secondary, "task-revert");
+				    m_revert->setAttributeValue("type", "button");
+				    m_revert->clicked().connect(this, &task_editor::ask_revert);
+			    }
+			    refresh_unsaved();
+		    },
+		    [](Wt::WContainerWidget*) {})
 		  ->setStyleClass("task-save-bar-status");
 
 		m_save = ui::add_button(m_save_bar, "Save changes", ui::button_kind::primary, "save-task");
@@ -586,9 +584,15 @@ namespace tasks
 		return m_body == nullptr ? nullptr : first(m_body, first);
 	}
 
-	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
+	std::string task_editor::title_value() const
+	{
+		return m_title.control->valueText().toUTF8();
+	}
 
-	std::string task_editor::description_value() const { return m_description->text().toUTF8(); }
+	std::string task_editor::description_value() const
+	{
+		return m_description->text().toUTF8();
+	}
 
 	void task_editor::add_blocker_for_test(std::size_t candidate_index)
 	{
@@ -599,7 +603,10 @@ namespace tasks
 		}
 	}
 
-	void task_editor::remove_blocker_for_test(long long blocker_id) { perform_remove_blocker(blocker_id); }
+	void task_editor::remove_blocker_for_test(long long blocker_id)
+	{
+		perform_remove_blocker(blocker_id);
+	}
 
 	void task_editor::post_comment_for_test()
 	{
@@ -635,20 +642,35 @@ namespace tasks
 		refresh_unsaved();
 	}
 
-	void task_editor::save_for_test() { save(); }
+	void task_editor::save_for_test()
+	{
+		save();
+	}
 
-	std::string task_editor::summary_text() const { return m_status.summary()->text().toUTF8(); }
+	std::string task_editor::summary_text() const
+	{
+		return m_status.summary()->text().toUTF8();
+	}
 
-	bool task_editor::has_save_control() const { return m_save != nullptr; }
+	bool task_editor::has_save_control() const
+	{
+		return m_save != nullptr;
+	}
 
 	std::string task_editor::announcement_for_test() const
 	{
 		return m_status.live() == nullptr ? std::string{} : m_status.live()->text().toUTF8();
 	}
 
-	bool task_editor::has_conflict_detail() const { return m_conflict_detail->count() > 0; }
+	bool task_editor::has_conflict_detail() const
+	{
+		return m_conflict_detail->count() > 0;
+	}
 
-	bool task_editor::title_enabled_for_test() const { return m_title.control->isEnabled(); }
+	bool task_editor::title_enabled_for_test() const
+	{
+		return m_title.control->isEnabled();
+	}
 
 	std::string task_editor::unsaved_text_for_test() const
 	{
@@ -692,8 +714,7 @@ namespace tasks
 		// field — theirs — yours, using TextFormat::Plain on every value:
 		// every one of these strings can contain person-typed text (a title,
 		// a description) and none of it has been through markdown_to_html.
-		const auto add_row = [list](const std::string& field, const std::string& theirs,
-		                            const std::string& yours) {
+		const auto add_row = [list](const std::string& field, const std::string& theirs, const std::string& yours) {
 			ui::add_tagged(list, "dt", field);
 
 			ui::add_tagged(list, "dd", "Theirs: " + theirs);
@@ -731,12 +752,11 @@ namespace tasks
 		if(now->assignee_ids != yours_assignees)
 		{
 			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
-			       assignee_list_text(yours_assignees, m_users));
+			        assignee_list_text(yours_assignees, m_users));
 		}
 	}
 
-	bool task_editor::assignee_change_permitted(const permissions&             fresh,
-	                                            const std::vector<long long>& next) const
+	bool task_editor::assignee_change_permitted(const permissions& fresh, const std::vector<long long>& next) const
 	{
 		const bool loaded_had_nobody = m_loaded_assignee_ids.empty();
 
@@ -788,7 +808,7 @@ namespace tasks
 	long long task_editor::selected_type_id() const
 	{
 		const auto* const combo = dynamic_cast<Wt::WComboBox*>(m_type.control);
-		const auto         index = combo->currentIndex();
+		const auto        index = combo->currentIndex();
 		if(index < 0 || static_cast<std::size_t>(index) >= m_type_ids.size())
 		{
 			return 0;
@@ -958,8 +978,8 @@ namespace tasks
 			{
 				status_note = " The status was not changed: you may no longer move tasks between columns.";
 			}
-			else if(const auto moved = m_db.move_task(m_task_id, *chosen, std::numeric_limits<int>::max(),
-			                                          m_loaded_version, m_viewer_id);
+			else if(const auto moved =
+			          m_db.move_task(m_task_id, *chosen, std::numeric_limits<int>::max(), m_loaded_version, m_viewer_id);
 			        moved.has_value())
 			{
 				m_loaded_version = moved->version;
@@ -1002,10 +1022,9 @@ namespace tasks
 			refresh_meta();
 			refresh_unsaved();
 			ui::mark_saved(m_save, std::string{task_form_id});
-			m_status.announce(
-			  (moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
-			                        : std::string{"Saved."}) +
-			  status_note);
+			m_status.announce((moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
+			                                        : std::string{"Saved."}) +
+			                  status_note);
 			return;
 		}
 
@@ -1065,10 +1084,9 @@ namespace tasks
 				}
 			}
 
-			std::string message =
-			  "This task was not saved: someone else changed it while you had it open. "
-			  "Your text is still here. Press Save changes again to overwrite their version, or "
-			  "reload the page to start from theirs.";
+			std::string message = "This task was not saved: someone else changed it while you had it open. "
+			                      "Your text is still here. Press Save changes again to overwrite their version, or "
+			                      "reload the page to start from theirs.";
 			m_status.report(message);
 
 			rebuild_conflict_detail(now);

@@ -38,9 +38,15 @@ namespace
 		return find_by_id<Wt::WWidget>(root, "account-row-" + std::to_string(id)) != nullptr;
 	}
 
-	std::string app_path() { return Wt::WApplication::instance()->internalPath(); }
+	std::string app_path()
+	{
+		return Wt::WApplication::instance()->internalPath();
+	}
 
-	ui::modal_dialog* dialog_of(Wt::WWidget& root) { return find_by_id<ui::modal_dialog>(root, "account-dialog"); }
+	ui::modal_dialog* dialog_of(Wt::WWidget& root)
+	{
+		return find_by_id<ui::modal_dialog>(root, "account-dialog");
+	}
 
 	// What `widget` has queued for the browser.
 	std::string script_of(Wt::WWidget& widget)
@@ -75,10 +81,14 @@ namespace
 		accounts_fixture()
 		{
 			admin_id = fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
-			coach_id = fixture.users.create_user("coach.rivera", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
-			ava_id   = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
-			ben_id   = fixture.users.create_user("ben.t", "Ben Tarrow", auth::role::student, auth::actor::system())->user_id;
-			mona_id  = fixture.users.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+			coach_id =
+			  fixture.users.create_user("coach.rivera", "Coach Rivera", auth::role::coach, auth::actor::system())
+			    ->user_id;
+			ava_id =
+			  fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+			ben_id =
+			  fixture.users.create_user("ben.t", "Ben Tarrow", auth::role::student, auth::actor::system())->user_id;
+			mona_id = fixture.users.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 			REQUIRE_FALSE(store.assign_number(ava_id, "101").has_value());
 			REQUIRE(fixture.users.set_attendance_editor(auth::actor::user(admin_id), coach_id, true));
 		}
@@ -114,13 +124,14 @@ TEST_CASE("a filter has one address, and the address reads back as the filter")
 	{
 		const auto path = admin::accounts_list_path(f);
 		INFO(path);
-		const auto back = admin::parse_account_filter(std::string_view{path}.substr(std::string_view{"/admin/accounts"}.size()));
+		const auto back =
+		  admin::parse_account_filter(std::string_view{path}.substr(std::string_view{"/admin/accounts"}.size()));
 		REQUIRE(back.has_value());
 		CHECK(*back == f);
 	}
 
-	for(const auto* const junk: {"/", "/role", "/role/", "/role/wizard", "/find/", "/find/ padded", "/role/coach/x",
-	                             "/elsewhere", "/find"})
+	for(const auto* const junk:
+	    {"/", "/role", "/role/", "/role/wizard", "/find/", "/find/ padded", "/role/coach/x", "/elsewhere", "/find"})
 	{
 		INFO(junk);
 		CHECK_FALSE(admin::parse_account_filter(junk).has_value());
@@ -148,7 +159,7 @@ TEST_CASE("search matches the display name or the username, ignoring case")
 TEST_CASE("the table has a caption, the spec's columns, and one row per account")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
 
@@ -176,7 +187,7 @@ TEST_CASE("the table has a caption, the spec's columns, and one row per account"
 TEST_CASE("a row shows the name over the username, a role badge, and what applies to that role")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 
 	const auto ava = row_text(*screen, f.ava_id);
 	CHECK(ava.find("Ava Quill") != std::string::npos);
@@ -204,7 +215,8 @@ TEST_CASE("a row shows the name over the username, a role badge, and what applie
 TEST_CASE("Set up reads Yes once an account is claimed")
 {
 	accounts_fixture f;
-	const auto created = f.fixture.users.create_user("claimed", "Claimed", auth::role::student, auth::actor::system());
+	const auto       created =
+	  f.fixture.users.create_user("claimed", "Claimed", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(f.fixture.users.redeem_claim(created->claim_token, "a-perfectly-fine-passphrase").error ==
 	        auth::claim_error::none);
@@ -215,11 +227,11 @@ TEST_CASE("Set up reads Yes once an account is claimed")
 TEST_CASE("role chips count every role, show any other role present, and filter by address")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	const auto chip = [&](const std::string& id) {
-		auto* const link = find_by_id<Wt::WAnchor>(*screen, id);
-		REQUIRE(link != nullptr);
-		return render(*link);
+	const auto       screen = f.screen();
+	const auto       chip   = [&](const std::string& id) {
+    auto* const link = find_by_id<Wt::WAnchor>(*screen, id);
+    REQUIRE(link != nullptr);
+    return render(*link);
 	};
 	CHECK(chip("accounts-chip-all").find(">5<") != std::string::npos);
 	CHECK(chip("accounts-chip-student").find("Students") != std::string::npos);
@@ -230,13 +242,17 @@ TEST_CASE("role chips count every role, show any other role present, and filter 
 	// Nobody is a parent, so there is no Parents chip.
 	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-parent") == nullptr);
 	// A page link that a plain click follows in place (in_session.js).
-	CHECK(chip("accounts-chip-student").find(R"(data-in-session="/admin/accounts/role/student")") != std::string::npos);
+	CHECK(chip("accounts-chip-student").find(R"(data-in-session="/admin/accounts/role/student")") !=
+	      std::string::npos);
 	// All is current, and only All.
 	CHECK(chip("accounts-chip-all").find("aria-current=\"page\"") != std::string::npos);
 	CHECK(chip("accounts-chip-student").find("aria-current") == std::string::npos);
 
 	// The chip's address is the filtered list, and it filters.
-	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-student")->link().url().ends_with("admin/accounts/role/student"));
+	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-student")
+	        ->link()
+	        .url()
+	        .ends_with("admin/accounts/role/student"));
 	const auto students = f.screen("/admin/accounts/role/student");
 	REQUIRE(students != nullptr);
 	CHECK(has_row(*students, f.ava_id));
@@ -249,7 +265,7 @@ TEST_CASE("role chips count every role, show any other role present, and filter 
 TEST_CASE("a search in the address filters, and the chips carry it")
 {
 	accounts_fixture f;
-	const auto screen = f.screen("/admin/accounts/find/QUILL");
+	const auto       screen = f.screen("/admin/accounts/find/QUILL");
 	REQUIRE(screen != nullptr);
 	CHECK(has_row(*screen, f.ava_id));
 	CHECK_FALSE(has_row(*screen, f.ben_id));
@@ -265,7 +281,7 @@ TEST_CASE("a search in the address filters, and the chips carry it")
 TEST_CASE("a chip's address encodes a '#' or a '?' in the search it carries")
 {
 	accounts_fixture f;
-	const auto screen = f.screen("/admin/accounts/find/a#b?c");
+	const auto       screen = f.screen("/admin/accounts/find/a#b?c");
 	REQUIRE(screen != nullptr);
 	CHECK(find_by_id<Wt::WLineEdit>(*screen, "accounts-search")->text().toUTF8() == "a#b?c");
 	const auto url = find_by_id<Wt::WAnchor>(*screen, "accounts-chip-student")->link().url();
@@ -278,14 +294,15 @@ TEST_CASE("a chip's address encodes a '#' or a '?' in the search it carries")
 TEST_CASE("with JavaScript, typing filters the table in place, and nothing matching says so")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	CHECK(text_of(*screen, "accounts-matches").empty());
 
 	type_search(*screen, "tarrow");
 	CHECK(has_row(*screen, f.ben_id));
 	CHECK_FALSE(has_row(*screen, f.ava_id));
 	// The chips now carry what was typed.
-	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-coach")->link().url().ends_with("/role/coach/find/tarrow"));
+	CHECK(
+	  find_by_id<Wt::WAnchor>(*screen, "accounts-chip-coach")->link().url().ends_with("/role/coach/find/tarrow"));
 
 	// The address follows when the field is left (or Enter is pressed), not
 	// on each keystroke.
@@ -305,7 +322,7 @@ TEST_CASE("with JavaScript, typing filters the table in place, and nothing match
 TEST_CASE("an empty filtered list says No accounts match.")
 {
 	accounts_fixture f;
-	const auto screen = f.screen("/admin/accounts/role/parent");
+	const auto       screen = f.screen("/admin/accounts/role/parent");
 	REQUIRE(screen != nullptr);
 	CHECK(text_of(*screen, "accounts-matches") == "No accounts match.");
 	// The filter in force keeps its chip, so the state is never invisible.
@@ -326,8 +343,8 @@ TEST_CASE("a viewer whose authority went away sees no roster at all")
 TEST_CASE("Manage opens the one popup for that account, and a change refreshes the table")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	auto* const manage = find_by_id<Wt::WPushButton>(*screen, "manage-" + std::to_string(f.ava_id));
+	const auto       screen = f.screen();
+	auto* const      manage = find_by_id<Wt::WPushButton>(*screen, "manage-" + std::to_string(f.ava_id));
 	REQUIRE(manage != nullptr);
 	CHECK(manage->attributeValue("aria-label").toUTF8() == "Manage Ava Quill");
 
@@ -346,7 +363,7 @@ TEST_CASE("Manage opens the one popup for that account, and a change refreshes t
 TEST_CASE("deleting from the popup closes it, removes the row and says so")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "manage-" + std::to_string(f.ben_id));
 	click(*screen, "delete-user-" + std::to_string(f.ben_id));
 	// The question opens over Manage, which stays open and titled beneath it.
@@ -369,7 +386,7 @@ TEST_CASE("deleting from the popup closes it, removes the row and says so")
 TEST_CASE("acting on an account deleted meanwhile says so, refreshes the table and focuses the status")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "manage-" + std::to_string(f.ben_id));
 	f.fixture.remove_account(f.ben_id);
 
@@ -393,7 +410,7 @@ TEST_CASE("acting on an account deleted meanwhile says so, refreshes the table a
 TEST_CASE("+ Create account opens the create form in the popup, and the new row appears behind it")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "accounts-create");
 	REQUIRE(dialog_of(*screen)->is_open());
 	CHECK(text_of(*screen, "account-dialog-title") == "Create account");
@@ -416,10 +433,11 @@ TEST_CASE("without JavaScript, Manage and Create are links to their pages, and s
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
-	const auto ava = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+	const auto ava =
+	  fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
 
 	const auto screen = admin::render_accounts_screen("/admin/accounts", fixture.context());
 	REQUIRE(screen != nullptr);
@@ -436,12 +454,14 @@ TEST_CASE("without JavaScript, the delete page asks for the username in place an
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::WApplication app{env};
+	editor_fixture   fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
-	const auto ava = fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+	const auto ava =
+	  fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
 
-	const auto page = admin::render_accounts_screen("/admin/accounts/" + std::to_string(ava) + "/delete", fixture.context());
+	const auto page =
+	  admin::render_accounts_screen("/admin/accounts/" + std::to_string(ava) + "/delete", fixture.context());
 	REQUIRE(page != nullptr);
 	auto* const typed = find_by_id<Wt::WLineEdit>(*page, "delete-account-typed");
 	REQUIRE(typed != nullptr);
@@ -458,7 +478,7 @@ TEST_CASE("without JavaScript, the delete page asks for the username in place an
 TEST_CASE("with JavaScript there is no search button: typing already filtered")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "accounts-search-submit") == nullptr);
 }
 
@@ -502,8 +522,8 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 	REQUIRE(create != nullptr);
 	CHECK(find_by_id<Wt::WLineEdit>(*create, "new-user-username") != nullptr);
 
-	for(const auto* const junk: {"/admin/accounts/", "/admin/accounts/12x", "/admin/accounts/1/edit", "/admin/accounts/1/claim",
-	                             "/admin/accounts/new/x", "/admin/accounts/role/wizard"})
+	for(const auto* const junk: {"/admin/accounts/", "/admin/accounts/12x", "/admin/accounts/1/edit",
+	                             "/admin/accounts/1/claim", "/admin/accounts/new/x", "/admin/accounts/role/wizard"})
 	{
 		INFO(junk);
 		CHECK(f.screen(junk) == nullptr);
@@ -513,9 +533,9 @@ TEST_CASE("/admin/accounts/<id> and /new are the popups as pages, and anything e
 TEST_CASE("the admin frame names Accounts as the current tab here")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	const auto page   = render(*screen);
-	const auto from   = page.find("<nav");
+	const auto       screen = f.screen();
+	const auto       page   = render(*screen);
+	const auto       from   = page.find("<nav");
 	REQUIRE(from != std::string::npos);
 	const auto html = page.substr(from, page.find("</nav>", from) - from);
 
@@ -536,7 +556,7 @@ TEST_CASE("an account deleted while its Manage popup is being built leaves the p
 	// from inside the constructor would destroy the holder the new body is
 	// still being added to.
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen                    = f.screen();
 	admin::account_manage::after_read_for_test = [&] {
 		admin::account_manage::after_read_for_test = {};
 		f.fixture.remove_account(f.ben_id);
@@ -559,7 +579,7 @@ TEST_CASE("an account deleted while its Manage popup is being built leaves the p
 TEST_CASE("closing the Manage popup after a new claim link leaves no token anywhere in the screen")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "manage-" + std::to_string(f.ava_id));
 	click(*screen, "new-claim-link-" + std::to_string(f.ava_id));
 	REQUIRE(find_by_id<Wt::WWidget>(*screen, "claim-link") != nullptr);
@@ -584,7 +604,7 @@ TEST_CASE("closing the Manage popup after a new claim link leaves no token anywh
 TEST_CASE("closing the create popup after a created account leaves no token anywhere in the screen")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "accounts-create");
 	type_into(*screen, "new-user-username", "cara.m");
 	click(*screen, "new-user-submit");
@@ -601,10 +621,10 @@ TEST_CASE("closing the create popup after a created account leaves no token anyw
 TEST_CASE("a stale close report for an earlier open does not empty the popup now showing")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	click(*screen, "manage-" + std::to_string(f.ava_id));
 	auto* const dialog = dialog_of(*screen);
-	const auto first  = dialog->open_serial();
+	const auto  first  = dialog->open_serial();
 	dialog->close();
 	click(*screen, "manage-" + std::to_string(f.ben_id));
 	dialog->browser_closed().emit(first);
@@ -616,7 +636,7 @@ TEST_CASE("a stale close report for an earlier open does not empty the popup now
 TEST_CASE("Manage after the sign-in ended builds nothing and opens nothing")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
+	const auto       screen = f.screen();
 	// The sign-in this tab holds has ended elsewhere: its token is no longer
 	// one the database knows.
 	f.fixture.session.token_hash = "ended-elsewhere";
@@ -634,8 +654,8 @@ TEST_CASE("Manage after the sign-in ended builds nothing and opens nothing")
 TEST_CASE("Change… opens the name popup over Manage, and a save refreshes the table")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	const auto id     = std::to_string(f.ava_id);
+	const auto       screen = f.screen();
+	const auto       id     = std::to_string(f.ava_id);
 	click(*screen, "manage-" + id);
 	click(*screen, "manage-name-open-" + id);
 
@@ -656,8 +676,8 @@ TEST_CASE("Change… opens the name popup over Manage, and a save refreshes the 
 TEST_CASE("a name saved for an account deleted meanwhile closes both popups and focuses the status")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	const auto id     = std::to_string(f.ava_id);
+	const auto       screen = f.screen();
+	const auto       id     = std::to_string(f.ava_id);
 	click(*screen, "manage-" + id);
 	click(*screen, "manage-name-open-" + id);
 	auto* const names = find_by_id<ui::modal_dialog>(*screen, "account-name-dialog");
@@ -683,8 +703,8 @@ TEST_CASE("a name saved for an account deleted meanwhile closes both popups and 
 TEST_CASE("closing Manage closes the name popup over it, emptied")
 {
 	accounts_fixture f;
-	const auto screen = f.screen();
-	const auto id     = std::to_string(f.ava_id);
+	const auto       screen = f.screen();
+	const auto       id     = std::to_string(f.ava_id);
 	click(*screen, "manage-" + id);
 	click(*screen, "manage-name-open-" + id);
 	auto* const names = find_by_id<ui::modal_dialog>(*screen, "account-name-dialog");
@@ -698,7 +718,7 @@ TEST_CASE("closing Manage closes the name popup over it, emptied")
 TEST_CASE("/admin/accounts/<id>/name is the name form in place")
 {
 	accounts_fixture f;
-	const auto page = f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/name");
+	const auto       page = f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/name");
 	REQUIRE(page != nullptr);
 	CHECK(text_of(*page, "account-manage-heading") == "Ava Quill");
 	REQUIRE(find_by_id<Wt::WLineEdit>(*page, "manage-name-field") != nullptr);

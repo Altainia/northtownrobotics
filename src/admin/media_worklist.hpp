@@ -210,10 +210,8 @@ namespace admin
 	//
 	// Refused, changing nothing, when `chosen_key` is `missing.key` itself or
 	// is not in the image list as it is on disk now.
-	repoint_outcome repoint_references(const render_context& ctx,
-	                                   const missing_image&  missing,
-	                                   const std::string&    chosen_key,
-	                                   long long             actor_user_id);
+	repoint_outcome repoint_references(const render_context& ctx, const missing_image& missing,
+	                                   const std::string& chosen_key, long long actor_user_id);
 
 	// The admin-only preview's address for an unlisted file
 	// (media/unlisted_resource.hpp): paths::unlisted_prefix, then

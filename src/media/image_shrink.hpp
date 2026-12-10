@@ -103,8 +103,8 @@ namespace media
 		// cleaner rebuilt it.
 		std::string bytes;
 		// Raster pixel size; 0 for an SVG.
-		int         width{0};
-		int         height{0};
+		int width{0};
+		int height{0};
 		// strip_metadata's notes (what an SVG lost), for the announcement.
 		std::vector<std::string> notes;
 	};

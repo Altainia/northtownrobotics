@@ -52,7 +52,8 @@ namespace
 
 TEST_CASE("two entries make one visit")
 {
-	const auto record = attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(18h, 30min))}, after_midnight(), chicago());
+	const auto record = attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(18h, 30min))},
+	                                           after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.visits[0].arrived == at(15h));
 	CHECK(record.visits[0].left == at(18h, 30min));
@@ -65,7 +66,8 @@ TEST_CASE("two entries make one visit")
 TEST_CASE("four entries make two visits")
 {
 	const auto record = attendance::derive_day(
-	  the_day, {terminal(1, at(7h)), terminal(2, at(8h)), terminal(3, at(15h)), terminal(4, at(17h))}, after_midnight(), chicago());
+	  the_day, {terminal(1, at(7h)), terminal(2, at(8h)), terminal(3, at(15h)), terminal(4, at(17h))},
+	  after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 2);
 	CHECK(record.visits[0].arrived == at(7h));
 	CHECK(record.visits[0].left == at(8h));
@@ -107,25 +109,28 @@ TEST_CASE("three entries after midnight give forgot_sign_out, with nothing count
 
 TEST_CASE("a second entry within 60 s is a double press and is ignored")
 {
-	const auto record = attendance::derive_day(
-	  the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 40s)), terminal(3, at(18h))}, after_midnight(), chicago());
+	const auto record =
+	  attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 40s)), terminal(3, at(18h))},
+	                         after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.visits[0].arrived == at(15h));
 	CHECK(record.visits[0].left == at(18h));
 	CHECK_FALSE(record.forgot_sign_out);
 
 	// 60 s exactly is still a double press; 61 s is a real second entry.
-	CHECK(attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(15h, 1min))}, after_midnight(), chicago())
+	CHECK(attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(15h, 1min))}, after_midnight(),
+	                             chicago())
 	        .forgot_sign_out);
-	const auto apart =
-	  attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(15h, 1min, 1s))}, after_midnight(), chicago());
+	const auto apart = attendance::derive_day(the_day, {terminal(1, at(15h)), terminal(2, at(15h, 1min, 1s))},
+	                                          after_midnight(), chicago());
 	CHECK_FALSE(apart.forgot_sign_out);
 	CHECK(apart.counted == 61s);
 
 	// A dropped press is not the "previous" entry either: 0 s, 50 s and
 	// 100 s keep the first and the third.
 	const auto chain = attendance::derive_day(
-	  the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 50s)), terminal(3, at(15h, 1min, 40s))}, after_midnight(), chicago());
+	  the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 50s)), terminal(3, at(15h, 1min, 40s))},
+	  after_midnight(), chicago());
 	CHECK(chain.counted == 100s);
 }
 
@@ -142,8 +147,9 @@ TEST_CASE("a voided middle entry re-pairs the rest")
 	CHECK_FALSE(record.forgot_sign_out);
 
 	// A voided entry is never "previous": 15:00 voided, 15:00:30 counts.
-	const auto after_void = attendance::derive_day(
-	  the_day, {voided(1, at(15h)), terminal(2, at(15h, 0min, 30s)), terminal(3, at(16h))}, after_midnight(), chicago());
+	const auto after_void =
+	  attendance::derive_day(the_day, {voided(1, at(15h)), terminal(2, at(15h, 0min, 30s)), terminal(3, at(16h))},
+	                         after_midnight(), chicago());
 	REQUIRE(after_void.visits.size() == 1);
 	CHECK(after_void.visits[0].arrived == at(15h, 0min, 30s));
 }
@@ -152,22 +158,23 @@ TEST_CASE("a correction entry is never the previous entry for the double-press r
 {
 	// A coach adds the 15:00 arrival; the terminal's own press 30 s later
 	// still counts, as a departure.
-	const auto record = attendance::derive_day(
-	  the_day, {correction(1, at(15h)), terminal(2, at(15h, 0min, 30s))}, after_midnight(), chicago());
+	const auto record = attendance::derive_day(the_day, {correction(1, at(15h)), terminal(2, at(15h, 0min, 30s))},
+	                                           after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.visits[0].left == at(15h, 0min, 30s));
 	CHECK(record.counted == 30s);
 
 	// And a correction close behind a terminal entry is not a double press
 	// itself: the rule is for terminal entries.
-	const auto added = attendance::derive_day(
-	  the_day, {terminal(1, at(15h)), correction(2, at(15h, 0min, 30s))}, after_midnight(), chicago());
+	const auto added = attendance::derive_day(the_day, {terminal(1, at(15h)), correction(2, at(15h, 0min, 30s))},
+	                                          after_midnight(), chicago());
 	CHECK(added.counted == 30s);
 
 	// Measured from the terminal entry before the correction: 15:00 counts,
 	// the 15:00:20 correction counts, 15:00:40 is within 60 s of 15:00.
 	const auto between = attendance::derive_day(
-	  the_day, {terminal(1, at(15h)), correction(2, at(15h, 0min, 20s)), terminal(3, at(15h, 0min, 40s))}, after_midnight(), chicago());
+	  the_day, {terminal(1, at(15h)), correction(2, at(15h, 0min, 20s)), terminal(3, at(15h, 0min, 40s))},
+	  after_midnight(), chicago());
 	CHECK(between.counted == 20s);
 	CHECK_FALSE(between.forgot_sign_out);
 }
@@ -175,7 +182,8 @@ TEST_CASE("a correction entry is never the previous entry for the double-press r
 TEST_CASE("entries given out of order are sorted")
 {
 	const auto record = attendance::derive_day(
-	  the_day, {terminal(4, at(17h)), terminal(1, at(7h)), terminal(3, at(15h)), terminal(2, at(8h))}, after_midnight(), chicago());
+	  the_day, {terminal(4, at(17h)), terminal(1, at(7h)), terminal(3, at(15h)), terminal(2, at(8h))},
+	  after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 2);
 	CHECK(record.visits[0].arrived == at(7h));
 	CHECK(record.visits[0].left == at(8h));
@@ -186,7 +194,8 @@ TEST_CASE("entries given out of order are sorted")
 TEST_CASE("entries from another day are left out")
 {
 	const auto record = attendance::derive_day(
-	  the_day, {terminal(1, at(-1h)), terminal(2, at(15h)), terminal(3, at(16h)), terminal(4, at(24h + 1h))}, after_midnight(), chicago());
+	  the_day, {terminal(1, at(-1h)), terminal(2, at(15h)), terminal(3, at(16h)), terminal(4, at(24h + 1h))},
+	  after_midnight(), chicago());
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.visits[0].arrived == at(15h));
 	CHECK_FALSE(record.forgot_sign_out);
@@ -199,14 +208,16 @@ TEST_CASE("a visit across the spring-forward DST change is measured in real elap
 	constexpr year_month_day spring = 2026y / March / 8;
 	const auto               arrive = sys_days{spring} + 7h + 30min; // 01:30 CST
 	const auto               leave  = sys_days{spring} + 8h + 30min; // 03:30 CDT
-	const auto               record = attendance::derive_day(spring, {terminal(1, arrive), terminal(2, leave)}, sys_days{spring} + 24h * 2, chicago());
+	const auto               record = attendance::derive_day(spring, {terminal(1, arrive), terminal(2, leave)},
+	                                                         sys_days{spring} + 24h * 2, chicago());
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.counted == 1h);
 
 	// The last minute of that 23-hour day is still in it; the night's
 	// 23:30 CDT departure pairs with an arrival that morning.
 	const auto late = attendance::derive_day(
-	  spring, {terminal(1, sys_days{spring} + 6h + 30min), terminal(2, sys_days{spring} + 24h + 4h + 30min)}, sys_days{spring} + 24h * 2, chicago());
+	  spring, {terminal(1, sys_days{spring} + 6h + 30min), terminal(2, sys_days{spring} + 24h + 4h + 30min)},
+	  sys_days{spring} + 24h * 2, chicago());
 	REQUIRE(late.visits.size() == 1);
 	CHECK(late.counted == 22h);
 }
@@ -214,7 +225,8 @@ TEST_CASE("a visit across the spring-forward DST change is measured in real elap
 TEST_CASE("counting_entries says which entries start and end a visit")
 {
 	const auto counted = attendance::counting_entries(
-	  the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 30s)), voided(3, at(16h)), terminal(4, at(18h))}, chicago());
+	  the_day, {terminal(1, at(15h)), terminal(2, at(15h, 0min, 30s)), voided(3, at(16h)), terminal(4, at(18h))},
+	  chicago());
 	REQUIRE(counted.size() == 2);
 	CHECK(counted[0].id == 1);
 	CHECK(counted[0].arrival);
@@ -241,7 +253,7 @@ TEST_CASE("sum: hours from paired visits, days attended, and unknown days")
 
 TEST_CASE("derive_days builds every local day the entries touch, oldest first, a voided-only day included")
 {
-	const auto next_day = [](hours h) { return chicago()->to_sys(local_days{the_day} + days{1} + h); };
+	const auto              next_day = [](hours h) { return chicago()->to_sys(local_days{the_day} + days{1} + h); };
 	std::vector<entry_view> entries{
 	  terminal(5, next_day(16h)),
 	  terminal(1, at(15h)),
@@ -276,12 +288,12 @@ TEST_CASE("derive_days builds every local day the entries touch, oldest first, a
 
 TEST_CASE("label_entries: sign-ins and sign-outs in time order, a double press within 60 s pressed again")
 {
-	const auto got = attendance::label_entries(
-	  the_day,
-	  {terminal(2, at(17h, 57min, 30s)), terminal(1, at(17h, 57min)), terminal(3, at(19h, 59min)),
-	   // Another day's entry is left out.
-	   terminal(4, at(24h + 15h))},
-	  chicago(), {}, {});
+	const auto got = attendance::label_entries(the_day,
+	                                           {terminal(2, at(17h, 57min, 30s)), terminal(1, at(17h, 57min)),
+	                                            terminal(3, at(19h, 59min)),
+	                                            // Another day's entry is left out.
+	                                            terminal(4, at(24h + 15h))},
+	                                           chicago(), {}, {});
 	REQUIRE(got.size() == 3);
 	CHECK(got[0].id == 1);
 	CHECK(got[0].at == at(17h, 57min));
@@ -295,9 +307,9 @@ TEST_CASE("label_entries: sign-ins and sign-outs in time order, a double press w
 
 TEST_CASE("label_entries: a set-aside entry carries its reason, and the rest pair without it")
 {
-	const auto got = attendance::label_entries(the_day,
-	                                           {terminal(1, at(15h)), voided(2, at(16h)), terminal(3, at(18h))},
-	                                           chicago(), {}, {{2, "Pressed for a friend"}});
+	const auto got =
+	  attendance::label_entries(the_day, {terminal(1, at(15h)), voided(2, at(16h)), terminal(3, at(18h))}, chicago(),
+	                            {}, {{2, "Pressed for a friend"}});
 	REQUIRE(got.size() == 3);
 	CHECK(got[0].kind == attendance::entry_kind::signed_in);
 	CHECK(got[1].kind == attendance::entry_kind::set_aside);

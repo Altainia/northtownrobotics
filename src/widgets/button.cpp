@@ -17,9 +17,12 @@ namespace ui
 		{
 			switch(kind)
 			{
-				case button_kind::primary: return "button-primary";
-				case button_kind::secondary: return "button-secondary";
-				case button_kind::destructive: return "button-destructive";
+			case button_kind::primary:
+				return "button-primary";
+			case button_kind::secondary:
+				return "button-secondary";
+			case button_kind::destructive:
+				return "button-destructive";
 			}
 			std::unreachable();
 		}
@@ -38,9 +41,9 @@ namespace ui
 		};
 		static const auto table = [] {
 			std::vector<entry> out;
-			for(const auto k : {button_kind::primary, button_kind::secondary, button_kind::destructive})
+			for(const auto k: {button_kind::primary, button_kind::secondary, button_kind::destructive})
 			{
-				for(const auto z : {button_size::normal, button_size::small})
+				for(const auto z: {button_size::normal, button_size::small})
 				{
 					std::string classes{"button "};
 					classes += kind_class(k);
@@ -53,7 +56,8 @@ namespace ui
 			}
 			return out;
 		}();
-		const auto found = std::ranges::find_if(table, [&](const entry& e) { return e.kind == kind && e.size == size; });
+		const auto found =
+		  std::ranges::find_if(table, [&](const entry& e) { return e.kind == kind && e.size == size; });
 		return found->classes;
 	}
 
@@ -62,7 +66,8 @@ namespace ui
 		widget->addStyleClass(Wt::WString::fromUTF8(std::string{button_classes(kind, size)}));
 	}
 
-	std::unique_ptr<Wt::WPushButton> make_button(std::string_view label, button_kind kind, std::string_view id, button_size size)
+	std::unique_ptr<Wt::WPushButton> make_button(std::string_view label, button_kind kind, std::string_view id,
+	                                             button_size size)
 	{
 		auto button = std::make_unique<Wt::WPushButton>();
 		set_plain_text(button.get(), label);
@@ -74,8 +79,8 @@ namespace ui
 		return button;
 	}
 
-	Wt::WPushButton* add_button(Wt::WContainerWidget* parent, std::string_view label, button_kind kind, std::string_view id,
-	                            button_size size)
+	Wt::WPushButton* add_button(Wt::WContainerWidget* parent, std::string_view label, button_kind kind,
+	                            std::string_view id, button_size size)
 	{
 		return parent->addWidget(make_button(label, kind, id, size));
 	}

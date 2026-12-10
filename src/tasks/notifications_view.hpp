@@ -68,23 +68,22 @@ namespace tasks
 		// press runs first (ui::actor_check's call-site rule). `before_id`,
 		// when not 0, starts the list below that row id: the no-JavaScript
 		// older page.
-		notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
-		                   const display::date_format& formats, ui::actor_check check,
-		                   std::function<void()> on_read = {}, long long before_id = 0);
+		notifications_view(task_db& db, long long viewer_id, auth::user_db& users, const display::date_format& formats,
+		                   ui::actor_check check, std::function<void()> on_read = {}, long long before_id = 0);
 
 		// The element the last press sent focus to (by ui::focus_in_place),
 		// for tests: a row's mark button, or the heading.
 		const std::string& focus_target_id() const { return m_focus_target_id; }
 
 	private:
-		task_db&       m_db;
-		long long      m_viewer_id{0};
+		task_db&  m_db;
+		long long m_viewer_id{0};
 		// The long-lived object, never render_context — see the class
 		// comment above.
-		auth::user_db& m_users;
+		auth::user_db&              m_users;
 		const display::date_format& m_formats;
-		ui::actor_check       m_check;
-		std::function<void()> m_on_read;
+		ui::actor_check             m_check;
+		std::function<void()>       m_on_read;
 		// Where the page starts (0, the newest), and the oldest row id loaded
 		// (0 before the first load): a rebuild loads every row in between,
 		// so a mark never drops the list back to its first 50.

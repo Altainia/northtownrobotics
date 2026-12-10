@@ -58,7 +58,8 @@ namespace
 	//
 	// The scalar getters above need no such guard — toString()/toNumber()/
 	// toBool() coerce and fall back rather than throwing.
-	const Wt::Json::Array* array_field(const Wt::Json::Object& root, const char* name, std::vector<std::string>& errors)
+	const Wt::Json::Array* array_field(const Wt::Json::Object& root, const char* name,
+	                                   std::vector<std::string>& errors)
 	{
 		if(!root.contains(name))
 		{
@@ -173,7 +174,8 @@ namespace
 		return std::vector<std::string>(duplicated.begin(), duplicated.end());
 	}
 
-	const Wt::Json::Object* object_element(const Wt::Json::Value& value, const char* field, std::vector<std::string>& errors)
+	const Wt::Json::Object* object_element(const Wt::Json::Value& value, const char* field,
+	                                       std::vector<std::string>& errors)
 	{
 		if(value.type() != Wt::Json::Type::Object)
 		{
@@ -195,42 +197,42 @@ namespace
 		{
 			switch(c)
 			{
-				case '"':
-					out += "\\\"";
-					break;
-				case '\\':
-					out += "\\\\";
-					break;
-				case '\n':
-					out += "\\n";
-					break;
-				case '\r':
-					out += "\\r";
-					break;
-				case '\t':
-					out += "\\t";
-					break;
-				default:
-					if(c < 0x20)
-					{
-						// Control characters have no literal form in JSON.
-						// \u escapes rather than dropping them: a caption with
-						// a stray control character must round-trip, not be
-						// silently rewritten.
-						static const char* const digits = "0123456789abcdef";
-						out += "\\u00";
-						out.push_back(digits[(c >> 4) & 0xF]);
-						out.push_back(digits[c & 0xF]);
-					}
-					else
-					{
-						// UTF-8 continuation bytes pass through untouched: the
-						// manifest is UTF-8 and JSON permits raw UTF-8 in
-						// strings, so re-encoding names with non-ASCII
-						// characters would be a change with no benefit.
-						out.push_back(static_cast<char>(c));
-					}
-					break;
+			case '"':
+				out += "\\\"";
+				break;
+			case '\\':
+				out += "\\\\";
+				break;
+			case '\n':
+				out += "\\n";
+				break;
+			case '\r':
+				out += "\\r";
+				break;
+			case '\t':
+				out += "\\t";
+				break;
+			default:
+				if(c < 0x20)
+				{
+					// Control characters have no literal form in JSON.
+					// \u escapes rather than dropping them: a caption with
+					// a stray control character must round-trip, not be
+					// silently rewritten.
+					static const char* const digits = "0123456789abcdef";
+					out += "\\u00";
+					out.push_back(digits[(c >> 4) & 0xF]);
+					out.push_back(digits[c & 0xF]);
+				}
+				else
+				{
+					// UTF-8 continuation bytes pass through untouched: the
+					// manifest is UTF-8 and JSON permits raw UTF-8 in
+					// strings, so re-encoding names with non-ASCII
+					// characters would be a change with no benefit.
+					out.push_back(static_cast<char>(c));
+				}
+				break;
 			}
 		}
 		out.push_back('"');
@@ -279,11 +281,8 @@ namespace
 	// object's members; this owns the punctuation between them, which is the
 	// part that is easy to get wrong by hand and impossible to get wrong twice.
 	template<class Entry, class Writer>
-	void emit_array(std::string&              out,
-	                const char*               name,
-	                const std::vector<Entry>& entries,
-	                Writer                    write_entry,
-	                bool                      last)
+	void emit_array(std::string& out, const char* name, const std::vector<Entry>& entries, Writer write_entry,
+	                bool last)
 	{
 		out += "\t";
 		out += quote(name);
@@ -347,10 +346,10 @@ namespace media
 					continue;
 				}
 				asset_entry e;
-				e.key      = get_string(*entry, "key");
-				e.path     = get_string(*entry, "file");
-				e.width    = get_int(*entry, "width");
-				e.height   = get_int(*entry, "height");
+				e.key    = get_string(*entry, "key");
+				e.path   = get_string(*entry, "file");
+				e.width  = get_int(*entry, "width");
+				e.height = get_int(*entry, "height");
 				result.document.assets.push_back(std::move(e));
 			}
 		}
@@ -473,8 +472,9 @@ namespace media
 		std::size_t start = 0;
 		while(true)
 		{
-			const auto end     = rest.find('/', start);
-			const auto segment = rest.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+			const auto end = rest.find('/', start);
+			const auto segment =
+			  rest.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
 			if(segment.empty() || segment == "." || segment == ".." || segment.find('\\') != std::string_view::npos)
 			{
 				return false;
@@ -488,8 +488,7 @@ namespace media
 	}
 
 	std::vector<std::string> validate_manifest(const manifest_document&     candidate,
-	                                           const std::filesystem::path& media_dir,
-	                                           manifest_document&           accepted)
+	                                           const std::filesystem::path& media_dir, manifest_document& accepted)
 	{
 		std::vector<std::string> errors;
 
@@ -595,8 +594,7 @@ namespace media
 		{
 			if(!e.words.described())
 			{
-				errors.push_back("media: place '" + to_string(e.key) +
-				                 "' has no alt text and is not marked decorative");
+				errors.push_back("media: place '" + to_string(e.key) + "' has no alt text and is not marked decorative");
 				continue;
 			}
 			if(!seen_places.insert(e.key).second)
@@ -632,72 +630,62 @@ namespace media
 		// "places" goes last, always, even empty.
 		std::string out = "{\n";
 
-		emit_array(out,
-		           "assets",
-		           document.assets,
-		           [](std::string& buffer, const asset_entry& e)
-		           {
-			           emit(buffer, "key", e.key, false);
-			           emit(buffer, "file", e.path, false);
-			           emit(buffer, "width", e.width, false);
-			           emit(buffer, "height", e.height, true);
-		           },
-		           false);
+		emit_array(
+		  out, "assets", document.assets,
+		  [](std::string& buffer, const asset_entry& e) {
+			  emit(buffer, "key", e.key, false);
+			  emit(buffer, "file", e.path, false);
+			  emit(buffer, "width", e.width, false);
+			  emit(buffer, "height", e.height, true);
+		  },
+		  false);
 
-		emit_array(out,
-		           "media_items",
-		           document.media_items,
-		           [](std::string& buffer, const media_item_entry& e)
-		           {
-			           emit(buffer, "album", e.album, false);
-			           emit(buffer, "asset_key", e.asset_key, false);
-			           emit(buffer, "caption", e.caption, false);
-			           emit(buffer, "year", e.year, false);
-			           emit(buffer, "ordinal", e.ordinal, false);
-			           emit_words(buffer, e.words);
-		           },
-		           false);
+		emit_array(
+		  out, "media_items", document.media_items,
+		  [](std::string& buffer, const media_item_entry& e) {
+			  emit(buffer, "album", e.album, false);
+			  emit(buffer, "asset_key", e.asset_key, false);
+			  emit(buffer, "caption", e.caption, false);
+			  emit(buffer, "year", e.year, false);
+			  emit(buffer, "ordinal", e.ordinal, false);
+			  emit_words(buffer, e.words);
+		  },
+		  false);
 
-		emit_array(out,
-		           "alumni",
-		           document.alumni,
-		           [](std::string& buffer, const alumni_entry& e)
-		           {
-			           emit(buffer, "name", e.name, false);
-			           emit(buffer, "grad_year", e.grad_year, false);
-			           emit(buffer, "team_role", e.team_role, false);
-			           emit(buffer, "note", e.note, false);
-			           emit(buffer, "asset_key", e.asset_key, false);
-			           emit(buffer, "published", e.published, false);
-			           emit_words(buffer, e.words);
-		           },
-		           false);
+		emit_array(
+		  out, "alumni", document.alumni,
+		  [](std::string& buffer, const alumni_entry& e) {
+			  emit(buffer, "name", e.name, false);
+			  emit(buffer, "grad_year", e.grad_year, false);
+			  emit(buffer, "team_role", e.team_role, false);
+			  emit(buffer, "note", e.note, false);
+			  emit(buffer, "asset_key", e.asset_key, false);
+			  emit(buffer, "published", e.published, false);
+			  emit_words(buffer, e.words);
+		  },
+		  false);
 
-		emit_array(out,
-		           "staff",
-		           document.staff,
-		           [](std::string& buffer, const staff_entry& e)
-		           {
-			           emit(buffer, "name", e.name, false);
-			           emit(buffer, "role", e.role, false);
-			           emit(buffer, "email", e.email, false);
-			           emit(buffer, "asset_key", e.asset_key, false);
-			           emit(buffer, "ordinal", e.ordinal, false);
-			           emit(buffer, "published", e.published, false);
-			           emit_words(buffer, e.words);
-		           },
-		           false);
+		emit_array(
+		  out, "staff", document.staff,
+		  [](std::string& buffer, const staff_entry& e) {
+			  emit(buffer, "name", e.name, false);
+			  emit(buffer, "role", e.role, false);
+			  emit(buffer, "email", e.email, false);
+			  emit(buffer, "asset_key", e.asset_key, false);
+			  emit(buffer, "ordinal", e.ordinal, false);
+			  emit(buffer, "published", e.published, false);
+			  emit_words(buffer, e.words);
+		  },
+		  false);
 
-		emit_array(out,
-		           "places",
-		           document.places,
-		           [](std::string& buffer, const place_entry& e)
-		           {
-			           emit(buffer, "place", to_string(e.key), false);
-			           emit(buffer, "image", e.image_key, false);
-			           emit_words(buffer, e.words);
-		           },
-		           true);
+		emit_array(
+		  out, "places", document.places,
+		  [](std::string& buffer, const place_entry& e) {
+			  emit(buffer, "place", to_string(e.key), false);
+			  emit(buffer, "image", e.image_key, false);
+			  emit_words(buffer, e.words);
+		  },
+		  true);
 
 		out += "}\n";
 		return out;

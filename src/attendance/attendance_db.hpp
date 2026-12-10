@@ -27,12 +27,12 @@ namespace attendance
 	// Digits only, 1 to 8 of them (global constraint). Kept as typed: "0012"
 	// and "12" are different numbers, because they are different key presses.
 	inline constexpr std::size_t max_number_digits = 8;
-	bool valid_number(std::string_view number);
+	bool                         valid_number(std::string_view number);
 
 	// A terminal's id for an entry: a UUID in its 36-character text form, hex
 	// digits in either case. The only shape a terminal entry may carry, so it
 	// can never match a correction's "correction-<row id>".
-	bool valid_entry_id(std::string_view id);
+	bool                              valid_entry_id(std::string_view id);
 	inline constexpr std::string_view correction_id_prefix = "correction-";
 
 	// What assign_number needs to know about an account, from auth. Injected
@@ -146,7 +146,7 @@ namespace attendance
 		in_future,
 		malformed,
 	};
-	std::string_view to_string(refusal_reason reason);
+	std::string_view              to_string(refusal_reason reason);
 	std::optional<refusal_reason> refusal_reason_named(std::string_view name);
 
 	// How far ahead of the server's clock an entry may be (global
@@ -167,7 +167,7 @@ namespace attendance
 	// An entry the site would not record, as the terminals screen lists it.
 	struct refused_entry
 	{
-		long long                  id{0};
+		long long id{0};
 		// As typed, or as much of it as was readable; empty when none was.
 		std::string                number;
 		std::optional<sys_seconds> occurred_at;
@@ -205,18 +205,18 @@ namespace attendance
 	// One row of attendance_correction_log, as the record screen shows it.
 	struct correction_log_entry
 	{
-		long long         id{0};
+		long long id{0};
 		// Who made it. May name an account since removed.
 		long long         actor_id{0};
 		sys_seconds       at{};
 		correction_action action{correction_action::added};
 		long long         entry_id{0};
 		// The time of the entry it added or set aside.
-		sys_seconds       entry_at{};
+		sys_seconds entry_at{};
 		// The local day the entry is on.
-		year_month_day    day{};
+		year_month_day day{};
 		// Empty for an entry added without one.
-		std::string       reason;
+		std::string reason;
 	};
 
 	// An entry set aside, and why.
@@ -355,7 +355,7 @@ namespace attendance
 		// Refusals received at or after `since`: the admin overview's
 		// "Refused terminal entries" tile counts the last 7 days with it.
 		// Derived from each refusal's received_at, so nothing new is stored.
-		long long                  refused_since(sys_seconds since);
+		long long refused_since(sys_seconds since);
 
 		// One student's entries with occurred_at in [from, to), oldest first,
 		// voided ones included and marked.
@@ -366,7 +366,7 @@ namespace attendance
 		// each list oldest first: what the coach table and Team by day build
 		// from. Voided ones included and marked, as in entries_for.
 		std::map<long long, std::vector<entry_view>> entries_between(std::chrono::sys_seconds from,
-		                                                            std::chrono::sys_seconds to);
+		                                                             std::chrono::sys_seconds to);
 
 		// Whether the account has any entry at all, set aside or not: what
 		// makes a former student's record still a record after their role
@@ -476,9 +476,9 @@ namespace attendance
 		// The resend and stored-refusal checks record() and
 		// refuse_malformed() share, under the caller's lock.
 		std::optional<record_result> answer_resend(const std::string& client_entry_id);
-		record_result store_refusal(long long terminal_id, const std::string& client_entry_id,
-		                            const std::string& number, std::optional<sys_seconds> occurred_at,
-		                            refusal_reason reason, sys_seconds received_at);
+		record_result                store_refusal(long long terminal_id, const std::string& client_entry_id,
+		                                           const std::string& number, std::optional<sys_seconds> occurred_at,
+		                                           refusal_reason reason, sys_seconds received_at);
 
 		Wt::Dbo::Session       m_dbo;
 		db::immediate_sqlite3* m_conn{nullptr};

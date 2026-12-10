@@ -29,10 +29,7 @@ public:
 	// put a tasks query on the home page and the contact form. northtown_app
 	// knows the session and fills it in. It is hidden until show_member_area(true),
 	// so a signed-out visitor's screen reader announces no empty landmark.
-	Wt::WContainerWidget* member_area()
-	{
-		return m_member_area;
-	}
+	Wt::WContainerWidget* member_area() { return m_member_area; }
 
 	void show_member_area(bool shown);
 
@@ -46,10 +43,7 @@ public:
 	void set_member_active(const std::string& path);
 
 	// The <main> landmark. Page controllers add their sections here.
-	Wt::WContainerWidget* content()
-	{
-		return m_main;
-	}
+	Wt::WContainerWidget* content() { return m_main; }
 
 	// Marks one nav link as the current page (aria-current="page").
 	void set_active(const std::string& slug);
@@ -69,15 +63,15 @@ public:
 private:
 	void build_links();
 
-	std::vector<nav_item>     m_items;
+	std::vector<nav_item> m_items;
 	// The public nav's <ul>, rebuilt by set_items.
-	Wt::WContainerWidget*     m_list{nullptr};
+	Wt::WContainerWidget* m_list{nullptr};
 	// What set_active and set_nav_label last said, so a rebuild keeps both.
 	std::string                        m_active;
 	std::map<std::string, std::string> m_label_overrides;
-	Wt::WContainerWidget*     m_main{nullptr};
-	Wt::WContainerWidget*     m_member_area{nullptr};
-	std::vector<Wt::WAnchor*> m_links;
+	Wt::WContainerWidget*              m_main{nullptr};
+	Wt::WContainerWidget*              m_member_area{nullptr};
+	std::vector<Wt::WAnchor*>          m_links;
 	// The footer's Dark · Auto · Light switch (widgets/theme_switch.hpp).
 	Wt::WContainerWidget* m_theme_switch{nullptr};
 };

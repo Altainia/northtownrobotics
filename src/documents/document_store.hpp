@@ -45,10 +45,9 @@ namespace documents
 	// database failure) answers file_failed, never busy, so an uploader
 	// always reads "nothing was added". The fields' own refusals answer as
 	// they are.
-	std::expected<long long, document_error> add_document(document_db&                 db,
-	                                                      const std::filesystem::path& media_dir,
-	                                                      const new_document&          doc,
-	                                                      const accepted_document&     accepted);
+	std::expected<long long, document_error> add_document(document_db& db, const std::filesystem::path& media_dir,
+	                                                      const new_document&      doc,
+	                                                      const accepted_document& accepted);
 
 	// The row first: deleted and committed under the write lock
 	// (document_db::remove_row), and only then its file (contained by
@@ -58,9 +57,8 @@ namespace documents
 	// cannot be removed once the row is gone is logged and left, an orphan
 	// nobody can reach, and the delete has happened: members no longer see
 	// the document, so it answers success, never a row pointing at nothing.
-	std::expected<void, document_error> remove_document(document_db&                 db,
-	                                                    const std::filesystem::path& media_dir,
-	                                                    long long                    id);
+	std::expected<void, document_error> remove_document(document_db& db, const std::filesystem::path& media_dir,
+	                                                    long long id);
 
 	// media_dir/documents/<id>.<kind>. Lexical only: a path from outside goes
 	// through media::resolve_within before anything is served or deleted.

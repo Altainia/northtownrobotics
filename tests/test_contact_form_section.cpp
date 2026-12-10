@@ -125,11 +125,10 @@ TEST_CASE("a NEEDS-INPUT heading is not drawn, and a real one is plain text")
 	contact_db            db{":memory:"};
 	contact::rate_limiter limiter{5};
 
-	const auto render = [&](const std::string& heading)
-	{
-		auto section    = contact_section();
-		section.heading = heading;
-		const auto      widget = make_contact_form_section(section, db, limiter, "203.0.113.10");
+	const auto render = [&](const std::string& heading) {
+		auto section             = contact_section();
+		section.heading          = heading;
+		const auto        widget = make_contact_form_section(section, db, limiter, "203.0.113.10");
 		std::stringstream out;
 		widget->htmlText(out);
 		return out.str();

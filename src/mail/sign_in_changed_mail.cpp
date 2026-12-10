@@ -25,7 +25,8 @@ namespace mail
 		m.to      = to;
 		m.kind    = message_kind::immediate;
 		m.subject = "How you sign in to Northtown Robotics changed";
-		m.body    = std::format("On {}, you {} on your Northtown Robotics account.\n\n{}", when_text, auth::sign_in_change_words(change), if_not_you(change));
+		m.body    = std::format("On {}, you {} on your Northtown Robotics account.\n\n{}", when_text,
+		                        auth::sign_in_change_words(change), if_not_you(change));
 		return m;
 	}
 } // namespace mail

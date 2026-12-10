@@ -22,14 +22,23 @@ TEST_CASE("a space nobody can tell from an ASCII one is normalized as one", "[di
 {
 	// U+00A0 NO-BREAK SPACE, U+2003 EM SPACE and U+3000 IDEOGRAPHIC SPACE: left
 	// alone, "Sam<NBSP>Lee" would look exactly like "Sam Lee" with another key.
-	CHECK(auth::normalize_display_name("Sam" "\xC2\xA0" "Lee") == "Sam Lee");
-	CHECK(auth::normalize_display_name("\xE2\x80\x83" "Sam" "\xE3\x80\x80" "Lee" "\xC2\xA0") == "Sam Lee");
+	CHECK(auth::normalize_display_name("Sam"
+	                                   "\xC2\xA0"
+	                                   "Lee") == "Sam Lee");
+	CHECK(auth::normalize_display_name("\xE2\x80\x83"
+	                                   "Sam"
+	                                   "\xE3\x80\x80"
+	                                   "Lee"
+	                                   "\xC2\xA0") == "Sam Lee");
 }
 
 TEST_CASE("a name made only of whitespace normalizes to the empty name, which is refused", "[display-name]")
 {
 	CHECK(auth::normalize_display_name("   ").empty());
-	CHECK(auth::normalize_display_name("\t" "\xC2\xA0" "\n").empty());
+	CHECK(auth::normalize_display_name("\t"
+	                                   "\xC2\xA0"
+	                                   "\n")
+	        .empty());
 	CHECK(auth::display_name_refusal(auth::normalize_display_name("   ")).has_value());
 }
 
@@ -59,14 +68,32 @@ TEST_CASE("a name longer than 40 code points is refused, and 40 is not", "[displ
 
 TEST_CASE("an invisible format character is refused", "[display-name]")
 {
-	CHECK(auth::display_name_refusal("Sam" "\xE2\x80\x8B" "Lee").has_value()); // ZERO WIDTH SPACE
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xE2\x80\x8B"
+	                                 "Lee")
+	        .has_value()); // ZERO WIDTH SPACE
 	CHECK(auth::display_name_refusal("\xE2\x80\x8B").has_value());
-	CHECK(auth::display_name_refusal("\xE2\x80\xAE" "evil").has_value()); // RIGHT-TO-LEFT OVERRIDE
-	CHECK(auth::display_name_refusal("Sam" "\xC2\xAD" "Lee").has_value()); // SOFT HYPHEN
-	CHECK(auth::display_name_refusal("Sam" "\xE2\x81\xA6" "Lee").has_value()); // LEFT-TO-RIGHT ISOLATE
-	CHECK(auth::display_name_refusal("Sam" "\xEF\xBB\xBF").has_value()); // BYTE ORDER MARK
-	CHECK(auth::display_name_refusal("Sam" "\xE2\x80\x8D" "Lee").has_value()); // ZERO WIDTH JOINER
-	CHECK(auth::display_name_refusal("Sam" "\xEF\xBF\xB9").has_value()); // INTERLINEAR ANNOTATION ANCHOR
+	CHECK(auth::display_name_refusal("\xE2\x80\xAE"
+	                                 "evil")
+	        .has_value()); // RIGHT-TO-LEFT OVERRIDE
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xC2\xAD"
+	                                 "Lee")
+	        .has_value()); // SOFT HYPHEN
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xE2\x81\xA6"
+	                                 "Lee")
+	        .has_value()); // LEFT-TO-RIGHT ISOLATE
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xEF\xBB\xBF")
+	        .has_value()); // BYTE ORDER MARK
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xE2\x80\x8D"
+	                                 "Lee")
+	        .has_value()); // ZERO WIDTH JOINER
+	CHECK(auth::display_name_refusal("Sam"
+	                                 "\xEF\xBF\xB9")
+	        .has_value()); // INTERLINEAR ANNOTATION ANCHOR
 }
 
 TEST_CASE("a control character is refused", "[display-name]")
@@ -80,15 +107,22 @@ TEST_CASE("a control character is refused", "[display-name]")
 TEST_CASE("text that is not valid UTF-8 is refused", "[display-name]")
 {
 	CHECK(auth::display_name_refusal("Sam\xFF").has_value());
-	CHECK(auth::display_name_refusal("Sam\xC3").has_value()); // truncated
-	CHECK(auth::display_name_refusal("Sam\xC0\xAF").has_value()); // overlong '/'
+	CHECK(auth::display_name_refusal("Sam\xC3").has_value());         // truncated
+	CHECK(auth::display_name_refusal("Sam\xC0\xAF").has_value());     // overlong '/'
 	CHECK(auth::display_name_refusal("Sam\xED\xA0\x80").has_value()); // a surrogate
 }
 
 TEST_CASE("ordinary names are accepted", "[display-name]")
 {
 	CHECK_FALSE(auth::display_name_refusal("Sam Lee").has_value());
-	CHECK_FALSE(auth::display_name_refusal("Zo" "\xC3\xAB" " " "\xC3\x91\xC3\xBA\xC3\xB1" "ez-" "\xC3\x98" "stergaard").has_value());
+	CHECK_FALSE(auth::display_name_refusal("Zo"
+	                                       "\xC3\xAB"
+	                                       " "
+	                                       "\xC3\x91\xC3\xBA\xC3\xB1"
+	                                       "ez-"
+	                                       "\xC3\x98"
+	                                       "stergaard")
+	              .has_value());
 	CHECK_FALSE(auth::display_name_refusal("(Coach) Rivera").has_value());
 	CHECK_FALSE(auth::display_name_refusal("\xE6\x9D\x8E\xE5\xB0\x8F\xE9\xBE\x99").has_value());
 }
@@ -97,9 +131,13 @@ TEST_CASE("the key folds ASCII letters to lower case and nothing else", "[displa
 {
 	CHECK(auth::display_name_key("Sam Lee") == auth::display_name_key("sAM lEE"));
 	CHECK(auth::display_name_key("Sam Lee") == "sam lee");
-	CHECK(auth::display_name_key("Zo" "\xC3\xAB") == "zo" "\xC3\xAB");
+	CHECK(auth::display_name_key("Zo"
+	                             "\xC3\xAB") == "zo"
+	                                            "\xC3\xAB");
 	// Not folded: E with an acute accent is not ASCII, so its two cases are two keys.
-	CHECK(auth::display_name_key("\xC3\x89" "lan") != auth::display_name_key("\xC3\xA9" "lan"));
+	CHECK(auth::display_name_key("\xC3\x89"
+	                             "lan") != auth::display_name_key("\xC3\xA9"
+	                                                              "lan"));
 }
 
 TEST_CASE("the taken-name sentence never names the other account", "[display-name]")
@@ -159,11 +197,11 @@ TEST_CASE("a name with a variation selector is refused", "[display-name]")
 TEST_CASE("every character that draws nothing is refused, in each range", "[display-name]")
 {
 	const std::pair<char32_t, char32_t> ranges[] = {
-	    {0xE0001, 0xE0001}, {0xE0020, 0xE007F}, {0x1D173, 0x1D17A}, {0x1BCA0, 0x1BCA3}, {0x13430, 0x1343F},
-	    {0xFE00, 0xFE0F},   {0xE0100, 0xE01EF}, {0x034F, 0x034F},   {0x180B, 0x180D},   {0x180F, 0x180F},
-	    {0x17B4, 0x17B5},   {0x115F, 0x1160},   {0x3164, 0x3164},   {0xFFA0, 0xFFA0},   {0x2800, 0x2800},
+	  {0xE0001, 0xE0001}, {0xE0020, 0xE007F}, {0x1D173, 0x1D17A}, {0x1BCA0, 0x1BCA3}, {0x13430, 0x1343F},
+	  {0xFE00, 0xFE0F},   {0xE0100, 0xE01EF}, {0x034F, 0x034F},   {0x180B, 0x180D},   {0x180F, 0x180F},
+	  {0x17B4, 0x17B5},   {0x115F, 0x1160},   {0x3164, 0x3164},   {0xFFA0, 0xFFA0},   {0x2800, 0x2800},
 	};
-	for(const auto& [first, last] : ranges)
+	for(const auto& [first, last]: ranges)
 	{
 		for(char32_t c = first; c <= last; ++c)
 		{

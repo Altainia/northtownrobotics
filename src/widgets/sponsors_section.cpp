@@ -25,19 +25,22 @@ namespace
 	// "javascript:" href would run on this site's origin when clicked, and a
 	// bare "acme.com" resolves against this site; the editor no longer saves
 	// either (links::website_from), and this covers what was saved before.
-	bool has_real_link(const std::string& url) { return content::is_shown_text(url) && links::is_web_address(url); }
+	bool has_real_link(const std::string& url)
+	{
+		return content::is_shown_text(url) && links::is_web_address(url);
+	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
-                                                      const std::string& site_url)
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
+                                                   media_db& media, const std::string& site_url)
 {
 	live_images live{media};
 	return make_sponsors_section(section, content, live, site_url);
 }
 
 std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content,
-                                                      image_source& images, const std::string& site_url,
-                                                      std::optional<sponsor_entry> replacement)
+                                                   image_source& images, const std::string& site_url,
+                                                   std::optional<sponsor_entry> replacement)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -58,18 +61,18 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 		{
 			// Out of whichever tier it was listed in, into the one it names,
 			// in load_sponsors_by_tier's order (sort_order, then name).
-			std::erase_if(tier_sponsors, [&replacement](const sponsor_entry& sponsor) { return sponsor.id == replacement->id; });
+			std::erase_if(tier_sponsors,
+			              [&replacement](const sponsor_entry& sponsor) { return sponsor.id == replacement->id; });
 			if(replacement->tier == tier)
 			{
-				const auto at = std::ranges::find_if(tier_sponsors, [&replacement](const sponsor_entry& sponsor)
-				                                     {
-					                                     return std::tie(sponsor.sort_order, sponsor.name)
-					                                            > std::tie(replacement->sort_order, replacement->name);
-				                                     });
+				const auto at = std::ranges::find_if(tier_sponsors, [&replacement](const sponsor_entry& sponsor) {
+					return std::tie(sponsor.sort_order, sponsor.name) > std::tie(replacement->sort_order, replacement->name);
+				});
 				tier_sponsors.insert(at, *replacement);
 			}
 		}
-		std::erase_if(tier_sponsors, [](const sponsor_entry& sponsor) { return !content::is_shown_text(sponsor.name); });
+		std::erase_if(tier_sponsors,
+		              [](const sponsor_entry& sponsor) { return !content::is_shown_text(sponsor.name); });
 		if(tier_sponsors.empty())
 		{
 			auto* const empty = container->addNew<Wt::WText>("No sponsors listed yet.");
@@ -88,9 +91,10 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 
 			images.begin_item("sponsor-logo");
 			auto logo = sponsor.logo_asset_key.empty()
-			                 ? nullptr
-			                 : make_asset_image(images, sponsor.logo_asset_key,
-			                                    images.words_for({.kind = media::place_kind::sponsor, .id = sponsor.id}, sponsor.logo_asset_key));
+			              ? nullptr
+			              : make_asset_image(images, sponsor.logo_asset_key,
+			                                 images.words_for({.kind = media::place_kind::sponsor, .id = sponsor.id},
+			                                                  sponsor.logo_asset_key));
 			if(logo)
 			{
 				// The plaque is a fixed light ground in both themes, so a logo

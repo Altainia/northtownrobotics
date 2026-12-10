@@ -33,12 +33,12 @@ namespace documents
 
 	struct document_record
 	{
-		long long     heading_id{0};
-		std::string   title;
-		std::string   description;
-		std::string   display_name;
-		std::string   kind;
-		long long     size_bytes{0};
+		long long   heading_id{0};
+		std::string title;
+		std::string description;
+		std::string display_name;
+		std::string kind;
+		long long   size_bytes{0};
 		// documents::role_set, one bit per auth::role.
 		int           roles{0};
 		int           position{0};
@@ -96,12 +96,12 @@ namespace documents
 		// By position.
 		std::vector<heading_entry> headings();
 		// By their heading's position, then their own.
-		std::vector<document_entry> documents();
+		std::vector<document_entry>   documents();
 		std::optional<document_entry> find(long long id);
 
 		// Appended last. Titles are trimmed; an empty one is empty_title.
 		std::expected<long long, document_error> add_heading(std::string_view title);
-		std::expected<void, document_error> rename_heading(long long id, std::string_view title);
+		std::expected<void, document_error>      rename_heading(long long id, std::string_view title);
 		// At an end: no change, no error.
 		std::expected<void, document_error> move_heading(long long id, move m);
 		// heading_not_empty while any document remains under it.
@@ -122,12 +122,9 @@ namespace documents
 		// after `place_file` ran (the commit's among them) answers busy or
 		// failed with the row rolled back; the caller removes the file
 		// `place_file` placed.
-		std::expected<long long, document_error> insert_document(const document_fields&               f,
-		                                                         std::string_view                     display_name,
-		                                                         std::string_view                     kind,
-		                                                         std::int64_t                         size_bytes,
-		                                                         long long                            uploaded_by,
-		                                                         const std::function<bool(long long)>& place_file = {});
+		std::expected<long long, document_error> insert_document(
+		  const document_fields& f, std::string_view display_name, std::string_view kind, std::int64_t size_bytes,
+		  long long uploaded_by, const std::function<bool(long long)>& place_file = {});
 
 		// The row half of document_store's remove_document: deletes row `id`
 		// and commits, answering the row as it was so the caller can remove

@@ -41,7 +41,8 @@ TEST_CASE("authored types carry a body; data-driven types do not")
 		CHECK(content::uses_field(*info, content::section_field::body));
 	}
 
-	for(const auto* const id: {"schedule", "upcoming", "alumni", "staff", "sponsors", "contact_form", "members_gate"})
+	for(const auto* const id:
+	    {"schedule", "upcoming", "alumni", "staff", "sponsors", "contact_form", "members_gate"})
 	{
 		const auto* const info = content::find_section_type(id);
 		REQUIRE(info != nullptr);

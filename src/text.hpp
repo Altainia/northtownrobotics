@@ -49,16 +49,25 @@ namespace text
 		return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
 	}
 
-	inline constexpr bool is_ascii_digit(char c) { return c >= '0' && c <= '9'; }
+	inline constexpr bool is_ascii_digit(char c)
+	{
+		return c >= '0' && c <= '9';
+	}
 
 	inline constexpr bool is_ascii_alpha(char c)
 	{
 		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 	}
 
-	inline constexpr bool is_ascii_alnum(char c) { return is_ascii_alpha(c) || is_ascii_digit(c); }
+	inline constexpr bool is_ascii_alnum(char c)
+	{
+		return is_ascii_alpha(c) || is_ascii_digit(c);
+	}
 
-	inline constexpr char to_lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c; }
+	inline constexpr char to_lower(char c)
+	{
+		return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+	}
 
 	// ── Trimming ──────────────────────────────────────────────────────────
 
@@ -90,22 +99,34 @@ namespace text
 	// deleting it made every string LITERAL ambiguous too (both `const
 	// char[N]` -> string_view and -> std::string are user-defined conversions
 	// of equal rank), which is a worse trade than the allocation.
-	inline std::string trim(std::string&& owned) { return std::string{trim(std::string_view{owned})}; }
+	inline std::string trim(std::string&& owned)
+	{
+		return std::string{trim(std::string_view{owned})};
+	}
 
 	// A string literal has static storage, so the view is safe — and this
 	// exact match is what keeps `trim("x")` from being ambiguous between the
 	// two overloads above.
-	inline constexpr std::string_view trim(const char* text) { return trim(std::string_view{text}); }
+	inline constexpr std::string_view trim(const char* text)
+	{
+		return trim(std::string_view{text});
+	}
 
 	// Leading and trailing whitespace off a person-typed field, as an owned
 	// string. A slug typed with a trailing space is not the slug the coach
 	// believes they typed.
-	inline std::string trim_copy(std::string_view sv) { return std::string{trim(sv)}; }
+	inline std::string trim_copy(std::string_view sv)
+	{
+		return std::string{trim(sv)};
+	}
 
 	// Nothing but whitespace — which includes the genuinely empty string.
 	// What decides whether a typed comment body, task title or type name
 	// counts as absent.
-	inline constexpr bool is_blank(std::string_view sv) { return trim(sv).empty(); }
+	inline constexpr bool is_blank(std::string_view sv)
+	{
+		return trim(sv).empty();
+	}
 
 	// ── UTF-8 ─────────────────────────────────────────────────────────────
 

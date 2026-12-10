@@ -93,7 +93,8 @@ public:
 	// The tray's half of resolve: "tray/<file>" only, one plain file name,
 	// canonical inside media/tray/ (a symlink out is refused), bytes sniffed
 	// as an image. No manifest check: a tray file is by definition unlisted.
-	static std::optional<preview> resolve_tray(const std::filesystem::path& media_dir, std::string_view request_path);
+	static std::optional<preview> resolve_tray(const std::filesystem::path& media_dir,
+	                                           std::string_view             request_path);
 
 	// Everything handleRequest decides after the session lookup: the session
 	// rule for the path, then the resolver for its directory. nullopt means

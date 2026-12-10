@@ -80,8 +80,7 @@ std::string document_resource::disposition_for(std::string_view display_name, st
 
 document_resource::reply document_resource::answer(const auth::session_data&    session,
                                                    const std::filesystem::path& media_dir,
-                                                   const std::string&           db_path,
-                                                   const std::string&           request_path)
+                                                   const std::string& db_path, const std::string& request_path)
 {
 	// Signed out is refused before the database is opened at all.
 	if(!session.logged_in)
@@ -117,8 +116,8 @@ document_resource::reply document_resource::answer(const auth::session_data&    
 	// is refused.
 	// stored_path over an empty root is "documents/<id>.<kind>", the
 	// relative form resolve_within takes.
-	const auto relative = documents::stored_path({}, row->id, row->kind).generic_string();
-	const auto resolved = media::resolve_within(media_dir, documents::documents_dirname, relative);
+	const auto      relative = documents::stored_path({}, row->id, row->kind).generic_string();
+	const auto      resolved = media::resolve_within(media_dir, documents::documents_dirname, relative);
 	std::error_code ec;
 	if(!resolved.has_value() || !std::filesystem::is_regular_file(*resolved, ec) || ec)
 	{

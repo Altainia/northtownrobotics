@@ -78,13 +78,13 @@ namespace admin
 		// editor would store, passed through `edit`, and `changes`. A store
 		// like any other: no Submit checks, which Submit and Publish ask.
 		std::function<album_write(const std::function<void(std::vector<placement>&)>& edit,
-		                          std::vector<album_change>                          changes)>
+		                          std::vector<album_change>                           changes)>
 		  write;
 		// After a store: the editor reloaded and rebuilt from the copy.
 		std::function<void()> rebuilt;
 		// A store refused because another tab holds the copy, from a press
 		// on the list.
-		std::function<void()> report_stale;
+		std::function<void()>                   report_stale;
 		std::function<void(const std::string&)> report;
 		std::function<void(const std::string&)> announce;
 	};
@@ -98,13 +98,13 @@ namespace admin
 		std::string                  prefix;
 		std::function<album_names()> names;
 		// Re-draws the list on its changed() (a page's album name field).
-		Wt::WFormWidget*             follow{nullptr};
+		Wt::WFormWidget* follow{nullptr};
 		// Add's accessible name when several albums share a screen ("Add
 		// image to this album: section 2"); empty for its visible words.
-		std::string                  add_label;
+		std::string add_label;
 		// The list's heading level ("Photos in this album"); the
 		// no-JavaScript form's is one lower.
-		int                          heading_level{5};
+		int heading_level{5};
 	};
 
 	class album_draft_editor

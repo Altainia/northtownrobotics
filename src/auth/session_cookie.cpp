@@ -21,8 +21,7 @@ namespace auth
 	Wt::Http::Cookie make_session_cookie(const std::string& raw_token, bool secure)
 	{
 		// No setDomain, ever: the __Host- prefix requires its absence.
-		Wt::Http::Cookie cookie{std::string{session_cookie_name_for(secure)},
-		                        raw_token,
+		Wt::Http::Cookie cookie{std::string{session_cookie_name_for(secure)}, raw_token,
 		                        std::chrono::seconds{session_lifetime_days * 24 * 60 * 60}};
 		cookie.setPath(cookie_path);
 		cookie.setHttpOnly(true);
@@ -41,8 +40,7 @@ namespace auth
 	Wt::Http::Cookie make_browser_cookie(const std::string& browser_id, bool secure)
 	{
 		// No setDomain, ever: the __Host- prefix requires its absence.
-		Wt::Http::Cookie cookie{std::string{browser_cookie_name_for(secure)},
-		                        browser_id,
+		Wt::Http::Cookie cookie{std::string{browser_cookie_name_for(secure)}, browser_id,
 		                        std::chrono::seconds{browser_cookie_lifetime_days * 24LL * 60 * 60}};
 		cookie.setPath(cookie_path);
 		cookie.setHttpOnly(true);
@@ -53,9 +51,8 @@ namespace auth
 
 	bool is_browser_id(std::string_view value)
 	{
-		return value.size() == 64 && std::ranges::all_of(value, [](char c) {
-			       return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-		       });
+		return value.size() == 64 &&
+		       std::ranges::all_of(value, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 	}
 
 	browser_id_choice browser_id_for(const std::string* presented)

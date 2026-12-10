@@ -64,11 +64,11 @@ namespace tasks
 	class comment_thread: public Wt::WContainerWidget
 	{
 	public:
-		comment_thread(task_db& db, long long task_id,
-		              auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
-		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
-		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
-		              ui::own_links own = ui::own_links::same_tab, ui::confirm_popup* confirm = nullptr);
+		comment_thread(task_db& db, long long task_id, auth::capability_set viewer_capabilities, ui::actor_check check,
+		               long long viewer_id, auth::user_db& users, std::filesystem::path media_dir,
+		               std::string site_url = {}, display::date_format formats = {},
+		               const std::chrono::time_zone* zone = nullptr, ui::own_links own = ui::own_links::same_tab,
+		               ui::confirm_popup* confirm = nullptr);
 
 		// Redraws the list from the database, leaving the comment box and an
 		// open comment edit as they are typed: task_editor calls this after a
@@ -125,28 +125,28 @@ namespace tasks
 		                                       const std::string& alt_text);
 
 	private:
-		task_db&             m_db;
-		long long             m_task_id{0};
+		task_db&  m_db;
+		long long m_task_id{0};
 		// What the thread is drawn for, adopted from m_check at every press
 		// that writes, so the redraw after it (and may_moderate) answers for
 		// the account as it now stands.
-		auth::capability_set  m_viewer_capabilities{0};
+		auth::capability_set m_viewer_capabilities{0};
 		// The sign-in re-check: first in post, perform_edit, perform_delete
 		// and the attachment upload (ui::actor_check's call-site rule).
-		ui::actor_check       m_check;
-		long long             m_viewer_id{0};
+		ui::actor_check m_check;
+		long long       m_viewer_id{0};
 		// The long-lived object, never render_context — see the class
 		// comment above.
-		auth::user_db&        m_users;
+		auth::user_db& m_users;
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
 		// new_tab inside the board's quick look: a comment's link to one of
 		// this site's own pages must not navigate away from the popup.
-		ui::own_links         m_own_links{ui::own_links::same_tab};
+		ui::own_links m_own_links{ui::own_links::same_tab};
 		// The reader's date order and clock, and the team's zone (UTC when
 		// null), for every time the list shows.
-		display::date_format  m_formats;
+		display::date_format          m_formats;
 		const std::chrono::time_zone* m_zone{nullptr};
 
 		// Whether the task this thread hangs off is archived, and so frozen.
@@ -181,14 +181,14 @@ namespace tasks
 		std::optional<std::string> m_pending_edit_error;
 
 		// The screen's confirmation popup (task_editor's), or null.
-		ui::confirm_popup*       m_confirm{nullptr};
+		ui::confirm_popup* m_confirm{nullptr};
 		// The comment whose Delete was pressed and is asking, in place, to be
 		// confirmed (no JavaScript, or no popup). Cleared by either answer and
 		// by any other action on the list.
 		std::optional<long long> m_confirming_delete_id;
 		// The open edit form's field, so refresh() can carry what is typed in
 		// it across a redraw.
-		Wt::WTextArea*        m_edit_input{nullptr};
+		Wt::WTextArea* m_edit_input{nullptr};
 
 		// The list (or "No activity yet."), replaced whole on every redraw.
 		Wt::WContainerWidget* m_feed{nullptr};
@@ -198,8 +198,8 @@ namespace tasks
 		// rather than silently rebuilding into a blank form with no
 		// explanation, matching task_editor::save()'s own set_field_error
 		// calls for the identical failure shape.
-		form_field      m_body_field;
-		Wt::WTextArea*  m_body_input{nullptr};
+		form_field     m_body_field;
+		Wt::WTextArea* m_body_input{nullptr};
 
 		// The attachment form, inside the comment box. task_attachment_record
 		// carries a task_id, never a comment_id, so an attachment belongs to
@@ -207,15 +207,15 @@ namespace tasks
 		// The refusal message, naming which rule the upload broke — never
 		// silent, matching m_body_field's own error discipline for a blank
 		// comment.
-		Wt::WText*            m_attachment_error{nullptr};
+		Wt::WText* m_attachment_error{nullptr};
 		// The thread's own refusal, for a press with no field to speak
 		// through (a Delete): after the feed and before the post form,
 		// hidden until used.
-		Wt::WText*            m_summary{nullptr};
+		Wt::WText* m_summary{nullptr};
 		// NOT required — see attachment_entry::alt_text's comment in
 		// task.hpp for the rule this field exists to honour.
-		form_field            m_attachment_alt_field;
-		Wt::WFileUpload*      m_attachment_upload{nullptr};
+		form_field       m_attachment_alt_field;
+		Wt::WFileUpload* m_attachment_upload{nullptr};
 
 		// Tears down every child and repopulates: the list and the comment
 		// box together, so the widget renders identically on a fresh request
@@ -263,7 +263,7 @@ namespace tasks
 		// Returns the refusal, empty on success.
 		std::string finish_attachment(const std::string& client_filename, const std::string& bytes,
 		                              const std::string& alt_text);
-		void cancel_edit(long long comment_id);
+		void        cancel_edit(long long comment_id);
 		// Runs attachment_guard::accept_attachment, and on success writes
 		// the stripped/validated bytes to <m_media_dir>/tasks/<id>.<kind>
 		// and records the row via m_db.add_attachment. Returns "" on
@@ -304,11 +304,11 @@ namespace tasks
 		bool may_use_board() const;
 
 		std::optional<comment_entry> find_comment(long long comment_id);
-		bool                          may_moderate(long long author_id) const;
+		bool                         may_moderate(long long author_id) const;
 		// "a removed member" for an id that no longer resolves, matching
 		// history_view's own fallback and task_editor's assignee_list_text.
-		std::string                   resolve_name(long long user_id) const;
-		std::string                   mentioned_names(const std::vector<long long>& ids) const;
-		std::string                   time_text(const Wt::WDateTime& at) const;
+		std::string resolve_name(long long user_id) const;
+		std::string mentioned_names(const std::vector<long long>& ids) const;
+		std::string time_text(const Wt::WDateTime& at) const;
 	};
 } // namespace tasks

@@ -33,8 +33,8 @@ namespace tasks
 		constexpr std::string_view title_required = "Title is required.";
 		constexpr std::string_view not_permitted  = "You are no longer permitted to create tasks.";
 		// task_editor.cpp's, for the same field.
-		constexpr std::string_view bad_date       = "Enter a date like 2026-03-12, or leave it empty.";
-		constexpr std::string_view check_fields   = "This task was not created. Check the fields marked below.";
+		constexpr std::string_view bad_date     = "Enter a date like 2026-03-12, or leave it empty.";
+		constexpr std::string_view check_fields = "This task was not created. Check the fields marked below.";
 
 		Wt::WContainerWidget* add_tag(Wt::WContainerWidget* parent, const char* tag, const std::string& style)
 		{
@@ -65,8 +65,8 @@ namespace tasks
 		// Without JavaScript the page is one form: the browser's own
 		// required-field check would stop this press before the server
 		// could say what is missing in the site's own words.
-		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id,
-		                                 const std::string& label, ui::button_kind kind)
+		Wt::WPushButton* add_form_button(Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
+		                                 ui::button_kind kind)
 		{
 			auto* const button = ui::add_button(parent, label, kind, id);
 			button->setAttributeValue("formnovalidate", "formnovalidate");
@@ -76,9 +76,7 @@ namespace tasks
 
 	new_task_form::new_task_form(new_task_context ctx, std::optional<status> column, new_task_mode /*mode*/,
 	                             status_region& status, created_fn on_created):
-	  m_ctx{ctx},
-	  m_status{status},
-	  m_on_created{std::move(on_created)}
+	  m_ctx{ctx}, m_status{status}, m_on_created{std::move(on_created)}
 	{
 		setStyleClass("new-task-form");
 
@@ -119,15 +117,15 @@ namespace tasks
 		// without. Who may assign whom is the task page's rule for a task
 		// nobody holds yet: oneself by self_assign_unassigned, anyone else by
 		// reassign; create() asks again at the press.
-		const auto perms = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
+		const auto                   perms = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
 		std::vector<assignee_option> options;
-		for(const auto& member:
-		    m_ctx.users.list_users_with_capability(auth::actor::user(m_ctx.viewer_id), auth::capability::use_task_board))
+		for(const auto& member: m_ctx.users.list_users_with_capability(auth::actor::user(m_ctx.viewer_id),
+		                                                               auth::capability::use_task_board))
 		{
-			options.push_back(assignee_option{
-			  .id         = member.id,
-			  .name       = member.display_name,
-			  .may_change = member.id == m_ctx.viewer_id ? perms.self_assign_unassigned : perms.reassign});
+			options.push_back(assignee_option{.id         = member.id,
+			                                  .name       = member.display_name,
+			                                  .may_change = member.id == m_ctx.viewer_id ? perms.self_assign_unassigned
+			                                                                             : perms.reassign});
 		}
 		m_assignees = addNew<assignee_picker>("task-assignees", std::move(options), std::vector<long long>{});
 		m_assignees->addStyleClass("new-task-assignees");
@@ -141,7 +139,10 @@ namespace tasks
 		});
 	}
 
-	Wt::WWidget* new_task_form::first_control() const { return m_title.control; }
+	Wt::WWidget* new_task_form::first_control() const
+	{
+		return m_title.control;
+	}
 
 	void new_task_form::set_title_for_test(const std::string& title)
 	{
@@ -153,8 +154,7 @@ namespace tasks
 		const auto found = std::ranges::find(m_type_ids, type_id);
 		if(found != m_type_ids.end())
 		{
-			dynamic_cast<Wt::WComboBox*>(m_type.control)
-			  ->setCurrentIndex(static_cast<int>(found - m_type_ids.begin()));
+			dynamic_cast<Wt::WComboBox*>(m_type.control)->setCurrentIndex(static_cast<int>(found - m_type_ids.begin()));
 		}
 	}
 
@@ -175,9 +175,15 @@ namespace tasks
 		return all_statuses.at(static_cast<std::size_t>(std::max(index, 0)));
 	}
 
-	std::string new_task_form::title_for_test() const { return m_title.control->valueText().toUTF8(); }
+	std::string new_task_form::title_for_test() const
+	{
+		return m_title.control->valueText().toUTF8();
+	}
 
-	std::string new_task_form::title_error_for_test() const { return m_title.error->text().toUTF8(); }
+	std::string new_task_form::title_error_for_test() const
+	{
+		return m_title.error->text().toUTF8();
+	}
 
 	void new_task_form::create(bool open)
 	{
@@ -260,11 +266,11 @@ namespace tasks
 		}
 
 		create_fields fields;
-		fields.title      = title;
-		fields.status     = chosen_column();
-		fields.type_id    = type_id;
-		fields.start_date = start;
-		fields.end_date   = end;
+		fields.title        = title;
+		fields.status       = chosen_column();
+		fields.type_id      = type_id;
+		fields.start_date   = start;
+		fields.end_date     = end;
 		fields.assignee_ids = m_assignees->selected();
 
 		const auto id = m_ctx.db.create_task(fields, m_ctx.viewer_id);

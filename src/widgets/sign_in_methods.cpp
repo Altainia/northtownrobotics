@@ -80,22 +80,23 @@ namespace ui
 
 		// The row control for one change: a button with JavaScript (the
 		// popup), a link to its page without.
-		void add_row_control(Wt::WContainerWidget* row, method_change change, std::string_view label,
-		                     button_kind kind, std::function<void()> open)
+		void add_row_control(Wt::WContainerWidget* row, method_change change, std::string_view label, button_kind kind,
+		                     std::function<void()> open)
 		{
 			const auto prefix = prefix_of(change);
-			row->addNew<scripted_slot>(
-			     [prefix, label, kind, open](Wt::WContainerWidget* slot) {
-				     auto* const button = add_button(slot, std::string{label}, kind, prefix + "-open");
-				     button->clicked().connect([open] { open(); });
-			     },
-			     [prefix, label, kind, change](Wt::WContainerWidget* slot) {
-				     auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{path_of(change)}));
-				     set_plain_text(link, label);
-				     link->setId(prefix + "-page");
-				     style_as_button(link, kind);
-				     link->addStyleClass("script-needed");
-			     })
+			row
+			  ->addNew<scripted_slot>(
+			    [prefix, label, kind, open](Wt::WContainerWidget* slot) {
+				    auto* const button = add_button(slot, std::string{label}, kind, prefix + "-open");
+				    button->clicked().connect([open] { open(); });
+			    },
+			    [prefix, label, kind, change](Wt::WContainerWidget* slot) {
+				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{path_of(change)}));
+				    set_plain_text(link, label);
+				    link->setId(prefix + "-page");
+				    style_as_button(link, kind);
+				    link->addStyleClass("script-needed");
+			    })
 			  ->setStyleClass("signin-method-slot");
 		}
 	} // namespace
@@ -216,33 +217,33 @@ namespace ui
 		if(offer.change_password())
 		{
 			auto change = actions.change_password;
-			password_row->addNew<scripted_slot>(
-			              [change](Wt::WContainerWidget* slot) {
-				              auto* const open =
-				                add_button(slot, "Change password…", button_kind::secondary, "change-password-open");
-				              open->addStyleClass("change-password-open");
-				              open->clicked().connect([change] {
-					              if(change)
-					              {
-						              change();
-					              }
-				              });
-			              },
-			              [](Wt::WContainerWidget* slot) {
-				              auto* const link =
-				                slot->addNew<Wt::WAnchor>(page_link(std::string{paths::change_password_path}));
-				              set_plain_text(link, "Change password…");
-				              link->setId("change-password-link");
-				              style_as_button(link, button_kind::secondary);
-				              link->addStyleClass("change-password-open script-needed");
-			              })
+			password_row
+			  ->addNew<scripted_slot>(
+			    [change](Wt::WContainerWidget* slot) {
+				    auto* const open =
+				      add_button(slot, "Change password…", button_kind::secondary, "change-password-open");
+				    open->addStyleClass("change-password-open");
+				    open->clicked().connect([change] {
+					    if(change)
+					    {
+						    change();
+					    }
+				    });
+			    },
+			    [](Wt::WContainerWidget* slot) {
+				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{paths::change_password_path}));
+				    set_plain_text(link, "Change password…");
+				    link->setId("change-password-link");
+				    style_as_button(link, button_kind::secondary);
+				    link->addStyleClass("change-password-open script-needed");
+			    })
 			  ->setStyleClass("change-password-slot");
 		}
 		if(offer.remove_password())
 		{
 			auto open = actions.open;
-			add_row_control(password_row, method_change::remove_password, remove_password_label, button_kind::destructive,
-			                [open] { open(method_change::remove_password); });
+			add_row_control(password_row, method_change::remove_password, remove_password_label,
+			                button_kind::destructive, [open] { open(method_change::remove_password); });
 		}
 		// No "Set a password": a Google-only account gains one only by a
 		// coach's claim link (spec revised 2026-12-08; a reset never adds one).
@@ -362,7 +363,8 @@ namespace ui
 		// The Google account that answered this press, to the account that
 		// pressed; the proof is compared with the stored hash inside the
 		// link's own write.
-		const auto result = m_deps.users.link_google_proved(mark.user_id, mark.token_hash, mark.password_hash, answer.identity);
+		const auto result =
+		  m_deps.users.link_google_proved(mark.user_id, mark.token_hash, mark.password_hash, answer.identity);
 		if(result.error == auth::credential_error::signed_out && !m_deps.check())
 		{
 			// The press's sign-in ended inside the write, and the screen's
@@ -380,11 +382,8 @@ namespace ui
 
 	// ── The proof and the question ───────────────────────────────────────────
 
-	method_change_form::method_change_form(sign_in_methods_deps                  deps,
-	                                       method_change                         change,
-	                                       method_form_mode                      mode,
-	                                       confirm_popup*                        popup,
-	                                       std::function<void(proved_mark)>      to_google,
+	method_change_form::method_change_form(sign_in_methods_deps deps, method_change change, method_form_mode mode,
+	                                       confirm_popup* popup, std::function<void(proved_mark)> to_google,
 	                                       std::function<void(std::string_view)> on_done):
 	  m_deps{std::move(deps)},
 	  m_change{change},
@@ -446,10 +445,10 @@ namespace ui
 	{
 		const bool unlink = m_change == method_change::unlink_google;
 		return confirmation{
-		  .question     = unlink ? "Unlink Google?" : "Remove your password?",
-		  .explanation  = std::string{unlink ? "You won't be able to sign in with Google."
-		                                     : "You'll sign in with Google only."} +
-		                 " Every other browser signed in to this account will be signed out.",
+		  .question = unlink ? "Unlink Google?" : "Remove your password?",
+		  .explanation =
+		    std::string{unlink ? "You won't be able to sign in with Google." : "You'll sign in with Google only."} +
+		    " Every other browser signed in to this account will be signed out.",
 		  .safe_label   = "Keep it",
 		  .action_label = unlink ? "Unlink Google" : "Remove password",
 		  .action_kind  = button_kind::destructive,
@@ -639,12 +638,11 @@ namespace ui
 			}
 			return;
 		}
-		const auto& s      = m_deps.session;
-		const auto  result = m_change == method_change::unlink_google
-		                       ? m_deps.users.unlink_google_proved(mark.user_id, s.token_hash, s.browser_id,
-		                                                           mark.password_hash)
-		                       : m_deps.users.remove_password_proved(mark.user_id, s.token_hash, s.browser_id,
-		                                                             mark.password_hash);
+		const auto& s = m_deps.session;
+		const auto  result =
+      m_change == method_change::unlink_google
+		     ? m_deps.users.unlink_google_proved(mark.user_id, s.token_hash, s.browser_id, mark.password_hash)
+		     : m_deps.users.remove_password_proved(mark.user_id, s.token_hash, s.browser_id, mark.password_hash);
 		if(result.error == auth::credential_error::signed_out && !m_deps.check())
 		{
 			// The proof's sign-in ended inside the write, and the screen's

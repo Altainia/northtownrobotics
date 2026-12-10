@@ -60,8 +60,9 @@ namespace tasks
 		}
 	} // namespace
 
-	std::expected<accepted_attachment, attachment_error>
-	accept_attachment(const std::string& client_filename, std::string_view bytes, std::size_t max_non_image_bytes)
+	std::expected<accepted_attachment, attachment_error> accept_attachment(const std::string& client_filename,
+	                                                                       std::string_view   bytes,
+	                                                                       std::size_t        max_non_image_bytes)
 	{
 		if(bytes.empty())
 		{
@@ -79,8 +80,8 @@ namespace tasks
 			auto prepared = media::prepare_upload(bytes);
 			if(!prepared.error.empty())
 			{
-				const auto why = bytes.size() > media::max_received_bytes ? attachment_error::too_large
-				                                                          : attachment_error::image_refused;
+				const auto why =
+				  bytes.size() > media::max_received_bytes ? attachment_error::too_large : attachment_error::image_refused;
 				return std::unexpected(attachment_error{why, std::move(prepared.error)});
 			}
 			return accepted_attachment{kind_name(prepared.kind), std::move(prepared.bytes), display_name,

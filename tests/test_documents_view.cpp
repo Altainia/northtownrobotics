@@ -18,19 +18,14 @@ namespace
 {
 	using documents::role_bit;
 
-	long long add_document(documents::document_db& db,
-	                       long long               heading,
-	                       const std::string&      title,
-	                       documents::role_set     roles,
-	                       const std::string&      kind        = "pdf",
-	                       std::int64_t            size        = 820 * 1024,
-	                       const std::string&      description = {})
+	long long add_document(documents::document_db& db, long long heading, const std::string& title,
+	                       documents::role_set roles, const std::string& kind = "pdf",
+	                       std::int64_t size = 820 * 1024, const std::string& description = {})
 	{
-		const auto id = db.insert_document(documents::document_fields{.heading_id  = heading,
-		                                                              .title       = title,
-		                                                              .description = description,
-		                                                              .roles       = roles},
-		                                   title + "." + kind, kind, size, 1);
+		const auto id = db.insert_document(
+		  documents::document_fields{
+		    .heading_id = heading, .title = title, .description = description, .roles = roles},
+		  title + "." + kind, kind, size, 1);
 		REQUIRE(id.has_value());
 		return *id;
 	}
@@ -69,13 +64,12 @@ TEST_CASE("a parent sees only the documents parents may open, under their headin
 	const auto students = add_document(db, trips, "Student packing list", role_bit(auth::role::student));
 	const auto rules    = add_document(db, build, "Shop rules", role_bit(auth::role::student));
 	const auto medical  = add_document(db, forms, "Medical form",
-	                                   role_bit(auth::role::parent) | role_bit(auth::role::student), "docx",
-	                                   1258291);
-	const auto waiver = add_document(db, forms, "Waiver", role_bit(auth::role::parent));
+	                                   role_bit(auth::role::parent) | role_bit(auth::role::student), "docx", 1258291);
+	const auto waiver   = add_document(db, forms, "Waiver", role_bit(auth::role::parent));
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
-	const auto html  = render(*view);
+	const auto  html = render(*view);
 
 	// One h1, the page's.
 	CHECK(text_of(*view, "documents-heading") == "Documents");
@@ -151,9 +145,9 @@ TEST_CASE("a member with nothing to open is told so, under no heading", "[docume
 		add_document(db, trips, "Mentor guide", role_bit(auth::role::mentor) | role_bit(auth::role::coach));
 	}
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
-	const auto html  = render(*view);
+	const auto  html = render(*view);
 
 	CHECK(text_of(*view, "documents-heading") == "Documents");
 	CHECK(text_of(*view, "documents-empty") == "There are no documents for you yet.");
@@ -171,14 +165,14 @@ TEST_CASE("a coach sees every document, and which ones coaches are not ticked fo
 	fixture.sign_in_as(auth::role::coach, "coach", "A Coach");
 	documents::document_db db{fixture.db_path.string()};
 
-	const auto trips  = add_heading(db, "Field trips");
-	const auto slip   = add_document(db, trips, "Permission slip",
-	                                 role_bit(auth::role::student) | role_bit(auth::role::parent));
-	const auto guide  = add_document(db, trips, "Coach guide", role_bit(auth::role::coach));
-	const auto shared = add_document(db, trips, "Schedule",
-	                                 role_bit(auth::role::parent) | role_bit(auth::role::coach));
+	const auto trips = add_heading(db, "Field trips");
+	const auto slip =
+	  add_document(db, trips, "Permission slip", role_bit(auth::role::student) | role_bit(auth::role::parent));
+	const auto guide = add_document(db, trips, "Coach guide", role_bit(auth::role::coach));
+	const auto shared =
+	  add_document(db, trips, "Schedule", role_bit(auth::role::parent) | role_bit(auth::role::coach));
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
 
 	REQUIRE(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(slip)) != nullptr);
@@ -200,10 +194,11 @@ TEST_CASE("a mentor, who holds no administer_site, sees no Visible-to line", "[d
 	documents::document_db db{fixture.db_path.string()};
 
 	const auto trips = add_heading(db, "Field trips");
-	const auto both  = add_document(db, trips, "Ride sheet", role_bit(auth::role::mentor) | role_bit(auth::role::parent));
-	const auto none  = add_document(db, trips, "Coach guide", role_bit(auth::role::coach));
+	const auto both =
+	  add_document(db, trips, "Ride sheet", role_bit(auth::role::mentor) | role_bit(auth::role::parent));
+	const auto none = add_document(db, trips, "Coach guide", role_bit(auth::role::coach));
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
 
 	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(both)) != nullptr);
@@ -224,9 +219,9 @@ TEST_CASE("a document's title and description are text, never markup", "[documen
 	add_document(db, trips, "<script>alert(1)</script>", role_bit(auth::role::parent), "pdf", 2048,
 	             "<img src=x onerror=alert(2)>");
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
-	const auto html  = render(*view);
+	const auto  html = render(*view);
 
 	CHECK(html.find("<script>") == std::string::npos);
 	CHECK(html.find("<img") == std::string::npos);
@@ -247,7 +242,7 @@ TEST_CASE("a role taken away drops its documents at the next load", "[documents]
 	const auto list  = add_document(db, trips, "Packing list", role_bit(auth::role::student));
 
 	{
-		auto ctx = fixture.context();
+		auto        ctx  = fixture.context();
 		auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
 		CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(list)) != nullptr);
 		app.root()->removeWidget(view);
@@ -260,7 +255,7 @@ TEST_CASE("a role taken away drops its documents at the next load", "[documents]
 	                                                            .roles       = role_bit(auth::role::parent)})
 	          .has_value());
 
-	auto ctx = fixture.context();
+	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
 	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(list)) == nullptr);
 	CHECK(text_of(*view, "documents-empty") == "There are no documents for you yet.");

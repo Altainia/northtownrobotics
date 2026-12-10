@@ -47,7 +47,8 @@ namespace attendance
 	// nullptr when the context carries no attendance store, the route is not
 	// a record, or the account does not exist or is neither a student nor a
 	// former student with entries — which routing turns into the site's 404.
-	std::unique_ptr<Wt::WWidget> make_student_record_view(const render_context& ctx, const route& r, now_fn now = {});
+	std::unique_ptr<Wt::WWidget> make_student_record_view(const render_context& ctx, const route& r,
+	                                                      now_fn now = {});
 
 	// The id of a day's section on the record, "day-YYYY-MM-DD": what a link
 	// to one day of the record anchors to.

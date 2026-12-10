@@ -56,13 +56,13 @@ TEST_CASE("the Needs input tile counts every marker and leads to its page", "[da
 	editor_fixture             fixture{"dashboard-needs-input"};
 
 	robot_entry robot;
-	robot.year   = 2020;
-	robot.name   = "Tim";
-	robot.slug   = "tim-2020";
-	robot.specs  = "NEEDS-INPUT: specifications";
-	robot.awards = "NEEDS-INPUT: awards";
-	const auto robot_id = fixture.content.add_robot(robot);
-	const auto page_id  = fixture.add_page("frc", true);
+	robot.year             = 2020;
+	robot.name             = "Tim";
+	robot.slug             = "tim-2020";
+	robot.specs            = "NEEDS-INPUT: specifications";
+	robot.awards           = "NEEDS-INPUT: awards";
+	const auto    robot_id = fixture.content.add_robot(robot);
+	const auto    page_id  = fixture.add_page("frc", true);
 	section_entry section;
 	section.page_id = page_id;
 	section.ordinal = 1;
@@ -82,7 +82,8 @@ TEST_CASE("the Needs input tile counts every marker and leads to its page", "[da
 	CHECK(tile_html.find(">See where<") != std::string::npos);
 
 	// The page lists each place, how many, and a link to its editor.
-	const auto page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
+	const auto page =
+	  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
 	REQUIRE(page != nullptr);
 	const auto list = html_of(*page, "dashboard-needs-input");
 	CHECK(occurrences(list, "<li") == 2);
@@ -109,8 +110,9 @@ TEST_CASE("the Needs input page says so when nothing is marked", "[dashboard]")
 	editor_fixture             fixture{"dashboard-needs-input-empty"};
 	fixture.add_page("frc", true);
 
-	auto       ctx  = fixture.context();
-	const auto page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
+	auto       ctx = fixture.context();
+	const auto page =
+	  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
 	REQUIRE(page != nullptr);
 	CHECK(text_of(*page, "dashboard-needs-input-empty") == "Nothing on the site is marked NEEDS-INPUT.");
 	CHECK(find_by_id<Wt::WWidget>(*page, "count-needs-input") == nullptr);
@@ -154,8 +156,8 @@ TEST_CASE("Refused terminal entries counts the last 7 days, for an admin only", 
 
 	attendance::attendance_db store{fixture.db_path.string()};
 	const auto                terminal = store.register_terminal("Front door");
-	const auto now   = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-	const auto day   = std::chrono::hours{24};
+	const auto                now      = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+	const auto                day      = std::chrono::hours{24};
 	store.refuse_malformed(terminal.id, "a", "12", std::nullopt, now - std::chrono::hours{1});
 	store.refuse_malformed(terminal.id, "b", "12", std::nullopt, now - 6 * day);
 	// Older than the week: not counted.
@@ -167,8 +169,8 @@ TEST_CASE("Refused terminal entries counts the last 7 days, for an admin only", 
 	SECTION("an admin sees the tile")
 	{
 		fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
-		auto ctx       = fixture.context();
-		ctx.attendance = &store;
+		auto ctx          = fixture.context();
+		ctx.attendance    = &store;
 		const auto screen = overview(ctx);
 		CHECK(text_of(*screen, "count-refused") == "2");
 		const auto tile = html_of(*screen, "tile-refused");
@@ -180,8 +182,8 @@ TEST_CASE("Refused terminal entries counts the last 7 days, for an admin only", 
 	SECTION("a coach, who cannot open the terminals screen, does not")
 	{
 		fixture.sign_in_as(auth::role::coach, "coach", "Coach");
-		auto ctx       = fixture.context();
-		ctx.attendance = &store;
+		auto ctx          = fixture.context();
+		ctx.attendance    = &store;
 		const auto screen = overview(ctx);
 		CHECK(find_by_id<Wt::WWidget>(*screen, "tile-refused") == nullptr);
 		CHECK(text_of(*screen, "dashboard-glance-empty") == "Nothing needs attention right now.");
@@ -208,7 +210,8 @@ TEST_CASE("Recent changes shows the last five with names, the reader's times and
 	Wt::WApplication           app{env};
 	editor_fixture             fixture{"dashboard-recent"};
 
-	const auto ben     = fixture.users.create_user("ben", "Ben Tarrow", auth::role::coach, auth::actor::system())->user_id;
+	const auto ben =
+	  fixture.users.create_user("ben", "Ben Tarrow", auth::role::coach, auth::actor::system())->user_id;
 	const auto page_id = fixture.add_page("frc", true);
 	for(int i = 1; i <= 6; ++i)
 	{
@@ -217,7 +220,7 @@ TEST_CASE("Recent changes shows the last five with names, the reader's times and
 	// An account removed since: its row still says what happened.
 	fixture.revisions.record(admin::entity_kind::page, page_id, "{}", 99999, "Changed the title");
 
-	fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
+	fixture.formats   = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
 	auto       ctx    = fixture.context();
 	const auto screen = overview(ctx);
 
@@ -250,7 +253,7 @@ TEST_CASE("Recent changes shows the last five with names, the reader's times and
 TEST_CASE("Export's copy names no server path", "[dashboard]")
 {
 	Wt::Test::WTestEnvironment env;
-	const auto approot = test_support::unique_temp_path("ntr-dashboard-export-copy");
+	const auto                 approot = test_support::unique_temp_path("ntr-dashboard-export-copy");
 	std::filesystem::create_directories(approot);
 	env.setAppRoot(approot.string());
 	Wt::WApplication app{env};
@@ -385,7 +388,8 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	editor_fixture             fixture{"dashboard-drafts-list"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto ava  = fixture.users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
+	const auto ava =
+	  fixture.users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
 	const auto frc  = fixture.add_page("frc", true);
 	const auto news = fixture.add_page("news", false);
 
@@ -399,8 +403,8 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	  {}, ava);
 	// A new page's draft, last saved by someone since removed. It is named by
 	// the title it holds, not the live row's.
-	save_page_draft(fixture, news, [](admin::page_snapshot& snap) { snap.page.title = "Outreach night"; }, {}, {},
-	                99999);
+	save_page_draft(
+	  fixture, news, [](admin::page_snapshot& snap) { snap.page.title = "Outreach night"; }, {}, {}, 99999);
 
 	auto       ctx  = fixture.context();
 	const auto page = drafts_page(ctx);
@@ -408,9 +412,8 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	REQUIRE_FALSE(list.empty());
 	CHECK(list.find("<caption") != std::string::npos);
 	CHECK(list.find(">Every saved draft, newest first<") != std::string::npos);
-	for(const auto* const column:
-	    {">Item<", ">Kind<", ">On the site<", ">Last saved by<", ">Saved<", ">Tray photos<", ">NEEDS-INPUT<",
-	     ">Preview<"})
+	for(const auto* const column: {">Item<", ">Kind<", ">On the site<", ">Last saved by<", ">Saved<",
+	                               ">Tray photos<", ">NEEDS-INPUT<", ">Preview<"})
 	{
 		CHECK(list.find(column) != std::string::npos);
 	}
@@ -465,7 +468,7 @@ TEST_CASE("a drafter's overview shows only the drafts tile", "[dashboard][drafts
 	sign_in_content_drafter(fixture);
 
 	// Work a coach would see a tile for: a marker, a missing image, a message.
-	const auto frc = fixture.add_page("frc", true);
+	const auto    frc = fixture.add_page("frc", true);
 	section_entry hero;
 	hero.page_id   = frc;
 	hero.ordinal   = 1;
@@ -494,8 +497,9 @@ TEST_CASE("a drafter's overview shows only the drafts tile", "[dashboard][drafts
 	}
 
 	// A draft placing a listed image the drafter may not see.
-	save_page_draft(fixture, frc, {},
-	                {{.where = "section:new-1", .key = "staff.secret", .alt_text = "Coach Lee smiling", .from_tray = false}});
+	save_page_draft(
+	  fixture, frc, {},
+	  {{.where = "section:new-1", .key = "staff.secret", .alt_text = "Coach Lee smiling", .from_tray = false}});
 
 	const auto screen = overview(ctx);
 	CHECK(text_of(*screen, "count-drafts") == "1");
@@ -526,14 +530,12 @@ TEST_CASE("the Missing tile names a draft as well as the site", "[dashboard][dra
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto frc = fixture.add_page("frc", true);
 	// A key only the draft names, which nothing holds.
-	save_page_draft(fixture, frc,
-	                [](admin::page_snapshot& snap)
-	                {
-		                section_entry hero;
-		                hero.type      = "hero";
-		                hero.asset_key = "robot.only-in-a-draft";
-		                snap.sections.push_back(hero);
-	                });
+	save_page_draft(fixture, frc, [](admin::page_snapshot& snap) {
+		section_entry hero;
+		hero.type      = "hero";
+		hero.asset_key = "robot.only-in-a-draft";
+		snap.sections.push_back(hero);
+	});
 
 	auto        ctx    = fixture.context();
 	const auto  screen = overview(ctx);
@@ -570,17 +572,18 @@ TEST_CASE("the Missing descriptions tile appears only with work in it, and its p
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	editor_fixture             fixture{"dashboard-descriptions"};
-	const auto                 page_id = fixture.add_page("frc", true);
+	const auto                 page_id           = fixture.add_page("frc", true);
 	const auto                 described_section = fixture.add_section(page_id, 1, "hero");
-	auto                       first = fixture.content.load_sections(page_id).front();
-	first.asset_key                  = "robot.hero";
+	auto                       first             = fixture.content.load_sections(page_id).front();
+	first.asset_key                              = "robot.hero";
 	REQUIRE(fixture.content.update_section(first));
-	REQUIRE(fixture.seed_described(
-	                 {"robot.hero"},
-	                 {media::place_entry{.key       = {.kind = media::place_kind::section, .id = described_section},
-	                                     .image_key = "robot.hero",
-	                                     .words     = {.alt_text = "The pit", .credit = {}, .decorative = false}}})
-	          .ok);
+	REQUIRE(
+	  fixture
+	    .seed_described({"robot.hero"},
+	                    {media::place_entry{.key = {.kind = media::place_kind::section, .id = described_section},
+	                                        .image_key = "robot.hero",
+	                                        .words = {.alt_text = "The pit", .credit = {}, .decorative = false}}})
+	    .ok);
 
 	auto ctx = fixture.context();
 	{
@@ -608,7 +611,8 @@ TEST_CASE("the Missing descriptions tile appears only with work in it, and its p
 	CHECK(tile->link().url().ends_with("admin/worklists/descriptions"));
 	CHECK(render(*tile).find(">Missing descriptions<") != std::string::npos);
 
-	const auto page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::descriptions)}, ctx);
+	const auto page =
+	  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::descriptions)}, ctx);
 	REQUIRE(page != nullptr);
 	const auto list = html_of(*page, "dashboard-descriptions");
 	CHECK(occurrences(list, "<li") == 1);

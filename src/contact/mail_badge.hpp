@@ -52,12 +52,8 @@ namespace contact
 		// toggle when the bell is shown, else the page's heading.
 		using focus_away_action = std::function<void()>;
 
-		mail_badge(contact_db&                 db,
-		           long long                   viewer_id,
-		           const display::date_format& formats,
-		           ui::actor_check             check,
-		           shown_source                shown,
-		           focus_away_action           focus_away = {});
+		mail_badge(contact_db& db, long long viewer_id, const display::date_format& formats, ui::actor_check check,
+		           shown_source shown, focus_away_action focus_away = {});
 		~mail_badge() override;
 
 		// Asks `shown`; hidden, the icon is emptied and hidden, else the count

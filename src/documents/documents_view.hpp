@@ -19,7 +19,7 @@ namespace documents
 	//
 	// Read once, at construction: a role or a set changed since shows at the
 	// next load, and the download itself re-checks on every request.
-	class documents_view : public Wt::WContainerWidget
+	class documents_view: public Wt::WContainerWidget
 	{
 	public:
 		documents_view(const render_context& ctx, document_db& db);

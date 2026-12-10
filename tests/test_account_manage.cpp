@@ -115,9 +115,18 @@ namespace
 		bool        in_tag = false;
 		for(const char c: button->text().toUTF8())
 		{
-			if(c == '<') { in_tag = true; }
-			else if(c == '>') { in_tag = false; }
-			else if(!in_tag) { out += c; }
+			if(c == '<')
+			{
+				in_tag = true;
+			}
+			else if(c == '>')
+			{
+				in_tag = false;
+			}
+			else if(!in_tag)
+			{
+				out += c;
+			}
 		}
 		return out;
 	}
@@ -178,26 +187,38 @@ namespace
 		return {};
 	}
 
-	std::string manage_failure(Wt::WWidget& w) { return summary_of(w, "account-manage-summary"); }
-	std::string manage_success(Wt::WWidget& w) { return success_of(w, "account-manage-status"); }
-	std::string create_failure(Wt::WWidget& w) { return summary_of(w, "account-create-summary"); }
-	std::string create_success(Wt::WWidget& w) { return success_of(w, "account-create-status"); }
+	std::string manage_failure(Wt::WWidget& w)
+	{
+		return summary_of(w, "account-manage-summary");
+	}
+	std::string manage_success(Wt::WWidget& w)
+	{
+		return success_of(w, "account-manage-status");
+	}
+	std::string create_failure(Wt::WWidget& w)
+	{
+		return summary_of(w, "account-create-summary");
+	}
+	std::string create_success(Wt::WWidget& w)
+	{
+		return success_of(w, "account-create-status");
+	}
 
 	// A coach, a member, and a Manage popup for the member, with the hooks
 	// counted, and the screen's confirmation popup it asks in.
 	struct manage_fixture
 	{
-		Wt::Test::WTestEnvironment env;
-		Wt::WApplication           app{env};
-		ui::confirm_popup*         confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
-		auth::user_db              db{":memory:"};
-		auth::session_data         session;
-		long long                  coach_id{0};
-		long long                  member_id{0};
-		int                        changed{0};
-		int                        gone{0};
-		std::string                deleted;
-		std::string                title;
+		Wt::Test::WTestEnvironment             env;
+		Wt::WApplication                       app{env};
+		ui::confirm_popup*                     confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
+		auth::user_db                          db{":memory:"};
+		auth::session_data                     session;
+		long long                              coach_id{0};
+		long long                              member_id{0};
+		int                                    changed{0};
+		int                                    gone{0};
+		std::string                            deleted;
+		std::string                            title;
 		std::unique_ptr<admin::account_manage> widget;
 
 		manage_fixture()
@@ -217,11 +238,11 @@ namespace
 			on.deleted = [this](const std::string& message) { deleted = message; };
 			on.retitle = [this](const std::string& t) { title = t; };
 			on.confirm = confirm;
-			widget     = std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target, mode,
-                                                                 std::move(on));
+			widget =
+			  std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target, mode, std::move(on));
 		}
 
-		void mint_a_claim_link() { click(*widget, "new-claim-link-" + std::to_string(member_id)); }
+		void        mint_a_claim_link() { click(*widget, "new-claim-link-" + std::to_string(member_id)); }
 		std::string claim_link_text() const { return text_of(*widget, "claim-link"); }
 
 		// The URL as a coach reads it off the screen, lifted out of the
@@ -295,7 +316,8 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 	manage_fixture f;
 
 	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::mentor, auth::actor::system())->user_id;
-	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", auth::actor::user(unconfirmed)) == auth::email_error::none);
+	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", auth::actor::user(unconfirmed)) ==
+	        auth::email_error::none);
 
 	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::mentor, auth::actor::system())->user_id;
 	REQUIRE(f.db.set_email(confirmed, "kath@example.org", auth::actor::user(confirmed)) == auth::email_error::none);
@@ -328,9 +350,9 @@ TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date befor
 	REQUIRE(user.has_value());
 
 	// Today, in the reader's order: no year for this year.
-	const auto now = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
+	const auto                        now = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
 	const std::chrono::year_month_day today{now};
-	const auto expected = "Not yet: link created " + display::short_date(today, {}, false);
+	const auto                        expected = "Not yet: link created " + display::short_date(today, {}, false);
 	CHECK(admin::set_up_text(db, *user, {}, nullptr) == expected);
 
 	// Day first for a reader who chose it.
@@ -375,7 +397,7 @@ TEST_CASE("the page form draws its own heading and a way back, and links its del
 TEST_CASE("a role change through Manage takes effect")
 {
 	manage_fixture f;
-	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + std::to_string(f.member_id));
+	auto* const    picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + std::to_string(f.member_id));
 	REQUIRE(picker != nullptr);
 	// Preselected to the current role.
 	CHECK(picker->currentIndex() == role_index(auth::role::student));
@@ -419,7 +441,7 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 	REQUIRE(sign_in_for_test(db, mallory, session));
 
 	admin::account_manage widget{deps_for(db, session), alice_id, admin::account_mode::popup};
-	auto* const picker = find_by_id<Wt::WComboBox>(widget, "role-select-" + std::to_string(alice_id));
+	auto* const           picker = find_by_id<Wt::WComboBox>(widget, "role-select-" + std::to_string(alice_id));
 	REQUIRE(picker != nullptr);
 	picker->setCurrentIndex(role_index(auth::role::mentor));
 
@@ -740,7 +762,7 @@ TEST_CASE("no QR is shown until a mint, and a fresh Manage starts without one")
 TEST_CASE("the QR disappears exactly when the link text does")
 {
 	manage_fixture f;
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	const auto     keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	f.mint_a_claim_link();
 
 	// An unrelated rebuild keeps both.
@@ -772,7 +794,7 @@ TEST_CASE("the link text comes before the QR in the DOM")
 TEST_CASE("Delete account… asks over Manage, naming whom and what, and only the typed confirmation deletes")
 {
 	manage_fixture f;
-	const auto opener_id = "delete-user-" + std::to_string(f.member_id);
+	const auto     opener_id = "delete-user-" + std::to_string(f.member_id);
 	click(*f.widget, opener_id);
 	CHECK(f.db.find_user("ada").has_value());
 	REQUIRE(f.confirm->is_open());
@@ -795,8 +817,9 @@ TEST_CASE("Delete account… asks over Manage, naming whom and what, and only th
 	CHECK(action->text().toUTF8() == "Delete account");
 	CHECK(action->hasStyleClass("button-destructive"));
 	CHECK(action->attributeValue("disabled").toUTF8() == "disabled");
-	CHECK(find_by_id<Wt::WLineEdit>(*f.confirm, "delete-account-typed")->attributeValue("data-confirm-must").toUTF8() ==
-	      "ada");
+	CHECK(
+	  find_by_id<Wt::WLineEdit>(*f.confirm, "delete-account-typed")->attributeValue("data-confirm-must").toUTF8() ==
+	  "ada");
 
 	click(*f.confirm, "delete-account-safe");
 	CHECK_FALSE(f.confirm->is_open());
@@ -822,7 +845,7 @@ TEST_CASE("perform_delete checks the typed username again before deleting")
 	// The handler both forms call: whatever the form did, a mismatch deletes
 	// nothing and says what to type.
 	manage_fixture f;
-	const auto bob = f.db.create_user("bob", "Bob Ray", auth::role::student, auth::actor::system())->user_id;
+	const auto     bob = f.db.create_user("bob", "Bob Ray", auth::role::student, auth::actor::system())->user_id;
 	f.open(bob, admin::account_mode::page);
 	for(const auto* const typed: {"Bob", "b ob", ""})
 	{
@@ -850,7 +873,7 @@ TEST_CASE("no delete control for the viewer's own account, saying why")
 TEST_CASE("no delete control for the last manage_users holder, saying why")
 {
 	manage_fixture f;
-	const auto other = f.db.create_user("other", "Other", auth::role::coach, auth::actor::system())->user_id;
+	const auto     other = f.db.create_user("other", "Other", auth::role::coach, auth::actor::system())->user_id;
 	REQUIRE(f.db.manager_count() == 2);
 	f.open(other);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(other)) != nullptr);
@@ -869,7 +892,7 @@ TEST_CASE("no delete control for the last manage_users holder, saying why")
 TEST_CASE("a deletion by an actor demoted mid-session is refused and changes nothing")
 {
 	manage_fixture f;
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	const auto     keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
 	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
 
@@ -989,8 +1012,7 @@ namespace
 		{
 			session = auth::session_data{};
 			REQUIRE(sign_in_for_test(db, viewer, session));
-			widget =
-			  std::make_unique<admin::account_manage>(deps_for(db, session), target, admin::account_mode::popup);
+			widget = std::make_unique<admin::account_manage>(deps_for(db, session), target, admin::account_mode::popup);
 		}
 
 		Wt::WPushButton* control_for(long long id) const
@@ -1249,7 +1271,8 @@ TEST_CASE("a demoted coach's stale Manage cannot give the task grant, and says s
 {
 	grant_fixture f;
 	f.view(f.coach_id, f.student_id);
-	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(f.admin_id)) == auth::admin_error::none);
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(f.admin_id)) ==
+	        auth::admin_error::none);
 
 	click(*f.widget, "task-creator-" + std::to_string(f.student_id));
 	CHECK_FALSE(f.db.find_user_by_id(f.student_id)->task_creator);
@@ -1497,8 +1520,7 @@ namespace
 			widget = std::make_unique<admin::account_create>(deps_for(db, session), mode, [this] { ++created; });
 		}
 
-		void submit(const std::string& username, const std::string& display = {},
-		            auth::role r = auth::role::student)
+		void submit(const std::string& username, const std::string& display = {}, auth::role r = auth::role::student)
 		{
 			find_by_id<Wt::WLineEdit>(*widget, "new-user-username")->setValueText(Wt::WString::fromUTF8(username));
 			find_by_id<Wt::WLineEdit>(*widget, "new-user-display-name")->setValueText(Wt::WString::fromUTF8(display));
@@ -1511,7 +1533,7 @@ namespace
 TEST_CASE("the create form offers every role")
 {
 	create_fixture f;
-	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "new-user-role");
+	auto* const    picker = find_by_id<Wt::WComboBox>(*f.widget, "new-user-role");
 	REQUIRE(picker != nullptr);
 	CHECK(picker->count() == static_cast<int>(auth::all_roles.size()));
 }
@@ -1547,12 +1569,12 @@ TEST_CASE("a blank display name whose username cannot be a name says the usernam
 {
 	{
 		// Over 40 characters: a valid username, not a valid name.
-		create_fixture f;
+		create_fixture    f;
 		const std::string long_name(41, 'a');
 		f.submit(long_name, "   ");
 		CHECK(f.db.user_count() == 1);
-		const auto expected =
-		  std::string{"The display name was left blank, so the username was used: A name can be at most 40 characters."};
+		const auto expected = std::string{
+		  "The display name was left blank, so the username was used: A name can be at most 40 characters."};
 		CHECK(create_failure(*f.widget) == expected);
 		auto* const field = find_by_id<Wt::WLineEdit>(*f.widget, "new-user-display-name");
 		REQUIRE(field != nullptr);
@@ -1605,8 +1627,9 @@ TEST_CASE("a failed creation after a successful one removes the earlier link, no
 TEST_CASE("an account creation attempted by an actor demoted mid-session is refused and leaves no link")
 {
 	create_fixture f{auth::role::admin};
-	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
-	REQUIRE(f.db.change_role(f.session.user_id, auth::role::mentor, auth::actor::user(keeper)) == auth::admin_error::none);
+	const auto     keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.session.user_id, auth::role::mentor, auth::actor::user(keeper)) ==
+	        auth::admin_error::none);
 	REQUIRE(auth::can(f.session.capabilities, auth::capability::manage_users));
 
 	f.submit("newbie", "", auth::role::admin);
@@ -1648,7 +1671,7 @@ TEST_CASE("without JavaScript the attendance record link is a page link")
 	REQUIRE(sign_in_for_test(db, coach, session));
 
 	admin::account_manage widget{deps_for(db, session), student, admin::account_mode::page};
-	auto* const link = find_by_id<Wt::WAnchor>(widget, "attendance-record-" + std::to_string(student));
+	auto* const           link = find_by_id<Wt::WAnchor>(widget, "attendance-record-" + std::to_string(student));
 	REQUIRE(link != nullptr);
 	// bookmarkUrl, never one carrying this tab's session: it may be opened in
 	// a new tab.
@@ -1689,9 +1712,9 @@ namespace
 	// confirmation, and the name form's dialog stacked over Manage.
 	struct name_fixture
 	{
-		Wt::Test::WTestEnvironment             env;
-		Wt::WApplication                       app{env};
-		ui::confirm_popup*                     confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+		ui::confirm_popup*         confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
 		ui::modal_dialog* name_dialog{app.root()->addNew<ui::modal_dialog>("account-name-dialog", "Change name")};
 		// A file, so a test can fix a history row's time from outside.
 		std::filesystem::path                  path{test_support::unique_temp_path("manage-names.db")};
@@ -1716,7 +1739,7 @@ namespace
 			session = auth::session_data{};
 			REQUIRE(sign_in_for_test(db, viewer, session));
 			admin::account_manage::hooks on;
-			on.changed     = [this] { ++changed; };
+			on.changed = [this] { ++changed; };
 			// As the screen's: Manage is emptied, which destroys it.
 			on.gone = [this] {
 				++gone;
@@ -1724,7 +1747,7 @@ namespace
 			};
 			on.confirm     = confirm;
 			on.name_dialog = name_dialog;
-			widget = std::make_unique<admin::account_manage>(deps_for(db, session), target, mode, std::move(on));
+			widget         = std::make_unique<admin::account_manage>(deps_for(db, session), target, mode, std::move(on));
 		}
 
 		std::string id() const { return std::to_string(student_id); }
@@ -1733,7 +1756,7 @@ namespace
 		std::vector<std::string> history() const
 		{
 			std::vector<std::string> out;
-			auto* const list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
+			auto* const              list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
 			if(list == nullptr)
 			{
 				return out;
@@ -1768,7 +1791,7 @@ namespace
 		std::vector<std::string> isolated_names() const
 		{
 			std::vector<std::string> out;
-			auto* const list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
+			auto* const              list = find_by_id<Wt::WContainerWidget>(*widget, "manage-name-history-list");
 			if(list == nullptr)
 			{
 				return out;
@@ -1889,7 +1912,8 @@ TEST_CASE("a coach puts back a name the member changed since the form opened: to
 	click(*f.name_dialog, "manage-name-save");
 	CHECK(f.name_dialog->is_open());
 	CHECK(f.db.find_user_by_id(f.student_id)->display_name == "Bob");
-	CHECK(summary_of(*f.name_dialog, "manage-name-summary") == "This name was changed to Bob since you opened the form.");
+	CHECK(summary_of(*f.name_dialog, "manage-name-summary") ==
+	      "This name was changed to Bob since you opened the form.");
 	CHECK(find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->text().toUTF8() == "Bob");
 
 	find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field")->setText("Alice");
@@ -1925,7 +1949,8 @@ TEST_CASE("a name already in use is refused in the popup, keeping the typing")
 	CHECK(f.db.name_history(f.student_id).empty());
 }
 
-TEST_CASE("a name saved for an account deleted meanwhile closes the name popup and hands the account to the screen")
+TEST_CASE(
+  "a name saved for an account deleted meanwhile closes the name popup and hands the account to the screen")
 {
 	name_fixture f;
 	click(*f.widget, "manage-name-open-" + f.id());
@@ -1962,7 +1987,7 @@ TEST_CASE("a name saved on the page for an account deleted meanwhile says so in 
 TEST_CASE("a change pressed after the coach is demoted is refused and changes nothing")
 {
 	name_fixture f;
-	const auto admin = f.db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
+	const auto   admin = f.db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 	click(*f.widget, "manage-name-open-" + f.id());
 	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, auth::actor::user(admin)) == auth::admin_error::none);
 
@@ -1995,7 +2020,8 @@ TEST_CASE("Name history lists 'Sam → Samwise, by Coach Rivera, <date>' newest 
 TEST_CASE("a name cannot fake a Name history line: each name is one quoted, isolated element")
 {
 	name_fixture f;
-	REQUIRE(f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "X → Y, by Coach Rivera").has_value());
+	REQUIRE(
+	  f.db.set_display_name(auth::actor::user(f.student_id), f.student_id, "X → Y, by Coach Rivera").has_value());
 	f.stamp("X → Y, by Coach Rivera", dec5);
 	f.view(f.coach_id, f.student_id);
 	CHECK(f.history() ==
@@ -2027,7 +2053,7 @@ TEST_CASE("'by the site' for a change with no person behind it")
 TEST_CASE("a removed actor shows auth::removed_member_name")
 {
 	name_fixture f;
-	const auto gone = f.db.create_user("cass", "Coach Cass", auth::role::coach, auth::actor::system())->user_id;
+	const auto   gone = f.db.create_user("cass", "Coach Cass", auth::role::coach, auth::actor::system())->user_id;
 	REQUIRE(f.db.set_display_name(auth::actor::user(gone), f.student_id, "Samwise").has_value());
 	REQUIRE(f.db.remove_user(gone, auth::actor::user(f.coach_id)) == auth::admin_error::none);
 	f.stamp("Samwise", dec5);
@@ -2046,7 +2072,7 @@ TEST_CASE("'No changes.' with none")
 TEST_CASE("neither the name's Change… nor its history is shown to a viewer without manage_users")
 {
 	name_fixture f;
-	const auto mentor = f.db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
+	const auto   mentor = f.db.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
 	f.view(mentor, f.student_id);
 	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Sam");
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "manage-name-open-" + f.id()) == nullptr);

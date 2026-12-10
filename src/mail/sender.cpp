@@ -5,10 +5,7 @@
 namespace mail
 {
 	sender::sender(queue& q, transport& t, int max_attempts, std::function<bool()> should_stop):
-	  m_queue{q},
-	  m_transport{t},
-	  m_max_attempts{max_attempts},
-	  m_should_stop{std::move(should_stop)}
+	  m_queue{q}, m_transport{t}, m_max_attempts{max_attempts}, m_should_stop{std::move(should_stop)}
 	{
 	}
 

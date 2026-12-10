@@ -85,24 +85,24 @@ namespace admin
 	// owner's account is deleted.
 	struct unsaved_copy
 	{
-		long long          owner{0};
-		entity_kind        kind{entity_kind::page};
-		long long          entity_id{0};
-		draft_payload      payload;
-		Wt::WDateTime      saved_at;
+		long long     owner{0};
+		entity_kind   kind{entity_kind::page};
+		long long     entity_id{0};
+		draft_payload payload;
+		Wt::WDateTime saved_at;
 		// A person-photo takedown took a photo out of it since it was stored
 		// (strip_key_from_unsaved): the editor's note says so. The next store
 		// (store_working) clears it.
-		bool               photo_removed{false};
+		bool photo_removed{false};
 		// The working copy (working-copy spec): raised by every store that
 		// writes, so a tab holding an older one is another tab (or a store
 		// landing after the copy ended) and is refused. 0 for a copy no
 		// working-copy store has written yet.
-		int                copy_version{0};
+		int copy_version{0};
 		// The item's revision (draft_db::item_revision) when the copy was
 		// first stored: Submit and Publish refuse it once the item's
 		// revision has moved on.
-		long long          base_item_revision{0};
+		long long base_item_revision{0};
 	};
 
 	struct unsaved_copy_record
@@ -167,7 +167,7 @@ namespace admin
 		// when there is no copy (unchanged with none, ended). For
 		// other_tab the stored copy's (0 for none), for failed the one the
 		// tab sent.
-		int           copy_version{0};
+		int copy_version{0};
 	};
 
 	// The image keys one draft uses: for a page draft, its snapshot's image
@@ -279,8 +279,7 @@ namespace admin
 		// saved_at and clears photo_removed. Runs no Save-draft checks.
 		// Never throws: a failure is logged and answers failed.
 		store_result store_working(long long owner, entity_kind kind, long long entity_id,
-		                           const draft_payload& payload, const draft_payload& base,
-		                           int loaded_copy_version);
+		                           const draft_payload& payload, const draft_payload& base, int loaded_copy_version);
 
 		// ── Reading and ending working copies ───────────────────────────────
 		std::optional<unsaved_copy> find_unsaved(long long owner, entity_kind kind, long long entity_id);

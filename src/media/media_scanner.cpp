@@ -29,7 +29,7 @@ namespace media
 		// both reach parse_manifest, which reports the same thing about each.
 		const auto text = text::read_file(manifest_path).value_or(std::string{});
 
-		auto parsed = parse_manifest(text, manifest_path.string());
+		auto parsed   = parse_manifest(text, manifest_path.string());
 		result.errors = std::move(parsed.errors);
 
 		// The same validator manifest_writer runs against a candidate document
@@ -46,7 +46,7 @@ namespace media
 		// Identities actually upserted. Reconciliation below prunes anything in
 		// the store whose identity is not in these lists — but only when the
 		// whole scan came back with zero errors.
-		std::vector<std::string>                         seen_asset_keys;
+		std::vector<std::string> seen_asset_keys;
 		// (asset_key, album), not asset_key alone: one photo can appear in
 		// several albums, and reconciliation has to be able to withdraw it
 		// from one without withdrawing it from all of them.
@@ -75,8 +75,8 @@ namespace media
 				// copy not made yet, or one left over from a larger photo
 				// replaced by a smaller one, is never named in a srcset.
 				e.small_copy = false;
-				if(const auto copy = small_copy_path(e.path); copy.has_value() && wants_small_copy(e.width, e.height) &&
-				   !listed_paths.contains(*copy))
+				if(const auto copy = small_copy_path(e.path);
+				   copy.has_value() && wants_small_copy(e.width, e.height) && !listed_paths.contains(*copy))
 				{
 					std::error_code ec;
 					e.small_copy = std::filesystem::is_regular_file(media_dir / *copy, ec) && !ec;

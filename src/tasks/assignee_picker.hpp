@@ -40,7 +40,7 @@ namespace tasks
 {
 	struct assignee_option
 	{
-		long long   id{0};
+		long long id{0};
 		// A display name, or auth::removed_member_name for an id that no
 		// longer resolves (kept, so a save cannot drop it silently).
 		std::string name;
@@ -66,10 +66,10 @@ namespace tasks
 		Wt::Signal<>& changed() { return m_changed; }
 
 		// ── Test seams ──────────────────────────────────────────────────
-		bool                   is_selected(long long id) const;
+		bool is_selected(long long id) const;
 		// As a person would: a chip's Remove or a match's button, or the
 		// checkbox. Does nothing for a person whose option says no.
-		void                   set_for_test(long long id, bool chosen);
+		void set_for_test(long long id, bool chosen);
 		// The same, ignoring may_change: what a forged post of a disabled
 		// checkbox would ask for, so a host's write-time check can be
 		// tested against a choice its render did not offer.
@@ -77,9 +77,9 @@ namespace tasks
 		void                   search_for_test(const std::string& text);
 		std::vector<long long> matches_for_test() const { return m_match_ids; }
 		// The list closed as Escape or a press outside closes it.
-		void                   close_matches_for_test() { close_matches(); }
-		bool                   outside_armed_for_test() const;
-		bool                   scripted_for_test() const { return m_scripted; }
+		void close_matches_for_test() { close_matches(); }
+		bool outside_armed_for_test() const;
+		bool scripted_for_test() const { return m_scripted; }
 
 	private:
 		void build_scripted(Wt::WContainerWidget* parent);
@@ -94,7 +94,7 @@ namespace tasks
 		void add(long long id);
 		void remove(long long id);
 		// Tells the innermost open popup around this picker it holds unsaved work.
-		void mark_popup_dirty();
+		void                   mark_popup_dirty();
 		const assignee_option* option_for(long long id) const;
 
 		std::string                  m_id;

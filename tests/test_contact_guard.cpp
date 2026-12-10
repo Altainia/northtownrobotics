@@ -154,16 +154,15 @@ TEST_CASE("the rate limiter holds its cap under concurrent submissions")
 
 	for(int t = 0; t < threads; ++t)
 	{
-		workers.emplace_back(
-		  [&limiter, &allowed] {
-			  for(int i = 0; i < each; ++i)
-			  {
-				  if(limiter.allow("203.0.113.10", 1'000'000))
-				  {
-					  allowed.fetch_add(1, std::memory_order_relaxed);
-				  }
-			  }
-		  });
+		workers.emplace_back([&limiter, &allowed] {
+			for(int i = 0; i < each; ++i)
+			{
+				if(limiter.allow("203.0.113.10", 1'000'000))
+				{
+					allowed.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		});
 	}
 	for(auto& worker: workers)
 	{
@@ -250,7 +249,8 @@ TEST_CASE("a positive contact rate limit overrides the default, and says so", "[
 	const auto resolved = contact::resolve_max_per_hour("1000");
 	CHECK(resolved.max_per_hour == 1000);
 	REQUIRE(resolved.message.has_value());
-	CHECK(*resolved.message == "contact rate limit overridden to 1000 per hour (test-only; must not be set in production)");
+	CHECK(*resolved.message ==
+	      "contact rate limit overridden to 1000 per hour (test-only; must not be set in production)");
 
 	// The default spelled out is not an override.
 	const auto same = contact::resolve_max_per_hour("5");
@@ -267,8 +267,8 @@ TEST_CASE("a positive contact rate limit overrides the default, and says so", "[
 TEST_CASE("an invalid contact rate limit falls back to 5 and warns, never unlimited", "[contact_limit]")
 {
 	for(const char* bad: {"", " ", "abc", "0", "-3", "12x", "1.5", " 7", "99999999999999999999",
-	                       // Above the ceiling: large enough to be unlimited in effect.
-	                       "10001", "2147483647"})
+	                      // Above the ceiling: large enough to be unlimited in effect.
+	                      "10001", "2147483647"})
 	{
 		INFO("value: '" << bad << "'");
 		const auto resolved = contact::resolve_max_per_hour(bad);
@@ -299,8 +299,8 @@ TEST_CASE("a positive sign-in rate limit overrides the default, and says so", "[
 	const auto resolved = contact::resolve_sign_in_max_per_hour("2000");
 	CHECK(resolved.max_per_hour == 2000);
 	REQUIRE(resolved.message.has_value());
-	CHECK(*resolved.message
-	      == "sign-in per-address rate limit overridden to 2000 per hour (test-only; must not be set in production)");
+	CHECK(*resolved.message ==
+	      "sign-in per-address rate limit overridden to 2000 per hour (test-only; must not be set in production)");
 }
 
 TEST_CASE("an invalid sign-in rate limit falls back to 100 and warns, never unlimited", "[contact_limit]")

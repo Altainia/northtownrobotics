@@ -53,9 +53,8 @@ namespace tasks
 	//
 	// Resolution happens at WRITE time and the ids are stored, so a later
 	// rename does not rewrite history and no query ever re-parses text.
-	std::vector<long long> parse_mentions(std::string_view                 body,
-	                                      const std::vector<roster_entry>& roster,
-	                                      long long                        author_id);
+	std::vector<long long> parse_mentions(std::string_view body, const std::vector<roster_entry>& roster,
+	                                      long long author_id);
 
 	// The names the browser's @mention suggestions offer
 	// (resources/js/mention_suggest.js), for a field's data-mention-roster: a

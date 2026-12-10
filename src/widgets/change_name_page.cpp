@@ -24,9 +24,8 @@ namespace ui
 		}
 	} // namespace
 
-	std::unique_ptr<Wt::WContainerWidget> make_change_name_page(auth::user_db&      users,
-	                                                            auth::session_data& session,
-	                                                            actor_check         check)
+	std::unique_ptr<Wt::WContainerWidget> make_change_name_page(auth::user_db& users, auth::session_data& session,
+	                                                            actor_check check)
 	{
 		auto        page = std::make_unique<Wt::WContainerWidget>();
 		auto* const host = page.get();
@@ -45,9 +44,10 @@ namespace ui
 		name_form_options options{
 		  .id      = "change-name",
 		  .current = auth::name_or_username(session.display_name, session.username),
-		  .submit  = [&users, &session](std::string typed) {
-			  return users.set_display_name(auth::actor::user(session.user_id), session.user_id, typed);
-		  },
+		  .submit =
+		    [&users, &session](std::string typed) {
+			    return users.set_display_name(auth::actor::user(session.user_id), session.user_id, typed);
+		    },
 		  .stored = [&users, &session]() -> std::optional<std::string> {
 			  const auto now = users.find_user_by_id(session.user_id);
 			  return now.has_value() ? std::optional{auth::name_or_username(now->display_name, now->username)}

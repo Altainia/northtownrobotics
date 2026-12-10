@@ -20,15 +20,15 @@ struct event_entry
 	int           season{0};
 	std::string   kind;
 	// As robot_entry::published.
-	bool          published{true};
+	bool published{true};
 	// Which parts of the event are set.
 	// starts_at holds the date, and the start time unless all_day (then
 	// midnight). ends_at holds whichever end parts are set: the end date at
 	// midnight with has_end_date alone, the start's date at the end time
 	// with has_end_time alone, both with both, and nothing with neither.
-	bool          all_day{false};
-	bool          has_end_time{false};
-	bool          has_end_date{false};
+	bool all_day{false};
+	bool has_end_time{false};
+	bool has_end_date{false};
 };
 
 struct event_record
@@ -76,7 +76,12 @@ namespace content
 		e.has_end_date = e.ends_at.isValid() && e.starts_at.isValid() && e.ends_at.date() > e.starts_at.date();
 	}
 
-	enum class event_phase { upcoming, happening, ended };
+	enum class event_phase
+	{
+		upcoming,
+		happening,
+		ended
+	};
 
 	// The instant the event ends, in the same wall-clock time as its fields:
 	// its end time when it has one; otherwise the end of its last day (the

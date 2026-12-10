@@ -18,4 +18,5 @@
 // opt-out.
 std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media);
 // The people from `media`, their photos through `images` (a draft's preview).
-std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media, image_source& images);
+std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media,
+                                                image_source& images);

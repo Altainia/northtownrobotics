@@ -84,7 +84,8 @@ namespace
 			place.alt_text  = "Two students at the lathe";
 			place.from_tray = true;
 			payload.placements.push_back(place);
-			REQUIRE(drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+			REQUIRE(drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) ==
+			        admin::draft_save::saved);
 		}
 	};
 
@@ -99,8 +100,9 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("renders the draft's title, sections and a tray photo inside the 'Preview of a draft — not on the site' frame",
-          "[draft_preview]")
+TEST_CASE(
+  "renders the draft's title, sections and a tray photo inside the 'Preview of a draft — not on the site' frame",
+  "[draft_preview]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -253,7 +255,8 @@ TEST_CASE("one image placed in two sections is drawn with each section's own alt
 		p.from_tray = true;
 		payload.placements.push_back(p);
 	}
-	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0) == admin::draft_save::saved);
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
 
 	const auto widget = admin::make_page_preview("frc", fixture.context());
 	REQUIRE(widget != nullptr);
@@ -274,8 +277,8 @@ TEST_CASE("a draft that cannot be read previews the live page and says so", "[dr
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	admin::draft_payload payload;
 	payload.snapshot_json = "{not json";
-	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0)
-	        == admin::draft_save::saved);
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.page_id, payload, std::nullopt, 1, 0) ==
+	        admin::draft_save::saved);
 
 	std::stringstream captured;
 	auto* const       old    = std::cerr.rdbuf(captured.rdbuf());
@@ -362,8 +365,7 @@ TEST_CASE("one image in two sections of the public page draws each section's own
 	                                 .ordinal   = 1,
 	                                 .words     = {.alt_text = "The album photo's own words"}});
 
-	const auto add = [&](int ordinal, const char* type, const char* key)
-	{
+	const auto add = [&](int ordinal, const char* type, const char* key) {
 		section_entry s;
 		s.page_id   = fixture.page_id;
 		s.ordinal   = ordinal;
@@ -379,9 +381,12 @@ TEST_CASE("one image in two sections of the public page draws each section's own
 	add(4, "text", "shared.photo"); // no words for this place
 	add(5, "gallery", "2025");
 	const auto place = [](long long id) { return media::place_key{.kind = media::place_kind::section, .id = id}; };
-	fixture.media.upsert_place({.key = place(first), .image_key = "shared.photo", .words = {.alt_text = "Students at the lathe"}});
-	fixture.media.upsert_place({.key = place(second), .image_key = "shared.photo", .words = {.alt_text = "The lathe, close up"}});
-	fixture.media.upsert_place({.key = place(decorated), .image_key = "shared.photo", .words = {.decorative = true}});
+	fixture.media.upsert_place(
+	  {.key = place(first), .image_key = "shared.photo", .words = {.alt_text = "Students at the lathe"}});
+	fixture.media.upsert_place(
+	  {.key = place(second), .image_key = "shared.photo", .words = {.alt_text = "The lathe, close up"}});
+	fixture.media.upsert_place(
+	  {.key = place(decorated), .image_key = "shared.photo", .words = {.decorative = true}});
 
 	std::stringstream captured;
 	auto* const       old = std::cerr.rdbuf(captured.rdbuf());
@@ -406,7 +411,8 @@ TEST_CASE("one image in two sections of the public page draws each section's own
 	CHECK(captured.str().find("media: unresolved asset key") == std::string::npos);
 }
 
-TEST_CASE("a section whose words were written for another image draws nothing, and logs nothing", "[draft_preview][places]")
+TEST_CASE("a section whose words were written for another image draws nothing, and logs nothing",
+          "[draft_preview][places]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -415,12 +421,12 @@ TEST_CASE("a section whose words were written for another image draws nothing, a
 	fixture.media.upsert_asset({.key = "image.a", .path = "img/a.jpg"});
 	fixture.media.upsert_asset({.key = "image.b", .path = "img/b.jpg"});
 	section_entry s;
-	s.page_id   = fixture.page_id;
-	s.ordinal   = 1;
-	s.type      = "text";
-	s.heading   = "Reverted";
-	s.body      = "Words.";
-	s.asset_key = "image.a";
+	s.page_id     = fixture.page_id;
+	s.ordinal     = 1;
+	s.type        = "text";
+	s.heading     = "Reverted";
+	s.body        = "Words.";
+	s.asset_key   = "image.a";
 	const auto id = fixture.content.add_section(s);
 	// The place still holds what was written while the section showed B.
 	fixture.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = id},
@@ -451,10 +457,10 @@ namespace
 		fx.write_media_file("img/shown.png");
 		fx.write_media_file("img/staff.png");
 		media::manifest_document doc;
-		doc.assets.push_back(asset_entry{.id = 0, .key = "shown.key", .path = "img/shown.png",
-		                                 .width = 0, .height = 0});
-		doc.assets.push_back(asset_entry{.id = 0, .key = "staff.rivera", .path = "img/staff.png",
-		                                 .width = 0, .height = 0});
+		doc.assets.push_back(
+		  asset_entry{.id = 0, .key = "shown.key", .path = "img/shown.png", .width = 0, .height = 0});
+		doc.assets.push_back(
+		  asset_entry{.id = 0, .key = "staff.rivera", .path = "img/staff.png", .width = 0, .height = 0});
 		staff_entry rivera;
 		rivera.name      = "Coach Rivera";
 		rivera.published = true;
@@ -463,18 +469,18 @@ namespace
 		REQUIRE(fx.seed_manifest(doc).ok);
 
 		section_entry shown;
-		shown.page_id   = fx.page_id;
-		shown.ordinal   = 2;
-		shown.type      = "text";
-		shown.body      = "Live words beside a photo.";
-		shown.asset_key = "shown.key";
+		shown.page_id       = fx.page_id;
+		shown.ordinal       = 2;
+		shown.type          = "text";
+		shown.body          = "Live words beside a photo.";
+		shown.asset_key     = "shown.key";
 		const auto shown_id = fx.content.add_section(shown);
 		fx.media.upsert_place({.key       = {.kind = media::place_kind::section, .id = shown_id},
 		                       .image_key = "shown.key",
 		                       .words     = {.alt_text = "The team on the field"}});
 
 		admin::page_snapshot snap{*fx.content.find_page("frc"), fx.content.load_sections(fx.page_id)};
-		section_entry staff;
+		section_entry        staff;
 		staff.id        = -1;
 		staff.page_id   = fx.page_id;
 		staff.ordinal   = 3;
@@ -594,7 +600,8 @@ namespace
 			REQUIRE(tray.add(photo) > 0);
 		}
 
-		void save(admin::entity_kind kind, long long id, std::string snapshot, std::vector<admin::placement> placements = {})
+		void save(admin::entity_kind kind, long long id, std::string snapshot,
+		          std::vector<admin::placement> placements = {})
 		{
 			admin::draft_payload payload;
 			payload.snapshot_json = std::move(snapshot);
@@ -624,7 +631,10 @@ TEST_CASE("a robot's preview draws its draft on the robot page, the hero from it
 	robot.slug                   = "drafted-slug";
 	robot.hero_asset_key         = "photo.2026-12-01-1";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot),
-	             {{.where = "robot-hero", .key = "photo.2026-12-01-1", .alt_text = "The robot on the field", .from_tray = true}});
+	             {{.where     = "robot-hero",
+	               .key       = "photo.2026-12-01-1",
+	               .alt_text  = "The robot on the field",
+	               .from_tray = true}});
 
 	const auto widget = admin::make_robot_preview(fixture.robot_id, fixture.context());
 	REQUIRE(widget != nullptr);
@@ -646,7 +656,12 @@ TEST_CASE("a robot's preview draws the gallery the robot has now, under a drafte
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
-	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
+	fixture.media.upsert_media_item({.year      = 2026,
+	                                 .album     = "live-robot",
+	                                 .caption   = "",
+	                                 .asset_key = "robot.pits",
+	                                 .ordinal   = 1,
+	                                 .words     = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
@@ -665,7 +680,12 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 	item_fixture fixture;
 	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
 	fixture.media.upsert_asset({.key = "robot.pits", .path = "img/pits.jpg"});
-	fixture.media.upsert_media_item({.year = 2026, .album = "live-robot", .caption = "", .asset_key = "robot.pits", .ordinal = 1, .words = {.alt_text = "In the pits"}});
+	fixture.media.upsert_media_item({.year      = 2026,
+	                                 .album     = "live-robot",
+	                                 .caption   = "",
+	                                 .asset_key = "robot.pits",
+	                                 .ordinal   = 1,
+	                                 .words     = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	// The draft's album change names the draft's slug, as the editor writes it.
@@ -676,7 +696,8 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 	                          .alt_text  = "Week one on the field",
 	                          .caption   = "Week one",
 	                          .from_tray = true}};
-	payload.album_changes = {{.album = "drafted-slug", .key = "photo.2026-12-01-1", .add = true, .caption = "Week one"}};
+	payload.album_changes = {
+	  {.album = "drafted-slug", .key = "photo.2026-12-01-1", .add = true, .caption = "Week one"}};
 	REQUIRE(fixture.drafts.save(admin::entity_kind::robot, fixture.robot_id, payload, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 
@@ -699,8 +720,12 @@ TEST_CASE("a robot's preview under a drafted slug whose album already has photos
 	// The live album (live-robot) is empty; the drafted slug's album holds a
 	// photo, which publishing keeps (nothing moves into it).
 	fixture.media.upsert_asset({.key = "robot.waiting", .path = "img/waiting.jpg"});
-	fixture.media.upsert_media_item(
-	  {.year = 2026, .album = "drafted-slug", .caption = "", .asset_key = "robot.waiting", .ordinal = 1, .words = {.alt_text = "Already filed"}});
+	fixture.media.upsert_media_item({.year      = 2026,
+	                                 .album     = "drafted-slug",
+	                                 .caption   = "",
+	                                 .asset_key = "robot.waiting",
+	                                 .ordinal   = 1,
+	                                 .words     = {.alt_text = "Already filed"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot));
@@ -710,7 +735,8 @@ TEST_CASE("a robot's preview under a drafted slug whose album already has photos
 	CHECK(html.find("img/waiting.jpg") != std::string::npos);
 }
 
-TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live row and says so", "[draft_preview][items]")
+TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live row and says so",
+          "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -740,8 +766,9 @@ TEST_CASE("a robot's preview with no draft, or an unreadable one, draws the live
 	CHECK(html.find("Live robot (2026)") != std::string::npos);
 }
 
-TEST_CASE("a sponsor's and an event's preview with no draft name the kind, and a Not-on-site page is not called live",
-          "[draft_preview][items]")
+TEST_CASE(
+  "a sponsor's and an event's preview with no draft name the kind, and a Not-on-site page is not called live",
+  "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -821,8 +848,9 @@ TEST_CASE("a sponsor's preview draws the sponsors section with the draft in its 
 	sponsor.name                 = "Drafted sponsor";
 	sponsor.tier                 = "Education";
 	sponsor.logo_asset_key       = "photo.2026-12-01-1";
-	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor),
-	             {{.where = "sponsor-logo", .key = "photo.2026-12-01-1", .alt_text = "The drafted logo", .from_tray = true}});
+	fixture.save(
+	  admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_json(sponsor),
+	  {{.where = "sponsor-logo", .key = "photo.2026-12-01-1", .alt_text = "The drafted logo", .from_tray = true}});
 
 	const auto widget = admin::make_sponsor_preview(fixture.sponsor_id, fixture.context());
 	REQUIRE(widget != nullptr);
@@ -872,7 +900,8 @@ TEST_CASE("an event's preview draws the schedule, and Upcoming Events while the 
 	CHECK(count(html, "Drafted event") == 1);
 }
 
-TEST_CASE("an item preview is not built for an unknown id or a viewer without the grants", "[draft_preview][items]")
+TEST_CASE("an item preview is not built for an unknown id or a viewer without the grants",
+          "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -915,7 +944,8 @@ TEST_CASE("a robot's preview is routed at /admin/robots/<id>/preview and nothing
 	CHECK(admin::render_admin_screen("/admin/robots/999999/preview", fixture.context()) == nullptr);
 }
 
-TEST_CASE("a sponsor's preview is routed at /admin/sponsors/<id>/preview and nothing longer", "[draft_preview][items]")
+TEST_CASE("a sponsor's preview is routed at /admin/sponsors/<id>/preview and nothing longer",
+          "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -935,7 +965,8 @@ TEST_CASE("a sponsor's preview is routed at /admin/sponsors/<id>/preview and not
 	CHECK(admin::render_admin_screen("/admin/sponsors/999999/preview", fixture.context()) == nullptr);
 }
 
-TEST_CASE("an event's preview is routed at /admin/events/<id>/preview and nothing longer", "[draft_preview][items]")
+TEST_CASE("an event's preview is routed at /admin/events/<id>/preview and nothing longer",
+          "[draft_preview][items]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1036,7 +1067,7 @@ TEST_CASE("/preview shows the viewer's own copy, over the draft", "[draft_previe
 
 	const auto widget = admin::render_admin_screen("/admin/pages/frc/preview", fixture.context());
 	REQUIRE(widget != nullptr);
-	const auto html = render(*widget);
+	const auto html  = render(*widget);
 	const auto note  = html.find(std::string{note_copy});
 	const auto title = html.find("Typed title");
 	REQUIRE(note != std::string::npos);
@@ -1059,7 +1090,7 @@ TEST_CASE("/preview with no copy of the viewer's shows the draft, else the live 
 	Wt::WApplication           app{env};
 
 	preview_fixture fixture;
-	const auto      other = fixture.users.create_user("other", "Other Coach", auth::role::admin, auth::actor::system());
+	const auto other = fixture.users.create_user("other", "Other Coach", auth::role::admin, auth::actor::system());
 	REQUIRE(other.has_value());
 	keep_copy(fixture, other->user_id, admin::entity_kind::page, fixture.page_id,
 	          page_copy(fixture, [](admin::page_snapshot& s) { s.page.title = "Their typing"; }));
@@ -1143,8 +1174,8 @@ TEST_CASE("/preview/draft of a robot, a sponsor and an event is their draft, and
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	item_fixture fixture;
-	const auto   me = fixture.sign_in_as(auth::role::admin);
+	item_fixture                                                  fixture;
+	const auto                                                    me = fixture.sign_in_as(auth::role::admin);
 	const std::vector<std::pair<admin::entity_kind, std::string>> bases{
 	  {admin::entity_kind::robot, "/admin/robots/" + std::to_string(fixture.robot_id)},
 	  {admin::entity_kind::sponsor, "/admin/sponsors/" + std::to_string(fixture.sponsor_id)},
@@ -1190,9 +1221,9 @@ TEST_CASE("/preview/unsaved is the 404 for every kind", "[draft_preview][copy]")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	item_fixture fixture;
-	const auto   me = fixture.sign_in_as(auth::role::admin);
-	const auto page = fixture.add_page("frc", true);
+	item_fixture         fixture;
+	const auto           me   = fixture.sign_in_as(auth::role::admin);
+	const auto           page = fixture.add_page("frc", true);
 	admin::page_snapshot snap{*fixture.content.find_page("frc"), fixture.content.load_sections(page)};
 	snap.page.title = "Typed title";
 	admin::draft_payload typed;
@@ -1211,21 +1242,22 @@ TEST_CASE("/preview/unsaved is the 404 for every kind", "[draft_preview][copy]")
 	}
 }
 
-TEST_CASE("a drafter's copy and draft previews withhold an image they may not see", "[draft_preview][copy][drafter]")
+TEST_CASE("a drafter's copy and draft previews withhold an image they may not see",
+          "[draft_preview][copy][drafter]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	item_fixture fixture;
 	fixture.media.upsert_asset({.key = "staff.rivera", .path = "img/staff.png"});
-	const auto me = sign_in_drafter(fixture);
-	auto robot           = *fixture.content.find_robot_by_id(fixture.robot_id);
+	const auto me        = sign_in_drafter(fixture);
+	auto       robot     = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.hero_asset_key = "staff.rivera";
 	const std::vector<admin::placement> placed{
 	  {.where = "robot-hero", .key = "staff.rivera", .alt_text = "Coach Rivera smiling"}};
 	fixture.save(admin::entity_kind::robot, fixture.robot_id, admin::to_json(robot), placed);
-	robot.name = "Typed robot";
-	auto copy  = item_copy(robot);
+	robot.name      = "Typed robot";
+	auto copy       = item_copy(robot);
 	copy.placements = placed;
 	keep_copy(fixture, me, admin::entity_kind::robot, fixture.robot_id, copy);
 
@@ -1248,8 +1280,8 @@ TEST_CASE("an unreadable copy previews what is saved and says so", "[draft_previ
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	preview_fixture fixture;
-	const auto      me = fixture.sign_in_as(auth::role::admin);
+	preview_fixture      fixture;
+	const auto           me = fixture.sign_in_as(auth::role::admin);
 	admin::draft_payload broken;
 	broken.snapshot_json = "{not json";
 	keep_copy(fixture, me, admin::entity_kind::page, fixture.page_id, broken);
@@ -1257,13 +1289,15 @@ TEST_CASE("an unreadable copy previews what is saved and says so", "[draft_previ
 	auto widget = admin::make_page_preview("frc", fixture.context());
 	REQUIRE(widget != nullptr);
 	auto html = render(*widget);
-	CHECK(text_of(*widget, "preview-note-copy").find("could not be read, so this shows what is saved") != std::string::npos);
+	CHECK(text_of(*widget, "preview-note-copy").find("could not be read, so this shows what is saved") !=
+	      std::string::npos);
 	CHECK(html.find("There is no draft; this is the live page") != std::string::npos);
 	CHECK(html.find("Live title") != std::string::npos);
 
 	fixture.save_draft();
 	widget = admin::make_page_preview("frc", fixture.context());
 	html   = render(*widget);
-	CHECK(text_of(*widget, "preview-note-copy").find("could not be read, so this shows what is saved") != std::string::npos);
+	CHECK(text_of(*widget, "preview-note-copy").find("could not be read, so this shows what is saved") !=
+	      std::string::npos);
 	CHECK(html.find("Drafted title") != std::string::npos);
 }

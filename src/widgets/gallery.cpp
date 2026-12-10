@@ -61,14 +61,14 @@ namespace ui
 		// than strip_widest heights (_sections.scss's $strip-widest).
 		std::string sizes_for(int width, int height, content::gallery_display display)
 		{
-			const auto ratio = ratio_of(width, height);
-			const auto cover = !shown_whole_in_grid(width, height) ? std::max(1.0, ratio / frame_ratio) : 1.0;
-			const double grid_wide   = 22.0 * cover;
-			const double grid_narrow = 24.0 * cover;
+			const auto   ratio        = ratio_of(width, height);
+			const auto   cover        = !shown_whole_in_grid(width, height) ? std::max(1.0, ratio / frame_ratio) : 1.0;
+			const double grid_wide    = 22.0 * cover;
+			const double grid_narrow  = 24.0 * cover;
 			const double strip_wide   = std::min({20.0 * ratio, 67.0, 20.0 * strip_widest});
 			const double strip_narrow = std::min({16.0 * ratio, 24.0, 16.0 * strip_widest});
-			double wide   = grid_wide;
-			double narrow = grid_narrow;
+			double       wide         = grid_wide;
+			double       narrow       = grid_narrow;
 			if(display == content::gallery_display::strip)
 			{
 				wide   = strip_wide;
@@ -131,9 +131,9 @@ namespace ui
 			if(auto* const img = dynamic_cast<Wt::WImage*>(drawn.widget.get());
 			   img != nullptr && !drawn.image.small_src.empty())
 			{
-				img->setAttributeValue("srcset", drawn.image.small_src + " " +
-				                                   std::to_string(drawn.image.small_width) + "w, " +
-				                                   drawn.image.src + " " + std::to_string(drawn.image.width) + "w");
+				img->setAttributeValue("srcset", drawn.image.small_src + " " + std::to_string(drawn.image.small_width) +
+				                                   "w, " + drawn.image.src + " " + std::to_string(drawn.image.width) +
+				                                   "w");
 				img->setAttributeValue("sizes", sizes_for(drawn.image.width, drawn.image.height, display));
 			}
 			photos.push_back({.image   = std::move(drawn.widget),
@@ -163,9 +163,9 @@ namespace ui
 		gallery->setAttributeValue("data-display", std::string{content::to_string(display)});
 		gallery->setAttributeValue("data-count", std::to_string(count));
 
-		const auto track_id = std::string{id_prefix} + "-track";
-		Wt::WContainerWidget* holder = gallery;
-		Wt::WContainerWidget* track  = nullptr;
+		const auto            track_id = std::string{id_prefix} + "-track";
+		Wt::WContainerWidget* holder   = gallery;
+		Wt::WContainerWidget* track    = nullptr;
 		if(may_scroll(display, count))
 		{
 			// The strip's box, which scrolls; in a grid (Automatic on a wide
@@ -205,8 +205,7 @@ namespace ui
 		// the strip scrolls by itself, so there is nothing to say instead.
 		const std::string label{name};
 		gallery->addNew<scripted_slot>(
-		  [track_id, label](Wt::WContainerWidget* slot)
-		  {
+		  [track_id, label](Wt::WContainerWidget* slot) {
 			  slot->setStyleClass("gallery-controls");
 			  for(const auto& [word, step]: {std::pair{"Previous", "-1"}, std::pair{"Next", "1"}})
 			  {

@@ -116,9 +116,8 @@ namespace site_url
 			problems.emplace_back("has leading or trailing whitespace");
 		}
 
-		const bool has_scheme =
-		  text::istarts_with(shape, "https://") || text::istarts_with(shape, "http://");
-		bool host_missing = false;
+		const bool has_scheme   = text::istarts_with(shape, "https://") || text::istarts_with(shape, "http://");
+		bool       host_missing = false;
 		if(!has_scheme)
 		{
 			problems.emplace_back("does not begin with http:// or https://");
@@ -197,10 +196,9 @@ namespace site_url
 		// actionable without knowing what set it.
 		std::string warning = "site: NORTHTOWN_SITE_URL is set to \"" + value + "\", which ";
 		warning += text::join_and(problems);
-		warning +=
-		  ". Every absolute link the site builds — claim links and their QR codes, address"
-		  " verification, password resets, digest links — will be wrong; nothing else is affected."
-		  " Starting anyway, with the value as configured.";
+		warning += ". Every absolute link the site builds — claim links and their QR codes, address"
+		           " verification, password resets, digest links — will be wrong; nothing else is affected."
+		           " Starting anyway, with the value as configured.";
 
 		return resolution{value, std::move(warning)};
 	}

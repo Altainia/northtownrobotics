@@ -39,5 +39,5 @@ namespace admin
 	// `also`: what changed besides the fields (a publish's "gallery"),
 	// named after them.
 	std::string describe_page_change(const page_snapshot& before, const page_snapshot& after,
-	                             const std::vector<std::string>& also = {});
+	                                 const std::vector<std::string>& also = {});
 } // namespace admin

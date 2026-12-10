@@ -52,8 +52,9 @@ namespace
 			};
 			int ordinal = 0;
 			for(const auto& [key, width, height, copy]:
-			    {shape{"phone", 1080, 2400, true}, shape{"panorama", 2400, 600, true}, shape{"landscape", 1600, 1200, true},
-			     shape{"portrait", 1200, 1600, true}, shape{"small", 640, 480, false}})
+			    {shape{"phone", 1080, 2400, true}, shape{"panorama", 2400, 600, true},
+			     shape{"landscape", 1600, 1200, true}, shape{"portrait", 1200, 1600, true},
+			     shape{"small", 640, 480, false}})
 			{
 				media.upsert_asset({.key        = key,
 				                    .path       = std::string{"img/"} + key + ".jpg",
@@ -84,10 +85,10 @@ namespace
 
 		std::string draw(const std::string& album, content::gallery_display display)
 		{
-			live_images images{media};
+			live_images          images{media};
 			Wt::WContainerWidget parent;
-			ui::add_gallery(&parent, ui::gallery_photos(images, album, display), display, "gallery-9", "gallery-9-heading",
-			                "2024");
+			ui::add_gallery(&parent, ui::gallery_photos(images, album, display), display, "gallery-9",
+			                "gallery-9-heading", "2024");
 			return render(parent);
 		}
 	};

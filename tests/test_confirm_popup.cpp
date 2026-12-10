@@ -34,7 +34,7 @@ namespace
 		return js.str();
 	}
 
-	template <typename W>
+	template<typename W>
 	W* find(Wt::WWidget& root, const std::string& id)
 	{
 		if(root.id() == id)
@@ -82,10 +82,11 @@ namespace
 		  .safe_label   = "Cancel",
 		  .action_label = "Delete account",
 		  .id           = "delete-bob",
-		  .on_confirm   = [&r](const std::string& typed) {
-			  ++r.confirmed;
-			  r.typed = typed;
-		  },
+		  .on_confirm =
+		    [&r](const std::string& typed) {
+			    ++r.confirmed;
+			    r.typed = typed;
+		    },
 		  .on_cancel = [&r] { ++r.cancelled; },
 		};
 	}
@@ -214,7 +215,7 @@ TEST_CASE("on_confirm may ask the next question, which stays open", "[confirm_po
 {
 	fixture f;
 	record  r;
-	auto    first   = delete_bob(r);
+	auto    first    = delete_bob(r);
 	first.on_confirm = [&f, &r](const std::string&) {
 		auto next     = delete_bob(r);
 		next.question = "Are you really sure?";
@@ -234,7 +235,7 @@ TEST_CASE("with must_type the action refuses a mismatch on the server", "[confir
 {
 	fixture f;
 	record  r;
-	auto    c = delete_bob(r);
+	auto    c   = delete_bob(r);
 	c.must_type = "alice";
 	f.popup->ask(std::move(c), *f.opener);
 
@@ -247,8 +248,9 @@ TEST_CASE("with must_type the action refuses a mismatch on the server", "[confir
 	CHECK(html.find("data-confirm-must=\"alice\"") != std::string::npos);
 	// Disabled in the browser until confirm.js sees the text typed; never
 	// disabled on the server, which would then ignore the click.
-	const auto action_at  = html.find("id=\"delete-bob-action\"");
-	const auto action_tag = html.substr(html.rfind('<', action_at), html.find('>', action_at) - html.rfind('<', action_at));
+	const auto action_at = html.find("id=\"delete-bob-action\"");
+	const auto action_tag =
+	  html.substr(html.rfind('<', action_at), html.find('>', action_at) - html.rfind('<', action_at));
 	CHECK(action_tag.find("data-confirm-action") != std::string::npos);
 	CHECK(action_tag.find("disabled") != std::string::npos);
 	CHECK(action->isEnabled());
@@ -284,7 +286,7 @@ TEST_CASE("must_type text is plain text, never markup", "[confirm_popup]")
 {
 	fixture f;
 	record  r;
-	auto    c = delete_bob(r);
+	auto    c   = delete_bob(r);
 	c.question  = "Delete <b>x</b>?";
 	c.must_type = "<b>x</b>";
 	f.popup->ask(std::move(c), *f.opener);
@@ -326,7 +328,8 @@ TEST_CASE("add_inline_confirmation renders the same ids", "[confirm_popup]")
 	REQUIRE(action_at != std::string::npos);
 	CHECK(safe_at < action_at);
 	// Without JavaScript nothing could enable it again: never disabled here.
-	const auto action_tag = html.substr(html.rfind('<', action_at), html.find('>', action_at) - html.rfind('<', action_at));
+	const auto action_tag =
+	  html.substr(html.rfind('<', action_at), html.find('>', action_at) - html.rfind('<', action_at));
 	CHECK(action_tag.find("disabled") == std::string::npos);
 
 	auto* const typed  = find<Wt::WLineEdit>(root, "delete-bob-typed");
@@ -367,20 +370,18 @@ TEST_CASE("details are drawn below the explanation and above the buttons, in bot
 {
 	fixture f;
 	record  r;
-	auto    with_list = [&r]
-	{
-		auto c    = delete_bob(r);
-		c.details = [](Wt::WContainerWidget* parent)
-		{
-			auto* const list = parent->addNew<Wt::WContainerWidget>();
-			list->setHtmlTagName("ul");
-			list->setId("bob-uses");
-		};
-		return c;
+	auto    with_list = [&r] {
+    auto c    = delete_bob(r);
+    c.details = [](Wt::WContainerWidget* parent) {
+      auto* const list = parent->addNew<Wt::WContainerWidget>();
+      list->setHtmlTagName("ul");
+      list->setId("bob-uses");
+    };
+    return c;
 	};
 
 	f.popup->ask(with_list(), *f.opener);
-	const auto popup = render(*f.popup);
+	const auto popup          = render(*f.popup);
 	const auto explanation_at = popup.find("This cannot be undone.");
 	const auto list_at        = popup.find("id=\"bob-uses\"");
 	const auto safe_at        = popup.find("id=\"delete-bob-safe\"");
@@ -426,8 +427,7 @@ TEST_CASE("the popup is described by its explanation, and by nothing once a ques
 
 TEST_CASE("a closed popup keeps none of the last question's words, however it closed", "[confirm_popup]")
 {
-	const auto words_gone = [](fixture& f)
-	{
+	const auto words_gone = [](fixture& f) {
 		const auto html = render(*f.popup);
 		CHECK(html.find("Delete Bob?") == std::string::npos);
 		CHECK(html.find("This cannot be undone.") == std::string::npos);
@@ -473,12 +473,11 @@ TEST_CASE("a closed popup keeps none of the last question's words, however it cl
 	}
 }
 
-TEST_CASE("focus_after sends the close to a showing summary, else the fallback",
-          "[confirm_popup]")
+TEST_CASE("focus_after sends the close to a showing summary, else the fallback", "[confirm_popup]")
 {
-	fixture f;
-	record  r;
-	auto* const screen = f.root.addNew<Wt::WContainerWidget>();
+	fixture       f;
+	record        r;
+	auto* const   screen = f.root.addNew<Wt::WContainerWidget>();
 	status_region status;
 	status.attach(screen, "screen-summary");
 	auto* const heading = screen->addNew<Wt::WText>("Terminals");
@@ -510,8 +509,8 @@ TEST_CASE("focus_after sends the close to a showing summary, else the fallback",
 
 TEST_CASE("an in-place question focuses its safe button when asked to, and nothing otherwise", "[confirm_popup]")
 {
-	fixture f;
-	record  r;
+	fixture     f;
+	record      r;
 	auto* const host = f.root.addNew<Wt::WContainerWidget>();
 	ui::add_inline_confirmation(host, delete_bob(r));
 	CHECK_FALSE(find<Wt::WPushButton>(*host, "delete-bob-safe")->hasFocus());
@@ -526,8 +525,8 @@ TEST_CASE("an in-place question focuses its safe button when asked to, and nothi
 // ids its script names. Built closed, once, on the full render.
 TEST_CASE("a scripted question has a popup question's structure, under its own answer ids", "[confirm_popup]")
 {
-	fixture f;
-	record  r;
+	fixture     f;
+	record      r;
 	auto* const host    = f.root.addNew<Wt::WContainerWidget>();
 	const auto  answers = ui::add_scripted_question(host, "leave-dialog",
 	                                                ui::scripted_question{
@@ -536,7 +535,7 @@ TEST_CASE("a scripted question has a popup question's structure, under its own a
 	                                                  .safe_id      = "leave-keep",
 	                                                  .action_label = "Discard",
 	                                                  .action_id    = "leave-discard",
-	                                                });
+                                                 });
 	REQUIRE(answers.safe != nullptr);
 	REQUIRE(answers.action != nullptr);
 	CHECK(answers.safe->id() == "leave-keep");
@@ -555,7 +554,7 @@ TEST_CASE("a scripted question has a popup question's structure, under its own a
 
 	// Each answer as a confirm_popup draws it: the same kinds, the safe one
 	// autofocused, both marked for confirm.js's double-click guard.
-	const auto html = render(*host);
+	const auto html   = render(*host);
 	const auto tag_of = [&html](const std::string& id) {
 		const auto at    = html.find("id=\"" + id + "\"");
 		const auto start = html.rfind('<', at);
@@ -563,16 +562,16 @@ TEST_CASE("a scripted question has a popup question's structure, under its own a
 	};
 	const auto popup_html = render(*f.popup);
 	const auto popup_tag  = [&popup_html](const std::string& id) {
-		const auto at    = popup_html.find("id=\"" + id + "\"");
-		const auto start = popup_html.rfind('<', at);
-		return popup_html.substr(start, popup_html.find('>', at) - start);
+    const auto at    = popup_html.find("id=\"" + id + "\"");
+    const auto start = popup_html.rfind('<', at);
+    return popup_html.substr(start, popup_html.find('>', at) - start);
 	};
 	for(const auto& [tag, theirs]: {std::pair{tag_of("leave-keep"), popup_tag("delete-bob-safe")},
 	                                std::pair{tag_of("leave-discard"), popup_tag("delete-bob-action")}})
 	{
 		INFO(tag << "\n" << theirs);
-		for(const auto* const marker: {"button-secondary", "button-destructive", "autofocus", "data-confirm-safe",
-		                               "data-confirm-action"})
+		for(const auto* const marker:
+		    {"button-secondary", "button-destructive", "autofocus", "data-confirm-safe", "data-confirm-action"})
 		{
 			CHECK((tag.find(marker) != std::string::npos) == (theirs.find(marker) != std::string::npos));
 		}

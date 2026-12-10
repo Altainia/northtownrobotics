@@ -14,9 +14,12 @@ TEST_CASE("each kind and size writes its classes", "[button]")
 	CHECK(ui::button_classes(ui::button_kind::primary) == "button button-primary");
 	CHECK(ui::button_classes(ui::button_kind::secondary) == "button button-secondary");
 	CHECK(ui::button_classes(ui::button_kind::destructive) == "button button-destructive");
-	CHECK(ui::button_classes(ui::button_kind::primary, ui::button_size::small) == "button button-primary button-small");
-	CHECK(ui::button_classes(ui::button_kind::secondary, ui::button_size::small) == "button button-secondary button-small");
-	CHECK(ui::button_classes(ui::button_kind::destructive, ui::button_size::small) == "button button-destructive button-small");
+	CHECK(ui::button_classes(ui::button_kind::primary, ui::button_size::small) ==
+	      "button button-primary button-small");
+	CHECK(ui::button_classes(ui::button_kind::secondary, ui::button_size::small) ==
+	      "button button-secondary button-small");
+	CHECK(ui::button_classes(ui::button_kind::destructive, ui::button_size::small) ==
+	      "button button-destructive button-small");
 }
 
 TEST_CASE("add_button sets the label, the id and the kind", "[button]")

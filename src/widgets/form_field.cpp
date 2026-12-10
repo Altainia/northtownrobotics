@@ -7,11 +7,8 @@
 
 #include "widgets/icons.hpp"
 
-form_field add_form_field(Wt::WContainerWidget*            parent,
-                          const std::string&               id,
-                          const std::string&               label_text,
-                          std::unique_ptr<Wt::WFormWidget> control,
-                          bool                             required)
+form_field add_form_field(Wt::WContainerWidget* parent, const std::string& id, const std::string& label_text,
+                          std::unique_ptr<Wt::WFormWidget> control, bool required)
 {
 	auto* const group = parent->addNew<Wt::WContainerWidget>();
 	group->setStyleClass("field");
@@ -67,9 +64,8 @@ namespace
 	class password_toggle_slot: public Wt::WContainerWidget
 	{
 	public:
-		password_toggle_slot(Wt::WPasswordEdit* edit, std::string field_id)
-		: m_edit{edit},
-		  m_field_id{std::move(field_id)}
+		password_toggle_slot(Wt::WPasswordEdit* edit, std::string field_id):
+		  m_edit{edit}, m_field_id{std::move(field_id)}
 		{
 			setStyleClass("password-toggle-slot");
 			if(Wt::WApplication::instance()->environment().ajax())
@@ -105,8 +101,7 @@ namespace
 				// The label states the action, not the state, so no
 				// aria-pressed: a toggle whose name changes AND which reports
 				// pressed is announced twice over.
-				ui::set_icon_button(toggle,
-				                    show ? ui::icon::eye_off : ui::icon::eye,
+				ui::set_icon_button(toggle, show ? ui::icon::eye_off : ui::icon::eye,
 				                    show ? "Hide password" : "Show password");
 			});
 		}
@@ -117,11 +112,8 @@ namespace
 	};
 } // namespace
 
-form_field add_password_field(Wt::WContainerWidget* parent,
-                              const std::string&    id,
-                              const std::string&    label_text,
-                              const std::string&    autocomplete,
-                              bool                  required)
+form_field add_password_field(Wt::WContainerWidget* parent, const std::string& id, const std::string& label_text,
+                              const std::string& autocomplete, bool required)
 {
 	auto input = std::make_unique<Wt::WPasswordEdit>();
 	input->setRequired(false); // see the header: Wt's validator, not ours

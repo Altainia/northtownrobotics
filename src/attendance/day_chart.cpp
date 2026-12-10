@@ -21,9 +21,15 @@ namespace attendance
 
 		// Full month names under the bars: a month holds several bars, and
 		// one cut short by the next is clipped, never overlapped.
-		std::string month_name(year_month_day day) { return display::month_name(day.month()); }
+		std::string month_name(year_month_day day)
+		{
+			return display::month_name(day.month());
+		}
 
-		std::string students(int n) { return std::to_string(n) + (n == 1 ? " student" : " students"); }
+		std::string students(int n)
+		{
+			return std::to_string(n) + (n == 1 ? " student" : " students");
+		}
 
 		Wt::WContainerWidget* add_box(Wt::WContainerWidget* parent, const char* tag, const std::string& style)
 		{
@@ -50,7 +56,7 @@ namespace attendance
 	day_chart build_day_chart(const std::vector<std::pair<year_month_day, int>>& counts,
 	                          const display::date_format&                        formats)
 	{
-		day_chart out;
+		day_chart                                   out;
 		std::vector<std::pair<year_month_day, int>> present;
 		for(const auto& [day, n]: counts)
 		{
@@ -141,7 +147,7 @@ namespace attendance
 		for(std::size_t i = 0; i < chart.month_starts.size(); ++i)
 		{
 			const auto& [start, name] = chart.month_starts[i];
-			const auto end  = i + 1 < chart.month_starts.size() ? chart.month_starts[i + 1].first : chart.bars.size();
+			const auto  end   = i + 1 < chart.month_starts.size() ? chart.month_starts[i + 1].first : chart.bars.size();
 			auto* const label = ui::add_text(months, name);
 			label->setAttributeValue("style", "grid-column: " + std::to_string(start + 1) + " / span " +
 			                                    std::to_string(std::max<std::size_t>(end - start, 1)));

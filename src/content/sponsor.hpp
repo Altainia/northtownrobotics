@@ -14,7 +14,7 @@ struct sponsor_entry
 	std::string logo_asset_key;
 	int         sort_order{0};
 	// As robot_entry::published.
-	bool        published{true};
+	bool published{true};
 };
 
 struct sponsor_record

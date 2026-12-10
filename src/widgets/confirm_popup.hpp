@@ -48,13 +48,13 @@ namespace ui
 	// name its owner chose.
 	struct confirmation
 	{
-		std::string                question;    // the popup's heading
-		std::string                explanation; // one or two sentences
-		std::string                safe_label;  // "Cancel", "Keep", "Keep changes", "Keep editing"
-		std::string                action_label; // "Delete account"
-		button_kind                action_kind{button_kind::destructive};
-		std::string                id; // DOM ids: <id>-safe, <id>-action, <id>-typed
-		std::optional<std::string> must_type; // exact text the person types to enable the action
+		std::string                                   question;     // the popup's heading
+		std::string                                   explanation;  // one or two sentences
+		std::string                                   safe_label;   // "Cancel", "Keep", "Keep changes", "Keep editing"
+		std::string                                   action_label; // "Delete account"
+		button_kind                                   action_kind{button_kind::destructive};
+		std::string                                   id;        // DOM ids: <id>-safe, <id>-action, <id>-typed
+		std::optional<std::string>                    must_type; // exact text the person types to enable the action
 		std::function<void(const std::string& typed)> on_confirm;
 		std::function<void()>                         on_cancel; // optional
 		// Optional: more than sentences, drawn below the explanation and
@@ -116,21 +116,21 @@ namespace ui
 		// name among them.
 		void retire_fill();
 
-		modal_dialog*                         m_dialog{nullptr};
+		modal_dialog* m_dialog{nullptr};
 		// Questions taken out of the dialog, kept alive until no handler of
 		// this popup is running: ask() and close() are called from inside
 		// the action's own click, whose button must not be destroyed while
 		// its signal is emitting.
 		std::vector<std::unique_ptr<Wt::WWidget>> m_retired;
 		// How many of this popup's handlers are running.
-		int                                   m_handling{0};
-		Wt::WContainerWidget*                 m_fill{nullptr};
-		Wt::WLineEdit*                        m_typed{nullptr};
-		Wt::WText*                            m_typed_error{nullptr};
-		confirmation                          m_current;
+		int                   m_handling{0};
+		Wt::WContainerWidget* m_fill{nullptr};
+		Wt::WLineEdit*        m_typed{nullptr};
+		Wt::WText*            m_typed_error{nullptr};
+		confirmation          m_current;
 		// Set while close() runs, so a close the server makes (after the
 		// action, or a caller's own) is not read as a cancel.
-		bool                                  m_server_closing{false};
+		bool m_server_closing{false};
 	};
 
 	// A question the browser asks and answers alone, with no server half: the

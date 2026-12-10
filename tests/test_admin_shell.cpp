@@ -57,8 +57,8 @@ TEST_CASE("the shell renders exactly one h1 and a nav landmark")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Pages", admin::admin_access::full);
-	const auto html  = render(*shell);
+	auto shell      = std::make_unique<admin::admin_shell>(admin::screen::pages, "Pages", admin::admin_access::full);
+	const auto html = render(*shell);
 
 	// One h1 per page is a site-wide rule and an axe rule; the admin frame
 	// owns it so no individual editor can forget or duplicate it.
@@ -85,8 +85,8 @@ TEST_CASE("the active screen is marked with aria-current")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::events, "Events", admin::admin_access::full);
-	const auto html  = render(*shell);
+	auto shell = std::make_unique<admin::admin_shell>(admin::screen::events, "Events", admin::admin_access::full);
+	const auto html = render(*shell);
 
 	// Colour alone must never carry meaning. aria-current is what tells a
 	// non-visual user which screen they are on.
@@ -99,8 +99,8 @@ TEST_CASE("every declared screen appears in the sub-nav")
 	Wt::WApplication           app{env};
 
 	// A content screen, so the second row (Media among it) is drawn too.
-	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin", admin::admin_access::full);
-	const auto html  = render(*shell);
+	auto shell      = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin", admin::admin_access::full);
+	const auto html = render(*shell);
 
 	// The media screen shipped in this task, so `implemented` no longer
 	// hides anything at the top level — every row in admin_screens is now
@@ -216,15 +216,15 @@ TEST_CASE("the inbox answers on its own paths and nowhere else")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	editor_fixture            fixture;
-	contact_submission_entry  submission;
+	editor_fixture           fixture;
+	contact_submission_entry submission;
 	submission.name        = "A Parent";
 	submission.email       = "parent@example.com";
 	submission.subject     = "Question";
 	submission.body        = "text";
 	submission.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
 	submission.source_ip   = "203.0.113.7";
-	const auto id           = fixture.contact_store.record(submission);
+	const auto id          = fixture.contact_store.record(submission);
 
 	auto ctx = fixture.context();
 
@@ -368,8 +368,8 @@ TEST_CASE("a content page's title sits in the page's centered column", "[content
 
 	editor_fixture fixture;
 	section_entry  text;
-	text.type = "text";
-	text.body = "Some words.";
+	text.type       = "text";
+	text.body       = "Some words.";
 	const auto html = render_one_section(fixture, text);
 
 	// The page itself carries the class the stylesheet centers its title by.
@@ -388,10 +388,10 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	fixture.media.upsert_asset({.key = "frc.about.photo", .path = "img/about.jpg"});
 
 	section_entry split;
-	split.type      = "text";
-	split.heading   = "Sting-R";
-	split.body      = "Our team builds robots.";
-	split.asset_key = "frc.about.photo";
+	split.type            = "text";
+	split.heading         = "Sting-R";
+	split.body            = "Our team builds robots.";
+	split.asset_key       = "frc.about.photo";
 	const auto with_image = section_classes(render_one_section(fixture, split), "section-text");
 	INFO(with_image);
 	CHECK(has_class(with_image, "section-split"));
@@ -409,12 +409,14 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	// An image and no body text: nothing to set beside it.
 	auto image_only = split;
 	image_only.body = "";
-	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, image_only), "section-text"), "section-split"));
+	CHECK_FALSE(
+	  has_class(section_classes(render_one_section(fixture, image_only), "section-text"), "section-split"));
 
 	// A second image, in the body: not exactly one.
 	auto two_images = split;
 	two_images.body = "Our team.\n\n![A robot](/asset/img/robot.png)";
-	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, two_images), "section-text"), "section-split"));
+	CHECK_FALSE(
+	  has_class(section_classes(render_one_section(fixture, two_images), "section-text"), "section-split"));
 
 	// The hero follows the same rule.
 	auto hero = split;
@@ -427,7 +429,8 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 	gallery.heading   = "2025";
 	gallery.body      = "A season in photos.";
 	gallery.asset_key = "2025";
-	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, gallery), "section-gallery"), "section-split"));
+	CHECK_FALSE(
+	  has_class(section_classes(render_one_section(fixture, gallery), "section-gallery"), "section-split"));
 
 	// Nor do cards with an image.
 	section_entry cards;
@@ -449,7 +452,7 @@ TEST_CASE("a cards section that is only a list of links is a compact link list",
 	section_entry robots;
 	robots.type    = "cards";
 	robots.heading = "Our Robots";
-	robots.body    = "- [Unnamed Robot (2025)](/robots/unnamed-robot-2025)\n- [Tim V2 (2019)](/robots/tim-v2-2019)\n";
+	robots.body = "- [Unnamed Robot (2025)](/robots/unnamed-robot-2025)\n- [Tim V2 (2019)](/robots/tim-v2-2019)\n";
 	const auto html = render_one_section(fixture, robots);
 	CHECK(has_class(section_classes(html, "section-cards"), "section-links"));
 	// Still links, each with its name and year.
@@ -459,7 +462,8 @@ TEST_CASE("a cards section that is only a list of links is a compact link list",
 	section_entry resources;
 	resources.type = "cards";
 	resources.body = "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n";
-	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
+	CHECK_FALSE(
+	  has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
 }
 
 namespace
@@ -551,16 +555,16 @@ TEST_CASE("a section with nothing under its heading is not rendered", "[content_
 	fixture.media.upsert_asset({.key = "gap.photo", .path = "img/gap.jpg"});
 
 	section_entry marker;
-	marker.type    = "text";
-	marker.heading = "About";
-	marker.body    = "NEEDS-INPUT: no text on the live page";
+	marker.type            = "text";
+	marker.heading         = "About";
+	marker.body            = "NEEDS-INPUT: no text on the live page";
 	const auto marker_html = render_one_section(fixture, marker);
 	CHECK(section_classes(marker_html, "section-text").empty());
 	CHECK(marker_html.find("NEEDS-INPUT") == std::string::npos);
 
 	// A marker body beside a real image: the image alone, one column.
-	auto with_image      = marker;
-	with_image.asset_key = "gap.photo";
+	auto with_image       = marker;
+	with_image.asset_key  = "gap.photo";
 	const auto image_html = render_one_section(fixture, with_image);
 	const auto classes    = section_classes(image_html, "section-text");
 	CHECK_FALSE(classes.empty());
@@ -570,9 +574,9 @@ TEST_CASE("a section with nothing under its heading is not rendered", "[content_
 
 	// A marker heading over a real body: the body, no h2.
 	section_entry heading_marker;
-	heading_marker.type    = "text";
-	heading_marker.heading = "NEEDS-INPUT: no heading";
-	heading_marker.body    = "Real words.";
+	heading_marker.type     = "text";
+	heading_marker.heading  = "NEEDS-INPUT: no heading";
+	heading_marker.body     = "Real words.";
 	const auto heading_html = render_one_section(fixture, heading_marker);
 	CHECK(heading_html.find("Real words.") != std::string::npos);
 	CHECK(heading_html.find("NEEDS-INPUT") == std::string::npos);
@@ -610,16 +614,16 @@ TEST_CASE("a section's missing image is looked up and logged once per render", "
 		section.asset_key = "once.gone";
 
 		std::stringstream captured;
-		auto* const       old = std::cerr.rdbuf(captured.rdbuf());
+		auto* const       old  = std::cerr.rdbuf(captured.rdbuf());
 		const auto        html = render_one_section(fixture, section);
 		std::cerr.rdbuf(old);
 
 		INFO(type);
 		CHECK(html.find("Real words.") != std::string::npos);
-		const auto log  = captured.str();
+		const auto  log   = captured.str();
 		std::size_t lines = 0;
 		for(auto at = log.find("unresolved asset key 'once.gone'"); at != std::string::npos;
-		    at = log.find("unresolved asset key 'once.gone'", at + 1))
+		    at      = log.find("unresolved asset key 'once.gone'", at + 1))
 		{
 			++lines;
 		}
@@ -634,9 +638,15 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg"});
-	fixture.media.upsert_media_item({.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
-	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "NEEDS-INPUT: caption", .asset_key = "album.shown", .words = {.alt_text = "A robot"}});
-	fixture.media.upsert_media_item({.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
+	fixture.media.upsert_media_item(
+	  {.year = 2024, .album = "only-missing", .caption = "Gone", .asset_key = "album.gone"});
+	fixture.media.upsert_media_item({.year      = 2024,
+	                                 .album     = "one-shown",
+	                                 .caption   = "NEEDS-INPUT: caption",
+	                                 .asset_key = "album.shown",
+	                                 .words     = {.alt_text = "A robot"}});
+	fixture.media.upsert_media_item(
+	  {.year = 2024, .album = "one-shown", .caption = "Gone too", .asset_key = "album.gone"});
 
 	section_entry empty;
 	empty.type      = "gallery";
@@ -666,7 +676,8 @@ TEST_CASE("a gallery is rendered only when one of its photos resolves", "[conten
 	CHECK(html.find("Gone too") == std::string::npos);
 }
 
-TEST_CASE("two galleries with cleared headings name their strips apart, and one with a heading by it", "[content_page]")
+TEST_CASE("two galleries with cleared headings name their strips apart, and one with a heading by it",
+          "[content_page]")
 {
 	// Each strip is a region; two named by the page's title alone would be
 	// two regions of one name. A cleared heading names it by the title and a
@@ -813,9 +824,9 @@ TEST_CASE("the dashboard reports image files that no manifest entry names")
 	fixture.write_media_file("img/stray.png");
 
 	media::manifest_document document;
-	asset_entry               asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
+	asset_entry              asset;
+	asset.key  = "logo.site";
+	asset.path = "img/logo.png";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -856,7 +867,7 @@ TEST_CASE("the dashboard lists each missing key as a list item with a View link"
 	sponsor.logo_asset_key = "shared.missing";
 	fixture.content.add_sponsor(sponsor);
 
-	const auto page_id = fixture.add_page("frc", true);
+	const auto    page_id = fixture.add_page("frc", true);
 	section_entry hero;
 	hero.page_id   = page_id;
 	hero.ordinal   = 1;
@@ -918,9 +929,9 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	fixture.write_media_file("pending/leftover.png");
 
 	media::manifest_document document;
-	asset_entry               asset;
-	asset.key      = "nobody.uses.this";
-	asset.path     = "img/unused.png";
+	asset_entry              asset;
+	asset.key  = "nobody.uses.this";
+	asset.path = "img/unused.png";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1006,9 +1017,9 @@ TEST_CASE("the dashboard finishes an unfinished upload before listing")
 	fixture.write_media_file("pending/upload.png");
 
 	media::manifest_document document;
-	asset_entry               asset;
-	asset.key      = "half.done";
-	asset.path     = "pending/upload.png";
+	asset_entry              asset;
+	asset.key  = "half.done";
+	asset.path = "pending/upload.png";
 	document.assets.push_back(asset);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1071,9 +1082,9 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 	fixture.write_media_file("img/removed-by-hand.png");
 
 	media::manifest_document document;
-	asset_entry               present;
-	present.key      = "present.unused";
-	present.path     = "img/present.png";
+	asset_entry              present;
+	present.key  = "present.unused";
+	present.path = "img/present.png";
 	document.assets.push_back(present);
 	asset_entry removed = present;
 	removed.key         = "removed.by.hand";
@@ -1120,7 +1131,8 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	fixture.write_media_file("img/present.png");
 	{
 		std::ofstream out{fixture.media_root / "manifest.json", std::ios::binary};
-		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png" } ], "places": [ { "place": "robot:1", "image": "robot.hero", "alt": "" } ] })";
+		out
+		  << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png" } ], "places": [ { "place": "robot:1", "image": "robot.hero", "alt": "" } ] })";
 	}
 
 	robot_entry robot;
@@ -1172,7 +1184,7 @@ TEST_CASE("the dashboard's export button writes fixtures under the app root")
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
-	auto           ctx = fixture.context();
+	auto ctx = fixture.context();
 	fixture.add_page("frc", true);
 
 	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
@@ -1220,7 +1232,7 @@ TEST_CASE("the dashboard says so when an export fails, rather than claiming one 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
-	auto           ctx = fixture.context();
+	auto ctx = fixture.context();
 	fixture.add_page("frc", true);
 
 	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
@@ -1262,7 +1274,7 @@ TEST_CASE("a refused export names every offending collection, not just the first
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
 	fixture.sign_in_as(auth::role::admin);
-	auto           ctx = fixture.context();
+	auto ctx = fixture.context();
 	// One page, so pages.json is NOT a third refusal — the point of this test
 	// is two errors reported where the code used to report one, and a third
 	// would pass just as well against a bug that reported only the last.
@@ -1302,8 +1314,8 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
-	auto           ctx = fixture.context();
-	const auto page_id = fixture.add_page("frc", true);
+	auto           ctx     = fixture.context();
+	const auto     page_id = fixture.add_page("frc", true);
 	fixture.revisions.record(admin::entity_kind::page, 1, "{}", 0, "Changed the title");
 	// One missing image, so the glance has a table to check.
 	section_entry hero;
@@ -1321,8 +1333,7 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// screens, checked here because this screen is built by a different file
 	// and nothing else would notice it growing a second <h1> or opening at
 	// <h3>. Both are silent for anyone reading the screen with their eyes.
-	const auto count_of = [](const std::string& haystack, const std::string& needle)
-	{
+	const auto count_of = [](const std::string& haystack, const std::string& needle) {
 		int         found = 0;
 		std::size_t at    = haystack.find(needle);
 		while(at != std::string::npos)
@@ -1669,7 +1680,7 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
 	fixture.sign_in_as(auth::role::coach);
-	section_entry  section;
+	section_entry section;
 	section.page_id   = fixture.add_page("wants-photo", true);
 	section.ordinal   = 1;
 	section.type      = "hero";
@@ -1807,8 +1818,8 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	fixture.write_media_file("img/unused.png");
 	media::manifest_document document;
 	asset_entry              unused;
-	unused.key      = "nobody.uses";
-	unused.path     = "img/unused.png";
+	unused.key  = "nobody.uses";
+	unused.path = "img/unused.png";
 	document.assets.push_back(unused);
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
@@ -1870,8 +1881,8 @@ TEST_CASE("the unused review names the image's key and file and where it is used
 	fixture.write_media_file("img/unused.png");
 	media::manifest_document document;
 	asset_entry              unused;
-	unused.key      = "nobody.uses";
-	unused.path     = "img/unused.png";
+	unused.key  = "nobody.uses";
+	unused.path = "img/unused.png";
 	document.assets.push_back(unused);
 	REQUIRE(fixture.seed_manifest(document).ok);
 
@@ -1893,9 +1904,10 @@ TEST_CASE("the unused review names the image's key and file and where it is used
 	SECTION("used since the list was drawn: each place with its own words")
 	{
 		auto now = fixture.manifest.load();
-		for(const auto& [album, words]: {std::pair{std::string{"2025"}, media::place_words{.alt_text = "Our team at the "
-		                                                                                               "regional"}},
-		                                 std::pair{std::string{"2024"}, media::place_words{.decorative = true}}})
+		for(const auto& [album, words]:
+		    {std::pair{std::string{"2025"}, media::place_words{.alt_text = "Our team at the "
+		                                                                   "regional"}},
+		     std::pair{std::string{"2024"}, media::place_words{.decorative = true}}})
 		{
 			media_item_entry item;
 			item.asset_key = "nobody.uses";
@@ -2096,7 +2108,8 @@ TEST_CASE("the empty list says There are no unhandled messages.", "[inbox]")
 	CHECK(html.find("<table") == std::string::npos);
 }
 
-TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as handled / Mark as unhandled", "[inbox]")
+TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as handled / Mark as unhandled",
+          "[inbox]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -2141,13 +2154,14 @@ TEST_CASE("opening a message marks it read for the viewer and calls refresh_noti
 
 	editor_fixture fixture{"inbox-read-on-open"};
 	const auto     viewer = fixture.sign_in_as(auth::role::admin);
-	const auto     other  = fixture.users.create_user("other-coach", "Other Coach", auth::role::coach, auth::actor::system());
+	const auto     other =
+	  fixture.users.create_user("other-coach", "Other Coach", auth::role::coach, auth::actor::system());
 	REQUIRE(other.has_value());
 	const auto id = add_inbox_message(fixture.contact_store, "Someone", false);
 	REQUIRE(fixture.contact_store.new_count_for(viewer) == 1);
 
 	// What the badge would see if it refreshed at the moment it was asked to.
-	bool read_when_asked = false;
+	bool read_when_asked            = false;
 	fixture.on_notification_refresh = [&] { read_when_asked = fixture.contact_store.is_read_by(id, viewer); };
 
 	auto       ctx    = fixture.context();
@@ -2219,10 +2233,10 @@ TEST_CASE("At a glance has no Pages, Robots, Sponsors, Events or contact rows", 
 	editor_fixture fixture;
 	fixture.add_page("frc", true);
 	robot_entry robot;
-	robot.year   = 2020;
-	robot.name   = "Tim";
-	robot.slug   = "tim-2020";
-	robot.specs  = "NEEDS-INPUT: robot specifications are not published";
+	robot.year  = 2020;
+	robot.name  = "Tim";
+	robot.slug  = "tim-2020";
+	robot.specs = "NEEDS-INPUT: robot specifications are not published";
 	fixture.content.add_robot(robot);
 	sponsor_entry sponsor;
 	sponsor.name = "Example Foundation";
@@ -2338,9 +2352,9 @@ TEST_CASE("all zero shows Nothing needs attention right now. and no tiles", "[gl
 	CHECK(glance.find("admin-tile") == std::string::npos);
 	// Each worklist page still renders, saying the same above its own empty
 	// list.
-	for(const auto& [page, empty]: {std::pair{missing_page, "dashboard-missing-empty"},
-	                                std::pair{unlisted_page, "dashboard-unlisted-empty"},
-	                                std::pair{unused_page, "dashboard-unused-empty"}})
+	for(const auto& [page, empty]:
+	    {std::pair{missing_page, "dashboard-missing-empty"}, std::pair{unlisted_page, "dashboard-unlisted-empty"},
+	     std::pair{unused_page, "dashboard-unused-empty"}})
 	{
 		const auto list = admin::render_admin_screen(page, ctx);
 		REQUIRE(list != nullptr);
@@ -2365,8 +2379,8 @@ TEST_CASE("an unreadable image list shows The image list can't be read, never th
 	REQUIRE(screen != nullptr);
 
 	CHECK_FALSE(has_id(*screen, "dashboard-glance-empty"));
-	const auto glance = section_html(*screen, "dashboard-glance");
-	auto* const link = find_by_id<Wt::WAnchor>(*screen, "glance-images-unreadable");
+	const auto  glance = section_html(*screen, "dashboard-glance");
+	auto* const link   = find_by_id<Wt::WAnchor>(*screen, "glance-images-unreadable");
 	REQUIRE(link != nullptr);
 	CHECK(link->link().url().ends_with("admin/worklists/problems"));
 	CHECK(render(*link).find("The image list can't be read") != std::string::npos);
@@ -2454,7 +2468,7 @@ namespace
 		const auto        end    = html.find("</ul>", start);
 		const std::string marker = "class=\"admin-tab-label\"";
 		for(auto at = html.find(marker, start); at != std::string::npos && at < end;
-		    at = html.find(marker, at + marker.size()))
+		    at      = html.find(marker, at + marker.size()))
 		{
 			const auto open  = html.find('>', at) + 1;
 			const auto close = html.find('<', open);
@@ -2475,8 +2489,8 @@ namespace
 		return html.substr(open, html.find('>', at) - open + 1);
 	}
 
-	const std::vector<std::string> content_row{"Pages", "Robots", "Sponsors", "Events", "Photos", "Media", "People",
-	                                           "Documents"};
+	const std::vector<std::string> content_row{"Pages",  "Robots", "Sponsors", "Events",
+	                                           "Photos", "Media",  "People",   "Documents"};
 } // namespace
 
 TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox for an admin", "[admin_bar]")
@@ -2491,8 +2505,8 @@ TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox
 	const auto screen = admin::render_admin_screen("/admin", ctx);
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
-	CHECK(bar_row(html, "admin-nav-top")
-	      == std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
+	CHECK(bar_row(html, "admin-nav-top") ==
+	      std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
 	// Outside Content, no second row at all.
 	CHECK(html.find("id=\"admin-nav-content\"") == std::string::npos);
 	// The top row scrolls inside its own region, named "Site admin".
@@ -2616,8 +2630,8 @@ TEST_CASE("a drafter's Content links to /admin/pages and its row has no Media or
 
 	editor_fixture fixture{"admin-bar-drafter"};
 	fixture.sign_in_as(auth::role::student, "drafter", "Drafter");
-	fixture.session.capabilities = auth::to_set(auth::capability::draft_content)
-	                             | auth::to_set(auth::capability::upload_photos);
+	fixture.session.capabilities =
+	  auth::to_set(auth::capability::draft_content) | auth::to_set(auth::capability::upload_photos);
 	auto ctx = fixture.context();
 
 	CHECK(admin::content_landing(admin::admin_access::drafter) == std::optional<std::string_view>{"/admin/pages"});
@@ -2634,8 +2648,8 @@ TEST_CASE("a drafter's Content links to /admin/pages and its row has no Media or
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
 	CHECK(bar_row(html, "admin-nav-top") == std::vector<std::string>{"Overview", "Content"});
-	CHECK(bar_row(html, "admin-nav-content")
-	      == std::vector<std::string>{"Pages", "Robots", "Sponsors", "Events", "Photos"});
+	CHECK(bar_row(html, "admin-nav-content") ==
+	      std::vector<std::string>{"Pages", "Robots", "Sponsors", "Events", "Photos"});
 	CHECK(html.find("id=\"admin-tab-media\"") == std::string::npos);
 	CHECK(html.find("id=\"admin-tab-people\"") == std::string::npos);
 }
@@ -2672,8 +2686,8 @@ TEST_CASE("on /attendance/terminals there is no second row and Terminals is the 
 	const auto screen = admin::render_terminals_screen(ctx);
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
-	CHECK(bar_row(html, "admin-nav-top")
-	      == std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
+	CHECK(bar_row(html, "admin-nav-top") ==
+	      std::vector<std::string>{"Overview", "Content", "Accounts", "Terminals", "History", "Inbox"});
 	CHECK(html.find("id=\"admin-nav-content\"") == std::string::npos);
 	CHECK(html.find("id=\"admin-tab-pages\"") == std::string::npos);
 	CHECK(anchor_tag(html, "admin-tab-terminals").find("aria-current=\"page\"") != std::string::npos);

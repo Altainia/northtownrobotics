@@ -114,8 +114,7 @@ namespace
 	// A database, its accounts, and the viewer every view is drawn for.
 	struct timeline_fixture
 	{
-		explicit timeline_fixture(const std::string& stem):
-		  file{stem}, db{file.path()}, users{file.path()}
+		explicit timeline_fixture(const std::string& stem): file{stem}, db{file.path()}, users{file.path()}
 		{
 			const auto me = users.create_user("viewer", "Viewer Vee", auth::role::student, auth::actor::system());
 			REQUIRE(me.has_value());
@@ -297,7 +296,7 @@ TEST_CASE("the table carries explicit roles")
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-roles"};
-	const auto       build = fx.db.create_type("Build", "#336699");
+	const auto       build    = fx.db.create_type("Build", "#336699");
 	const auto       outreach = fx.db.create_type("Outreach", "#993366");
 	REQUIRE(build.has_value());
 	REQUIRE(outreach.has_value());
@@ -344,7 +343,7 @@ TEST_CASE("a task name is a page link to its task")
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-name-link"};
-	const auto id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
+	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
 
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
 
@@ -439,7 +438,7 @@ TEST_CASE("the controls are links to the right paths")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	timeline_fixture fx{"timeline-controls"};
+	timeline_fixture     fx{"timeline-controls"};
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 12, 20}, 30)};
 
 	CHECK(links_to(href_of(view, "timeline-next"), "/tasks/timeline/from/2027-01-19/days/30"));
@@ -472,7 +471,7 @@ TEST_CASE("no Apply and no window combo")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	timeline_fixture fx{"timeline-no-apply"};
+	timeline_fixture     fx{"timeline-no-apply"};
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
 	const auto           html = render(view);
 
@@ -527,8 +526,8 @@ TEST_CASE("the person select lists board users and Show goes there")
 	{
 		tasks::timeline_view late{fx.db, fx.users, signed_out_actor(), fx.viewer,
 		                          fx.options(Wt::WDate{2026, 12, 20}, 30)};
-		auto* const s = with_id<Wt::WComboBox>(late, "timeline-person");
-		auto* const b = with_id<Wt::WPushButton>(late, "timeline-person-show");
+		auto* const          s = with_id<Wt::WComboBox>(late, "timeline-person");
+		auto* const          b = with_id<Wt::WPushButton>(late, "timeline-person-show");
 		REQUIRE(s != nullptr);
 		REQUIRE(b != nullptr);
 		s->setCurrentIndex(1);
@@ -595,7 +594,7 @@ TEST_CASE("closing a quick look on a task that left the window focuses Today")
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-quick-look"};
-	const auto id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
+	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
 
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
 	CHECK(render(view).find("id=\"timeline-dialog\"") != std::string::npos);
@@ -633,7 +632,7 @@ TEST_CASE("archiving from inside the quick look announces it on the timeline and
 	Wt::WApplication           app{env};
 
 	timeline_fixture fx{"timeline-quick-look-archive"};
-	const auto id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
+	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
 
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
 	view.open_quick_look_for_test(id);

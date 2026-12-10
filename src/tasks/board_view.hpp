@@ -48,8 +48,8 @@ namespace tasks
 		// "Due Dec 4"; "Overdue · Nov 23" when the end date is past and the
 		// task is not done; "Finished Nov 18" in Done, from its last move
 		// into Done. Empty when there is nothing to say.
-		std::string              due;
-		bool                     overdue{false};
+		std::string due;
+		bool        overdue{false};
 		// Up to three people's initials (ui::initials_of), in assignment order;
 		// empty for a name with no letter, drawn as the person icon; a removed
 		// account shows none. `more` is how many further people there are.
@@ -57,7 +57,7 @@ namespace tasks
 		int                      more{0};
 		// The words the initials stand for, which is what a screen reader
 		// gets: "Assigned to Ava Quill and Dev Pell". Empty for nobody.
-		std::string              assigned_to;
+		std::string assigned_to;
 	};
 
 	// `assignee_names` is each assignee's display name in stored order,
@@ -65,15 +65,15 @@ namespace tasks
 	// the task's last move into Done, if any. The year is named only when it
 	// is not `today`'s.
 	task_card_meta card_meta_for(const task_entry& task, std::chrono::year_month_day today,
-	                             std::optional<std::chrono::year_month_day> finished,
+	                             std::optional<std::chrono::year_month_day>     finished,
 	                             const std::vector<std::optional<std::string>>& assignee_names,
-	                             const display::date_format& formats);
+	                             const display::date_format&                    formats);
 
 	// How the board is shown; every member has a default.
 	struct board_options
 	{
-		board_filter                 filter{};
-		display::date_format         formats{};
+		board_filter         filter{};
+		display::date_format formats{};
 		// The team's zone, for which day "today" and a finish time fall on;
 		// nullptr reads both in UTC.
 		const std::chrono::time_zone* zone{nullptr};
@@ -81,23 +81,27 @@ namespace tasks
 		std::optional<std::chrono::year_month_day> today;
 		// Where "+ New task" goes: the shell's heading row, opposite the
 		// heading. Unset, the board puts it at its own top.
-		Wt::WContainerWidget*        header_actions{nullptr};
+		Wt::WContainerWidget* header_actions{nullptr};
 		// For the quick look's task editor, as the task page passes them:
 		// where attachments are stored, and which host is "ours".
-		std::filesystem::path        media_dir;
-		std::string                  site_url;
+		std::filesystem::path media_dir;
+		std::string           site_url;
 		// Run each time the quick look opens on a task, after it has marked
 		// the viewer's notifications on that task read — even when there were
 		// none, so a count that drifted is put right. Not for an archived or
 		// vanished task, which does not open. The tasks screen hands it the
 		// bell's refresh.
-		std::function<void()>        on_viewed;
+		std::function<void()> on_viewed;
 	};
 
 	// Where a move came from. A menu press focuses with setFocus (which
 	// scrolls: the pressed control is gone and the page has been looked at);
 	// a drag must not move the page, so it focuses in place.
-	enum class move_origin { menu, drag };
+	enum class move_origin
+	{
+		menu,
+		drag
+	};
 
 	class board_view: public Wt::WContainerWidget
 	{
@@ -117,13 +121,13 @@ namespace tasks
 		// and where focus went — have no other observable form. A rendered
 		// HTML string cannot show that setFocus() was called on the right
 		// widget, and that is the assertion this widget most needs.
-		void           move_for_test(long long task_id, status destination);
-		std::string    live_message() const;
-		std::string    focus_target_id() const;
-		std::string    move_button_id_for(long long task_id) const;
+		void        move_for_test(long long task_id, status destination);
+		std::string live_message() const;
+		std::string focus_target_id() const;
+		std::string move_button_id_for(long long task_id) const;
 		// As pressing "+ New task" (nullopt) or a column's "+ Add".
-		void           open_new_task_for_test(std::optional<status> column) { open_new_task(column); }
-		bool           dialog_open_for_test() const;
+		void open_new_task_for_test(std::optional<status> column) { open_new_task(column); }
+		bool dialog_open_for_test() const;
 		// The "⋯" menu: whether it is open, and the press outside it that
 		// the browser would report (a test stands in for the browser).
 		bool           move_menu_open_for_test(long long task_id) const;
@@ -131,20 +135,20 @@ namespace tasks
 		bool           move_outside_armed_for_test() const { return m_move_outside.armed(); }
 		new_task_form* new_task_form_for_test() const { return m_form; }
 		// As the browser's drop signal (card id and column, both strings).
-		void           drop_for_test(const std::string& task_id, const std::string& status) { on_drop(task_id, status); }
-		std::string    focus_elsewhere_id_for_test() const { return focus_elsewhere().id(); }
+		void        drop_for_test(const std::string& task_id, const std::string& status) { on_drop(task_id, status); }
+		std::string focus_elsewhere_id_for_test() const { return focus_elsewhere().id(); }
 		// As a plain click on a card's title.
-		void           open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
+		void open_quick_look_for_test(long long task_id) { open_quick_look(task_id); }
 		// The open quick look's editor; null when none is showing.
-		task_editor*   quick_look_for_test() const { return m_quick_look->editor(); }
-		std::string    dialog_title_for_test() const;
+		task_editor* quick_look_for_test() const { return m_quick_look->editor(); }
+		std::string  dialog_title_for_test() const;
 		// As the browser's close (Escape, Close, an outside click).
-		void           close_dialog_for_test();
+		void close_dialog_for_test();
 
 	private:
-		task_db&             m_db;
-		auth::user_db&       m_users;
-		permissions          m_permissions;
+		task_db&       m_db;
+		auth::user_db& m_users;
+		permissions    m_permissions;
 		// Adopted from m_check at each press, so the New task form is drawn
 		// for the account as it now stands.
 		auth::capability_set m_viewer_capabilities{0};
@@ -153,10 +157,10 @@ namespace tasks
 		board_options        m_options;
 
 		// The board's announcements: a move, a refusal, a create.
-		status_region         m_status;
-		Wt::WContainerWidget* m_no_match{nullptr};
-		Wt::WContainerWidget* m_columns{nullptr};
-		std::string           m_focus_target_id;
+		status_region                         m_status;
+		Wt::WContainerWidget*                 m_no_match{nullptr};
+		Wt::WContainerWidget*                 m_columns{nullptr};
+		std::string                           m_focus_target_id;
 		Wt::JSignal<std::string, std::string> m_drop{this, "boardDrop"};
 		// Every task as it stood at the last render, keyed by id. This is
 		// what perform_move's version guard checks against — NOT a fresh
@@ -183,8 +187,8 @@ namespace tasks
 		std::optional<long long>       m_open_move;
 		// One listener for the whole board: only one menu is open at a time.
 		ui::outside_press m_move_outside{this, "moveOutside", "ntMoveOutside"};
-		void open_move_menu(long long task_id);
-		void close_move_menu(bool focus_button);
+		void              open_move_menu(long long task_id);
+		void              close_move_menu(bool focus_button);
 
 		// Refreshed once per rebuild(), never per card: each is one or two
 		// queries for the whole board, and asking per card would be hundreds.
@@ -202,17 +206,17 @@ namespace tasks
 		ui::modal_dialog* m_dialog{nullptr};
 		// The quick look's confirmation popup (quick_look_deps::confirm).
 		ui::confirm_popup* m_confirm{nullptr};
-		status_region     m_dialog_status;
-		new_task_form*    m_form{nullptr};
+		status_region      m_dialog_status;
+		new_task_form*     m_form{nullptr};
 		// What opened the popup, so focus can go back to it — or to its
 		// replacement, when it was a column's "+ Add" that rebuild() redrew.
-		std::optional<status>                 m_opened_from;
-		Wt::WWidget*                          m_new_task_button{nullptr};
+		std::optional<status> m_opened_from;
+		Wt::WWidget*          m_new_task_button{nullptr};
 		// The "+ New task" slot itself, removed when a press finds the
 		// viewer may no longer create tasks (it sits outside the columns,
 		// which rebuild() redraws).
-		Wt::WWidget*                          m_create_slot{nullptr};
-		std::map<status, Wt::WPushButton*>    m_add_buttons;
+		Wt::WWidget*                       m_create_slot{nullptr};
+		std::map<status, Wt::WPushButton*> m_add_buttons;
 
 		// The quick look: a card's title, plainly clicked, opens its task's
 		// editor (popup mode) in m_dialog (tasks::quick_look, below). Task id
@@ -220,10 +224,10 @@ namespace tasks
 		// card in its new column.
 		std::map<long long, Wt::WAnchor*> m_card_titles;
 
-		std::chrono::year_month_day today() const;
+		std::chrono::year_month_day                today() const;
 		std::optional<std::chrono::year_month_day> local_day(const Wt::WDateTime& at) const;
-		const std::optional<std::string>& name_of(long long user_id);
-		bool matches(const task_entry& task) const;
+		const std::optional<std::string>&          name_of(long long user_id);
+		bool                                       matches(const task_entry& task) const;
 
 		void build_create_control(Wt::WContainerWidget* parent);
 		void build_filters();
@@ -241,9 +245,9 @@ namespace tasks
 		// Where focus goes when the control pressed is gone and no card
 		// stands in for it: "+ New task", else the live region.
 		const Wt::WWidget& focus_elsewhere() const;
-		void created(long long id, bool open);
-		void perform_move(long long task_id, status destination, move_origin origin = move_origin::menu);
-		void focus_after_drop(long long task_id, move_origin origin);
+		void               created(long long id, bool open);
+		void               perform_move(long long task_id, status destination, move_origin origin = move_origin::menu);
+		void               focus_after_drop(long long task_id, move_origin origin);
 		// The browser's drop: window.ntrBoardDrop(taskId, status). Anything
 		// that is not a card of this board and one of the four columns, or
 		// that names the card's own column, is ignored without a word.

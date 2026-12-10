@@ -40,15 +40,9 @@ namespace admin
 	// modal_dialog::return_focus_to for that close.
 	using review_done = std::function<void(bool resolved, const std::string& announcement)>;
 
-	void open_unlisted_review(ui::modal_dialog&          dialog,
-	                          ui::confirm_popup&         confirm,
-	                          const render_context&      ctx,
-	                          const media::unlisted_file& file,
-	                          review_done                done);
+	void open_unlisted_review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx,
+	                          const media::unlisted_file& file, review_done done);
 
-	void open_unused_review(ui::modal_dialog&     dialog,
-	                        ui::confirm_popup&    confirm,
-	                        const render_context& ctx,
-	                        const asset_entry&    asset,
-	                        review_done           done);
+	void open_unused_review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx,
+	                        const asset_entry& asset, review_done done);
 } // namespace admin

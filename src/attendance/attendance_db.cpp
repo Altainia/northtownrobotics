@@ -67,12 +67,8 @@ namespace attendance
 			return std::nullopt;
 		}
 
-		void write_roster(Wt::Dbo::Session&  session,
-		                  roster_kind        kind,
-		                  const std::string& number,
-		                  const std::string& name,
-		                  long long          user_id,
-		                  const Wt::WDateTime& at)
+		void write_roster(Wt::Dbo::Session& session, roster_kind kind, const std::string& number,
+		                  const std::string& name, long long user_id, const Wt::WDateTime& at)
 		{
 			session
 			  .execute("insert into attendance_roster_change (version, kind, number, name, user_id, at) "
@@ -152,8 +148,8 @@ namespace attendance
 
 			return db::collect(rows, [](const row& r) {
 				const auto& [id, occurred_at, source, voids] = r;
-				return entry_view{.id       = id,
-				                  .at       = std::chrono::time_point_cast<std::chrono::seconds>(occurred_at.toTimePoint()),
+				return entry_view{.id = id,
+				                  .at = std::chrono::time_point_cast<std::chrono::seconds>(occurred_at.toTimePoint()),
 				                  .terminal = source != to_string(entry_source::correction),
 				                  .voided   = voids > 0};
 			});
@@ -242,7 +238,7 @@ namespace attendance
 				throw std::runtime_error{"attendance: RAND_bytes failed; refusing to mint a predictable key"};
 			}
 			std::array<unsigned char, 4 * ((32 + 2) / 3) + 1> encoded{};
-			const int length = EVP_EncodeBlock(encoded.data(), bytes.data(), static_cast<int>(bytes.size()));
+			const int   length = EVP_EncodeBlock(encoded.data(), bytes.data(), static_cast<int>(bytes.size()));
 			std::string key{reinterpret_cast<const char*>(encoded.data()), static_cast<std::size_t>(length)};
 			while(!key.empty() && key.back() == '=')
 			{
@@ -393,13 +389,25 @@ namespace attendance
 		ensure_index(m_dbo, "idx_attendance_entry_user_time", "attendance_entry (user_id, occurred_at)");
 	}
 
-	void attendance_db::set_people(person_lookup people) { m_people = std::move(people); }
+	void attendance_db::set_people(person_lookup people)
+	{
+		m_people = std::move(people);
+	}
 
-	void attendance_db::set_clock(clock_fn clock) { m_clock = std::move(clock); }
+	void attendance_db::set_clock(clock_fn clock)
+	{
+		m_clock = std::move(clock);
+	}
 
-	std::chrono::sys_seconds attendance_db::now() const { return m_clock ? m_clock() : system_now(); }
+	std::chrono::sys_seconds attendance_db::now() const
+	{
+		return m_clock ? m_clock() : system_now();
+	}
 
-	int attendance_db::schema_version() { return db::migrator::current_version(m_dbo, "attendance"); }
+	int attendance_db::schema_version()
+	{
+		return db::migrator::current_version(m_dbo, "attendance");
+	}
 
 	std::optional<std::string> attendance_db::assign_number(long long user_id, const std::string& number)
 	{
@@ -412,8 +420,8 @@ namespace attendance
 		return assign_number_checked(actor, user_id, number);
 	}
 
-	std::optional<std::string> attendance_db::assign_number_checked(std::optional<long long> actor, long long user_id,
-	                                                                const std::string& number)
+	std::optional<std::string> attendance_db::assign_number_checked(std::optional<long long> actor,
+	                                                                long long user_id, const std::string& number)
 	{
 		if(!valid_number(number))
 		{
@@ -531,8 +539,8 @@ namespace attendance
 			                     .resultList();
 			for(const auto& [id, kind, number, name]: later)
 			{
-				page.changes.push_back(roster_change{.seq    = id,
-				                                     .kind   = kind == "remove" ? roster_kind::remove : roster_kind::upsert,
+				page.changes.push_back(roster_change{.seq  = id,
+				                                     .kind = kind == "remove" ? roster_kind::remove : roster_kind::upsert,
 				                                     .number = number,
 				                                     .name   = name});
 			}
@@ -544,16 +552,15 @@ namespace attendance
 		// so a full list and the changes before it never disagree. Ordered by
 		// that change's id: the protocol promises every reply oldest first,
 		// with seq strictly increasing, and a full one is no exception.
-		page.full = true;
-		using row = std::tuple<long long, std::string, std::string>;
-		const auto current =
-		  m_dbo
-		    .query<row>("select r.id, n.number, r.name from attendance_number n "
-		                "join attendance_roster_change r on r.id = ("
-		                "  select max(id) from attendance_roster_change "
-		                "  where kind = 'upsert' and number = n.number and user_id = n.user_id) "
-		                "order by r.id")
-		    .resultList();
+		page.full          = true;
+		using row          = std::tuple<long long, std::string, std::string>;
+		const auto current = m_dbo
+		                       .query<row>("select r.id, n.number, r.name from attendance_number n "
+		                                   "join attendance_roster_change r on r.id = ("
+		                                   "  select max(id) from attendance_roster_change "
+		                                   "  where kind = 'upsert' and number = n.number and user_id = n.user_id) "
+		                                   "order by r.id")
+		                       .resultList();
 		for(const auto& [id, number, name]: current)
 		{
 			page.changes.push_back(
@@ -612,8 +619,7 @@ namespace attendance
 		if(entry.client_entry_id.has_value())
 		{
 			// By the id alone, across every terminal: see the unique index.
-			const auto existing = m_dbo
-			                        .query<long long>("select id from attendance_entry where client_entry_id = ?")
+			const auto existing = m_dbo.query<long long>("select id from attendance_entry where client_entry_id = ?")
 			                        .bind(*entry.client_entry_id)
 			                        .resultList();
 			for(const auto id: existing)
@@ -691,7 +697,7 @@ namespace attendance
 		                         .bind(iso_day(season.first))
 		                         .resultList();
 		std::vector<std::string> seen{seen_rows.begin(), seen_rows.end()};
-		const auto days = derive_days(entries_for_on(m_dbo, user_id, from, to), now, zone);
+		const auto               days = derive_days(entries_for_on(m_dbo, user_id, from, to), now, zone);
 
 		std::vector<year_month_day> out;
 		for(auto day = days.rbegin(); day != days.rend(); ++day)
@@ -705,7 +711,7 @@ namespace attendance
 	}
 
 	std::map<long long, std::vector<entry_view>> attendance_db::entries_between(std::chrono::sys_seconds from,
-	                                                                           std::chrono::sys_seconds to)
+	                                                                            std::chrono::sys_seconds to)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string, long long>;
@@ -769,7 +775,10 @@ namespace attendance
 		return action == correction_action::voided ? "voided" : "added";
 	}
 
-	void attendance_db::set_editors(editor_lookup editors) { m_editors = std::move(editors); }
+	void attendance_db::set_editors(editor_lookup editors)
+	{
+		m_editors = std::move(editors);
+	}
 
 	bool attendance_db::may_correct_locked(long long actor) const
 	{
@@ -812,8 +821,8 @@ namespace attendance
 			return 0;
 		}
 
-		const auto added = add_entry_locked(new_entry{
-		  .user_id = user_id, .occurred_at = at, .received_at = stamp, .source = entry_source::correction});
+		const auto added = add_entry_locked(
+		  new_entry{.user_id = user_id, .occurred_at = at, .received_at = stamp, .source = entry_source::correction});
 		write_correction_log(user_id, actor, stamp, correction_action::added, added.id, local_day(at, *zone), reason);
 		guard->commit();
 		return added.id;
@@ -863,8 +872,9 @@ namespace attendance
 		}
 
 		const auto stamp = now();
-		m_dbo.execute("insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
-		              "values (0, ?, ?, ?, ?)")
+		m_dbo
+		  .execute("insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
+		           "values (0, ?, ?, ?, ?)")
 		  .bind(entry_id)
 		  .bind(actor)
 		  .bind(to_wt(stamp))
@@ -894,8 +904,8 @@ namespace attendance
 	std::vector<correction_log_entry> attendance_db::log_for(long long user_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string, long long, Wt::WDateTime,
-		                             std::string, std::string>;
+		using row = std::tuple<long long, long long, Wt::WDateTime, std::string, long long, Wt::WDateTime, std::string,
+		                       std::string>;
 		const auto rows = m_dbo
 		                    .query<row>("select l.id, l.actor_id, l.at, l.action, l.entry_id, e.occurred_at, l.day, "
 		                                "l.reason from attendance_correction_log l "
@@ -908,8 +918,8 @@ namespace attendance
 			return correction_log_entry{.id       = id,
 			                            .actor_id = actor_id,
 			                            .at       = to_sys(at),
-			                            .action   = action == "voided" ? correction_action::voided
-			                                                           : correction_action::added,
+			                            .action =
+			                              action == "voided" ? correction_action::voided : correction_action::added,
 			                            .entry_id = entry_id,
 			                            .entry_at = to_sys(entry_at),
 			                            .day      = parse_iso_day(day).value_or(year_month_day{}),
@@ -1035,10 +1045,10 @@ namespace attendance
 			return std::nullopt;
 		}
 		Wt::Dbo::Transaction t{m_dbo};
-		const auto rows = m_dbo.query<terminal_row>(std::string{terminal_columns} +
-		                                            "where key_hash = ? and revoked_at is null")
-		                    .bind(key_hash(key))
-		                    .resultList();
+		const auto           rows =
+		  m_dbo.query<terminal_row>(std::string{terminal_columns} + "where key_hash = ? and revoked_at is null")
+		    .bind(key_hash(key))
+		    .resultList();
 		for(const auto& row: rows)
 		{
 			return to_terminal(row);
@@ -1056,7 +1066,9 @@ namespace attendance
 	void attendance_db::mark_seen(long long terminal_id, sys_seconds at)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		m_dbo.execute("update attendance_terminal set last_seen_at = ? where id = ?").bind(to_wt(at)).bind(terminal_id);
+		m_dbo.execute("update attendance_terminal set last_seen_at = ? where id = ?")
+		  .bind(to_wt(at))
+		  .bind(terminal_id);
 		t.commit();
 	}
 
@@ -1064,8 +1076,7 @@ namespace attendance
 	{
 		// By the id alone, whichever terminal sent it first: an entry resent
 		// under a rotated key is the same entry.
-		const auto recorded = m_dbo
-		                        .query<long long>("select user_id from attendance_entry where client_entry_id = ?")
+		const auto recorded = m_dbo.query<long long>("select user_id from attendance_entry where client_entry_id = ?")
 		                        .bind(client_entry_id)
 		                        .resultList();
 		for(const auto user_id: recorded)
@@ -1073,10 +1084,10 @@ namespace attendance
 			return record_result{.status = entry_status::duplicate, .name = roster_name_on(m_dbo, user_id)};
 		}
 
-		const auto refused = m_dbo
-		                       .query<std::string>("select reason from attendance_refused where client_entry_id = ?")
-		                       .bind(client_entry_id)
-		                       .resultList();
+		const auto refused =
+		  m_dbo.query<std::string>("select reason from attendance_refused where client_entry_id = ?")
+		    .bind(client_entry_id)
+		    .resultList();
 		for(const auto& reason: refused)
 		{
 			return record_result{.status = entry_status::refused,
@@ -1121,10 +1132,10 @@ namespace attendance
 			throw std::logic_error{"attendance_db::record called inside a transaction"};
 		}
 
-		const auto registered = m_dbo
-		                          .query<Wt::WDateTime>("select registered_at from attendance_terminal where id = ?")
-		                          .bind(terminal_id)
-		                          .resultList();
+		const auto registered =
+		  m_dbo.query<Wt::WDateTime>("select registered_at from attendance_terminal where id = ?")
+		    .bind(terminal_id)
+		    .resultList();
 		if(registered.empty())
 		{
 			throw std::invalid_argument{"attendance_db::record: no such terminal"};

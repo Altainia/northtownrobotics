@@ -39,12 +39,11 @@ namespace ui
 	{
 	public:
 		outside_press(Wt::WObject* owner, const std::string& signal_name, std::string window_key):
-		  m_pressed{owner, signal_name},
-		  m_key{std::move(window_key)}
+		  m_pressed{owner, signal_name}, m_key{std::move(window_key)}
 		{
 			// Written into script unescaped, so only letters.
-			if(m_key.empty() || m_key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") !=
-			                      std::string::npos)
+			if(m_key.empty() ||
+			   m_key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos)
 			{
 				throw std::invalid_argument("ui::outside_press: window_key must be letters only");
 			}
@@ -67,22 +66,26 @@ namespace ui
 		// (Tab or Shift+Tab out of a list) counts as a press outside too.
 		void arm(Wt::WWidget& inside, bool focus_leaving = false)
 		{
-			m_armed = true;
+			m_armed                = true;
 			const std::string slot = "window." + m_key;
-			const std::string add =
-			  std::string{"document.addEventListener('pointerdown',h,true);"} +
-			  (focus_leaving ? "document.addEventListener('focusin',h,true);" : "");
+			const std::string add  = std::string{"document.addEventListener('pointerdown',h,true);"} +
+			                        (focus_leaving ? "document.addEventListener('focusin',h,true);" : "");
 			inside.doJavaScript("(function(){"
-			                    "if(" + slot + "){" + remove_script(slot) + "}"
+			                    "if(" +
+			                    slot + "){" + remove_script(slot) +
+			                    "}"
 			                    "var h=function(e){"
-			                    "var el=" + inside.jsRef() + ";"
+			                    "var el=" +
+			                    inside.jsRef() +
+			                    ";"
 			                    "if(el&&el.contains(e.target)){return;}"
 			                    "document.removeEventListener('pointerdown',h,true);"
 			                    "document.removeEventListener('focusin',h,true);"
-			                    "if(" + slot + "===h){" + slot + "=null;}"
-			                    "if(!el){return;}"
-			                    + m_pressed.createCall({}) + "};" +
-			                    slot + "=h;" + add + "})();");
+			                    "if(" +
+			                    slot + "===h){" + slot +
+			                    "=null;}"
+			                    "if(!el){return;}" +
+			                    m_pressed.createCall({}) + "};" + slot + "=h;" + add + "})();");
 		}
 
 		void disarm()
@@ -102,8 +105,10 @@ namespace ui
 	private:
 		static std::string remove_script(const std::string& slot)
 		{
-			return "document.removeEventListener('pointerdown'," + slot + ",true);"
-			       "document.removeEventListener('focusin'," + slot + ",true);";
+			return "document.removeEventListener('pointerdown'," + slot +
+			       ",true);"
+			       "document.removeEventListener('focusin'," +
+			       slot + ",true);";
 		}
 
 		Wt::JSignal<> m_pressed;

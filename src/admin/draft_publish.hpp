@@ -83,10 +83,8 @@ namespace admin
 	// Draft versions start at 1, so 0 can mean "there was no draft".
 	inline constexpr int expect_no_draft = 0;
 
-	publish_result publish_page_draft(const render_context& ctx,
-	                                  long long             page_id,
-	                                  const publish_hooks&  hooks            = {},
-	                                  std::optional<int>    expected_version = std::nullopt);
+	publish_result publish_page_draft(const render_context& ctx, long long page_id, const publish_hooks& hooks = {},
+	                                  std::optional<int> expected_version = std::nullopt);
 
 	// Takes a live page off the site, keeping it and its draft. Records
 	// "Unpublished the page '<slug>'". False when it was not live, is gone,
@@ -97,7 +95,7 @@ namespace admin
 	struct publish_preview
 	{
 		// What History will record.
-		std::string              summary;
+		std::string summary;
 		// Each field still holding a NEEDS-INPUT marker, with what a visitor
 		// sees instead: "Section 2 body: hidden from visitors", "Title: the
 		// page will not be found".
@@ -144,10 +142,9 @@ namespace admin
 	// there (move_robot_album), BEFORE the draft's album changes, which name
 	// the draft's slug, are applied. A robot not on the site with no draft is
 	// published as it stands. `expected_version` as for a page.
-	publish_result publish_robot_draft(const render_context& ctx,
-	                                   long long             robot_id,
-	                                   const publish_hooks&  hooks            = {},
-	                                   std::optional<int>    expected_version = std::nullopt);
+	publish_result publish_robot_draft(const render_context& ctx, long long robot_id,
+	                                   const publish_hooks& hooks            = {},
+	                                   std::optional<int>   expected_version = std::nullopt);
 
 	// Takes a live robot off the site (its page is the ordinary 404), keeping
 	// it and its draft. Records "Unpublished the robot '<name>'". False when
@@ -157,7 +154,7 @@ namespace admin
 	// What the robot's publish confirmation shows (other_pages_with_album:
 	// live pages whose gallery shows the robot's album).
 	publish_preview describe_robot_publish(const render_context& ctx, long long robot_id,
-	                                        const draft_payload* pending = nullptr);
+	                                       const draft_payload* pending = nullptr);
 
 	// A sponsor's draft through the same sequence: its name re-checked (not
 	// blank), and a website the draft changed checked to be a web address
@@ -166,10 +163,9 @@ namespace admin
 	// "sponsor-logo". No album, nothing after the content step. A sponsor
 	// not on the site with no draft is published as it stands.
 	// `expected_version` as for a page.
-	publish_result publish_sponsor_draft(const render_context& ctx,
-	                                     long long             sponsor_id,
-	                                     const publish_hooks&  hooks            = {},
-	                                     std::optional<int>    expected_version = std::nullopt);
+	publish_result publish_sponsor_draft(const render_context& ctx, long long sponsor_id,
+	                                     const publish_hooks& hooks            = {},
+	                                     std::optional<int>   expected_version = std::nullopt);
 
 	// Takes a live sponsor off the sponsors page, keeping it and its draft.
 	// Records "Unpublished the sponsor '<name>'". False when it was not live,
@@ -178,16 +174,15 @@ namespace admin
 
 	// What the sponsor's publish confirmation shows.
 	publish_preview describe_sponsor_publish(const render_context& ctx, long long sponsor_id,
-	                                        const draft_payload* pending = nullptr);
+	                                         const draft_payload* pending = nullptr);
 
 	// An event's draft through the same sequence: its title re-checked (not
 	// blank), a start time, and an end not before the start. No image, no
 	// album, nothing after the content step. An event not on the site with
 	// no draft is published as it stands. `expected_version` as for a page.
-	publish_result publish_event_draft(const render_context& ctx,
-	                                   long long             event_id,
-	                                   const publish_hooks&  hooks            = {},
-	                                   std::optional<int>    expected_version = std::nullopt);
+	publish_result publish_event_draft(const render_context& ctx, long long event_id,
+	                                   const publish_hooks& hooks            = {},
+	                                   std::optional<int>   expected_version = std::nullopt);
 
 	// Takes a live event off the schedule and Upcoming Events, keeping it
 	// and its draft. Records "Unpublished the event '<title>'". False when it
@@ -197,5 +192,5 @@ namespace admin
 	// What the event's publish confirmation shows (no media lists: an event
 	// has no image).
 	publish_preview describe_event_publish(const render_context& ctx, long long event_id,
-	                                        const draft_payload* pending = nullptr);
+	                                       const draft_payload* pending = nullptr);
 } // namespace admin

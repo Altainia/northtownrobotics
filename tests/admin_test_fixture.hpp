@@ -146,19 +146,19 @@ namespace
 		// test_members_section.cpp's own fixtures build one: no admin test here
 		// exercises outbound mail, only render_context's requirement that a
 		// mail::service& exists to hand to members_section.
-		mail::config           mail_cfg;
-		mail::service          mail_service;
-		contact::rate_limiter  contact_limiter{10};
-		contact::rate_limiter  login_ip_limiter{100};
-		contact::rate_limiter  login_username_limiter{10};
-		contact::rate_limiter  email_limiter{5};
-		contact::rate_limiter  reset_limiter{5};
-		auth::session_data     session;
+		mail::config          mail_cfg;
+		mail::service         mail_service;
+		contact::rate_limiter contact_limiter{10};
+		contact::rate_limiter login_ip_limiter{100};
+		contact::rate_limiter login_username_limiter{10};
+		contact::rate_limiter email_limiter{5};
+		contact::rate_limiter reset_limiter{5};
+		auth::session_data    session;
 		// When set, context() hands this tray to the screens instead of
 		// `tray`: a tray on another database, so what a screen's checks read
 		// (this one) and what draft_db::save finds under its lock (`tray`'s
 		// database) can differ, as they do when a Delete lands between them.
-		media::tray_db*        tray_override{nullptr};
+		media::tray_db* tray_override{nullptr};
 
 		explicit editor_fixture(const std::string& stem = "admin-test"):
 		  db_path{test_support::unique_temp_path(stem).string() + ".sqlite3"},
@@ -192,8 +192,8 @@ namespace
 			// which must stop the run rather than be silently tolerated.
 			const auto canonical_temp  = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path());
 			const auto canonical_media = std::filesystem::weakly_canonical(media_root);
-			const auto mismatch_at =
-			  std::mismatch(canonical_temp.begin(), canonical_temp.end(), canonical_media.begin(), canonical_media.end());
+			const auto mismatch_at = std::mismatch(canonical_temp.begin(), canonical_temp.end(), canonical_media.begin(),
+			                                       canonical_media.end());
 			REQUIRE(mismatch_at.first == canonical_temp.end());
 
 			// img/ exists from the start: validate_manifest checks that an
@@ -218,40 +218,40 @@ namespace
 
 		render_context context()
 		{
-			return render_context{
-			                      .content = content,
-			                      .media = media,
-			                      .contact_store = contact_store,
-			                      .contact_limiter = contact_limiter,
-			                      .users = users,
-			                      .session = session,
-			                      .revisions = revisions,
-			                      .tray = tray_override != nullptr ? *tray_override : tray,
-			                      .drafts = drafts,
-			                      .login_ip_limiter = login_ip_limiter,
+			return render_context{.content                = content,
+			                      .media                  = media,
+			                      .contact_store          = contact_store,
+			                      .contact_limiter        = contact_limiter,
+			                      .users                  = users,
+			                      .session                = session,
+			                      .revisions              = revisions,
+			                      .tray                   = tray_override != nullptr ? *tray_override : tray,
+			                      .drafts                 = drafts,
+			                      .login_ip_limiter       = login_ip_limiter,
 			                      .login_username_limiter = login_username_limiter,
-			                      .source_ip = "127.0.0.1",
+			                      .source_ip              = "127.0.0.1",
 			                      // Empty callables rather than nullptr: a null
 			                      // std::function throws when invoked, and a
 			                      // widget that signs someone in must not be the
 			                      // thing that discovers the fixture left them
 			                      // unset.
-			                      .on_signed_in = [](const std::string&) {},
+			                      .on_signed_in  = [](const std::string&) {},
 			                      .on_signed_out = [this] { signed_out = true; },
-			                      .manifest = manifest,
-			                      .media_dir = media_root,
-			                      .tasks_store = tasks_store,
-			                      .mail = mail_service,
-			                      .site_url = "https://northtownrobotics.com",
+			                      .manifest      = manifest,
+			                      .media_dir     = media_root,
+			                      .tasks_store   = tasks_store,
+			                      .mail          = mail_service,
+			                      .site_url      = "https://northtownrobotics.com",
 			                      .email_limiter = email_limiter,
 			                      .reset_limiter = reset_limiter,
-			                      .refresh_notifications = [this] {
-				                      ++notification_refreshes;
-				                      if(on_notification_refresh)
-				                      {
-					                      on_notification_refresh();
-				                      }
-			                      },
+			                      .refresh_notifications =
+			                        [this] {
+				                        ++notification_refreshes;
+				                        if(on_notification_refresh)
+				                        {
+					                        on_notification_refresh();
+				                        }
+			                        },
 			                      .formats = formats};
 		}
 
@@ -274,15 +274,16 @@ namespace
 		// A manifest listing `keys`, a file each under img/, and giving
 		// `places` their words.
 		media::save_result seed_described(const std::vector<std::string>& keys,
-		                                  std::vector<media::place_entry>  places = {})
+		                                  std::vector<media::place_entry> places = {})
 		{
 			media::manifest_document doc;
 			for(const auto& key: keys)
 			{
 				write_media_file("img/" + key + ".png");
-				doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = "img/" + key + ".png", .width = 0, .height = 0});
+				doc.assets.push_back(
+				  asset_entry{.id = 0, .key = key, .path = "img/" + key + ".png", .width = 0, .height = 0});
 			}
-			doc.places             = std::move(places);
+			doc.places = std::move(places);
 			return seed_manifest(doc);
 		}
 
@@ -360,7 +361,7 @@ namespace
 		// out, and an optional hook run inside it, so a test can check not
 		// only that a screen asked for a badge refresh but what was already
 		// true at the moment it asked.
-		int                   notification_refreshes{0};
+		int notification_refreshes{0};
 		// What render_context::formats refers to: the signed-out default
 		// (month first, 12-hour) unless a test changes it.
 		display::date_format  formats{};
@@ -376,10 +377,10 @@ namespace
 	// saved by `by` and started from revision `based_on`. Inserted, or over
 	// the draft already there.
 	void save_page_draft(editor_fixture& fx, long long page_id,
-	                     const std::function<void(admin::page_snapshot&)>& edit          = {},
-	                     std::vector<admin::placement>                     placements    = {},
-	                     std::vector<admin::album_change>                  album_changes = {},
-	                     long long by = 0, long long based_on = 0)
+	                     const std::function<void(admin::page_snapshot&)>& edit       = {},
+	                     std::vector<admin::placement>                     placements = {},
+	                     std::vector<admin::album_change> album_changes = {}, long long by = 0,
+	                     long long based_on = 0)
 	{
 		auto page = fx.content.find_page_by_id(page_id);
 		REQUIRE(page.has_value());
@@ -394,7 +395,7 @@ namespace
 		payload.album_changes = std::move(album_changes);
 		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
-		                       existing ? std::optional<int>{existing->version} : std::nullopt, by, based_on) ==
-		        admin::draft_save::saved);
+		                       existing ? std::optional<int>{existing->version} : std::nullopt, by,
+		                       based_on) == admin::draft_save::saved);
 	}
 } // namespace

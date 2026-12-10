@@ -3,7 +3,8 @@
 #include "media/request_limit.hpp"
 #include "request_limit_guard.hpp"
 
-TEST_CASE("request_limit_text says whole MB from 1 MB up, KB from 1 KB and bytes below, rounded down", "[request_limit]")
+TEST_CASE("request_limit_text says whole MB from 1 MB up, KB from 1 KB and bytes below, rounded down",
+          "[request_limit]")
 {
 	CHECK(media::request_limit_text(51200LL * 1024) == "50 MB");
 	CHECK(media::request_limit_text(50LL * 1024 * 1024 + 512LL * 1024) == "50 MB");

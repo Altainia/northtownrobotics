@@ -115,12 +115,10 @@ namespace tasks
 	{
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-		           auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
-		           auth::user_db& users,
-		           std::filesystem::path media_dir = {}, std::string site_url = {},
-		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
-		           editor_host host = editor_host::page, popup_host hooks = {},
-		           ui::confirm_popup* confirm = nullptr);
+		            auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
+		            auth::user_db& users, std::filesystem::path media_dir = {}, std::string site_url = {},
+		            display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr,
+		            editor_host host = editor_host::page, popup_host hooks = {}, ui::confirm_popup* confirm = nullptr);
 
 		// What a host focuses first: Title when it may be edited, else the
 		// first enabled control; null when there is none.
@@ -143,14 +141,14 @@ namespace tasks
 		// activity feed (comment box, open edit, chosen file). A popup hosting
 		// this editor asks after each write, via settled(), whether it may mark
 		// itself clean.
-		bool has_unsaved_work() const;
+		bool          has_unsaved_work() const;
 		Wt::Signal<>& settled() { return m_settled; }
 
-		void        add_blocker_for_test(std::size_t candidate_index);
-		void        remove_blocker_for_test(long long blocker_id);
-		void        post_comment_for_test();
-		void        set_comment_body_for_test(const std::string& body);
-		void        set_title_for_test(const std::string& title);
+		void add_blocker_for_test(std::size_t candidate_index);
+		void remove_blocker_for_test(long long blocker_id);
+		void post_comment_for_test();
+		void set_comment_body_for_test(const std::string& body);
+		void set_title_for_test(const std::string& title);
 		// Text this build cannot parse must reach save() exactly as typed.
 		void        set_start_date_for_test(const std::string& text);
 		void        set_end_date_for_test(const std::string& text);
@@ -160,9 +158,9 @@ namespace tasks
 		bool        has_conflict_detail() const;
 		// A person's place in the assignee picker; false (and a no-op) for an
 		// id the picker never offered.
-		bool        assignee_checked_for_test(long long user_id) const;
-		void        set_assignee_checked_for_test(long long user_id, bool value);
-		void        search_assignees_for_test(const std::string& text);
+		bool                   assignee_checked_for_test(long long user_id) const;
+		void                   set_assignee_checked_for_test(long long user_id, bool value);
+		void                   search_assignees_for_test(const std::string& text);
 		std::vector<long long> assignee_matches_for_test() const;
 		// Read from the database (task_db::watch_for), never the label.
 		bool        watching_for_test() const;
@@ -172,18 +170,18 @@ namespace tasks
 		// on a live task, "Unarchive this task" (acts at once) on an archived
 		// one. Absent without archive_tasks; disabled once a press found the
 		// permission gone.
-		bool        has_archive_control() const;
-		bool        archive_enabled_for_test() const;
-		std::string archive_button_text() const;
-		bool        more_menu_open_for_test() const;
-		bool        more_outside_armed_for_test() const { return m_more_outside.armed(); }
+		bool           has_archive_control() const;
+		bool           archive_enabled_for_test() const;
+		std::string    archive_button_text() const;
+		bool           more_menu_open_for_test() const;
+		bool           more_outside_armed_for_test() const { return m_more_outside.armed(); }
 		Wt::JSignal<>& more_outside_press_for_test() { return m_more_outside.pressed(); }
-		void        press_more_for_test();
-		void        open_archive_for_test();
-		bool        archive_dialog_open_for_test() const;
+		void           press_more_for_test();
+		void           open_archive_for_test();
+		bool           archive_dialog_open_for_test() const;
 		// What the popup's "Archive task" does (or, archived, Unarchive). With
 		// the popup closed, a live task is archived with no reason.
-		void        press_archive_for_test();
+		void press_archive_for_test();
 		// The popup's reason box: absent until the popup is open.
 		bool        has_archive_reason_control() const;
 		void        set_archive_reason_for_test(const std::string& reason);
@@ -198,26 +196,26 @@ namespace tasks
 		void        set_status_for_test(status s);
 		// Chooses a status without its change() firing: a no-JavaScript
 		// post, where the choice arrives with the Save press.
-		void        choose_status_for_test(status s);
+		void choose_status_for_test(status s);
 		// The polite region's text (what a success said).
 		std::string announcement_for_test() const;
 		// The save bar's sentence (empty without JavaScript).
 		std::string unsaved_text_for_test() const;
 		// What the question's "Revert changes" does.
-		void        revert_for_test() { revert(); }
-		void        toggle_details_for_test();
+		void revert_for_test() { revert(); }
+		void toggle_details_for_test();
 
 	private:
-		task_db&              m_db;
-		long long             m_task_id{0};
+		task_db&  m_db;
+		long long m_task_id{0};
 		// The permissions this widget was BUILT with — used only to decide
 		// what to render. Every write re-derives permissions fresh from what
 		// m_check returns and the database's current settings.
-		permissions           m_permissions;
+		permissions m_permissions;
 		// What the comment thread is drawn for; adopted from m_check at
 		// every press, so a rebuild after one draws for the account as it
 		// now stands.
-		auth::capability_set  m_viewer_capabilities{0};
+		auth::capability_set m_viewer_capabilities{0};
 		// The sign-in re-check every press that writes runs first
 		// (ui::actor_check's call-site rule). Handed to the comment thread.
 		ui::actor_check       m_check;
@@ -228,10 +226,10 @@ namespace tasks
 		display::date_format  m_formats;
 		// The team's zone, for the feed's times (UTC when null).
 		const std::chrono::time_zone* m_zone{nullptr};
-		editor_host           m_host{editor_host::page};
-		popup_host            m_hooks;
+		editor_host                   m_host{editor_host::page};
+		popup_host                    m_hooks;
 		// The screen's confirmation popup, never this editor's; may be null.
-		ui::confirm_popup*    m_confirm{nullptr};
+		ui::confirm_popup* m_confirm{nullptr};
 
 		// The row as this form last loaded it: construction, a successful
 		// write, or a stale refusal (adopt_current_state). NEVER re-read from
@@ -251,38 +249,38 @@ namespace tasks
 		status                 m_loaded_status{status::todo};
 		bool                   m_loaded_archived{false};
 
-		status_region          m_status;
+		status_region m_status;
 
 		// Everything rebuild() draws lives in m_body, replaced whole each
 		// time; the archive popup is outside it, built once with the page,
 		// because a <dialog> is not a tag Wt can create in an Ajax update
 		// (DomElement.C; see widgets/disclosure.hpp).
-		Wt::WContainerWidget*  m_body{nullptr};
-		ui::modal_dialog*      m_dialog{nullptr};
-		status_region          m_dialog_status;
-		archive_form*          m_archive_form{nullptr};
+		Wt::WContainerWidget* m_body{nullptr};
+		ui::modal_dialog*     m_dialog{nullptr};
+		status_region         m_dialog_status;
+		archive_form*         m_archive_form{nullptr};
 
 		// ── The header (task_header.cpp) ──────────────────────────────────
-		Wt::WText*             m_crumb_title{nullptr};
-		Wt::WText*             m_heading{nullptr};
-		Wt::WContainerWidget*  m_meta{nullptr};
+		Wt::WText*            m_crumb_title{nullptr};
+		Wt::WText*            m_heading{nullptr};
+		Wt::WContainerWidget* m_meta{nullptr};
 		// "N blockers", "Holding up N tasks": refreshed with the blocker list.
-		Wt::WContainerWidget*  m_block_marks{nullptr};
+		Wt::WContainerWidget* m_block_marks{nullptr};
 		// The Watch toggle: label and aria-pressed follow watch_for(), read
 		// fresh each time — a watch this page did not flip (a comment's own
 		// re-engagement) must not be contradicted by a stale label.
-		Wt::WPushButton*       m_watch{nullptr};
-		Wt::WPushButton*       m_more{nullptr};
-		Wt::WContainerWidget*  m_more_menu{nullptr};
+		Wt::WPushButton*      m_watch{nullptr};
+		Wt::WPushButton*      m_more{nullptr};
+		Wt::WContainerWidget* m_more_menu{nullptr};
 		// The "⋯" and its menu: a press inside is not "outside".
-		Wt::WContainerWidget*  m_more_wrap{nullptr};
+		Wt::WContainerWidget* m_more_wrap{nullptr};
 		// Closes the menu on a press anywhere else; armed only while it is
 		// open, disarmed on every other close route.
-		ui::outside_press      m_more_outside{this, "moreOutside", "ntTaskMoreOutside"};
+		ui::outside_press m_more_outside{this, "moreOutside", "ntTaskMoreOutside"};
 		// The menu's archive item: a button (or, without JavaScript, a link
 		// to /tasks/<id>/archive). Null without archive_tasks.
-		Wt::WWidget*           m_archive{nullptr};
-		std::string            m_archive_text;
+		Wt::WWidget* m_archive{nullptr};
+		std::string  m_archive_text;
 
 		void build_header(Wt::WContainerWidget* parent);
 		void build_more_menu(Wt::WContainerWidget* parent);
@@ -303,11 +301,11 @@ namespace tasks
 		void toggle_archive(bool archive);
 
 		// ── The side panel (task_details_panel.cpp) ───────────────────────
-		Wt::WPushButton*       m_details_toggle{nullptr};
-		Wt::WContainerWidget*  m_details_body{nullptr};
-		Wt::WComboBox*         m_status_select{nullptr};
-		Wt::WText*             m_status_text{nullptr};
-		form_field             m_type;
+		Wt::WPushButton*      m_details_toggle{nullptr};
+		Wt::WContainerWidget* m_details_body{nullptr};
+		Wt::WComboBox*        m_status_select{nullptr};
+		Wt::WText*            m_status_text{nullptr};
+		form_field            m_type;
 		// Combo index -> type id. Index 0 is "No type" (0); a type deleted
 		// since the last save keeps a synthetic entry so an untouched Save
 		// does not change it.
@@ -335,30 +333,30 @@ namespace tasks
 		void reset_status_select();
 		// What the Status select shows, or nullopt when there is none.
 		std::optional<status> chosen_status() const;
-		void toggle_details();
+		void                  toggle_details();
 
 		// ── The main column and the save bar (task_editor.cpp) ────────────
-		form_field             m_title;
-		form_field             m_description_field;
-		Wt::WTextArea*         m_description{nullptr};
+		form_field     m_title;
+		form_field     m_description_field;
+		Wt::WTextArea* m_description{nullptr};
 		// The description as it reads, for someone who cannot edit it (an
 		// editor's preview is ui::md_editor's). TextFormat::XHTML, set
 		// immediately before every setText() — the deliberate exception to
 		// "Plain before text": its content comes from content::markdown_to_html.
-		Wt::WText*             m_preview{nullptr};
-		Wt::WContainerWidget*  m_activity_host{nullptr};
-		comment_thread*        m_feed{nullptr};
-		Wt::Signal<>           m_settled;
-		Wt::WContainerWidget*  m_conflict_detail{nullptr};
+		Wt::WText*            m_preview{nullptr};
+		Wt::WContainerWidget* m_activity_host{nullptr};
+		comment_thread*       m_feed{nullptr};
+		Wt::Signal<>          m_settled;
+		Wt::WContainerWidget* m_conflict_detail{nullptr};
 		// Null when there is nothing a Save could do: neither edit_details
 		// nor any assignment toggle, or the task is archived. That IS
 		// has_save_control()'s answer.
-		Wt::WContainerWidget*  m_save_bar{nullptr};
-		Wt::WPushButton*       m_save{nullptr};
+		Wt::WContainerWidget* m_save_bar{nullptr};
+		Wt::WPushButton*      m_save{nullptr};
 		// With JavaScript only: the sentence and "Revert changes…" (only with
 		// a confirmation popup to ask in).
-		Wt::WText*             m_unsaved{nullptr};
-		Wt::WPushButton*       m_revert{nullptr};
+		Wt::WText*       m_unsaved{nullptr};
+		Wt::WPushButton* m_revert{nullptr};
 
 		// Tears down m_body and builds the page again from the task as it
 		// stands NOW. Called by the constructor and after a successful
@@ -386,14 +384,14 @@ namespace tasks
 		// True when it handed the task to the popup host (hooks.archived):
 		// this editor may already be gone, so the caller returns at once.
 		[[nodiscard]] bool toggle_archive_checked(bool archive, auth::capability_set held_caps);
-		void update_preview();
+		void               update_preview();
 		// Redraws the feed after a write this page made (a move, a save, a
 		// stale refusal's adopt, a blocker), so its item shows at once.
 		void refresh_activity();
 		// The fields update_task would change, in words, in the order the
 		// page shows them; empty when nothing differs from the loaded row.
 		std::vector<std::string> unsaved_fields() const;
-		void refresh_unsaved();
+		void                     refresh_unsaved();
 		// "Revert your changes to <fields>?" in m_confirm; its "Revert
 		// changes" is revert(), which puts back what was last loaded or saved.
 		void ask_revert();
@@ -414,7 +412,6 @@ namespace tasks
 		// id checked against `fresh` (re-derived at WRITE time):
 		// self_assign_unassigned / self_assign_assigned / abandon cover only
 		// the viewer's own id; reassign covers everyone else's.
-		bool                   assignee_change_permitted(const permissions& fresh,
-		                                                 const std::vector<long long>& next) const;
+		bool assignee_change_permitted(const permissions& fresh, const std::vector<long long>& next) const;
 	};
 } // namespace tasks

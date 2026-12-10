@@ -45,12 +45,8 @@ namespace
 		long long   id{0};
 	};
 
-	record_outcome try_record(admin::revision_db& db,
-	                          admin::entity_kind  kind,
-	                          long long           entity_id,
-	                          const std::string&  snapshot_json,
-	                          long long           actor_id,
-	                          const std::string&  summary)
+	record_outcome try_record(admin::revision_db& db, admin::entity_kind kind, long long entity_id,
+	                          const std::string& snapshot_json, long long actor_id, const std::string& summary)
 	{
 		record_outcome outcome;
 		try
@@ -201,13 +197,13 @@ TEST_CASE("concurrent saves of the same entity never claim the same revision_no"
 		// only at the very first write.
 		record_outcome a1, a2, b1, b2;
 		std::thread    ta{[&] {
-			a1 = try_record(db_a, admin::entity_kind::page, 1, "{}", 1, "A1");
-			a2 = try_record(db_a, admin::entity_kind::page, 1, "{}", 1, "A2");
-		}};
+      a1 = try_record(db_a, admin::entity_kind::page, 1, "{}", 1, "A1");
+      a2 = try_record(db_a, admin::entity_kind::page, 1, "{}", 1, "A2");
+    }};
 		std::thread    tb{[&] {
-			b1 = try_record(db_b, admin::entity_kind::page, 1, "{}", 2, "B1");
-			b2 = try_record(db_b, admin::entity_kind::page, 1, "{}", 2, "B2");
-		}};
+      b1 = try_record(db_b, admin::entity_kind::page, 1, "{}", 2, "B1");
+      b2 = try_record(db_b, admin::entity_kind::page, 1, "{}", 2, "B2");
+    }};
 		ta.join();
 		tb.join();
 
@@ -295,14 +291,14 @@ TEST_CASE("a save that waits for the write lock reads the state it waited for")
 	winner.mapClass<admin::revision_record>("content_revision");
 
 	Wt::Dbo::Transaction t_winner{winner};
-	auto                 winner_row          = std::make_unique<admin::revision_record>();
-	winner_row->entity_kind_name             = std::string{admin::to_string(admin::entity_kind::page)};
-	winner_row->entity_id                    = 1;
-	winner_row->revision_no                  = 2;
-	winner_row->snapshot_json                = "{}";
-	winner_row->actor_id                     = 1;
-	winner_row->created_at                   = Wt::WDateTime::currentDateTime();
-	winner_row->summary                      = "Winner";
+	auto                 winner_row = std::make_unique<admin::revision_record>();
+	winner_row->entity_kind_name    = std::string{admin::to_string(admin::entity_kind::page)};
+	winner_row->entity_id           = 1;
+	winner_row->revision_no         = 2;
+	winner_row->snapshot_json       = "{}";
+	winner_row->actor_id            = 1;
+	winner_row->created_at          = Wt::WDateTime::currentDateTime();
+	winner_row->summary             = "Winner";
 	winner.add(std::move(winner_row));
 	winner.flush();
 
@@ -397,7 +393,7 @@ TEST_CASE("reverting restores the earlier content and appends a new revision")
 	before.sections = content.load_sections(p.id);
 	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "First edit");
 
-	auto edited = *content.find_page_by_id(p.id);
+	auto edited      = *content.find_page_by_id(p.id);
 	edited.title     = "Changed title";
 	edited.published = true;
 	content.update_page(edited);
@@ -523,10 +519,10 @@ TEST_CASE("reverting a page restores a section the snapshot has and the page doe
 	content.add_section(first);
 
 	section_entry second;
-	second.page_id = p.id;
-	second.ordinal = 2;
-	second.type    = "gallery";
-	second.body    = "Deleted later.";
+	second.page_id       = p.id;
+	second.ordinal       = 2;
+	second.type          = "gallery";
+	second.body          = "Deleted later.";
 	const auto second_id = content.add_section(second);
 
 	admin::page_snapshot before;
@@ -656,8 +652,8 @@ TEST_CASE("reverting a robot restores its fields and appends a revision")
 	r.description = "Original description.";
 	r.id          = content.add_robot(r);
 
-	const auto rev =
-	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
+	const auto rev = revisions.record(admin::entity_kind::robot, r.id,
+	                                  admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
 
 	auto edited        = *content.find_robot_by_id(r.id);
 	edited.name        = "Hydra II";
@@ -692,11 +688,8 @@ TEST_CASE("reverting a sponsor restores its fields and appends a revision")
 	s.sort_order = 1;
 	s.id         = content.add_sponsor(s);
 
-	const auto rev = revisions.record(admin::entity_kind::sponsor,
-	                                  s.id,
-	                                  admin::to_json(*content.find_sponsor_by_id(s.id)),
-	                                  7,
-	                                  "Before");
+	const auto rev = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                  admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Before");
 
 	auto edited = *content.find_sponsor_by_id(s.id);
 	edited.tier = "bronze";
@@ -725,8 +718,8 @@ TEST_CASE("reverting an event restores its fields and appends a revision")
 	e.kind      = "competition";
 	e.id        = content.add_event(e);
 
-	const auto rev =
-	  revisions.record(admin::entity_kind::event, e.id, admin::to_json(*content.find_event_by_id(e.id)), 7, "Before");
+	const auto rev = revisions.record(admin::entity_kind::event, e.id,
+	                                  admin::to_json(*content.find_event_by_id(e.id)), 7, "Before");
 
 	auto edited     = *content.find_event_by_id(e.id);
 	edited.location = "Somewhere else";
@@ -768,18 +761,12 @@ TEST_CASE("a corrupt snapshot is refused for every kind, not only pages")
 	e.title = "District Qualifier";
 	e.id    = content.add_event(e);
 
-	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::robot, r.id, "{not json", 7, "x"),
-	                             content,
-	                             revisions,
-	                             7));
-	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::sponsor, s.id, "{not json", 7, "x"),
-	                             content,
-	                             revisions,
-	                             7));
-	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::event, e.id, "{not json", 7, "x"),
-	                             content,
-	                             revisions,
-	                             7));
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::robot, r.id, "{not json", 7, "x"), content,
+	                             revisions, 7));
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::sponsor, s.id, "{not json", 7, "x"), content,
+	                             revisions, 7));
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::event, e.id, "{not json", 7, "x"), content,
+	                             revisions, 7));
 
 	// Untouched, and no revert revision appended to any of the three.
 	CHECK(content.find_robot_by_id(r.id)->name == "Hydra");
@@ -877,8 +864,8 @@ TEST_CASE("reverting to a slug another robot has since taken is refused")
 	a.year = 2024;
 	a.id   = content.add_robot(a);
 
-	const auto rev =
-	  revisions.record(admin::entity_kind::robot, a.id, admin::to_json(*content.find_robot_by_id(a.id)), 7, "Before");
+	const auto rev = revisions.record(admin::entity_kind::robot, a.id,
+	                                  admin::to_json(*content.find_robot_by_id(a.id)), 7, "Before");
 
 	auto renamed = *content.find_robot_by_id(a.id);
 	renamed.slug = "hydra-2024";
@@ -1092,10 +1079,10 @@ TEST_CASE("a robot revert that cannot write reports write_failed, never an escap
 	admin::revision_db revisions{":memory:"};
 
 	robot_entry r;
-	r.slug = "hydra";
-	r.name = "Hydra";
-	r.year = 2024;
-	r.id   = content.add_robot(r);
+	r.slug         = "hydra";
+	r.name         = "Hydra";
+	r.year         = 2024;
+	r.id           = content.add_robot(r);
 	const auto rev = revisions.record(admin::entity_kind::robot, r.id, admin::to_json(r), 7, "Before");
 
 	auto edited = *content.find_robot_by_id(r.id);
@@ -1108,7 +1095,7 @@ TEST_CASE("a robot revert that cannot write reports write_failed, never an escap
 		Wt::Dbo::Transaction t_blocker{blocker};
 		blocker.execute("update robot set name = 'Blocker' where id = ?").bind(r.id);
 
-		admin::revert_error reason = admin::revert_error::none;
+		admin::revert_error reason   = admin::revert_error::none;
 		bool                reverted = true;
 		CHECK_NOTHROW(reverted = admin::revert_to(rev, content, revisions, 7, &reason));
 		CHECK_FALSE(reverted);
@@ -1146,9 +1133,9 @@ TEST_CASE("every refusal reports the reason that actually applies")
 	// Wrong kind is the same refusal as corrupt: the snapshot cannot be read
 	// AS THIS KIND, which is the property that matters.
 	robot_entry r;
-	r.slug = "hydra";
-	r.name = "Hydra";
-	r.id   = content.add_robot(r);
+	r.slug             = "hydra";
+	r.name             = "Hydra";
+	r.id               = content.add_robot(r);
 	const auto crossed = revisions.record(admin::entity_kind::page, a.id, admin::to_json(r), 7, "Wrong kind");
 	CHECK_FALSE(admin::revert_to(crossed, content, revisions, 7, &reason));
 	CHECK(reason == admin::revert_error::unreadable_snapshot);
@@ -1182,10 +1169,10 @@ TEST_CASE("every refusal reports the reason that actually applies")
 
 	// A successful revert clears it, so a caller reading the reason after a
 	// true return is never looking at a stale value.
-	const auto ok_rev =
-	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
-	auto touched = *content.find_robot_by_id(r.id);
-	touched.name = "Hydra II";
+	const auto ok_rev  = revisions.record(admin::entity_kind::robot, r.id,
+	                                      admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
+	auto       touched = *content.find_robot_by_id(r.id);
+	touched.name       = "Hydra II";
 	content.update_robot(touched);
 
 	reason = admin::revert_error::write_failed;
@@ -1258,11 +1245,9 @@ TEST_CASE("each refusal reason has its own sentence and none of them is empty")
 {
 	// describe() is what the screen puts in front of a coach. A reason that
 	// fell through to a shared default would put the whole finding back.
-	const std::array<admin::revert_error, 5> refusals{admin::revert_error::unknown_revision,
-	                                                  admin::revert_error::unreadable_snapshot,
-	                                                  admin::revert_error::id_taken,
-	                                                  admin::revert_error::slug_unusable,
-	                                                  admin::revert_error::write_failed};
+	const std::array<admin::revert_error, 5> refusals{
+	  admin::revert_error::unknown_revision, admin::revert_error::unreadable_snapshot, admin::revert_error::id_taken,
+	  admin::revert_error::slug_unusable, admin::revert_error::write_failed};
 
 	std::set<std::string> seen;
 	for(const auto reason: refusals)
@@ -1337,10 +1322,10 @@ TEST_CASE("a revision carrying section ids reverts without trusting them")
 	s.id      = content.add_section(s);
 
 	admin::page_snapshot before;
-	before.page     = *content.find_page_by_id(p.id);
-	before.sections = content.load_sections(p.id);
+	before.page           = *content.find_page_by_id(p.id);
+	before.sections       = content.load_sections(p.id);
 	before.sections[0].id = 99999; // an identity that matches no live row
-	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "With ids");
+	const auto rev        = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "With ids");
 
 	auto edited_section = content.load_sections(p.id)[0];
 	edited_section.body = "Changed body.";
@@ -1384,15 +1369,15 @@ TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on
 	REQUIRE(content.update_robot(hidden_robot));
 
 	sponsor_entry s;
-	s.name      = "Acme";
-	s.tier      = "Business";
-	s.published = false;
-	s.id        = content.add_sponsor(s);
-	const auto sponsor_rev = revisions.record(admin::entity_kind::sponsor, s.id,
-	                                          admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Not on site");
-	auto live_sponsor      = *content.find_sponsor_by_id(s.id);
-	live_sponsor.name      = "Acme Tooling";
-	live_sponsor.published = true;
+	s.name                  = "Acme";
+	s.tier                  = "Business";
+	s.published             = false;
+	s.id                    = content.add_sponsor(s);
+	const auto sponsor_rev  = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                           admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Not on site");
+	auto       live_sponsor = *content.find_sponsor_by_id(s.id);
+	live_sponsor.name       = "Acme Tooling";
+	live_sponsor.published  = true;
 	REQUIRE(content.update_sponsor(live_sponsor));
 
 	event_entry e;
@@ -1433,8 +1418,8 @@ TEST_CASE("restoring a deleted robot, sponsor or event brings it back Not on sit
 	REQUIRE(content.delete_robot(r.id));
 
 	sponsor_entry s;
-	s.name = "Acme";
-	s.id   = content.add_sponsor(s);
+	s.name                 = "Acme";
+	s.id                   = content.add_sponsor(s);
 	const auto sponsor_rev = revisions.record(admin::entity_kind::sponsor, s.id,
 	                                          admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Live");
 	REQUIRE(content.delete_sponsor(s.id));
@@ -1455,7 +1440,8 @@ TEST_CASE("restoring a deleted robot, sponsor or event brings it back Not on sit
 	CHECK_FALSE(content.find_sponsor_by_id(s.id)->published);
 	CHECK_FALSE(content.find_event_by_id(e.id)->published);
 
-	const auto recorded = admin::robot_from_json(revisions.history_for(admin::entity_kind::robot, r.id)[0].snapshot_json);
+	const auto recorded =
+	  admin::robot_from_json(revisions.history_for(admin::entity_kind::robot, r.id)[0].snapshot_json);
 	REQUIRE(recorded.has_value());
 	CHECK_FALSE(recorded->published);
 }
