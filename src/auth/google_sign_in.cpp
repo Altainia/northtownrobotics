@@ -441,8 +441,10 @@ namespace auth
 		// came by a post forged into the pressing session from elsewhere
 		// (login CSRF): sent to /members with a plain sentence, the press
 		// forgotten so nothing is ever carried to it, nothing changed.
-		const auto from_pressing_browser = [&](const std::string& handle) {
-			return returns.from_its_browser(handle, cookie(std::string{browser_cookie_name_for(secure)}));
+		const auto held_from = [&](const std::string& handle, const std::string* nonce) {
+			return nonce == nullptr
+			         ? google_returns::held_by::not_held
+			         : returns.holds_from(handle, *nonce, cookie(std::string{browser_cookie_name_for(secure)}));
 		};
 		google_http_answer refused{302, std::string{paths::members_path}, {}, {}};
 		const auto         refuse_other_browser = [&](const std::string& handle) {
@@ -463,7 +465,7 @@ namespace auth
 			if(const auto handle = returns.handle_for_state(onward))
 			{
 				const auto* const nonce = cookie(google_nonce_cookie_name(*handle, secure));
-				if(nonce != nullptr && returns.holds(*handle, *nonce) && !from_pressing_browser(*handle))
+				if(held_from(*handle, nonce) == google_returns::held_by::other_browser)
 				{
 					refuse_other_browser(*handle);
 					return refused;
@@ -495,14 +497,15 @@ namespace auth
 			return {302, std::string{paths::members_path}, {}, {}};
 		}
 		const auto* const nonce = cookie(google_nonce_cookie_name(*handle, secure));
-		if(nonce == nullptr || !returns.holds(*handle, *nonce))
+		switch(held_from(*handle, nonce))
 		{
+		case google_returns::held_by::not_held:
 			return {302, std::string{paths::members_path}, {}, {}};
-		}
-		if(!from_pressing_browser(*handle))
-		{
+		case google_returns::held_by::other_browser:
 			refuse_other_browser(*handle);
 			return refused;
+		case google_returns::held_by::ok:
+			break;
 		}
 
 		// As Wt's own endpoint does: on to the pressing session's process,

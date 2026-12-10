@@ -134,21 +134,38 @@ TEST_CASE("a press's cookie is named after its handle")
 
 TEST_CASE("a press bound to its browser answers only for that browser")
 {
+	using held_by = auth::google_returns::held_by;
 	auth::google_returns returns;
 	const std::string    mine   = std::string(64, 'a');
 	const std::string    theirs = std::string(64, 'b');
 	const auto           bound  = returns.begin("http://localhost/claim/x", "state-bound", mine);
-	CHECK(returns.from_its_browser(bound.handle, &mine));
-	CHECK_FALSE(returns.from_its_browser(bound.handle, &theirs));
-	CHECK_FALSE(returns.from_its_browser(bound.handle, nullptr));
+	CHECK(returns.holds_from(bound.handle, bound.nonce, &mine) == held_by::ok);
+	CHECK(returns.holds_from(bound.handle, bound.nonce, &theirs) == held_by::other_browser);
+	CHECK(returns.holds_from(bound.handle, bound.nonce, nullptr) == held_by::other_browser);
 	const std::string empty;
-	CHECK_FALSE(returns.from_its_browser(bound.handle, &empty));
+	CHECK(returns.holds_from(bound.handle, bound.nonce, &empty) == held_by::other_browser);
+	// Without the press's nonce the browser is never asked.
+	CHECK(returns.holds_from(bound.handle, "", &theirs) == held_by::not_held);
+	CHECK(returns.holds_from(bound.handle, bound.nonce + "0", &theirs) == held_by::not_held);
 
 	// A press nobody bound (Sign in with Google) answers for any browser.
 	const auto unbound = returns.begin("http://localhost/members", "state-unbound");
-	CHECK(returns.from_its_browser(unbound.handle, &theirs));
-	CHECK(returns.from_its_browser(unbound.handle, nullptr));
+	CHECK(returns.holds_from(unbound.handle, unbound.nonce, &theirs) == held_by::ok);
+	CHECK(returns.holds_from(unbound.handle, unbound.nonce, nullptr) == held_by::ok);
 
 	// An unknown press is nobody's.
-	CHECK_FALSE(returns.from_its_browser("0123456789abcdef", &mine));
+	CHECK(returns.holds_from("0123456789abcdef", bound.nonce, &mine) == held_by::not_held);
+}
+
+TEST_CASE("an expired bound press is not held, never answered as another browser's")
+{
+	using held_by = auth::google_returns::held_by;
+	auth::google_returns returns;
+	const std::string    mine   = std::string(64, 'a');
+	const std::string    theirs = std::string(64, 'b');
+	const auto           start  = auth::google_returns::clock::now();
+	const auto           bound  = returns.begin("http://localhost/claim/x", "state-bound", mine, start);
+	const auto           later  = start + auth::google_returns::lifetime + std::chrono::seconds{1};
+	CHECK(returns.holds_from(bound.handle, bound.nonce, &theirs, later) == held_by::not_held);
+	CHECK(returns.holds_from(bound.handle, bound.nonce, &mine, later) == held_by::not_held);
 }
