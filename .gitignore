@@ -37,3 +37,6 @@ e2e/.wt_config.xml
 
 # Brainstorming mockups (local only)
 .superpowers/
+
+# Server settings (docker-compose reads .env; see .env.example)
+.env

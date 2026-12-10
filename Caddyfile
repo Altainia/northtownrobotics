@@ -1,4 +1,5 @@
-# Deployment stub. Not wired to a host.
+# Production's Caddy (docker-compose.yml; the deploy workflow copies this file
+# to the server's caddy/Caddyfile on every release).
 #
 # Caddy serves /asset/img/* straight from disk, so image requests never reach
 # the application. "/asset/" is the app's internal media-resource mount
