@@ -63,7 +63,7 @@ namespace admin
           working_hooks{.owner     = ctx.session.user_id,
 		                           .kind      = traits::kind,
 		                           .id        = id,
-		                           .may_store = [this] { return may_write_draft("saved"); },
+		                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
 		                           .payload   = [this] { return payload_now(); },
 		                           .rebuilt   = [this] { rebuilt(); },
 		                           .report    = [this](const std::string& message) { report(message); },
@@ -182,9 +182,11 @@ namespace admin
 	}
 
 	template<typename Entry>
-	bool draft_item_editor<Entry>::stored_first()
+	bool draft_item_editor<Entry>::stored_first(const std::string& verb)
 	{
-		const auto outcome = m_frame->store_now();
+		// The press has re-checked already; the store's own re-check says
+		// the same verb if it refuses after all.
+		const auto outcome = m_frame->store_now(std::nullopt, false, verb);
 		return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
 	}
 
@@ -432,7 +434,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::save_draft()
 	{
-		if(!may_write_draft("submitted") || !stored_first())
+		if(!may_write_draft("submitted") || !stored_first("submitted"))
 		{
 			return;
 		}
@@ -482,7 +484,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::preview_now()
 	{
-		if(!may_write_draft("previewed") || !stored_first())
+		if(!may_write_draft("previewed") || !stored_first("previewed"))
 		{
 			return;
 		}
@@ -521,7 +523,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::start_publish()
 	{
-		if(!may_publish("published") || !stored_first())
+		if(!may_publish("published") || !stored_first("published"))
 		{
 			return;
 		}
@@ -573,7 +575,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::publish_now(std::optional<int> draft_version)
 	{
-		if(!may_publish("published") || !stored_first())
+		if(!may_publish("published") || !stored_first("published"))
 		{
 			return;
 		}
@@ -629,7 +631,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::unpublish_now()
 	{
-		if(!may_publish("unpublished") || !stored_first())
+		if(!may_publish("unpublished") || !stored_first("unpublished"))
 		{
 			return;
 		}

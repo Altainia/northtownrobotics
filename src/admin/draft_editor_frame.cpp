@@ -490,7 +490,8 @@ namespace admin
 		m_stopped         = false;
 	}
 
-	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background)
+	std::optional<store_outcome> draft_editor_frame::store_now(std::optional<draft_payload> payload, bool background,
+	                                                          const std::string& verb)
 	{
 		if(m_drafts == nullptr)
 		{
@@ -516,7 +517,7 @@ namespace admin
 		}
 		// The sign-in first: signed out, the tab is already retired and
 		// nothing below may run, not even a word to the browser.
-		if(!m_hooks.may_store())
+		if(!m_hooks.may_store(verb))
 		{
 			return std::nullopt;
 		}

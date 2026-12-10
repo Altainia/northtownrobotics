@@ -251,3 +251,26 @@ TEST_CASE("this block for a publisher asks before Unpublish and Delete")
 	CHECK(deleted == 1);
 	CHECK_FALSE(f.dialog->is_open());
 }
+
+TEST_CASE("a store's re-check is told the press's own verb, and \"saved\" for a store nobody pressed for", "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"draft-editor-frame-verb"};
+	auto                       ctx    = fx.context();
+	auto* const                form   = app.root()->addNew<admin::working_form>();
+	auto* const                dialog = app.root()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
+	std::vector<std::string>   asked;
+	admin::draft_editor_frame  frame{form, "page-editor-form", page_words(), *dialog, ctx,
+	                                admin::working_hooks{.owner     = fx.session.user_id,
+	                                                     .may_store = [&](const std::string& verb)
+	                                                     {
+		                                                     asked.push_back(verb);
+		                                                     return false;
+	                                                     }}};
+
+	// Refused: nothing is stored, and the refusal says what the press was.
+	CHECK_FALSE(frame.store_now(std::nullopt, false, "published").has_value());
+	CHECK_FALSE(frame.store_now(std::nullopt, true).has_value());
+	CHECK(asked == std::vector<std::string>{"published", "saved"});
+}

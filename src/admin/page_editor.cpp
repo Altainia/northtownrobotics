@@ -347,7 +347,7 @@ namespace admin
 			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements) const;
 			// Stores the form first, as every press does: false when the press
 			// must stop (each reason already said).
-			bool stored_first();
+			bool stored_first(const std::string& verb);
 			// The copy handed to the shared draft (draft_item_editor::
 			// submit_typing): false, nothing to hand over; true, handed over
 			// and rebuilt; nullopt, refused and reported, the typing kept.
@@ -534,7 +534,7 @@ namespace admin
               working_hooks{.owner     = ctx.session.user_id,
 			                           .kind      = entity_kind::page,
 			                           .id        = page.id,
-			                           .may_store = [this] { return may_write_draft("saved"); },
+			                           .may_store = [this](const std::string& verb) { return may_write_draft(verb); },
 			                           .payload   = [this] { return payload_now(); },
 			                           .rebuilt   = [this] { rebuilt(); },
 			                           .report    = [this](const std::string& message) { report(message); },
@@ -607,9 +607,11 @@ namespace admin
 			return payload_of(state, placements_for(state));
 		}
 
-		bool page_editor_screen::stored_first()
+		bool page_editor_screen::stored_first(const std::string& verb)
 		{
-			const auto outcome = m_frame->store_now();
+			// The press has re-checked already; the store's own re-check
+			// says the same verb if it refuses after all.
+			const auto outcome = m_frame->store_now(std::nullopt, false, verb);
 			return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
 		}
 
@@ -1409,7 +1411,7 @@ namespace admin
 
 		void page_editor_screen::save_draft()
 		{
-			if(!may_write_draft("submitted") || !stored_first())
+			if(!may_write_draft("submitted") || !stored_first("submitted"))
 			{
 				return;
 			}
@@ -1429,7 +1431,7 @@ namespace admin
 
 		void page_editor_screen::preview_now()
 		{
-			if(!may_write_draft("previewed") || !stored_first())
+			if(!may_write_draft("previewed") || !stored_first("previewed"))
 			{
 				return;
 			}
@@ -1482,7 +1484,7 @@ namespace admin
 			created.type = std::string{content::section_types.front().id};
 			state.sections.push_back(created);
 
-			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)));
+			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)), false, "added");
 			if(!outcome.has_value() || *outcome == store_outcome::failed || *outcome == store_outcome::other_tab)
 			{
 				return;
@@ -1513,7 +1515,7 @@ namespace admin
 			}
 			// An image placed in that section goes with it: the section is no
 			// longer in `state`, so placements_for drops it.
-			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)));
+			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)), false, "deleted");
 			if(!outcome.has_value() || *outcome == store_outcome::failed || *outcome == store_outcome::other_tab)
 			{
 				return;
@@ -1645,7 +1647,7 @@ namespace admin
 
 		void page_editor_screen::start_publish()
 		{
-			if(!may_publish("published") || !stored_first())
+			if(!may_publish("published") || !stored_first("published"))
 			{
 				return;
 			}
@@ -1690,7 +1692,7 @@ namespace admin
 
 		void page_editor_screen::publish_now(std::optional<int> draft_version)
 		{
-			if(!may_publish("published") || !stored_first())
+			if(!may_publish("published") || !stored_first("published"))
 			{
 				return;
 			}
@@ -1760,7 +1762,7 @@ namespace admin
 
 		void page_editor_screen::unpublish_now()
 		{
-			if(!may_publish("unpublished") || !stored_first())
+			if(!may_publish("unpublished") || !stored_first("unpublished"))
 			{
 				return;
 			}

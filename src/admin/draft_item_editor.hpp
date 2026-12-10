@@ -137,7 +137,7 @@ namespace admin
 		// Stores the form first, as every press does (draft_editor_frame::
 		// store_now); false when the press must stop (signed out, refused,
 		// failed or another tab's copy, each already said).
-		bool stored_first();
+		bool stored_first(const std::string& verb);
 		// The copy handed to the shared draft: what is typed, checked as
 		// Submit for review checks it, then the draft written (version-
 		// checked) and the copy ended. Nothing to hand over (false), handed
