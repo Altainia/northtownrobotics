@@ -5003,7 +5003,7 @@ to the forging browser, so nothing set there helps either.
 id of the session that pressed (`session_data::browser_id`, the browser id cookie every session reads or
 mints at its start; for Link, the browser the proof's sign-in was made in): `google_returns::begin`
 records it, and `google_callback_answer` carries a code, or a cancel, on only for a browser presenting
-that id (`google_returns::from_its_browser`). That is the request from the browser that will actually
+that id (`google_returns::holds_from`, which checks the nonce, then the browser, under one lock). That is the request from the browser that will actually
 deliver Google's answer, and a plain resource reads its real cookies. The browser id cookie is
 `SameSite=Lax`, so it comes back with Google's top-level redirect, where the `Strict` session cookie does
 not. Any other browser (another id, or none) is sent to `/members`, told "This page was opened in another

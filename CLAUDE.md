@@ -858,7 +858,7 @@ query string. Never call `changeSessionId()`, set a cookie or `on_signed_in` fro
 JavaScript Wt runs it inside its own redirect endpoint, whose refresh is already written with the old id.
 `/oauth2callback` is our `google_callback_resource`, and **it forwards a code, or acts on a cancel,
 only for a request carrying the nonce cookie of the press its decoded state names**
-(`google_returns::holds`; the state is captured through `service_type::encodeState`); anyone else goes
+(`google_returns::holds_from`; the state is captured through `service_type::encodeState`); anyone else goes
 to `/members` and nothing is touched. The state alone is no proof: it is in the authorize address
 anyone can be sent, and the process address it decodes to carries `?wtd=`, which any browser joins.
 Wt's own forwarder is deployed at `/oauth2callback/wt` (`redirectEndpointPath`), because Wt insists,
@@ -875,7 +875,7 @@ and must reach the app over the reverse proxy. **On any Wt upgrade re-check the 
 listed in `docs/known-issues.md`, "The press, the registry and the finish step lean on Wt internals".
 **Link and a claim's Google press are bound to the browser that loaded the page**: `google_attempt`'s
 `browser` (`session_data::browser_id`) is recorded by `google_returns::begin`, and the callback carries a
-code or a cancel on only for a request presenting that browser id cookie (`google_returns::from_its_browser`);
+code or a cancel on only for a request presenting that browser id cookie (`google_returns::holds_from`, which checks the nonce, then the browser, under one lock);
 any other browser goes to `/members` with `auth::google_other_browser_sentence`, the press forgotten and its
 nonce cleared (login CSRF by a post forged into the attacker's `?wtd=` session). The check is at the
 callback because a Wt event handler cannot read its own request's cookies (`WEnvironment` holds the first
@@ -1044,7 +1044,7 @@ no `beforeunload` and asks on no link: the popup asks its own question. **A draf
 `change`) through `admin::working_form`'s `JSignal` (`window.ntrWorkingStore[<id>]`, defined again on
 the Ajax upgrade; never a `JSlot`), and the server answers `ntrWorkingCopy.result(id, seq,
 'stored'|'failed'|'stopped')`. `form_dirty.js`'s guard for such a form is only "a store pending or
-failed": a same-tab link waits for a pending store and is followed once it lands; after a failed store
+failed": a same-tab link waits for a pending store (at most 10 s, then it asks as for a failed one) and is followed once it lands; after a failed store
 it asks "Your last changes aren't saved yet. Leave anyway?" (answer "Leave") in the same
 `#leave-dialog`; `beforeunload` asks only while a store is pending or failed; Back sends what is
 waiting and asks nothing, with no guard entry. When everything is stored, leaving asks nothing. A new
