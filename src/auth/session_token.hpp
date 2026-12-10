@@ -17,8 +17,7 @@ struct session_token_record
 	// The browser id cookie of the browser that signed in (change-password
 	// spec, addendum): it groups one browser's rows, so a password change
 	// keeps them all and a Sign out ends them all. Empty for a row made
-	// before auth migration version 5, or by a session that had none; an
-	// empty id never matches another. It signs nobody in, but it is not
+	// by a session that had none; an empty id never matches another. It signs nobody in, but it is not
 	// harmless: a row carrying the changing browser's id survives a password
 	// change (see session_cookie.hpp and docs/known-issues.md).
 	std::string   browser_id;

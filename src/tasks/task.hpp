@@ -373,11 +373,7 @@ namespace tasks
 	};
 
 	// A many-to-many edge: blocker_task_id stands in the way of
-	// blocked_task_id. Plain scalars and no belongsTo, deliberately — the
-	// version-4 migration generates this table's SQL from a scratch session
-	// that maps ONLY this class, and a belongsTo would make Dbo emit a
-	// foreign key referencing a table that session has never seen. The same
-	// constraint part_b_creation_sql() records for all seven Part B records.
+	// blocked_task_id. Plain scalars and no belongsTo.
 	//
 	// There is no is_blocked column anywhere, and that is the whole design:
 	// a task is blocked iff it has an edge whose blocker is neither Done nor
@@ -406,11 +402,6 @@ namespace tasks
 	// kind) is unique (idx_task_notification_source), so a retried write
 	// never doubles a row. Ordered by id, which is a true "which came first"
 	// across events and comments alike.
-	//
-	// Plain scalars and no belongsTo, for the reason task_blocker_record
-	// gives: version 5 generates this table's SQL from a scratch session
-	// mapping only this class. NOT in part_b_creation_sql: version 2's
-	// generated SQL must not create it ahead of version 5.
 	struct task_notification_record
 	{
 		long long     user_id{0};

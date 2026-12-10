@@ -484,7 +484,7 @@ TEST_CASE("a deleted actor's notifications survive and the recipient's go", "[no
 
 TEST_CASE("members with no digest time are not candidates", "[task_digest_candidates]")
 {
-	// The default after the migration. Nobody is mailed until they ask.
+	// The default. Nobody is mailed until they ask.
 	temp_db        file{"tasks-digest-none"};
 	tasks::task_db db{file.path()};
 

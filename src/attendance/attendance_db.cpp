@@ -257,48 +257,6 @@ namespace attendance
 		// string a broken terminal sent.
 		constexpr std::size_t max_stored_refused_number = 32;
 
-		// The attendance domain's migrations. Version 2: the refusals table
-		// learns the terminal's id for each refused entry, so a resend is
-		// stored once. Guarded on pragma_table_info: a new column, and on a
-		// fresh database createTables() has already made it.
-		std::vector<db::migrator::migration> attendance_migrations()
-		{
-			return {db::migrator::migration{
-			  2, "Refusals: attendance_refused.client_entry_id", [](Wt::Dbo::Session& session) {
-				  const auto already = session
-				                         .query<int>("select count(*) from pragma_table_info('attendance_refused') "
-				                                     "where name = 'client_entry_id'")
-				                         .resultValue();
-				  if(already == 0)
-				  {
-					  session.execute("alter table \"attendance_refused\" add column \"client_entry_id\" text not "
-					                  "null default ''");
-				  }
-			  }},
-			  // Version 3: a resend is matched on the entry's own id alone,
-			  // across every terminal (a UUID is unique on its own), so an
-			  // entry resent under a rotated key is still a duplicate. The two
-			  // per-terminal unique indexes go; the constructor builds their
-			  // id-only successors. Guarded on sqlite_master, as a new table
-			  // is: an index is a schema object, and a fresh database never
-			  // had the old ones.
-			  db::migrator::migration{
-			    3, "Resends matched on the client id across terminals", [](Wt::Dbo::Session& session) {
-				    for(const auto* name: {"idx_attendance_entry_client", "idx_attendance_refused_client"})
-				    {
-					    const auto present = session
-					                           .query<int>("select count(*) from sqlite_master "
-					                                       "where type = 'index' and name = ?")
-					                           .bind(std::string{name})
-					                           .resultValue();
-					    if(present > 0)
-					    {
-						    session.execute(std::string{"drop index "} + name);
-					    }
-				    }
-			    }}};
-		}
-
 		// An ordinary index, for a lookup made often: nothing to violate, so
 		// nothing to report but an error that would be surprising.
 		void ensure_index(Wt::Dbo::Session& session, const std::string& name, const std::string& definition)
@@ -397,10 +355,7 @@ namespace attendance
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
 
-		// Baseline version 1: every table comes from createTables() on a
-		// fresh database. Every later change is a migration — a new table
-		// guarded on sqlite_master, a new column on pragma_table_info (see
-		// CLAUDE.md) — and attendance_migrations() holds them.
+		// Every table comes from createTables() on a fresh database.
 		db::open_domain(m_dbo, std::move(conn), "attendance", [](Wt::Dbo::Session& session) {
 			session.mapClass<number_record>("attendance_number");
 			session.mapClass<number_history_record>("attendance_number_history");
@@ -411,7 +366,7 @@ namespace attendance
 			session.mapClass<terminal_record>("attendance_terminal");
 			session.mapClass<roster_change_record>("attendance_roster_change");
 			session.mapClass<refused_record>("attendance_refused");
-		}, attendance_migrations());
+		});
 
 		// One number per account and one account per number. assign_number
 		// checks both under the write lock; these are what hold regardless.

@@ -15,42 +15,6 @@
 
 namespace
 {
-	// Version 2's table, generated rather than written, exactly as tasks'
-	// blocker_creation_sql() is: a fresh database gets contact_read from
-	// createTables() and an upgraded one from this, and both come from the
-	// same generator, so they cannot disagree. The in-memory connection only
-	// tells Dbo the dialect; it never touches the real file.
-	std::string read_mark_creation_sql()
-	{
-		Wt::Dbo::Session scratch;
-		scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-		scratch.mapClass<contact_read_record>("contact_read");
-		return scratch.tableCreationSql();
-	}
-
-	// The contact domain's first real migration. Every deployed northtown.db
-	// is stamped "contact" = 1 and holds only contact_submission, so
-	// migrator::run skips createTables() for it and applies this.
-	std::vector<db::migrator::migration> contact_migrations()
-	{
-		return {db::migrator::migration{
-		  2, "Inbox: per-person read marks (contact_read)", [](Wt::Dbo::Session& session) {
-			  // Guarded on sqlite_master, as tasks version 4 is: a new table,
-			  // so the only collision is this migration meeting a table it
-			  // already made, which SQLite answers with an error rather than
-			  // a no-op.
-			  const auto already =
-			    session
-			      .query<int>("select count(*) from sqlite_master where type = 'table' "
-			                  "and name = 'contact_read'")
-			      .resultValue();
-			  if(already == 0)
-			  {
-				  session.execute(read_mark_creation_sql());
-			  }
-		  }}};
-	}
-
 	contact_submission_entry to_entry(const Wt::Dbo::ptr<contact_submission_record>& row)
 	{
 		contact_submission_entry entry;
@@ -82,11 +46,9 @@ contact_db::contact_db(const std::string& db_path)
 	  [](Wt::Dbo::Session& session) {
 		  session.mapClass<contact_submission_record>("contact_submission");
 		  session.mapClass<contact_read_record>("contact_read");
-	  },
-	  contact_migrations());
+	  });
 
-	// Outside the migration, as tasks' indexes are: a fresh database and an
-	// upgraded one both gain it the same way. It is what makes mark_read's
+	// createTables() makes no index of its own. This one is what makes mark_read's
 	// INSERT OR IGNORE idempotent, so it is not optional; but it is guarded
 	// rather than left to throw because contact_db is constructed once per
 	// session, and an exception here would fail every visitor. The only way

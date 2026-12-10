@@ -13,8 +13,7 @@
 // sub-project sent mail, and an email address is person-identifying data with
 // no current use. That reasoning was correct for a sub-project that sent no
 // mail. Outbound email is a decision to change it, not a correction of an
-// error — hence the two fields below, added by the auth domain's first
-// migration rather than by re-seeding.
+// error — hence the two fields below.
 struct user_record
 {
 	std::string   username;
@@ -45,20 +44,18 @@ struct user_record
 	// permission, independent of role, given and removed by an admin through
 	// user_db::set_attendance_editor. Honoured only while the role is coach or
 	// admin (auth::may_hold_attendance_grant), and cleared by change_role when
-	// the role becomes anything else. Added by the auth domain's version-3
-	// migration.
+	// the role becomes anything else.
 	bool          attendance_editor{false};
 
 	// The upload_photos and draft_content grants (drafts spec §1): per-person,
 	// given through user_db::set_photo_uploader / set_content_drafter,
 	// honoured only for a student, mentor or parent
 	// (auth::may_hold_content_grant), and cleared by change_role otherwise.
-	// Added by the auth domain's version-6 migration.
 	bool          photo_uploader{false};
 	bool          content_drafter{false};
 
-	// The Dates and times setting (attendance display spec, "The setting"),
-	// added by the auth domain's version-4 migration. clock_24h is an integer,
+	// The Dates and times setting (attendance display spec, "The setting").
+	// clock_24h is an integer,
 	// 1 for the 24-hour clock and anything else the 12-hour default;
 	// date_order is display::to_slug's text ("browser", "month", "day",
 	// "year"), legible to whoever reads the database by hand, and anything
@@ -81,8 +78,7 @@ struct user_record
 	// change_role otherwise.
 	bool          task_creator{false};
 
-	// The Google link (spec 2026-12-08-google-sign-in), added by the auth
-	// domain's version-8 migration. google_sub is Google's permanent account
+	// The Google link (spec 2026-12-08-google-sign-in). google_sub is Google's permanent account
 	// id: NULL when unlinked, never empty, unique among the rows that have
 	// one (idx_auth_user_google_sub). google_email is only shown, refreshed
 	// at each Google sign-in, empty when unlinked. Both tier 2. Written only

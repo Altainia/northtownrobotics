@@ -750,33 +750,6 @@ TEST_CASE("reverting an event restores its fields and appends a revision")
 	CHECK(undo->location == "Somewhere else");
 }
 
-TEST_CASE("reverting to an event snapshot written before the end flags keeps its end date and end time")
-{
-	content_db         content{":memory:"};
-	admin::revision_db revisions{":memory:"};
-
-	event_entry e;
-	e.title     = "Regional";
-	e.starts_at = Wt::WDateTime::fromString("2026-04-03T16:00", admin::datetime_format);
-	e.season    = 2026;
-	e.id        = content.add_event(e);
-
-	// As History held it before content migration version 3: no flags.
-	const auto rev = revisions.record(
-	  admin::entity_kind::event, e.id,
-	  R"({"entity_kind":"event","title":"Regional","starts_at":"2026-04-03T16:00","ends_at":"2026-04-05T14:00",)"
-	  R"("location":"","description":"","season":2026,"kind":"","published":true})",
-	  7, "Before");
-
-	REQUIRE(admin::revert_to(rev, content, revisions, 7));
-
-	const auto restored = content.find_event_by_id(e.id);
-	REQUIRE(restored.has_value());
-	CHECK(restored->ends_at.toString(admin::datetime_format).toUTF8() == "2026-04-05T14:00");
-	CHECK(restored->has_end_time);
-	CHECK(restored->has_end_date);
-}
-
 TEST_CASE("a corrupt snapshot is refused for every kind, not only pages")
 {
 	content_db         content{":memory:"};

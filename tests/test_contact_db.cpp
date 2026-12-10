@@ -64,30 +64,6 @@ namespace
 		return n;
 	}
 
-	// The contact domain exactly as main left it before read marks: one
-	// table, contact_submission, created by an empty migration list and so
-	// stamped at the baseline. This is every deployed northtown.db.
-	void build_version_1_database(const std::string& path)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<contact_submission_record>("contact_submission");
-		db::migrator::run(s, "contact", {});
-
-		Wt::Dbo::Transaction t{s};
-		for(const auto* subject: {"First", "Second"})
-		{
-			auto r         = std::make_unique<contact_submission_record>();
-			r->name        = "Existing";
-			r->email       = "e@example.com";
-			r->subject     = subject;
-			r->body        = "kept";
-			r->received_at = Wt::WDateTime{Wt::WDate{2026, 1, 1}, Wt::WTime{9, 0}};
-			s.add(std::move(r));
-		}
-		t.commit();
-	}
-
 	int contact_version(const std::string& path)
 	{
 		Wt::Dbo::Session s;
@@ -353,47 +329,13 @@ TEST_CASE("purge_reads_of removes one user's marks and nobody else's", "[contact
 	CHECK(store.is_read_by(id, 2));
 }
 
-TEST_CASE("the contact domain migrates 1 -> 2 in place", "[contact_db][migration]")
+TEST_CASE("a fresh contact database is created at the baseline with contact_read", "[contact_db]")
 {
-	// Review focus 2: an existing database, contact at version 1 with real
-	// submissions in it -- every deployed northtown.db.
-	temp_db file{"contact-migrate-1-2"};
-	build_version_1_database(file.path());
-	REQUIRE(contact_version(file.path()) == 1);
-	REQUIRE(count_of(file.path(),
-	                 "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 0);
-
-	{
-		contact_db store{file.path()};
-		CHECK(store.submission_count() == 2);
-		const auto all = store.list_submissions(false);
-		REQUIRE(all.size() == 2);
-		// The new table works on the upgraded database, unique index included.
-		store.mark_read(all[0].id, 1);
-		store.mark_read(all[0].id, 1);
-		CHECK(store.new_count_for(1) == 1);
-	}
-	CHECK(contact_version(file.path()) == 2);
-	CHECK(count_of(file.path(),
-	               "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 1);
-	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
-
-	// A second open does nothing and throws nothing.
-	{
-		contact_db store{file.path()};
-		CHECK(store.submission_count() == 2);
-	}
-	CHECK(contact_version(file.path()) == 2);
-	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
-}
-
-TEST_CASE("a fresh contact database is created at version 2 with contact_read", "[contact_db][migration]")
-{
-	temp_db file{"contact-fresh-v2"};
+	temp_db file{"contact-fresh"};
 	{
 		contact_db store{file.path()};
 	}
-	CHECK(contact_version(file.path()) == 2);
+	CHECK(contact_version(file.path()) == db::migrator::baseline_version);
 	CHECK(count_of(file.path(),
 	               "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 1);
 	CHECK(count_of(file.path(), "select count(*) from sqlite_master where type = 'index' "

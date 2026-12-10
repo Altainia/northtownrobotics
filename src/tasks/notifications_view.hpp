@@ -32,8 +32,7 @@ namespace tasks
 	std::vector<notification_group> group_by_task(const std::vector<notification_entry>& newest_first);
 
 	// entry.kind as a verb phrase about "this task" ("edited this task"),
-	// never the raw stored token. Every kind task_db writes, the migration's
-	// backfill of old task_event types included, has its own; anything else
+	// never the raw stored token. Every kind task_db writes has its own; anything else
 	// is "updated this task". Public so a test can hold it to that.
 	std::string verb_phrase(const std::string& kind);
 

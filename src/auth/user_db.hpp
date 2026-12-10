@@ -395,7 +395,7 @@ namespace auth
 		// user_db.cpp's constructor for the safety argument: it is sound
 		// only because a request can never carry a PLAUSIBLE session
 		// cookie unless some account already exists, and an account can
-		// only exist because some earlier, full user_db already migrated
+		// only exist because some earlier, full user_db already created
 		// this same file's auth schema -- so by the time this constructor
 		// could ever be asked to verify a real token, the tables it reads
 		// are already guaranteed to be there.

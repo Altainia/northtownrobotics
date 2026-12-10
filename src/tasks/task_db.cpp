@@ -23,77 +23,6 @@ namespace tasks
 {
 	namespace
 	{
-		// The first real migration in this codebase. Every domain before
-		// Part B ran with an empty list, which works only while a domain's
-		// tables are all created at once on a database that has never been
-		// stamped.
-		//
-		// Production's northtown.db is stamped at version 1 and holds Part
-		// A's seven tables, so migrator::run SKIPS createTables() entirely
-		// for it and applies deltas above 1 — these. Without this list the
-		// seven Part B tables exist on a fresh developer database and on no
-		// deployed one.
-		//
-		// No indexes here: createTables() would not create them on a fresh
-		// database while this would on an upgraded one, which is precisely
-		// the divergence test_task_migration.cpp's schema-equality test
-		// exists to forbid. That reason dissolves once an index lives
-		// OUTSIDE the migration instead — see the CREATE INDEX block at the
-		// end of task_db's constructor, which every database (fresh or
-		// upgraded) runs the same way.
-		// The SQL is GENERATED, not written. A throwaway session mapping
-		// only the new classes is asked for its creation SQL, and that
-		// string is executed on the real connection — so an upgraded
-		// database and a fresh one (which gets these tables from
-		// createTables()) come from the same generator and cannot disagree.
-		// Six now, of Part B's seven: task_read_mark went with version 6,
-		// and a version-1 jump no longer creates it only for version 6 to
-		// drop it.
-		//
-		// The throwaway session's in-memory connection exists only so Dbo
-		// knows the dialect; it never touches the real file.
-		//
-		// This is safe only because every Part B record uses plain scalar
-		// fields rather than Wt::Dbo::ptr/belongsTo, so Dbo emits no foreign
-		// key constraints referencing tables this session has not mapped. A
-		// future record using belongsTo breaks that assumption.
-		std::string part_b_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<task_comment_record>("task_comment");
-			scratch.mapClass<task_comment_event_record>("task_comment_event");
-			scratch.mapClass<task_watch_record>("task_watch");
-			scratch.mapClass<task_mention_record>("task_mention");
-			scratch.mapClass<task_user_prefs_record>("task_user_prefs");
-			scratch.mapClass<task_attachment_record>("task_attachment");
-			return scratch.tableCreationSql();
-		}
-
-		// Version 4's table, generated the same way version 2's tables are and
-		// for the same reason: an upgraded database and a fresh one (which
-		// gets this from createTables()) come from one generator and cannot
-		// disagree. One class, so one CREATE TABLE and no splitting loop.
-		std::string blocker_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<task_blocker_record>("task_blocker");
-			return scratch.tableCreationSql();
-		}
-
-		// Version 5's table, generated exactly as blocker_creation_sql() is
-		// and for the same reason. Never added to part_b_creation_sql():
-		// version 2's SQL would then create it on a version-1 jump, ahead of
-		// version 5's own guard.
-		std::string notification_creation_sql()
-		{
-			Wt::Dbo::Session scratch;
-			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<task_notification_record>("task_notification");
-			return scratch.tableCreationSql();
-		}
-
 		// blocker_is_satisfied for the three sites in this file that hold a
 		// task_record rather than an entry struct.
 		//
@@ -109,281 +38,6 @@ namespace tasks
 			return blocker_is_satisfied(row.is_archived,
 			                            status_from_string(row.status_name).value_or(status::todo));
 		}
-
-		// Version 6: today's unread set, as the per-task watermark computed
-		// it, becomes task_notification rows, and the watermark goes.
-		//
-		// Guarded on the table existing (sqlite_master), and the drop is in
-		// the same transaction as the backfill, so a second run finds
-		// nothing to do. A database that never had task_read_mark -- a
-		// version-1 jump, whose version 2 no longer generates it -- backfills
-		// nothing.
-		//
-		// Only a live watch WITH a mark backfills: every event and comment
-		// on its task after the mark, not the watcher's own, "mentioned"
-		// where the comment named them. A watch with no mark (one flipped
-		// back on) is the backlog flood this design closes, and history
-		// behind a mark is not reconstructed as read rows.
-		//
-		// By raw SQL, since task_read_mark_record is gone. The times are
-		// read as Wt::WDateTime, so Dbo's backend parses them in C++ -- the
-		// purge writes occurred_at as "yyyy-MM-ddThh:mm:ss.zzz", Dbo writes
-		// its own form, and the backend reads both -- and the comparison is
-		// the old code's own `<=` on those values, never text in SQL.
-		void retire_read_marks(Wt::Dbo::Session& session)
-		{
-			const auto exists =
-			  session
-			    .query<int>("select count(*) from sqlite_master where type = 'table' "
-			                "and name = 'task_read_mark'")
-			    .resultValue();
-			if(exists == 0)
-			{
-				return;
-			}
-
-			struct backfilled
-			{
-				Wt::WDateTime at;
-				long long     source_id{0};
-				long long     user_id{0};
-				long long     task_id{0};
-				long long     actor_id{0};
-				std::string   kind;
-				long long     event_id{0};
-				long long     comment_id{0};
-			};
-			std::vector<backfilled> rows;
-			// The unique index is created after the migrations run, so on an
-			// upgrade it does not exist yet: insert-or-ignore alone would not
-			// stop a duplicate here.
-			std::set<std::tuple<long long, long long, long long, std::string>> seen;
-			const auto add = [&](backfilled row) {
-				if(seen.emplace(row.user_id, row.event_id, row.comment_id, row.kind).second)
-				{
-					rows.push_back(std::move(row));
-				}
-			};
-
-			// The watches the old unread_for scanned (is_watching true, the
-			// task still there), narrowed to those holding a mark.
-			const auto marked =
-			  session
-			    .query<std::tuple<long long, long long, Wt::WDateTime>>(
-			      "select w.user_id, w.task_id, m.last_read_at from task_watch w "
-			      "join task_read_mark m on m.user_id = w.user_id and m.task_id = w.task_id "
-			      "join task t on t.id = w.task_id")
-			    .where("w.is_watching = 1")
-			    .orderBy("w.id")
-			    .resultList();
-			for(const auto& [user_id, task_id, since]: marked)
-			{
-				const auto events =
-				  session
-				    .query<std::tuple<long long, long long, std::string, Wt::WDateTime>>(
-				      "select id, actor_id, event_type, occurred_at from task_event")
-				    .where("task_id = ?")
-				    .bind(task_id)
-				    .orderBy("id")
-				    .resultList();
-				for(const auto& [event_id, actor_id, type, at]: events)
-				{
-					if(actor_id == user_id || at <= since)
-					{
-						continue;
-					}
-					add(backfilled{at, event_id, user_id, task_id, actor_id, type, event_id, 0});
-				}
-
-				const auto comments =
-				  session
-				    .query<std::tuple<long long, long long, Wt::WDateTime>>(
-				      "select id, author_id, created_at from task_comment")
-				    .where("task_id = ?")
-				    .bind(task_id)
-				    .orderBy("id")
-				    .resultList();
-				for(const auto& [comment_id, author_id, at]: comments)
-				{
-					if(author_id == user_id || at <= since)
-					{
-						continue;
-					}
-					const auto named = session
-					                     .query<int>("select count(*) from task_mention "
-					                                 "where comment_id = ? and user_id = ?")
-					                     .bind(comment_id)
-					                     .bind(user_id)
-					                     .resultValue();
-					add(backfilled{at, comment_id, user_id, task_id, author_id,
-					               named != 0 ? "mentioned" : "commented", 0, comment_id});
-				}
-			}
-
-			// Oldest first, so row ids keep the order the old list showed
-			// (newest first by time, then by source id).
-			std::ranges::sort(rows, [](const backfilled& a, const backfilled& b) {
-				if(a.at != b.at)
-				{
-					return a.at < b.at;
-				}
-				return a.source_id < b.source_id;
-			});
-			for(const auto& row: rows)
-			{
-				session
-				  .execute("insert or ignore into task_notification (version, user_id, task_id, "
-				           "actor_id, kind, event_id, comment_id, created_at, read_at) "
-				           "values (0, ?, ?, ?, ?, ?, ?, ?, NULL)")
-				  .bind(row.user_id)
-				  .bind(row.task_id)
-				  .bind(row.actor_id)
-				  .bind(row.kind)
-				  .bind(row.event_id)
-				  .bind(row.comment_id)
-				  .bind(row.at);
-			}
-
-			session.execute("drop table task_read_mark");
-		}
-
-		std::vector<db::migrator::migration> task_migrations()
-		{
-			return {db::migrator::migration{
-			          2, "Part B: comments, watching, mentions, notifications, attachments",
-			          [](Wt::Dbo::Session& session) {
-				          // Statement by statement: Session::execute() takes one.
-				          // tableCreationSql() separates them with ";\n".
-				          const auto sql = part_b_creation_sql();
-				          std::size_t start = 0;
-				          while(start < sql.size())
-				          {
-					          const auto end = sql.find(";\n", start);
-					          const auto stmt =
-					            sql.substr(start, end == std::string::npos ? end : end - start);
-					          if(stmt.find_first_not_of(" \t\r\n") != std::string::npos)
-					          {
-						          session.execute(stmt);
-					          }
-					          if(end == std::string::npos)
-					          {
-						          break;
-					          }
-					          start = end + 2;
-				          }
-			          }},
-			        db::migrator::migration{
-			          3, "Part D: a per-member task digest time",
-			          [](Wt::Dbo::Session& session) {
-				          // One statement, so no splitting loop: unlike
-				          // version 2 this adds a column rather than creating
-				          // tables. SQLite's ALTER TABLE ADD COLUMN fills
-				          // existing rows with the DEFAULT, which is what
-				          // leaves every member opted out until they choose a
-				          // time.
-				          //
-				          // Guarded, unlike every other migration here: a
-				          // database still at version 1 applies this delta in
-				          // the same run as version 2's, and version 2's
-				          // CREATE TABLE is GENERATED from persist() as it
-				          // stands NOW -- not as it stood when version 2 was
-				          // written -- so a version-1-to-3 jump already has
-				          // this column before this statement runs. Every
-				          // real deployment (northtown.db included) is
-				          // already stamped at version 2, genuinely lacks the
-				          // column, and needs the ALTER TABLE to run for
-				          // real; this is what lets both starting points use
-				          // the same migration list.
-				          const auto already =
-				            session
-				              .query<int>("select count(*) from pragma_table_info('task_user_prefs') "
-				                          "where name = 'digest_at_minutes'")
-				              .resultValue();
-				          if(already == 0)
-				          {
-					          session.execute(
-					            "alter table \"task_user_prefs\" add column "
-					            "\"digest_at_minutes\" integer not null default -1");
-				          }
-			          }},
-			        db::migrator::migration{
-			          4, "Blocking: a task_blocker join table",
-			          [](Wt::Dbo::Session& session) {
-				          // Guarded for the reason version 3 is guarded, in its
-				          // other form: a database still at version 1 applies
-				          // every delta in ONE run, and CLAUDE.md requires every
-				          // tasks migration to be idempotent regardless. Unlike
-				          // version 3 the collision is not with version 2's
-				          // generated SQL -- task_blocker is a new table nothing
-				          // else creates -- it is with this migration running
-				          // twice, which SQLite answers with an error rather
-				          // than a no-op.
-				          const auto already =
-				            session
-				              .query<int>("select count(*) from sqlite_master where type = 'table' "
-				                          "and name = 'task_blocker'")
-				              .resultValue();
-				          if(already == 0)
-				          {
-					          session.execute(blocker_creation_sql());
-				          }
-			          }},
-			        db::migrator::migration{
-			          5, "Notifications: one row per recipient",
-			          [](Wt::Dbo::Session& session) {
-				          // Two guards, each in the form its collision needs.
-				          // The table is new, so -- like version 4 -- only
-				          // this migration running twice could collide with
-				          // it: sqlite_master. The column is on a Part B
-				          // record, so -- like version 3 -- version 2's
-				          // generated SQL already carries it on a version-1
-				          // jump: pragma_table_info.
-				          const auto table =
-				            session
-				              .query<int>("select count(*) from sqlite_master where type = 'table' "
-				                          "and name = 'task_notification'")
-				              .resultValue();
-				          if(table == 0)
-				          {
-					          session.execute(notification_creation_sql());
-				          }
-				          const auto column =
-				            session
-				              .query<int>("select count(*) from pragma_table_info('task_user_prefs') "
-				                          "where name = 'show_read_notifications'")
-				              .resultValue();
-				          if(column == 0)
-				          {
-					          session.execute(
-					            "alter table \"task_user_prefs\" add column "
-					            "\"show_read_notifications\" boolean not null default 0");
-				          }
-			          }},
-			        db::migrator::migration{
-			          6, "Notifications: the watermark retired",
-			          [](Wt::Dbo::Session& session) { retire_read_marks(session); }},
-			        db::migrator::migration{
-			          7, "Board settings: the largest task attachment",
-			          [](Wt::Dbo::Session& session) {
-				          // A column on a Part A record, so a fresh database's
-				          // createTables() already carries it, and so does every
-				          // test builder that maps task_settings from today's
-				          // persist(): pragma_table_info, as version 3. The
-				          // DEFAULT is what an existing row reads: 40 MB, the
-				          // setting's default.
-				          const auto already =
-				            session
-				              .query<int>("select count(*) from pragma_table_info('task_settings') "
-				                          "where name = 'max_attachment_mb'")
-				              .resultValue();
-				          if(already == 0)
-				          {
-					          session.execute(
-					            "alter table \"task_settings\" add column "
-					            "\"max_attachment_mb\" integer not null default 40");
-				          }
-			          }}};
-		}
 	} // namespace
 
 	task_db::task_db(const std::string& db_path)
@@ -393,10 +47,7 @@ namespace tasks
 
 		// open_domain, not setConnection/mapClass/run by hand: it is what
 		// keeps createTables() from running ahead of the migrator and
-		// stranding this domain at version 0. That matters more here than
-		// anywhere — northtown.db holds the whole task board, CLAUDE.md
-		// forbids deleting it to re-seed, and a domain stuck at version 0
-		// silently never receives another migration. See db/open.hpp.
+		// stranding this domain at version 0. See db/open.hpp.
 		db::open_domain(
 		  m_dbo, std::move(conn), "tasks",
 		  [](Wt::Dbo::Session& session) {
@@ -415,8 +66,7 @@ namespace tasks
 			  session.mapClass<task_attachment_record>("task_attachment");
 			  session.mapClass<task_blocker_record>("task_blocker");
 			  session.mapClass<task_notification_record>("task_notification");
-		  },
-		  task_migrations());
+		  });
 
 		// set_watching and set_prefs are both check-then-insert: read by
 		// composite key, insert if absent. Each session owns its own
@@ -430,27 +80,18 @@ namespace tasks
 		// real guarantee; the application-level check above it stays
 		// because it is what produces the typed error."
 		//
-		// Outside the migration, not inside it: a migration's SQL is
-		// generated once from part_b_creation_sql() and compared byte-for-
-		// byte against a fresh createTables() schema by
-		// test_task_migration.cpp's schema-equality test (that comparison
-		// is the whole reason the migration's own comment used to say "No
-		// indexes"). Running these here instead means both a fresh database
-		// and an upgraded one gain the same indexes the same way, so that
-		// equality test never needs to know about them.
+		// Here rather than anywhere else because createTables() makes no
+		// index of its own.
 		//
 		// task_event(task_id) and task_comment(task_id) are not uniqueness
 		// guarantees: they are the lookups a task page's history and thread
 		// run, one full table scan of each without them.
 		// Guarded, not left to throw out of the constructor: on a database
 		// that already holds duplicate task_watch / task_user_prefs /
-		// task_blocker / task_notification rows (possible only on a dev or staging database
-		// where an earlier build of this branch ran long enough to
-		// accumulate one -- Part B's tables are created fresh by the
-		// migration in production, so there is nothing to conflict with on
-		// first deploy), CREATE UNIQUE INDEX throws, and an exception out of
-		// this constructor is the same every-visitor-fails-forever mode as
-		// an unrecovered migration: task_db is constructed once per
+		// task_blocker / task_notification rows (a file edited by hand, or
+		// one an earlier development build wrote), CREATE UNIQUE INDEX
+		// throws, and an exception out of this constructor fails every
+		// visitor forever: task_db is constructed once per
 		// session, so nobody could sign in until an operator intervened
 		// blind. Catching lets the application start; logging (not silently
 		// swallowing) is what lets that operator find and delete the
@@ -476,8 +117,8 @@ namespace tasks
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
 			              "(blocker_task_id)");
 			// The guarantee behind notify_locked's insert-or-ignore: one
-			// row per recipient per source, however often the write (or
-			// version 6's backfill) is retried.
+			// row per recipient per source, however often the write is
+			// retried.
 			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_notification_source ON "
 			              "task_notification (user_id, event_id, comment_id, kind)");
 			// Viewing a task marks that viewer's rows on it read.

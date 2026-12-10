@@ -62,8 +62,7 @@ namespace documents
 	};
 
 	// The only class that touches document_heading and document (domain
-	// "documents", from createTables() at its baseline; no migration yet, so
-	// the first column added needs the pragma_table_info guard). Every
+	// "documents", from createTables() at its baseline). Every
 	// read-then-write takes the write lock first (db::read_then_write), so it
 	// waits out another writer for db::busy_timeout_ms rather than failing at
 	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:

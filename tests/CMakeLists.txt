@@ -50,16 +50,14 @@ include(Catch)
 # group, and pulling in the whole group to shorten the line would be exactly
 # the silent coupling this file is trying not to have.
 
-# The auth store. user_db.cpp is split across these three the way one class
-# is split across three files: password_rules.cpp holds the policy it
-# enforces, auth_migrations.cpp the schema it needs. Linking one alone is an
-# undefined reference. 28 targets. date_format.cpp is here because the
+# The auth store. user_db.cpp is split across these the way one class is
+# split across files: password_rules.cpp holds the policy it enforces.
+# Linking one alone is an undefined reference. 28 targets. date_format.cpp is here because the
 # account's Dates and times setting is read and written as display:: slugs; a
 # target in this group must not list it a second time.
 set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/random_token.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
@@ -1641,14 +1639,14 @@ target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_task_digest_source)
 
-# test_task_migration — the Part A -> Part B upgrade path. Production's
-# northtown.db takes this path and no other; a fresh file never does.
-add_executable(test_task_migration test_task_migration.cpp
+# test_task_schema — the tasks tables, columns and indexes a fresh database
+# gets from createTables() and task_db's constructor.
+add_executable(test_task_schema test_task_schema.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
-target_include_directories(test_task_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_task_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
-catch_discover_tests(test_task_migration)
+target_include_directories(test_task_schema PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_schema PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_schema)
 
 # test_task_permissions — the single mapping from capabilities plus toggles to
 # what the board lets someone do. Table-driven because a crossed wire between
@@ -2276,18 +2274,15 @@ target_link_libraries(test_mail_service PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_mail_service)
 
-# test_auth_migration — the auth domain's FIRST migration. The upgrade path
-# is the only one a live northtown.db can take (CLAUDE.md forbids deleting it
-# to re-seed), and the schema-equality case is the highest-value assertion
-# here: a migration that produces a different shape from createTables() works
-# today and breaks on whatever the next migration assumes.
-add_executable(test_auth_migration test_auth_migration.cpp
+# test_auth_schema — the auth tables, columns and unique indexes a fresh
+# database gets from createTables() and user_db's constructor.
+add_executable(test_auth_schema test_auth_schema.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
-target_include_directories(test_auth_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_auth_migration PRIVATE
+target_include_directories(test_auth_schema PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_auth_schema PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
-catch_discover_tests(test_auth_migration)
+catch_discover_tests(test_auth_schema)
 
 # test_user_email — the optional account address: stored unverified, proved
 # once by a single-use token, un-verified again by any change, and invisible

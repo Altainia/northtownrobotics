@@ -371,14 +371,14 @@ int main(int argc, char** argv)
 		// loudly rather than surfacing on a user's first request.
 		{
 			// The auth domain first: user_db is otherwise opened per session,
-			// so a migration that refuses (auth migration 7 over display
-			// names that break the rules, naming the accounts) would throw on
-			// every request instead of stopping the start. Opened and closed
-			// here, it aborts boot with that message as "fatal: ...".
+			// so a database it cannot open would throw on every request
+			// instead of stopping the start. Opened and closed here, it
+			// aborts boot with that message as "fatal: ...", and its tables
+			// exist before any read-only session lookup runs.
 			{
 				auth::user_db users{db_path};
 			}
-			// The documents domain too, migrated here before the server takes
+			// The documents domain too, created here before the server takes
 			// a request: /document/<id> opens it per request through
 			// documents::read_only_lookup, which never migrates, so its
 			// tables must already be there.

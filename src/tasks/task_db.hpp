@@ -695,7 +695,7 @@ namespace tasks
 
 		// One unread task_notification row per recipient, skipping actor_id.
 		// Insert-or-ignore against idx_task_notification_source, so a
-		// retried write (and version 6's backfill) never doubles a row.
+		// retried write never doubles a row.
 		// Exactly one of event_id / comment_id is non-zero. `at` is the
 		// source's own time. Assumes the caller holds the transaction of the
 		// activity it describes.

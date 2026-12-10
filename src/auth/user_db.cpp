@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-#include "auth/auth_migrations.hpp"
+#include "auth/auth_schema.hpp"
 #include "auth/display_name_change.hpp"
 #include "auth/display_name_rules.hpp"
 #include "auth/password_hash.hpp"
@@ -374,37 +374,17 @@ namespace auth
 
 		// open_domain, not setConnection/mapClass/run by hand: it is what
 		// keeps createTables() from running ahead of the migrator and
-		// stranding this domain at version 0 — see db/open.hpp.
-		//
-		// part_b_migrations() is the auth domain's first real migration:
-		// every auth database in existence up to now got its schema from
-		// createTables() alone. The upgrade path is the one that matters —
-		// northtown.db holds every account, the whole task board and every
-		// contact submission, and CLAUDE.md forbids deleting it to re-seed.
-		db::open_domain(
-		  m_dbo, std::move(conn), "auth",
-		  [](Wt::Dbo::Session& session) {
-			  session.mapClass<user_record>("auth_user");
-			  session.mapClass<session_token_record>("auth_session_token");
-			  session.mapClass<claim_token_record>("auth_claim_token");
-			  session.mapClass<auth_event_record>("auth_event");
-			  // Mapped here, in the same commit as the migration that creates
-			  // it on an upgraded database — the same shape src/tasks/task_db.cpp
-		// uses for its own Part B classes. Without this, a brand-new
-		// database (whose schema comes from createTables(), which only
-		// builds tables for MAPPED classes — db::migrator::run's
-		// brand-new-database path calls createTables() and skips every
-		// delta migration entirely) would come up missing
-		// auth_verification_token, while every UPGRADED database gets it
-			  // from the migration's generated SQL. Mapping the same struct
-			  // here that the migration generates its DDL from keeps the two
-			  // shapes identical.
-			  session.mapClass<verification_token_record>("auth_verification_token");
-			  // The name history (auth migration version 7), mapped for the
-			  // same reason: a fresh database gets it from createTables().
-			  session.mapClass<display_name_change_record>("auth_display_name_change");
-		  },
-		  part_b_migrations());
+		// stranding this domain at version 0 — see db/open.hpp. A fresh
+		// database gets every table below from createTables(), which builds
+		// only MAPPED classes, so every auth table is mapped here.
+		db::open_domain(m_dbo, std::move(conn), "auth", [](Wt::Dbo::Session& session) {
+			session.mapClass<user_record>("auth_user");
+			session.mapClass<session_token_record>("auth_session_token");
+			session.mapClass<claim_token_record>("auth_claim_token");
+			session.mapClass<auth_event_record>("auth_event");
+			session.mapClass<verification_token_record>("auth_verification_token");
+			session.mapClass<display_name_change_record>("auth_display_name_change");
+		});
 
 		// create_user's check-then-insert is not atomic: northtown_app will hold
 		// one user_db per session (Task 9), so two concurrent creations of the
@@ -416,12 +396,10 @@ namespace auth
 			Wt::Dbo::Transaction t{m_dbo};
 			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
 			// The display name key's index has no application-level check
-			// above it: it is the answer. Migration 7 builds it on an upgraded
-			// database; this builds it on a fresh one.
+			// above it: it is the answer.
 			m_dbo.execute(std::string{"CREATE UNIQUE INDEX IF NOT EXISTS "} + display_name_key_index +
 			              " ON auth_user (display_name_key)");
-			// One Google account, one site account: migration 8 on an
-			// upgraded database, this on a fresh one, the same statement.
+			// One Google account, one site account, over the linked rows only.
 			m_dbo.execute(google_sub_index_sql);
 			t.commit();
 		}
@@ -440,8 +418,8 @@ namespace auth
 		// NOT db::open_domain, and the difference is deliberate: this
 		// overload never migrates. It maps the two tables a session lookup
 		// reads and nothing else, on a database the full constructor has
-		// already brought up to date. Running migrations from here would
-		// have a read-only helper deciding the auth schema's version.
+		// already created. Running the migrator from here would have a
+		// read-only helper deciding the auth schema's version.
 		m_dbo.setConnection(std::move(conn));
 		m_dbo.mapClass<user_record>("auth_user");
 		m_dbo.mapClass<session_token_record>("auth_session_token");

@@ -114,10 +114,7 @@ namespace admin
 		std::string   placements_json;
 		std::string   album_changes_json;
 		Wt::WDateTime saved_at;
-		// Draft migration version 3.
 		bool          photo_removed{false};
-		// Draft migration version 5: the working copy. (Version 6 retired
-		// the unsaved-copy API's base columns.)
 		int           copy_version{0};
 		long long     base_item_revision{0};
 		std::string   raw_fields_json;

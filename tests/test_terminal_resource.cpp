@@ -602,31 +602,15 @@ TEST_CASE("a terminal's key is 43 base64url characters, stored only as its SHA-2
 	CHECK(store.register_terminal("After a delete").id == 3);
 }
 
-TEST_CASE("attendance migrations 2 and 3 bring a version-1 database to id-only resend matching")
+TEST_CASE("a fresh attendance database matches resends on the client id alone, across terminals")
 {
-	temp_db_file file{"ntr-test-terminal-migration"};
+	temp_db_file file{"ntr-test-terminal-resend-indexes"};
 	{
 		attendance::attendance_db store{file.path()};
-		CHECK(store.schema_version() == 3);
+		CHECK(store.schema_version() == db::migrator::baseline_version);
 	}
-	// Back to a version-1 database: the refusals table without its client
-	// id, and the per-terminal entry index Task 2 made.
-	execute(file.path(), "drop index idx_attendance_refused_client_id");
-	execute(file.path(), "drop index idx_attendance_entry_client_id");
-	execute(file.path(), "alter table attendance_refused drop column client_entry_id");
-	execute(file.path(), "create unique index idx_attendance_entry_client on attendance_entry (terminal_id, "
-	                     "client_entry_id)");
-	execute(file.path(), "update schema_version set version = 1 where domain = 'attendance'");
-	execute(file.path(), "insert into attendance_refused (version, number, occurred_at, terminal_id, reason, "
-	                     "received_at) values (0, '9', null, 1, 'unknown_number', '2026-11-20T10:00:00.000')");
-
-	attendance::attendance_db store{file.path()};
-	CHECK(store.schema_version() == 3);
 	CHECK(count_rows(file.path(), "select count(*) from pragma_table_info('attendance_refused') where name = "
 	                              "'client_entry_id'") == 1);
-	CHECK(count_rows(file.path(), "select count(*) from attendance_refused where client_entry_id = ''") == 1);
-	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where name = 'idx_attendance_entry_client'") ==
-	      0);
 	for(const auto* index: {"idx_attendance_entry_client_id", "idx_attendance_refused_client_id"})
 	{
 		INFO(index);
@@ -641,7 +625,6 @@ TEST_CASE("attendance migrations 2 and 3 bring a version-1 database to id-only r
 		CHECK(count_rows(file.path(), std::string{"select count(*) from pragma_index_info('"} + index +
 		                                "') where name = 'client_entry_id'") == 1);
 	}
-	CHECK(store.refused_entries(10).size() == 1);
 }
 
 TEST_CASE("the same UUID resent under a second terminal is a duplicate, or its stored refusal, and writes nothing")

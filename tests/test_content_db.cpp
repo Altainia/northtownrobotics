@@ -195,158 +195,13 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event preserve their ids t
 	CHECK(db.find_event_by_id(eid)->title == "Kickoff");
 }
 
-// ── Live / Not on site (content migration version 2) ─────────────────────────
+// ── Live / Not on site ───────────────────────────────────────────────────────
 
 namespace
 {
-	// The three records exactly as main left them before Part B: no
-	// published column. Pages are unchanged, so they map as they are; a
-	// section as it was before its gallery display (version 4).
-	struct section_record_v1
-	{
-		long long   page_id{0};
-		int         ordinal{0};
-		std::string type;
-		std::string heading;
-		std::string body;
-		std::string asset_key;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, page_id, "page_id");
-			Wt::Dbo::field(a, ordinal, "ordinal");
-			Wt::Dbo::field(a, type, "type");
-			Wt::Dbo::field(a, heading, "heading");
-			Wt::Dbo::field(a, body, "body");
-			Wt::Dbo::field(a, asset_key, "asset_key");
-		}
-	};
-
-	struct robot_record_v1
-	{
-		int         year{0};
-		std::string name;
-		std::string slug;
-		std::string season;
-		std::string description;
-		std::string specs;
-		std::string awards;
-		std::string hero_asset_key;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, year, "year");
-			Wt::Dbo::field(a, name, "name");
-			Wt::Dbo::field(a, slug, "slug");
-			Wt::Dbo::field(a, season, "season");
-			Wt::Dbo::field(a, description, "description");
-			Wt::Dbo::field(a, specs, "specs");
-			Wt::Dbo::field(a, awards, "awards");
-			Wt::Dbo::field(a, hero_asset_key, "hero_asset_key");
-		}
-	};
-
-	struct sponsor_record_v1
-	{
-		std::string name;
-		std::string tier;
-		std::string url;
-		std::string logo_asset_key;
-		int         sort_order{0};
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, name, "name");
-			Wt::Dbo::field(a, tier, "tier");
-			Wt::Dbo::field(a, url, "url");
-			Wt::Dbo::field(a, logo_asset_key, "logo_asset_key");
-			Wt::Dbo::field(a, sort_order, "sort_order");
-		}
-	};
-
-	struct event_record_v1
-	{
-		std::string   title;
-		Wt::WDateTime starts_at;
-		Wt::WDateTime ends_at;
-		std::string   location;
-		std::string   description;
-		int           season{0};
-		std::string   kind;
-
-		template<class Action>
-		void persist(Action& a)
-		{
-			Wt::Dbo::field(a, title, "title");
-			Wt::Dbo::field(a, starts_at, "starts_at");
-			Wt::Dbo::field(a, ends_at, "ends_at");
-			Wt::Dbo::field(a, location, "location");
-			Wt::Dbo::field(a, description, "description");
-			Wt::Dbo::field(a, season, "season");
-			Wt::Dbo::field(a, kind, "kind");
-		}
-	};
-
 	Wt::WDateTime far_future(int month)
 	{
 		return Wt::WDateTime{Wt::WDate{2099, month, 10}, Wt::WTime{9, 0}};
-	}
-
-	// The content domain as every deployed northtown.db holds it: five
-	// tables created by an empty migration list, stamped at the baseline,
-	// with one robot, sponsor and event in it.
-	void build_version_1_database(const std::string& path)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<page_record>("page");
-		s.mapClass<section_record_v1>("section");
-		s.mapClass<robot_record_v1>("robot");
-		s.mapClass<sponsor_record_v1>("sponsor");
-		s.mapClass<event_record_v1>("event");
-		db::migrator::run(s, "content", {});
-
-		Wt::Dbo::Transaction t{s};
-		auto                 robot = std::make_unique<robot_record_v1>();
-		robot->name                = "Tim";
-		robot->slug                = "tim-2016";
-		robot->year                = 2016;
-		s.add(std::move(robot));
-		auto sponsor  = std::make_unique<sponsor_record_v1>();
-		sponsor->name = "Alpha Inc";
-		sponsor->tier = "Business";
-		s.add(std::move(sponsor));
-		auto event       = std::make_unique<event_record_v1>();
-		event->title     = "Kickoff";
-		event->starts_at = far_future(1);
-		event->season    = 2099;
-		s.add(std::move(event));
-		// One ending the same day, and one ending two days on: what content
-		// migration version 3 works the end flags out from.
-		auto same_day       = std::make_unique<event_record_v1>();
-		same_day->title     = "Build day";
-		same_day->starts_at = far_future(2);
-		same_day->ends_at   = Wt::WDateTime{far_future(2).date(), Wt::WTime{17, 0}};
-		same_day->season    = 2099;
-		s.add(std::move(same_day));
-		auto later_day       = std::make_unique<event_record_v1>();
-		later_day->title     = "Regional";
-		later_day->starts_at = far_future(3);
-		later_day->ends_at   = Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}};
-		later_day->season    = 2099;
-		s.add(std::move(later_day));
-		// A gallery section, from before a gallery had a display (version 4).
-		auto gallery     = std::make_unique<section_record_v1>();
-		gallery->page_id = 1;
-		gallery->ordinal = 1;
-		gallery->type    = "gallery";
-		gallery->heading = "2024";
-		gallery->asset_key = "2024";
-		s.add(std::move(gallery));
-		t.commit();
 	}
 
 	int raw_int(const std::string& path, const std::string& sql)
@@ -386,135 +241,15 @@ namespace
 		return raw_int(path, "select count(*) from pragma_table_info('event') where name in "
 		                     "('all_day', 'has_end_time', 'has_end_date')");
 	}
-
-	const event_entry& event_titled(const std::vector<event_entry>& events, const std::string& title)
-	{
-		const auto found = std::ranges::find(events, title, &event_entry::title);
-		REQUIRE(found != events.end());
-		return *found;
-	}
 } // namespace
 
-TEST_CASE("content_db: a database without published columns migrates through version 2 with every row published",
-          "[content_db][migration]")
+TEST_CASE("content_db: a fresh database is created at the baseline with every column", "[content_db]")
 {
-	const auto path = test_support::unique_temp_path("content-migrate-1-2").string();
-	build_version_1_database(path);
-	REQUIRE(content_version(path) == 1);
-	REQUIRE(published_columns(path) == 0);
-
-	{
-		content_db db{path};
-		const auto robot = db.find_robot("tim-2016");
-		REQUIRE(robot.has_value());
-		CHECK(robot->published);
-		const auto sponsors = db.load_sponsors_by_tier("Business");
-		REQUIRE(sponsors.size() == 1);
-		CHECK(sponsors[0].published);
-		const auto events = db.load_events_all();
-		REQUIRE(events.size() == 3);
-		CHECK(events[0].published);
-	}
-	CHECK(content_version(path) == 4);
-	CHECK(published_columns(path) == 3);
-
-	// A second open alters nothing and throws nothing.
-	{
-		content_db db{path};
-		CHECK(db.find_robot("tim-2016").has_value());
-	}
-	CHECK(content_version(path) == 4);
-	CHECK(published_columns(path) == 3);
-	CHECK(raw_int(path, "select count(*) from robot") == 1);
-}
-
-TEST_CASE("content_db: version 3 adds the three event columns and derives flags for existing rows",
-          "[content_db][migration]")
-{
-	const auto path = test_support::unique_temp_path("content-migrate-event-flags").string();
-	build_version_1_database(path);
-	REQUIRE(event_flag_columns(path) == 0);
-
-	{
-		content_db db{path};
-		const auto events = db.load_events_all();
-		REQUIRE(events.size() == 3);
-
-		// Worked out from what is stored, never defaulted to false: an end on
-		// a later day keeps its date AND its time.
-		const auto& none = event_titled(events, "Kickoff");
-		CHECK_FALSE(none.all_day);
-		CHECK_FALSE(none.has_end_time);
-		CHECK_FALSE(none.has_end_date);
-
-		const auto& same_day = event_titled(events, "Build day");
-		CHECK_FALSE(same_day.all_day);
-		CHECK(same_day.has_end_time);
-		CHECK_FALSE(same_day.has_end_date);
-
-		const auto& later_day = event_titled(events, "Regional");
-		CHECK_FALSE(later_day.all_day);
-		CHECK(later_day.has_end_time);
-		CHECK(later_day.has_end_date);
-		CHECK(later_day.ends_at == Wt::WDateTime{far_future(3).date().addDays(2), Wt::WTime{14, 0}});
-	}
-	CHECK(content_version(path) == 4);
-	CHECK(event_flag_columns(path) == 3);
-}
-
-TEST_CASE("content_db: a re-run of versions 2 and 3 is a no-op on tables that already have their columns",
-          "[content_db][migration]")
-{
-	// Stamped at version 1 with today's records: the migration must find
-	// each column and leave it, not fail on a second ADD COLUMN.
-	const auto path = test_support::unique_temp_path("content-migrate-has-column").string();
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<page_record>("page");
-		s.mapClass<section_record>("section");
-		s.mapClass<robot_record>("robot");
-		s.mapClass<sponsor_record>("sponsor");
-		s.mapClass<event_record>("event");
-		db::migrator::run(s, "content", {});
-	}
-	REQUIRE(content_version(path) == 1);
-	REQUIRE(published_columns(path) == 3);
-	REQUIRE(event_flag_columns(path) == 3);
-	// A row whose flags are already set: version 3 finds its columns and
-	// leaves them, rather than working the flags out again over a choice.
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		s.mapClass<event_record>("event");
-		Wt::Dbo::Transaction t{s};
-		auto                 event = std::make_unique<event_record>();
-		event->title               = "Open house";
-		event->starts_at           = Wt::WDateTime{far_future(4).date(), Wt::WTime{0, 0}};
-		event->all_day             = true;
-		event->season              = 2099;
-		s.add(std::move(event));
-		t.commit();
-	}
-	{
-		content_db db{path};
-		const auto events = db.load_events_all();
-		REQUIRE(events.size() == 1);
-		CHECK(events[0].all_day);
-	}
-	CHECK(content_version(path) == 4);
-	CHECK(published_columns(path) == 3);
-	CHECK(event_flag_columns(path) == 3);
-	CHECK(gallery_display_columns(path) == 1);
-}
-
-TEST_CASE("content_db: a fresh database is created at version 4", "[content_db][migration]")
-{
-	const auto path = test_support::unique_temp_path("content-fresh-v3").string();
+	const auto path = test_support::unique_temp_path("content-fresh").string();
 	{
 		content_db db{path};
 	}
-	CHECK(content_version(path) == 4);
+	CHECK(content_version(path) == db::migrator::baseline_version);
 	CHECK(published_columns(path) == 3);
 	CHECK(event_flag_columns(path) == 3);
 	CHECK(gallery_display_columns(path) == 1);
@@ -764,30 +499,6 @@ TEST_CASE("restore_robot, restore_sponsor and restore_event keep published=false
 	REQUIRE(db.delete_robot(lid));
 	REQUIRE(db.restore_robot(live, lid));
 	CHECK(db.find_robot("live-robot").has_value());
-}
-
-TEST_CASE("content_db: version 4 gives every section a gallery display, automatic, once",
-          "[content_db][migration]")
-{
-	const auto path = test_support::unique_temp_path("content-migrate-gallery-display").string();
-	build_version_1_database(path);
-	REQUIRE(gallery_display_columns(path) == 0);
-
-	{
-		content_db db{path};
-		const auto sections = db.load_sections(1);
-		REQUIRE(sections.size() == 1);
-		CHECK(sections[0].gallery_display == "automatic");
-	}
-	CHECK(content_version(path) == 4);
-	CHECK(gallery_display_columns(path) == 1);
-
-	// A second open finds the column and adds nothing.
-	{
-		content_db db{path};
-		CHECK(db.load_sections(1).size() == 1);
-	}
-	CHECK(gallery_display_columns(path) == 1);
 }
 
 TEST_CASE("content_db: a section's gallery display is stored and read back", "[content_db]")

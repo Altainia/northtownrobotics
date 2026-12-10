@@ -38,7 +38,6 @@ struct asset_record
 	std::string credit;
 	int         width{0};
 	int         height{0};
-	// Added by the media domain's version 4 migration (media_db.cpp).
 	bool        small_copy{false};
 
 	template<class Action>
@@ -67,7 +66,6 @@ struct media_item_entry
 };
 
 // The three columns a place's words take, on every record that is a place.
-// Added by the media domain's version 3 migration (media_db.cpp).
 template<class Action>
 void persist_words(Action& a, std::string& alt_text, std::string& credit, bool& decorative)
 {
@@ -164,7 +162,6 @@ struct staff_record
 	std::string email;
 	int         ordinal{0};
 	bool        published{false};
-	// Added by the media domain's version 2 migration (media_db.cpp).
 	std::string asset_key;
 	std::string alt_text;
 	std::string credit;
@@ -184,7 +181,7 @@ struct staff_record
 };
 
 // A content place's words (media::place_entry), keyed by its spelling,
-// "section:12". Created by the media domain's version 3 migration.
+// "section:12".
 struct place_record
 {
 	std::string place;

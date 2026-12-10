@@ -160,7 +160,7 @@ TEST_CASE("preferences default to on and round-trip", "[watch]")
 
 TEST_CASE("a member with no preferences row has no digest", "[watch]")
 {
-	// The default every existing account lands on after the migration.
+	// The default every account starts with.
 	temp_db        file{"tasks-watch-prefs-digest-default"};
 	tasks::task_db db{file.path()};
 
