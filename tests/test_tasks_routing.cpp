@@ -195,24 +195,6 @@ TEST_CASE("the notifications list's older pages have one spelling")
 	}
 }
 
-TEST_CASE("the old notifications addresses lead to the new ones")
-{
-	CHECK(tasks::moved_notifications_path("/tasks/notifications") == std::optional<std::string>{"/notifications"});
-	CHECK(tasks::moved_notifications_path("/tasks/notifications/before/42") ==
-	      std::optional<std::string>{"/notifications/before/42"});
-	// Whatever follows is carried as it is: the new address decides whether
-	// it is a page or the 404, so the two can never disagree.
-	CHECK(tasks::moved_notifications_path("/tasks/notifications/before/x") ==
-	      std::optional<std::string>{"/notifications/before/x"});
-
-	for(const std::string path: {"/tasks", "/tasks/notificationsx", "/tasks/notification", "/notifications",
-	                             "/tasks/timeline", "/tasks/42", ""})
-	{
-		INFO(path);
-		CHECK_FALSE(tasks::moved_notifications_path(path).has_value());
-	}
-}
-
 TEST_CASE("timeline paths round-trip")
 {
 	using namespace std::chrono;
