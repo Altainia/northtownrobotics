@@ -870,6 +870,33 @@ test.describe('the Markdown toolbar, on the task page', () => {
     await expect(field).toHaveValue('see t here');
   });
 
+  test('the link popup gives no focus back once it has moved on before the close is reported', async ({ page }) => {
+    // The popup's `close` event comes a task after the close. A field the
+    // person (or the test) went to in between keeps the focus, or what they
+    // type next lands in the field the popup was opened from.
+    const field = await openTaskPage(page, 'link-moved-on');
+    const dialog = page.locator('#link-dialog');
+    await field.fill('see t here');
+    await select(field, 0, 0);
+    await page.keyboard.press('Control+k');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#link-text')).toBeFocused();
+    await page.evaluate(() => {
+      const popup = document.getElementById('link-dialog')!;
+      // Added after md_editor.js's own listener, so it runs after it.
+      popup.addEventListener('close', () => ((window as unknown as { ntrLinkClosed: boolean }).ntrLinkClosed = true), {
+        once: true,
+      });
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      document.getElementById('comment-body')!.focus();
+    });
+    await page.waitForFunction(() => (window as unknown as { ntrLinkClosed?: boolean }).ntrLinkClosed === true);
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#comment-body')).toBeFocused();
+  });
+
   test("Preview is the server's rendering: a live link, no javascript: link, and an empty field says so", async ({
     page,
   }) => {

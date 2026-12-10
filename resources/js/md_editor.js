@@ -204,14 +204,23 @@
   // return is to whatever held the focus at the open, which is the toolbar's
   // Link button when that was pressed. An insert clears `linking` first and
   // names the field in its own close.
+  //
+  // The `close` event comes a task after the close itself, by which time the
+  // focus may have moved on (a click or a script, in another field): it is
+  // taken back only from where the close left it (the opener, or nowhere),
+  // never from a control the person has gone to since, which would send what
+  // they type next into the field the popup was opened from.
   function watchLinkClose(dialog) {
     if (dialog.ntrMdWatched) return;
     dialog.ntrMdWatched = true;
     dialog.addEventListener('close', function (event) {
       if (event.target !== dialog || !linking) return;
       var field = linking.field;
+      var opener = linking.opener;
       linking = null;
       if (!document.contains(field)) return;
+      var now = document.activeElement;
+      if (now && now !== document.body && now !== opener && now !== field && !dialog.contains(now)) return;
       var focus = function () {
         field.focus();
       };
@@ -225,7 +234,12 @@
     var text = byId(LINK.text);
     var address = byId(LINK.address);
     if (!dialog || !text || !address || !window.ntrDialog) return;
-    linking = { field: field, start: field.selectionStart, end: field.selectionEnd };
+    linking = {
+      field: field,
+      start: field.selectionStart,
+      end: field.selectionEnd,
+      opener: document.activeElement,
+    };
     watchLinkClose(dialog);
     text.value = field.value.slice(linking.start, linking.end);
     address.value = '';
