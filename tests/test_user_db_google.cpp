@@ -42,7 +42,7 @@ namespace
 
 		long long password_user(const std::string& username, const std::string& name)
 		{
-			const auto created = db.create_user(username, name, auth::role::student, auth::actor::system());
+			const auto created = db.create_user(username, name, auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 			return created->user_id;
@@ -50,7 +50,7 @@ namespace
 
 		long long google_user(const std::string& username, const std::string& name, const std::string& sub)
 		{
-			const auto created = db.create_user(username, name, auth::role::student, auth::actor::system());
+			const auto created = db.create_user(username, name, auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(db.redeem_claim_with_google(created->claim_token, {sub, username + "@school.example"},
 			                                    std::nullopt)
@@ -462,7 +462,7 @@ TEST_CASE("a notice written by the writer reaches the outbox in the change's tra
 			mail::enqueue_on(session,
 			                 mail::compose_sign_in_changed(n.address, n.change, "Dec 8"));
 		});
-		const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+		const auto created = db.create_user("alice", "Alice", auth::role::mentor, auth::actor::system());
 		REQUIRE(created.has_value());
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		const auto id = created->user_id;

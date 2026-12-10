@@ -294,10 +294,10 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 	// coach who could set one could point it at themselves.
 	manage_fixture f;
 
-	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::student, auth::actor::system())->user_id;
+	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::mentor, auth::actor::system())->user_id;
 	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", auth::actor::user(unconfirmed)) == auth::email_error::none);
 
-	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::student, auth::actor::system())->user_id;
+	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::mentor, auth::actor::system())->user_id;
 	REQUIRE(f.db.set_email(confirmed, "kath@example.org", auth::actor::user(confirmed)) == auth::email_error::none);
 	const auto token = f.db.mint_verification_token(confirmed, auth::actor::user(confirmed), "kath@example.org");
 	REQUIRE(token.has_value());

@@ -629,7 +629,7 @@ TEST_CASE("the claim page puts the password first and \"or set up with Google\" 
 TEST_CASE("a password reset link offers no Google")
 {
 	google_claim_fixture f;
-	const auto created = f.db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 	REQUIRE(f.db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
 	REQUIRE(f.db.set_email(created->user_id, "ada@example.org", auth::actor::user(created->user_id)) ==
@@ -648,7 +648,7 @@ TEST_CASE("a password reset link offers no Google")
 TEST_CASE("a reset link for an account whose password was removed is no longer valid at once")
 {
 	google_claim_fixture f;
-	const auto created = f.db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = f.db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 	const auto id = created->user_id;
 	REQUIRE(f.db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);

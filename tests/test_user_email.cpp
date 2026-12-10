@@ -1,16 +1,24 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <memory>
 #include <string>
+#include <vector>
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "mail/mail_queue.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	long long make_member(auth::user_db& db, const std::string& username)
 	{
-		const auto created = db.create_user(username, username, auth::role::student, auth::actor::system());
+		const auto created = db.create_user(username, username, auth::role::mentor, auth::actor::system());
 		REQUIRE(created.has_value());
 		return created->user_id;
 	}
@@ -277,4 +285,144 @@ TEST_CASE("an unprivileged actor cannot tell a real account from one that does n
 	CHECK(real_target == auth::email_error::not_permitted);
 	CHECK(absent_target == auth::email_error::not_permitted);
 	CHECK(real_target == absent_target);
+}
+
+namespace
+{
+	long long make_student(auth::user_db& db, const std::string& username)
+	{
+		const auto created = db.create_user(username, username, auth::role::student, auth::actor::system());
+		REQUIRE(created.has_value());
+		return created->user_id;
+	}
+
+	long long make_coach(auth::user_db& db, const std::string& username)
+	{
+		const auto created = db.create_user(username, username, auth::role::coach, auth::actor::system());
+		REQUIRE(created.has_value());
+		return created->user_id;
+	}
+
+	bool outbox_has(mail::queue& outbox, const std::string& to)
+	{
+		const auto pending = outbox.pending(100);
+		return std::ranges::any_of(pending, [&](const auto& q) { return q.msg.to == to; });
+	}
+} // namespace
+
+TEST_CASE("a Student cannot have an address set, by themselves or by a coach", "[email][student]")
+{
+	auth::user_db db{":memory:"};
+	const auto    coach   = make_coach(db, "rivera");
+	const auto    student = make_student(db, "sam");
+
+	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(student)) == auth::email_error::student_account);
+	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(coach)) == auth::email_error::student_account);
+	CHECK(db.email_for(student).address.empty());
+
+	// Another account's actor learns nothing about the role.
+	const auto other = make_member(db, "pat");
+	CHECK(db.set_email(student, "sam@example.org", auth::actor::user(other)) == auth::email_error::not_permitted);
+}
+
+TEST_CASE("a verification link is not minted for a Student", "[email][student]")
+{
+	auth::user_db db{":memory:"};
+	const auto    student = make_student(db, "sam");
+	const auto    minted  = db.mint_verification_token(student, auth::actor::user(student), "sam@example.org");
+	REQUIRE_FALSE(minted.has_value());
+	CHECK(minted.error() == auth::email_error::student_account);
+}
+
+TEST_CASE("changing a member to Student clears the address, its links and its unsent mail", "[email][student]")
+{
+	const auto path = test_support::unique_temp_path("student-email").string() + ".sqlite3";
+	mail::queue outbox{path};
+	auth::user_db db{path};
+	const auto    coach  = make_coach(db, "rivera");
+	const auto    sam    = make_member(db, "sam");
+	const auto    parent = db.create_user("pat", "Pat", auth::role::parent, auth::actor::system());
+	REQUIRE(parent.has_value());
+	const std::string shared = "family@example.org";
+
+	REQUIRE(db.set_email(sam, shared, auth::actor::user(sam)) == auth::email_error::none);
+	const auto token = db.mint_verification_token(sam, auth::actor::user(sam), shared);
+	REQUIRE(token.has_value());
+
+	SECTION("nobody else holds the address: unsent rows go, failed rows stay")
+	{
+		const auto unsent = outbox.enqueue({shared, "s", "b"});
+		const auto failed = outbox.enqueue({shared, "f", "b"});
+		outbox.mark_permanently_failed(failed, "bad");
+		(void)unsent;
+		REQUIRE(db.change_role(sam, auth::role::student, auth::actor::user(coach)) == auth::admin_error::none);
+
+		CHECK(db.email_for(sam).address.empty());
+		CHECK_FALSE(db.email_for(sam).verified);
+		CHECK_FALSE(db.redeem_verification(*token));
+		CHECK_FALSE(outbox_has(outbox, shared));
+		CHECK(outbox.failures().size() == 1);
+	}
+
+	SECTION("a parent holding the same address keeps their mail")
+	{
+		REQUIRE(db.set_email(parent->user_id, shared, auth::actor::user(parent->user_id)) == auth::email_error::none);
+		outbox.enqueue({shared, "s", "b"});
+		REQUIRE(db.change_role(sam, auth::role::student, auth::actor::user(coach)) == auth::admin_error::none);
+
+		CHECK(db.email_for(sam).address.empty());
+		CHECK(outbox_has(outbox, shared));
+		CHECK(db.email_for(parent->user_id).address == shared);
+	}
+}
+
+TEST_CASE("changing a member to Student works with no outbox table", "[email][student]")
+{
+	auth::user_db db{":memory:"};
+	const auto    coach = make_coach(db, "rivera");
+	const auto    sam   = make_member(db, "sam");
+	REQUIRE(db.set_email(sam, "sam@example.org", auth::actor::user(sam)) == auth::email_error::none);
+	CHECK(db.change_role(sam, auth::role::student, auth::actor::user(coach)) == auth::admin_error::none);
+	CHECK(db.email_for(sam).address.empty());
+}
+
+TEST_CASE("a Student made a mentor starts with no address and may then add one", "[email][student]")
+{
+	auth::user_db db{":memory:"};
+	const auto    coach = make_coach(db, "rivera");
+	const auto    sam   = make_student(db, "sam");
+	REQUIRE(db.change_role(sam, auth::role::mentor, auth::actor::user(coach)) == auth::admin_error::none);
+
+	CHECK(db.email_for(sam).address.empty());
+	CHECK(db.set_email(sam, "sam@example.org", auth::actor::user(sam)) == auth::email_error::none);
+}
+
+TEST_CASE("a Student row hand-set to a verified address is never mailed", "[email][student]")
+{
+	const auto path = test_support::unique_temp_path("student-handset").string() + ".sqlite3";
+	auth::user_db db{path};
+	std::vector<auth::sign_in_notice> notices;
+	db.set_sign_in_notice_writer([&](Wt::Dbo::Session&, const auth::sign_in_notice& n) { notices.push_back(n); });
+	const auto created = db.create_user("sam", "Sam", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+	const auto sam = created->user_id;
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+	REQUIRE(db.link_google(sam, "a-fine-passphrase", {"sub-sam", "s@school.example"}).error ==
+	        auth::credential_error::none);
+
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{session};
+		session
+		  .execute("update \"auth_user\" set \"email\" = 'sam@example.org', \"email_verified_at\" = "
+		           "'2026-01-01 00:00:00' where \"id\" = ?")
+		  .bind(sam);
+		t.commit();
+	}
+	REQUIRE(db.email_for(sam).verified);
+
+	CHECK_FALSE(db.verified_email(sam).has_value());
+	REQUIRE(db.unlink_google(sam, "", "", "a-fine-passphrase").error == auth::credential_error::none);
+	CHECK(notices.empty());
 }

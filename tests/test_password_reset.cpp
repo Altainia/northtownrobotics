@@ -17,7 +17,7 @@ namespace
 	// their account and has a password to reset in the first place.
 	long long make_claimed_member(auth::user_db& db, const std::string& username)
 	{
-		const auto created = db.create_user(username, username, auth::role::student, auth::actor::system());
+		const auto created = db.create_user(username, username, auth::role::mentor, auth::actor::system());
 		REQUIRE(created.has_value());
 		const auto claimed = db.redeem_claim(created->claim_token, "an-initial-passphrase");
 		REQUIRE(claimed.error == auth::claim_error::none);

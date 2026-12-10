@@ -84,7 +84,7 @@ namespace
 		  cfg{mail_cfg_for(state)},
 		  mail_service{cfg, mail_db.string(), "https://northtownrobotics.com"}
 		{
-			const auto created = db.create_user("alice", "Alice Example", auth::role::student, auth::actor::system());
+			const auto created = db.create_user("alice", "Alice Example", auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
 			REQUIRE(db.redeem_claim(created->claim_token, old_password).error == auth::claim_error::none);
 			user_id = created->user_id;

@@ -708,7 +708,7 @@ TEST_CASE("the sign-in notice is queued in the change's transaction for a confir
 	}
 	auth::user_db db{path};
 	ui::install_sign_in_notices(db);
-	const auto made = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
+	const auto made = db.create_user("alice", "Alice", auth::role::mentor, auth::actor::system());
 	REQUIRE(made.has_value());
 	REQUIRE(db.redeem_claim(made->claim_token, password).error == auth::claim_error::none);
 	REQUIRE(db.set_email(made->user_id, "alice@example.org", auth::actor::user(made->user_id)) == auth::email_error::none);
