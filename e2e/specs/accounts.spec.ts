@@ -337,6 +337,7 @@ test.describe('accounts', () => {
 
       await clickSettled(page, '#account-create-another');
       await expect(page.locator('#new-user-username')).toHaveValue('');
+      await expect(page.locator('#new-user-username')).toBeFocused();
       await expect(page.locator('#claim-link')).toHaveCount(0);
       await expect(page.locator('#account-created')).toHaveCount(0);
 
@@ -345,6 +346,11 @@ test.describe('accounts', () => {
       await clickSettled(page, '#account-created-manage');
       await expect(page.locator('#account-dialog-title')).toHaveText(username + '-b');
       await expect(page.locator('[id^="role-select-"]')).toBeVisible();
+      // The pressed button went with the result view: focus is inside Manage,
+      // never left on the body behind the modal.
+      await expect
+        .poll(() => page.evaluate(() => !!document.activeElement?.closest('#account-dialog')))
+        .toBe(true);
     } finally {
       await deleteAccountIfPresent(page, username);
       await deleteAccountIfPresent(page, username + '-b');

@@ -23,6 +23,7 @@
 #include "qr/qr.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
@@ -1558,10 +1559,7 @@ namespace admin
 			m_last_claim_path.clear();
 			m_status.clear();
 			build();
-			if(auto* const first = m_body->findById("new-user-username"))
-			{
-				first->setFocus();
-			}
+			ui::focus_in_place({"new-user-username"});
 		});
 
 		const auto id = m_made->id;
@@ -1631,16 +1629,9 @@ namespace admin
 
 		if(!created.has_value())
 		{
-			// A failure leaves no earlier link beside it — removed, not
-			// hidden: a hidden link is still the token, in the page's markup.
+			// The form is only ever shown with no result, so no earlier link
+			// is on the page; only the remembered path needs forgetting.
 			m_last_claim_path.clear();
-			for(const char* const id: {"claim-link", "claim-qr"})
-			{
-				if(auto* const old = m_body->findById(id))
-				{
-					m_body->removeWidget(old);
-				}
-			}
 			switch(created.error())
 			{
 			case auth::create_error::username_taken:

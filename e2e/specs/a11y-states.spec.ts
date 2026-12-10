@@ -644,7 +644,7 @@ function noNameStudent(scheme: Scheme): string {
 }
 
 // The students the claim page's name states make, one per state and scheme.
-function claimNameStudent(what: 'field' | 'none', scheme: Scheme): string {
+function claimNameStudent(what: 'field' | 'none' | 'mismatch', scheme: Scheme): string {
   return `e2e-a11y-claimname-${what}-${scheme}`;
 }
 
@@ -2339,6 +2339,31 @@ const states: PageState[] = [
     present: ['#claim-password', '#claim-password-again', '#claim-name-note'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
+  },
+  {
+    // A repeated password that differs: refused on the repeat, the name kept.
+    name: 'the claim page, repeated password not matching',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = claimNameStudent('mismatch', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        return createAccount(admin, username, username, 'Student');
+      });
+      await gotoSettled(page, claim);
+      await submitForm(
+        page,
+        [
+          ['#claim-password', A11Y_BELL_STUDENT_PASSWORD],
+          ['#claim-password-again', `${A11Y_BELL_STUDENT_PASSWORD}x`],
+        ],
+        '.claim-submit',
+      );
+      await expect(page.locator('#claim-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: ['#claim-summary', '#claim-password', '#claim-password-again'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('mismatch', scheme))),
   },
   {
     // Sign in with Google refused (spec 2026-12-08-google-sign-in): this
