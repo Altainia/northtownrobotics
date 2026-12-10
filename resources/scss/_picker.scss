@@ -122,9 +122,9 @@
 }
 
 // The page editor's album flow (page_editor.cpp). Under a gallery section's
-// Album field: the album's photos, in the dashboard worklists' rows and 44px
-// thumbnails (_worklist.scss), with Add image to this album beside the link to
-// Media.
+// Album field: the album's photos, in the dashboard worklists' rows and
+// thumbnails ($thumb-size square, _worklist.scss), with Add image to this album
+// beside the link to Media.
 .album-photos {
   margin: 0 0 v.$space-md;
 }
@@ -145,7 +145,7 @@
 }
 
 // The preview beside an image-key field (add_choose_image_button): the
-// worklist's 44px thumbnail (.worklist-thumb, _worklist.scss) and the image's
+// worklist's thumbnail (.worklist-thumb, $thumb-size, _worklist.scss) and the image's
 // alt text, or a sentence. Text on the page background only: no new pair.
 .key-preview {
   display: flex;

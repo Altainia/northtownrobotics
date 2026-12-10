@@ -308,4 +308,29 @@ const file = (name, type, size, dims) => {
   count += 4;
 }
 
+// The end of a held press's wait: a minute out abandons the work it waited
+// for, unless the files were chosen again meanwhile (a new token), whose own
+// work goes on; either way the press is not held again for that work.
+{
+  const pending = Promise.resolve();
+  const token = {};
+  let group = { ntrShrinkToken: token, ntrShrinkPending: pending };
+  s.release(group, token, pending, false);
+  assert.notEqual(group.ntrShrinkToken, token);
+  assert.equal(group.ntrShrinkPending, null);
+
+  const again = {};
+  const newer = Promise.resolve();
+  group = { ntrShrinkToken: again, ntrShrinkPending: newer };
+  s.release(group, token, pending, false);
+  assert.equal(group.ntrShrinkToken, again);
+  assert.equal(group.ntrShrinkPending, newer);
+
+  group = { ntrShrinkToken: token, ntrShrinkPending: pending };
+  s.release(group, token, pending, true);
+  assert.equal(group.ntrShrinkToken, token);
+  assert.equal(group.ntrShrinkPending, null);
+  count += 6;
+}
+
 console.log(`upload_shrink: ${count} assertions passed`);

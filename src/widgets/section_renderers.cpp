@@ -243,7 +243,9 @@ namespace
 		const int   number  = numbering.unnamed_strips + 1;
 		const auto  name_id = prefix + "-name";
 		std::string labelled_by = std::string{content_page_title_id} + " " + name_id;
-		std::string name        = number == 1 ? "the gallery" : "gallery " + std::to_string(number);
+		// The hidden words and what Previous and Next say they move through
+		// are one: "Next photo in Photos 2".
+		std::string name = number == 1 ? std::string{"Photos"} : "Photos " + std::to_string(number);
 		if(heading != nullptr)
 		{
 			heading->setId(prefix + "-heading");
@@ -257,9 +259,7 @@ namespace
 			numbering.unnamed_strips = number;
 			// Read only as the region's name (aria-labelledby reads hidden
 			// text), never on its own.
-			auto* const label = ui::add_tagged(container.get(), "span",
-			                                   number == 1 ? std::string{"Photos"} : "Photos " + std::to_string(number),
-			                                   "visually-hidden");
+			auto* const label = ui::add_tagged(container.get(), "span", name, "visually-hidden");
 			label->setId(name_id);
 			label->setAttributeValue("aria-hidden", "true");
 		}

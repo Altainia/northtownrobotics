@@ -353,6 +353,8 @@ test.describe('galleries at 1280px', () => {
       await expect(region).toHaveCount(1);
       await expect(region).toHaveAttribute('tabindex', '0');
     }
+    // Previous and Next say the same words the region is named by.
+    await expect(page.getByRole('button', { name: 'Next photo in Photos 2', exact: true })).toHaveCount(1);
     // The hidden words are only the regions' names, never read on their own.
     await expect(page.locator('main span.visually-hidden[aria-hidden="true"]', { hasText: /^Photos( 2)?$/ })).toHaveCount(2);
   });

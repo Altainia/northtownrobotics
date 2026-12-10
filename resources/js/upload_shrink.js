@@ -216,6 +216,16 @@
     }, Promise.resolve()).then(function () { return sent; });
   }
 
+  // What a held press's wait leaves behind on `group`, once it ends:
+  // `finished` false (the minute ran out) abandons the work it waited for,
+  // so its late result is ignored, but only while `token` is still the
+  // group's (a choice made again during the wait is that choice's own work
+  // and goes on); and the press is never held again for `pending`.
+  function release(group, token, pending, finished) {
+    if (!finished && group.ntrShrinkToken === token) group.ntrShrinkToken = {};
+    if (group.ntrShrinkPending === pending) group.ntrShrinkPending = null;
+  }
+
   // submit id -> group id, for the held press.
   var holds = {};
 
@@ -265,6 +275,7 @@
     var group = document.getElementById(holds[button.id]);
     var pending = group && group.ntrShrinkPending;
     if (!pending) return;
+    var token = group.ntrShrinkToken;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (button.getAttribute('aria-busy') === 'true') return; // already waiting
@@ -274,9 +285,7 @@
     var before = status ? status.textContent : '';
     if (status) status.textContent = 'Preparing…';
     within(pending, HOLD_MS).then(function (finished) {
-      if (!finished) group.ntrShrinkToken = {};
-      // Never held twice for the same work, however it ended.
-      if (group.ntrShrinkPending === pending) group.ntrShrinkPending = null;
+      release(group, token, pending, finished);
       // Put back what the server last wrote, so its own "Sending…" is a
       // change it sends.
       if (status && status.textContent === 'Preparing…') status.textContent = before;
@@ -291,6 +300,7 @@
     holdMs: HOLD_MS,
     limitsOf: limitsOf,
     within: within,
+    release: release,
     targetSize: targetSize,
     worthDecoding: worthDecoding,
     keepShrunk: keepShrunk,
