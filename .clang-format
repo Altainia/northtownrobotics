@@ -1,10 +1,11 @@
-# DO NOT RUN THIS ON THE TREE.
+# clang-format 21. The tree is formatted with this file (scripts/format.sh), and ctest's
+# clang_format_check and .githooks/pre-commit keep it so. Each option was chosen to match what the
+# hand-written code already did, measured over src/ and tests/ as the fewest lines a tree-wide
+# pass changes. ColumnLimit 115: the code was hand-wrapped to about 110 to 115 columns.
 #
-# This config describes a style this repository has never followed. `ColumnLimit: 0` means no
-# limit, so clang-format joins every hand-wrapped line it can: a tree-wide pass un-wraps about
-# 3,200 lines across 87 files and leaves lines past 300 characters. The code is hand-wrapped to
-# about 110 columns. See docs/known-issues.md, "By design", `clang-format`, for the measurement,
-# and docs/future-work.md, "Format the tree, then format automatically", for the plan.
+# A clang-format of another major version formats differently: the check skips itself under one
+# (scripts/format.sh, NTR_CLANG_FORMAT_MAJOR), and a move to a new major is its own commit that
+# reformats the tree, listed in .git-blame-ignore-revs.
 
 Language: Cpp
 BasedOnStyle: LLVM
@@ -12,7 +13,6 @@ BasedOnStyle: LLVM
 AccessModifierOffset: -2
 AlignAfterOpenBracket: Align
 AlignConsecutiveAssignments: true
-#AlignConsecutiveBitfields: true
 AlignConsecutiveDeclarations: true
 AlignEscapedNewlines: DontAlign
 AlignOperands: true
@@ -20,14 +20,14 @@ AlignTrailingComments: true
 AllowAllParametersOfDeclarationOnNextLine: false
 AllowShortBlocksOnASingleLine: false
 AllowShortCaseLabelsOnASingleLine: false
-AllowShortFunctionsOnASingleLine: None
+AllowShortFunctionsOnASingleLine: Inline
 AllowShortLoopsOnASingleLine: false
-AlwaysBreakAfterReturnType: None
-AlwaysBreakBeforeMultilineStrings: true
+AlwaysBreakBeforeMultilineStrings: false
 AlwaysBreakTemplateDeclarations: Yes
-BinPackArguments: false
-BinPackParameters: false
+BinPackArguments: true
+BinPackParameters: true
 BraceWrapping:
+  AfterCaseLabel: true
   AfterClass: true
   AfterControlStatement: true
   AfterEnum: true
@@ -36,53 +36,43 @@ BraceWrapping:
   AfterStruct: true
   AfterUnion: true
   BeforeCatch: true
+  BeforeLambdaBody: false
   BeforeElse: true
   IndentBraces: false
-  SplitEmptyFunction: false
-  SplitEmptyRecord: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
   SplitEmptyNamespace: false
 BreakBeforeBinaryOperators: None
 BreakBeforeBraces: Custom
-#BreakBeforeConceptDeclarations: true
 BreakBeforeInheritanceComma: true
-BreakBeforeTernaryOperators: false
+BreakBeforeTernaryOperators: true
 BreakConstructorInitializers: AfterColon
 BreakInheritanceList: AfterColon
-BreakStringLiterals: true
-ColumnLimit: 0
+BreakStringLiterals: false
+ColumnLimit: 115
 CompactNamespaces: false
-ConstructorInitializerAllOnOneLineOrOnePerLine: true
 ConstructorInitializerIndentWidth: 2
 ContinuationIndentWidth: 2
 Cpp11BracedListStyle: true
-InsertBraces: true
+InsertBraces: false
 InsertNewlineAtEOF: false
 FixNamespaceComments: false
-IncludeBlocks: Regroup
-IncludeCategories:
-  - Regex: '^<.*\.h>'
-    Priority: 2
-  - Regex: '^<.*>'
-    Priority: 3
-  - Regex: '^".*\.h"'
-    Priority: 1
-  - Regex: '.*'
-    Priority: 4
-#IndentCaseBlocks: false
+IncludeBlocks: Preserve
 IndentCaseLabels: false
 IndentPPDirectives: AfterHash
-#IndentRequires: true
 IndentWidth: 2
 IndentWrappedFunctionNames: true
 KeepEmptyLines:
   AtEndOfFile: false
   AtStartOfBlock: false
   AtStartOfFile: false
-MaxEmptyLinesToKeep: 1
+MaxEmptyLinesToKeep: 2
 NamespaceIndentation: All
+PackConstructorInitializers: NextLine
+PenaltyReturnTypeOnItsOwnLine: 200
 PointerAlignment: Left
-ReflowComments: true
-SortIncludes: true
+ReflowComments: Never
+SortIncludes: Never
 SortUsingDeclarations: true
 SpaceAfterCStyleCast: false
 SpaceAfterTemplateKeyword: false
