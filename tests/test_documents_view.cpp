@@ -96,9 +96,10 @@ TEST_CASE("a parent sees only the documents parents may open, under their headin
 	REQUIRE(link != nullptr);
 	CHECK(link->text().toUTF8() == "Permission slip");
 	CHECK(link->link().url().ends_with("document/" + std::to_string(slip)));
-	// Self, never NewWindow or Download (Wt's hidden-frame download), and no
-	// target or download attribute in the markup: the resource's
-	// Content-Disposition is what makes it a download.
+	// Self, never NewWindow or Download (Wt's hidden-frame download), no
+	// target in the markup, and an empty download attribute, so the click is
+	// a download from the start and the resource's Content-Disposition names
+	// the file.
 	CHECK(link->link().target() == Wt::LinkTarget::Self);
 	{
 		const auto start = at(html, "id=\"document-link-" + std::to_string(slip) + "\"");
@@ -110,7 +111,7 @@ TEST_CASE("a parent sees only the documents parents may open, under their headin
 		INFO(tag);
 		CHECK(tag.starts_with("<a "));
 		CHECK(tag.find("target=") == std::string::npos);
-		CHECK(tag.find("download") == std::string::npos);
+		CHECK(tag.find("download=\"\"") != std::string::npos);
 	}
 
 	// The description, then "<type>, <size>".
