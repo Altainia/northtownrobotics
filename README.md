@@ -336,12 +336,8 @@ Photos and other media are served separately, from outside the docroot entirely,
 `/asset/` prefix (`paths::media_prefix` in `src/paths.hpp` — not `/media/`, which is the
 site's own published Media gallery page).
 
-**Back up `northtown.db` before deploying a new build.** Copy the file (`cp northtown.db
-northtown.db.bak-$(date +%Y%m%d)` or equivalent) before starting a binary that may carry a
-schema migration — see "Do not delete `northtown.db` to re-seed" below and
-`docs/known-issues.md`'s migration section for why: the database is the only copy of the task
-board, its comments and history, every account, and every contact submission, and none of it is
-reproducible from `content/*.json`.
+**The site has never been deployed; a database from an older development build must be
+recreated.**
 
 ## Accounts
 

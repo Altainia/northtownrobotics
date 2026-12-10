@@ -222,17 +222,14 @@ symptom from the test and leaves the defect exactly where it was.
 
 ## Operational behaviour worth knowing before you need it
 
-**Password hashes made before 2026-11-26 all share one salt, until that person next signs in.**
-The claim path called `Wt::Auth::BCryptHashFunction::compute(password, "")`, and Wt pads a
-short salt with `'A'`s, so every stored hash had the salt `OSD/OSD/OSD/OSD/OSD/OO`: two people
-with the same password had the same hash, and a copy of the database could be attacked all at
-once. New hashes go through `auth::hash_password` (`src/auth/password_hash.hpp`): 16 bytes from
-OpenSSL's `RAND_bytes`, hashed by libxcrypt's `crypt_gensalt_rn` / `crypt_rn`, which take the
-salt as bytes with a length (Wt's `compute` copies it with `strncpy`, so a zero byte would end
-it). A correct sign-in replaces an old shared-salt hash (`auth::has_shared_salt`); an account
-nobody signs in to keeps its old hash, which still works. To find those:
-`select username from auth_user where substr(password_hash, 8, 22) = 'OSD/OSD/OSD/OSD/OSD/OO'`.
-**Never call `BCryptHashFunction::compute` to store a password**; `verify` is still what checks one.
+**Every password hash has its own salt, and `BCryptHashFunction::compute` must never make one.**
+Wt's `compute(password, "")` pads a short salt with `'A'`s, so every hash it made had the salt
+`OSD/OSD/OSD/OSD/OSD/OO`: two people with the same password had the same hash, and a copy of the
+database could be attacked all at once. Hashes go through `auth::hash_password`
+(`src/auth/password_hash.hpp`): 16 bytes from OpenSSL's `RAND_bytes`, hashed by libxcrypt's
+`crypt_gensalt_rn` / `crypt_rn`, which take the salt as bytes with a length (Wt's `compute` copies
+it with `strncpy`, so a zero byte would end it). `verify` is still what checks one. A development
+database from before this (2026-11-26) is recreated, not rehashed: the sign-in rehash is gone.
 
 **Tier-1 content seeds only once.** `content/*.json` is read only when the database has no
 pages. Editing a fixture and restarting does nothing on an existing database. The server says
@@ -630,12 +627,6 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   its `section:<id>` entry. None draws, since a section id is never reused; removing it would need the
   publish to remember the ids it dropped across a failed step, which is more machinery than a harmless
   entry is worth.
-- **A parse-level manifest error stops the migration until the file is fixed by hand** (an array entry
-  that is not an object, a duplicated top-level key): the site boots, shows no images, and says on stderr
-  that images are not shown until the migration succeeds; it runs again at every start. The CMS writer
-  never produces such a file, and an automatic repair would have to drop the parts it cannot read, so a
-  hand fix is the remedy (the partner's decision, 2026-12-08).
-
 ### `clang-format`
 
 **`clang-format` is not run on this tree, by decision.** `.clang-format` says so at its top. A
@@ -890,7 +881,7 @@ onto this sub-project. *(Since specced and being built as sub-project 13; see
 **Comments, in-app notifications, task attachments, and drag-and-drop are Part B**, per the
 spec's own split. `task_comment`, `task_comment_event`, `task_read_mark` and `task_attachment`
 are named in the spec's data model but created by Part B's plan, not this one (`task_read_mark`
-has since been retired, by tasks migration version 6: see [Notifications](#notifications)); moving a card
+has since been retired: see [Notifications](#notifications)); moving a card
 was the Move button and its menu (keyboard-operable, with focus that follows the card —
 see the e2e suite's `tasks.spec.ts`); a pointer drag has since been added over it (see
 [Board drag](#board-drag-and-drop)).
@@ -986,7 +977,7 @@ except whoever encounters it next without having read this file first.
 watermark was seeded to "now", after the `created` or `edited` event that assigned them, so the
 assignment never surfaced. There is no watermark now: assigning someone writes them an `assigned`
 row (and removing them an `unassigned` one) in the edit's own transaction, whether or not they
-watch (`task_db::notify_locked`, tasks migration version 5).
+watch (`task_db::notify_locked`).
 
 **The backlog flood on the flip path — FIXED.** A watch flipped back on (an `@mention` after an
 explicit unwatch) had no read mark, so the task's whole intervening history came back unread.
@@ -997,9 +988,7 @@ brings exactly the mention that caused it.
 same second as a "Watch" press compared equal to the freshly seeded watermark and was swallowed.
 The row is written with the comment itself, so there is nothing to compare against.
 
-The per-task watermark itself (`task_read_mark`) was retired by tasks migration version 6, which
-turned each member's unread set as it then stood into `task_notification` rows and dropped the
-table; a watch with no mark backfilled nothing. `unread_for` and `unread_count` are one query
+The per-task watermark itself (`task_read_mark`) is gone. `unread_for` and `unread_count` are one query
 each over `task_notification`, built from one `where` clause.
 
 `notification_badge`'s `refresh()` (called on **every page render**, not only `/tasks/*` —
@@ -1511,90 +1500,34 @@ the write's own `BEGIN IMMEDIATE`, a field whose box was not changed keeps what 
 a save the boxes redraw to what is stored, the other manager's changes included. Two managers
 changing the **same** box still end with the later one's choice, which is what each asked for.
 
-**The first real migration in this codebase now exists.** Every domain before Part B — content,
-accounts, revisions — ran with an empty migration list, which works only because a domain's
-whole schema is created at once on a database that has never been stamped; nothing in this
-project had ever needed to add a table to an existing, populated database. The `tasks` domain is
-now stamped at schema version 2, and `db::migrator::run` (`src/db/migrator.cpp`) genuinely
-upgrades a production `northtown.db` — stamped at version 1 with Part A's seven tables — by
-generating Part B's seven-table creation SQL from a throwaway in-memory session and executing it
-statement by statement, rather than recreating anything. **This raises the stakes on the
-existing "do not delete `northtown.db` to re-seed" warning**: the database now also holds every
-task comment, its edit history, every watch row and preference, every notification and whether
-it was read, and every attachment row — none of it reproducible from `content/*.json`, none of it exported by
-`--export-content`, and all of it as irreplaceable as the contact submissions the original
-warning was about.
+**Every domain is at its baseline, because the site has never been deployed.** A fresh database
+gets its whole schema from `createTables()` and is stamped at `db::migrator::baseline_version`; a
+database from an older development build is recreated, not upgraded. `db::migrator` is kept, with
+every domain passing an empty list, for the first change after the site goes live. That first
+migration will meet a populated `northtown.db` holding every account, task, comment, notification,
+attachment row and contact submission, none of it reproducible from `content/*.json`, so **back up
+`northtown.db` before the first deploy that carries a migration**, start the new binary once by
+itself, confirm `schema_version` moved, then bring it back up for traffic (two first requests at
+the same instant could otherwise both read the old version).
 
-**`db::migrator::run` used to commit a migration and *then* stamp the version in a separate
-transaction — this has been fixed, but the deploy-time exposure it left behind has not.**
-`run`'s per-migration loop now calls `stamp(session, domain, m.version)` *before* `t.commit()`,
-inside the same `Wt::Dbo::Transaction` that ran the migration's DDL (`migrator.cpp`); `stamp`'s
-own `Wt::Dbo::Transaction` nests into a no-op scope in that case (documented on
-`task_db.hpp`'s `transaction_scope`), so its `INSERT` rides the outer transaction and SQLite's
-transactional DDL makes the new tables and the version stamp atomic — no window remains where a
-crash lands one without the other. `run` also now catches a `Wt::Dbo::Exception` from `m.apply`
-and, if one is thrown, stamps forward instead of re-throwing — recovery for a database that was
-already left in the old broken state (tables present, stamp behind) before this fix shipped, or
-that had its stamp corrected by hand. `tests/test_task_migration.cpp` pins both: a normal
-migrate-then-reopen, and a migrate-then-manually-rewind-the-stamp-then-reopen that must succeed
-rather than throw.
-**This does not cover two browsers hitting the very first request after a deploy at the same
-instant** — both could still read the old version before either's migration commits, and one of
-the two would race the other's `CREATE TABLE`. The operational answer is unchanged from the
-general deploy discipline this project already needs: take the site down, start the new binary
-once by itself, confirm `schema_version` moved, *then* bring it back up for traffic. **Back up
-`northtown.db` before every deploy that touches a domain with a migration** — copy the file
-somewhere before starting the new binary — for exactly the same reason the "do not delete
-`northtown.db` to re-seed" warning exists: nothing in `content/*.json` can reconstruct the task
-board, its history, or the contact inbox if a migration goes wrong.
+**`db::migrator::run` stamps a migration's version inside the migration's own transaction**
+(`migrator.cpp`): `stamp`'s `Wt::Dbo::Transaction` nests into a no-op scope, so the delta's DDL and
+its stamp commit together and no crash can land one without the other. A delta that throws "already
+exists" is taken as having landed and stamped forward (a database whose stamp was rewound by hand);
+any other failure is rethrown. `tests/test_migrator.cpp` pins the single commit, the recovery and
+the rethrow.
 
 **Two first contacts with a fresh database no longer rewind each other's stamp.** On an empty
 volume, `auth` is first opened lazily (a visitor's session, the mail thread's tick,
 `--create-admin` run beside a live container), so two connections can both read version 0. The
 loser's `createTables()` fails, and its catch used to **upsert** the baseline over the winner's
-latest stamp; every delta then replayed against a current schema, and auth version 2's unguarded
+latest stamp; every delta then replayed against a current schema, and an unguarded
 `ALTER TABLE … ADD COLUMN` threw "duplicate column name" on every later connection, until
 `schema_version` was repaired by hand. Now the winner creates its tables and stamps in **one**
 transaction, and the catch calls `db::migrator::adopt_untracked_schema`, which stamps the baseline
 only when no version is stored and otherwise adopts the stored one. Its insert waits for the
 winner's write lock, so it sees the winner's stamp; only a wait past the busy timeout (5 s) fails
 the loser's own request, and then nothing is left behind for the next connection.
-
-**`test_task_migration` builds its "Part A" database from today's record headers, not from a
-frozen historical snapshot.** `build_part_a_database` (`tests/test_task_migration.cpp`) maps
-`tasks::task_record` and its six Part-A siblings — the live structs `task.hpp` declares today —
-and lets `createTables()` generate their schema fresh. This proves today's upgrade path produces
-a database schema-identical to a from-scratch one, which is the test's actual job (`schema_of`
-compares full `CREATE TABLE`/`CREATE INDEX` text, keyed by type and name, between the two paths).
-What it cannot catch: real production's tables were created back in 2026-07, against whatever
-those seven structs looked like *then*. If a Part A record's schema drifts in the future — a
-column added, a type changed — this test silently drifts with it, because it always re-derives
-the Part A schema from the current headers rather than pinning what production actually has.
-Real production would, in that scenario, silently lack the column, and nothing here would flag
-the gap.
-
-**Every migration in the `tasks` domain has to be idempotent, and the reason is not the usual
-one.** Migration 2 carries no frozen SQL: it *generates* Part B's seven `CREATE TABLE`
-statements from a throwaway session mapping the `persist()` definitions as they stand today
-(`part_b_creation_sql`, `task_db.cpp`). That means migration 2 already emits every column a
-*later* migration adds. A database still stamped at version 1 runs 2 and then 3 in one pass, so
-version 3's `alter table task_user_prefs add column digest_at_minutes` hits SQLite's
-`duplicate column name` — on the very column a version-2 database genuinely lacks and genuinely
-needs. Version 3 guards itself with a `pragma_table_info` existence check for exactly that, and
-**the next field added to any Part B record will need the same guard for the same reason.** This
-is a different failure from the test-side drift the previous entry describes: that one is about
-production's Part A tables not matching today's headers, this one is about the delta list
-disagreeing with itself.
-
-**Freezing migration 2 to literal SQL would not remove the need for that guard**, which is worth
-writing down before somebody tries it as the obviously-correct fix. `db::migrator::run`
-auto-recovers a throwing migration only when the exception text contains `"already exists"` —
-deliberately narrow, so a genuine failure is never stamped forward as success (see two entries
-up). SQLite says `duplicate column name: …` for a repeated `ADD COLUMN`, not `already exists`,
-so the recovery path never catches it however migration 2 is written; the guard is what lets a
-version-1 start and a version-2 start share one migration list. What generated SQL does cost is
-real and is accepted rather than fixed: a version-1 database passes through a "version 2" state
-that never historically existed, invisible today only because the end state is right.
 
 ~~**Still no archiving UI.**~~ **CLOSED by the archiving UI**, after Part B. See the
 sub-project 4 Part A note above for what landed. The axe fixtures now populate an archived task
@@ -1671,8 +1604,7 @@ The eighth, `"created"`, stays unexercised and cannot be fixed by a better fixtu
 event notifies the task's watchers as they stand inside its own transaction, and inside
 `create_task`'s nobody watches the task yet (the auto-watch follows the commit), so a `created`
 row is never written by a live path — the assignees get `assigned` instead. The sentence is kept
-because tasks migration version 6's backfill could write one from an old watermark's history, and
-a row with no sentence would render its raw token.
+because a row with no sentence would render its raw token.
 
 **An archived task is frozen, and the freeze is enforced at the data layer.** Archiving hides a
 task from the board and the timeline (`list_tasks(include_archived=false)` is what both call)
@@ -2478,7 +2410,7 @@ uncapped (the subject line must count the true total), and when this was written
 for the watch list plus four per watched task (the task row, the read mark, every event, every
 comment), plus one mention lookup for each comment that survived the actor and read-mark filters.
 For the opted-in half of a fifty-person board that was most of the board, every fifteen minutes.
-Since tasks migration version 6 it is one query over the member's `task_notification` rows, on the
+It is now one query over the member's `task_notification` rows, on the
 `(user_id, read_at)` index, joined to the task for its title: cheaper than the figures below,
 which were measured against the old scan and have not been taken again.
 
@@ -2536,9 +2468,8 @@ second of CPU a day does not buy any of the three available fixes:
   pinned by *a recipient who is empty at their time and busy later the same day is still mailed,
   once* in `tests/test_mail_service.cpp`. It is the change that looks smallest and is the only one
   that loses mail.
-- *A "last scanned" column.* Needs its own `tasks` migration and its own `pragma_table_info`
-  idempotence guard (see the migration entries in this file), i.e. a schema change to production's
-  `northtown.db` in exchange for that second.
+- *A "last scanned" column.* Needs a `tasks` schema change (a migration once the site is live) in
+  exchange for that second.
 - *A process-local memo plus a board-activity watermark.* The one that would work without either
   cost, if it were ever worth it: remember per address the instant of the last scan that came back
   empty, ask `task_db` once per tick for the newest `task_event.occurred_at` / `task_comment
@@ -3682,8 +3613,8 @@ photo box with JavaScript off and on, and a page's Published with it off, each o
 The endpoint is `POST /attendance/terminal`; `docs/attendance-terminal-protocol.md` is its contract
 with the terminal's builders. What it deliberately does, and does not do:
 
-- **A resend is matched on its UUID alone, across every terminal** (attendance migration 3 replaced
-  the per-terminal unique indexes with id-only ones). An entry sent under one key and resent under
+- **A resend is matched on its UUID alone, across every terminal** (the unique indexes are on the id
+  alone, never per terminal). An entry sent under one key and resent under
   a rotated key is a `duplicate`, and a refused one gets its stored refusal back. A correction's
   id is `correction-<row id>`, which is not a UUID: the endpoint refuses any non-UUID id as
   `malformed`, and `record` / `add_entry` refuse one too, so a terminal can never "resend" a
@@ -4005,8 +3936,7 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
   sign-in per browser"). Every form sign-in on `/members` mints a new `session_token_record`, and the
   session cookie holds only the newest, so after a claim or a reset (which sends every open tab to
   `/members`) a browser whose tabs each signed in again holds one row per tab. Each row carries
-  `browser_id`, the browser's own random id (`auth_session_token.browser_id`, auth migration version
-  5): an HttpOnly, SameSite=Lax, 400-day cookie, `__Host-northtown_browser` over HTTPS (Secure, path
+  `browser_id`, the browser's own random id (`auth_session_token.browser_id`): an HttpOnly, SameSite=Lax, 400-day cookie, `__Host-northtown_browser` over HTTPS (Secure, path
   `/`, no Domain, so neither a plain-HTTP response nor a sibling subdomain can plant one) and
   `northtown_browser` over plain HTTP, set in the first response of any Wt session whose request
   carries none or a malformed one, signed in or not (`auth::browser_id_for`). **The cookie is
@@ -4025,10 +3955,9 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
   restore keeps the restoring browser's own. **A reset, or a new claim link, ends every sign-in of
   the account whatever its id, and is the remedy for a suspected compromise**; a password change is
   not.
-- **Rows from before version 5, and sessions with an id the browser no longer holds, are not
-  grouped.** A row made before the migration has an empty id, which matches nothing (an empty id
-  never matches another): a change keeps it only if it is this tab's, and a Sign out ends it only if
-  it is this tab's. Each Wt session reads the cookie once, from its initial request, and keeps that
+- **Sessions with an id the browser no longer holds are not grouped.** A row with an empty id
+  matches nothing (an empty id never matches another): a change keeps it only if it is this tab's,
+  and a Sign out ends it only if it is this tab's. Each Wt session reads the cookie once, from its initial request, and keeps that
   id for its whole life. So tabs opened in the same moment by a browser that had no id yet (a
   restored window, say) each mint their own, the browser keeps whichever cookie came last, and those
   sessions go on recording their own ids on every sign-in; only a new Wt session (a page load) reads
@@ -4144,27 +4073,10 @@ watermark; the three notes it closed are under [Notifications](#notifications) a
   writes a row for them); the rows they caused stay, naming "a removed member".
 - **Unwatching stops new rows and leaves the delivered ones** (the partner's decision): what was
   already delivered still needs dealing with.
-- **The backfill skipped a watch with no read mark.** Tasks migration version 6 turned each live
-  watch's unread set, as the watermark then defined it, into unread rows, and wrote nothing for a
-  watch that had no mark (a watch flipped back on by a mention after an unwatch: the backlog flood
-  this work closed). History behind a mark was not rebuilt as read rows, so "Show read
-  notifications" starts empty for every member on an upgraded database.
-- **A development database that ran this branch's first commit may hold an extra row.** That
-  commit (tasks version 5) already wrote rows, an `assigned` among them, while the per-task
-  watermark still ran beside them. Version 6's backfill then read the same save's event as unread
-  through that member's watermark and wrote it as `edited` too: the two rows differ in kind, so the
-  unique index lets both in. Such a database can show a member who already watched a task both
-  "assigned you to this task" and "edited this task" for one save. Production goes from version 4
-  to 6 in one run, with no live rows for the backfill to sit beside, and is unaffected.
 - **A GET of a task page marks the viewer's rows read.** So does a quick look. A link-preview or
   prefetch fetch of a task URL made under the member's session (a chat client unfurling a pasted
   link in their browser, a prefetching extension) would read that task's rows without the member
   having seen it.
-- **A failing migration 6 stops every session from starting**, as any failed migration does. It
-  runs in one transaction with its stamp, so it rolls back whole: `task_read_mark` is still there,
-  no `task_notification` rows exist, the domain stays at 5. Fix the cause and restart; nothing is
-  lost.
-
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:
@@ -4444,9 +4356,7 @@ CLAUDE.md has the shape. What a coach or a drafter will meet that the gates do n
   place is keyed by the id the content write gave it, so the words cannot go first. If that save fails,
   the content and its History entry stay, the places it would have described are drawn as nothing,
   and the draft is rewritten to hold its placements (named by the live ids) and any album changes,
-  so Publish again writes them; the message says so (`places_failed`). An image list not yet migrated
-  to per-place words refuses a publish with an image place before anything is written, until a
-  restart migrates it.
+  so Publish again writes them; the message says so (`places_failed`).
 - **A drafter is not asked to describe an image they may not see.** A section or item keeping an image
   a coach put there, outside `drafter_visible_keys`, is not asked for a description at Submit (its
   fields are not shown to the drafter); Publish asks whoever publishes, and refuses until it is
@@ -4607,24 +4517,6 @@ name is a plain page link there, not a quick look.
 - **`<dialog> .button-destructive` also finds the close question's Discard**, which is destructive.
   Select an action by its id.
 
-## Navigation and notifications (group 3)
-
-### The old notifications addresses redirect with a 302, not a 301
-
-`/tasks/notifications` and `/tasks/notifications/before/<id>` lead to `/notifications` and
-`/notifications/before/<id>` (`tasks::moved_notifications_path`), answered in `northtown_app`'s
-routing (`try_tasks_path`, through `navigate_now`) and never by a resource mounted under `/tasks/`,
-which would stop Wt's httpd handing a bare `/tasks` to the application (the `/attendance` trap
-above). The spec asked a document request for a permanent redirect, but **Wt has no way for the
-application to choose the status**: `WebRenderer.C` writes `302` itself for every redirect a session
-makes. So a bookmark or a browser without JavaScript gets a 302 to the new address, followed at
-once; a search engine would keep the old address, which matters nothing here (it was never public:
-a signed-out visitor got, and gets, the 404). A real 301 would need a mounted resource, which is the
-trap, or a `redir` in the `Caddyfile`, which the dev server and the e2e suite never pass through.
-
-The redirect runs after `use_task_board` is checked, so anyone else still gets the 404 at the old
-address.
-
 ## Display names and the task grant (group 4)
 
 ### Two names can still look alike
@@ -4652,17 +4544,6 @@ idea" from Sam, who would otherwise have been mentioned by "@Sam" followed by "'
 defended against: the comment's "Mentioned: …" line shows the author who was reached, so a wrong mention
 is visible where it was written, and a coach can rename the account (Manage's Change…), which the Name
 history then records.
-
-### Auth migration 7 refuses a database whose names break the rules
-
-Version 7 normalizes every stored display name in place and builds the unique key index. A name still
-refused after normalizing (empty, containing `@`, too long, or holding a refused character), or two
-accounts whose names share a key, **fails the migration and so the server's start** (`main` opens
-`auth::user_db` in its front-loaded startup block for this, so boot stops with `fatal: ...`), with a message
-naming every account involved (`account 'x' (id n): <why>`, `accounts 'a', 'b' share the display name
-key 'k'`). Nothing is renamed and the database stays at version 6. The fix is by hand, in SQLite
-(`update auth_user set display_name = '…' where username = '…'`), then a restart. The site was not yet
-deployed when this was written, so no live database is expected to hit it.
 
 ### `--create-admin` uses the username as the display name
 
@@ -4774,14 +4655,6 @@ vertically and never the window sideways.
 
 
 ## Alt text per use: deletes and stale places
-
-- **The migration keeps the errors a manifest already has.** `media::migrate_alt_to_places` saves with
-  `save_mode::alt_migration`, which accepts a validation error the file on disk already has (an image's
-  file removed by hand, a duplicated album or staff row) and refuses only one the migration itself would
-  add. The bad entry is written back as it was, and the scan drops it and reports it at every start, as it
-  did before. Only a changed, unreadable or newly invalid file refuses the migration, and then its stderr
-  line says images are not shown on the site until it succeeds: an unmigrated manifest has no place words,
-  so nothing is drawn.
 
 - **A delete removes its places after the content, never with it.** A page, robot or sponsor delete
   commits the content first, then removes the places in one image-list save (`admin::remove_places`).
