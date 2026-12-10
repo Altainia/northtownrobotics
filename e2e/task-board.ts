@@ -9,6 +9,10 @@ export async function openNewTaskPopup(page: Page, opener = '#board-new-task') {
   await clickSettled(page, opener);
   await expect(page.locator('#board-dialog')).toBeVisible();
   await expect(page.locator('#task-title')).toBeVisible();
+  // The popup puts the focus in Title with Wt's setFocus, which runs on a
+  // timer after the response: until it has, a field the test focuses and
+  // types into can have the focus taken back to Title mid-typing.
+  await expect(page.locator('#task-title')).toBeFocused();
 }
 
 // The task page's "⋯" pressed: its menu open ("Archive this task…", or
