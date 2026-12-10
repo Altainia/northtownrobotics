@@ -310,6 +310,51 @@ test.describe('accounts', () => {
     }
   });
 
+  test('a claim link has a Copy button that copies it, says so, and fails kindly', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: accountsAdminStateFile,
+      permissions: ['clipboard-read', 'clipboard-write'],
+      viewport: { width: 390, height: 800 },
+    });
+    const page = await context.newPage();
+    const minted = `${PREFIX}copy-mint`;
+    try {
+      await createAccount(page, minted, minted, 'Student');
+      await openManagePopup(page, minted);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      const link = ((await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).match(CLAIM_LINK) ?? [''])[0];
+      expect(link).toMatch(CLAIM_LINK);
+      const full = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).trim();
+
+      // The text sits in a named scroll region and the page does not scroll sideways.
+      const region = page.locator(`${ACCOUNT_DIALOG} [role="region"]:has(#claim-link)`);
+      await expect(region).toHaveAttribute('tabindex', '0');
+      await expect(region).toHaveAccessibleName(/claim link|Give this link/i);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      const copy = page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`);
+      await expect(copy).toHaveAccessibleName('Copy link');
+      await copy.click();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('Copied.');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
+      const checked = copy.locator('svg path[d="m9 14 2 2 4-4"]');
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveCount(0, { timeout: 5000 });
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
+
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+      });
+      await copy.click();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText(
+        "Couldn't copy. Select the link and copy it.",
+      );
+    } finally {
+      await deleteAccountIfPresent(page, minted);
+      await context.close();
+    }
+  });
+
   // A claim link is a full account-takeover secret, and this screen is used
   // on a shared shop laptop: once its popup is closed, by any route, the
   // token is in neither the closed <dialog> nor anywhere else in the page.
@@ -1360,6 +1405,7 @@ test.describe('accounts', () => {
       await expect(manageStatus(page)).toContainText(`New claim link for '${member}'`);
       await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
       await expect(page.locator('#claim-qr svg')).toBeVisible();
+      await expect(page.locator('#claim-link-copy')).toHaveCount(0);
 
       // Once the account is set up, a new link is a page that asks first.
       const firstLink = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';

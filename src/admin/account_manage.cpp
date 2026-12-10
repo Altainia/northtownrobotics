@@ -27,9 +27,12 @@
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -185,20 +188,53 @@ namespace admin
 
 	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url)
 	{
-		auto* const link = parent->addNew<Wt::WText>();
+		// The words, then the link on its own line in a box that scrolls
+		// sideways (a claim URL is 100 characters with no break) beside its
+		// Copy button. The box is named by the words.
+		auto* const intro = ui::add_paragraph(
+		  parent, "Give this link to the member — it works once and expires in 7 days:", "claim-link-intro");
+		intro->setId("claim-link-intro");
+
+		auto* const row = parent->addNew<Wt::WContainerWidget>();
+		row->setStyleClass("claim-link-row");
+		auto* const region = ui::add_scroll_region(row, "claim-link-intro", "claim-link-region");
+
+		auto* const link = region->addNew<Wt::WText>();
 		link->setId("claim-link");
 		link->setInline(false);
 		link->setStyleClass("claim-link");
 		// Neutral about which act produced the link: creation and re-issue
 		// both land here, and the status above says which happened and for
 		// whom.
-		ui::set_plain_text(link, "Give this link to the member — it works once and expires in 7 days: " + claim_url);
+		ui::set_plain_text(link, claim_url);
 		// Announced, because it appears without a page change and is the one
 		// piece of text here that cannot be recovered if missed; focusable,
 		// so focus can be put on it once the control that made it is gone.
 		link->setAttributeValue("role", "status");
 		link->setAttributeValue("aria-live", "polite");
 		link->setAttributeValue("tabindex", "-1");
+
+		// Copy: scripts only, and done in the browser (resources/js/copy_link.js)
+		// so the token makes no further round trip. Without scripts the link
+		// above stays selectable and nothing is drawn.
+		auto* const copy = row->addNew<ui::scripted_slot>(
+		  [claim_url](Wt::WContainerWidget* slot) {
+			  slot->setStyleClass("claim-link-copy");
+			  Wt::WApplication::instance()->require("/js/copy_link.js?v=" BUILD_VERSION);
+			  auto* const button = ui::add_icon_button(slot, ui::icon::clipboard, "Copy link");
+			  button->setId("claim-link-copy");
+			  button->setAttributeValue("data-copy-text", Wt::WString::fromUTF8(claim_url));
+			  button->setAttributeValue("data-copied-icon",
+			                            Wt::WString::fromUTF8(std::string{ui::icon_svg(ui::icon::clipboard_check)}));
+			  button->setAttributeValue("data-copy-status", "claim-link-copy-status");
+			  auto* const status = slot->addNew<Wt::WText>();
+			  status->setId("claim-link-copy-status");
+			  status->setStyleClass("claim-link-copy-status");
+			  status->setAttributeValue("role", "status");
+			  status->setAttributeValue("aria-live", "polite");
+		  },
+		  [](Wt::WContainerWidget*) {});
+		(void)copy;
 
 		// The QR goes AFTER the link text, never before it: the text is the
 		// accessible path, and an image announced ahead of the content it

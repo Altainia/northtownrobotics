@@ -87,6 +87,8 @@ namespace ui
 		numbered_list, // Lucide "list-ordered"
 		quote,
 		code,
+		clipboard,       // Lucide "clipboard": the claim link's Copy
+		clipboard_check, // Lucide "clipboard-check": the same, once copied
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -187,6 +189,17 @@ namespace ui
 			return NTR_ICON_SVG_OPEN R"(<polyline points="16 18 22 12 16 6" />)"
 			                         R"(<polyline points="8 6 2 12 8 18" />)"
 			                         "</svg>";
+		case icon::clipboard:
+			return NTR_ICON_SVG_OPEN
+			  R"(<rect width="8" height="4" x="8" y="2" rx="1" ry="1" />)"
+			  R"(<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />)"
+			  "</svg>";
+		case icon::clipboard_check:
+			return NTR_ICON_SVG_OPEN
+			  R"(<rect width="8" height="4" x="8" y="2" rx="1" ry="1" />)"
+			  R"(<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />)"
+			  R"(<path d="m9 14 2 2 4-4" />)"
+			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN
 		return {};

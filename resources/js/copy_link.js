@@ -1,0 +1,55 @@
+// Copy buttons (the claim link's, account_manage.cpp's add_claim_link). A
+// control marked data-copy-text copies that text to the clipboard in the
+// browser, so the secret makes no further round trip; data-copied-icon holds
+// the drawing shown for two seconds after, and data-copy-status names the
+// polite status that says what happened. Delegated from the document (never
+// a Wt::JSlot: its function would not reach a page upgraded from plain HTML).
+(function () {
+  'use strict';
+  var RESET_MS = 2000;
+  var timers = new WeakMap();
+
+  function say(id, words) {
+    var status = id ? document.getElementById(id) : null;
+    if (status) status.textContent = words;
+  }
+
+  function swapIcon(button, markup) {
+    var svg = button.querySelector('svg');
+    if (!svg || !markup) return;
+    var holder = document.createElement('template');
+    holder.innerHTML = markup;
+    var fresh = holder.content.firstElementChild;
+    if (fresh) svg.replaceWith(fresh);
+  }
+
+  function copied(button) {
+    var original = button.querySelector('svg');
+    var before = original ? original.outerHTML : '';
+    swapIcon(button, button.getAttribute('data-copied-icon'));
+    say(button.getAttribute('data-copy-status'), 'Copied.');
+    clearTimeout(timers.get(button));
+    timers.set(button, setTimeout(function () {
+      if (before && !button.hasAttribute('data-copy-keep')) {
+        var now = button.querySelector('svg');
+        if (now && button.isConnected) swapIcon(button, before);
+      }
+      say(button.getAttribute('data-copy-status'), '');
+    }, RESET_MS));
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target instanceof Element ? event.target.closest('[data-copy-text]') : null;
+    if (!button) return;
+    var text = button.getAttribute('data-copy-text') || '';
+    var failed = function () {
+      say(button.getAttribute('data-copy-status'), "Couldn't copy. Select the link and copy it.");
+    };
+    try {
+      // Called inside the press, as browsers require.
+      navigator.clipboard.writeText(text).then(function () { copied(button); }, failed);
+    } catch (e) {
+      failed();
+    }
+  });
+})();

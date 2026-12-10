@@ -41,11 +41,12 @@ namespace
 		return found;
 	}
 
-	constexpr ui::icon all_icons[] = {
-	  ui::icon::envelope,      ui::icon::eye,           ui::icon::eye_off,  ui::icon::bell,
-	  ui::icon::external_link, ui::icon::close,         ui::icon::ellipsis, ui::icon::person,
-	  ui::icon::bold,          ui::icon::italic,        ui::icon::link,     ui::icon::heading,
-	  ui::icon::bulleted_list, ui::icon::numbered_list, ui::icon::quote,    ui::icon::code};
+	constexpr ui::icon all_icons[] = {ui::icon::envelope,      ui::icon::eye,           ui::icon::eye_off,
+	                                  ui::icon::bell,          ui::icon::external_link, ui::icon::close,
+	                                  ui::icon::ellipsis,      ui::icon::person,        ui::icon::bold,
+	                                  ui::icon::italic,        ui::icon::link,          ui::icon::heading,
+	                                  ui::icon::bulleted_list, ui::icon::numbered_list, ui::icon::quote,
+	                                  ui::icon::code,          ui::icon::clipboard,     ui::icon::clipboard_check};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")

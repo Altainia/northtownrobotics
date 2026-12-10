@@ -1156,6 +1156,29 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('created', scheme)),
   },
   {
+    // The same popup after creating: the link with its Copy button.
+    name: 'Accounts: claim link with Copy',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('copied', scheme);
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`)).toBeVisible();
+    },
+    present: ['#claim-link-copy'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('copied', scheme)),
+  },
+  {
     // The table narrowed by a role chip (its own address) and by typing.
     name: '/admin/accounts filtered to students and searched',
     session: 'coach',

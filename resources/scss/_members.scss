@@ -127,13 +127,40 @@
 // The one string on the page that cannot be recovered if it is missed, so it
 // is given weight and allowed to wrap rather than being truncated.
 .claim-link {
-  margin-top: v.$space-md;
   padding: v.$space-sm;
   background: v.role(surface);
   color: v.role(surface-text);
   border: 2px solid v.role(brand);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+.claim-link-intro {
+  margin-top: v.$space-md;
+}
+
+// The link in its scrolling box, with Copy beside it.
+.claim-link-row {
+  display: flex;
+  align-items: flex-start;
+  gap: v.$space-sm;
+}
+
+.claim-link-region {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.claim-link-copy {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: v.$space-xs;
+  min-height: 2.5rem;
+}
+
+.claim-link-copy-status {
+  color: v.role(text-muted);
 }
 
 // The QR beside the claim link, rendered only where the raw token already is
