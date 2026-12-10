@@ -561,7 +561,7 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
       '#documents-save',
     );
     await expect(page).toHaveURL(/\/admin\/documents$/);
-    const id = await documentIdUnder(page, full!.headingId, title);
+    const id = await documentIdUnder(page, String(full!.headingId), title);
     await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
 
     // Editing it without scripts: Everyone is not drawn ticked (it would put
