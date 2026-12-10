@@ -12,8 +12,9 @@ import { FAKE_GOOGLE_PORT, fakeGoogleBase } from './fake-google';
 // hook, the copy would race a directory that does not exist yet. Calling it
 // here, synchronously, while this config module is still being evaluated,
 // guarantees the fixtures exist before the webServer plugin starts. The
-// `globalSetup:` entry further down is kept too, to preserve the usual
-// Playwright lifecycle; the function runs only once per run whichever calls
+// `globalSetup:` entry further down (global-setup-hook.ts, which also checks
+// the fixture image list's place ids against the seeded database) is kept too,
+// to preserve the usual Playwright lifecycle; the function runs only once per run whichever calls
 // it first, and never in a worker process, which loads this module again
 // (global-setup.ts says why that matters: a replacement worker used to
 // re-publish e2e/.media under the tests still running).
@@ -500,7 +501,7 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     actionTimeout: 10_000,
   },
-  globalSetup: './global-setup.ts',
+  globalSetup: './global-setup-hook.ts',
   // Two projects, both in the default `npm test` run. `main` is every spec in
   // ./specs, in parallel as before. `serial-after-all` holds states that are
   // global to the shared server (the empty Inbox), which no spec can reach

@@ -167,7 +167,8 @@ function framedPng(width: number, height: number, from: number[], to: number[]):
 // table numbered from 1 (src/content/seed_loader.cpp). The suite's own
 // pages are appended after content/pages.json's and hold no image section,
 // so the committed files alone decide the ids. A gallery's asset_key is an
-// album name, never an image.
+// album name, never an image. global-setup-hook.ts checks every id against
+// the seeded database before any test runs, and fails the run on a mismatch.
 function contentPlaces(contentDir: string, altOf: Map<string, string>) {
   const places: { place: string; image: string; alt: string; credit: string; decorative: boolean }[] = [];
   const add = (place: string, image: string | undefined) => {
