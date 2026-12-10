@@ -31,6 +31,11 @@ export function loadSqlite(): Sqlite {
   return sqlite;
 }
 
+function isBusy(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes('database is locked') || text.includes('database is busy');
+}
+
 // The newest link of this shape mailed to `recipient`. The suite's SMTP host
 // cannot resolve, so the message stays in the outbox, and the outbox is the
 // only place the raw token exists.
@@ -39,7 +44,17 @@ export async function mailedLink(recipient: string, shape: RegExp): Promise<stri
   await expect
     .poll(
       () => {
-        const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile, { readOnly: true });
+        // The server may hold its write lock at this moment: that is "not
+        // yet", and the poll asks again, never a failure.
+        let db;
+        try {
+          db = new (loadSqlite().DatabaseSync)(serverDatabaseFile, { readOnly: true });
+        } catch (error) {
+          if (isBusy(error)) {
+            return '';
+          }
+          throw error;
+        }
         try {
           const rows = db
             .prepare('select body from email_message where recipient = ? order by id desc')
@@ -52,6 +67,11 @@ export async function mailedLink(recipient: string, shape: RegExp): Promise<stri
             }
           }
           return '';
+        } catch (error) {
+          if (isBusy(error)) {
+            return '';
+          }
+          throw error;
         } finally {
           db.close();
         }
