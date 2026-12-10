@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Refuse a commit whose staged C++ is not formatted. Turn it on once per clone:
+#
+#   git config core.hooksPath .githooks
+#
+# The staged copy is checked, which is what the commit records. Fix with scripts/format.sh FILE...,
+# then stage again. Skipped (the commit goes ahead) when clang-format is missing or is not the major
+# version the tree is formatted with; see scripts/format.sh.
+root="$(git rev-parse --show-toplevel)"
+"$root/scripts/format.sh" --staged
+status=$?
+if [[ $status -eq 77 ]]; then
+	exit 0
+fi
+exit $status
