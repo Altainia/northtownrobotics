@@ -2272,6 +2272,32 @@ TEST_CASE("Publish… publishes this person's copy", "[working]")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("someone else's Submit between Publish…'s press and its confirm is refused as stale, keeping the copy",
+          "[working]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	auto           ctx  = fx.context();
+	auto           ed   = admin::make_page_editor("frc", ctx);
+
+	type_into(*ed, "page-title", "My title");
+	store_typing(*ed);
+	click(*ed, "publish-page");
+	// The question is open; someone else submits meanwhile.
+	save_draft_as(fx, page, "Their title", me + 100);
+	click(*ed, "publish-confirm");
+
+	CHECK(text_of(*ed, "page-editor-summary") ==
+	      "This page changed since you started editing. Discard your changes to start again from the current version.");
+	CHECK(fx.content.find_page_by_id(page)->title == "Title frc");
+	CHECK(draft_of(fx, page).page.title == "Their title");
+	CHECK(copy_of(fx, me, page)->page.title == "My title");
+}
+
 TEST_CASE("a refused Publish… leads with Nothing was published, at the press and at the confirm", "[working]")
 {
 	Wt::Test::WTestEnvironment env;
