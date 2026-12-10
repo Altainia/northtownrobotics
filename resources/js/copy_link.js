@@ -8,6 +8,7 @@
   'use strict';
   var RESET_MS = 2000;
   var timers = new WeakMap();
+  var originals = new WeakMap(); // the drawing a button had before its first copy
 
   function say(id, words) {
     var status = id ? document.getElementById(id) : null;
@@ -24,8 +25,11 @@
   }
 
   function copied(button) {
-    var original = button.querySelector('svg');
-    var before = original ? original.outerHTML : '';
+    if (!originals.has(button)) {
+      var original = button.querySelector('svg');
+      originals.set(button, original ? original.outerHTML : '');
+    }
+    var before = originals.get(button);
     swapIcon(button, button.getAttribute('data-copied-icon'));
     say(button.getAttribute('data-copy-status'), 'Copied.');
     clearTimeout(timers.get(button));
@@ -33,6 +37,7 @@
       if (before && !button.hasAttribute('data-copy-keep')) {
         var now = button.querySelector('svg');
         if (now && button.isConnected) swapIcon(button, before);
+        originals.delete(button);
       }
       say(button.getAttribute('data-copy-status'), '');
     }, RESET_MS));

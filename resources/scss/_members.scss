@@ -142,8 +142,9 @@
 // The link in its scrolling box, with Copy beside it.
 .claim-link-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: v.$space-sm;
+  gap: 0 v.$space-sm;
 }
 
 .claim-link-region {
@@ -151,16 +152,20 @@
   min-width: 0;
 }
 
+// The slot dissolves so the button sits beside the link and the status
+// (a long sentence on failure) wraps onto its own line below, never squeezing
+// the link's box or widening the popup.
 .claim-link-copy {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: v.$space-xs;
-  min-height: 2.5rem;
+  display: contents;
 }
 
 .claim-link-copy-status {
+  flex: 1 0 100%;
   color: v.role(text-muted);
+
+  &:not(:empty) {
+    margin-top: v.$space-xs;
+  }
 }
 
 // The QR beside the claim link, rendered only where the raw token already is

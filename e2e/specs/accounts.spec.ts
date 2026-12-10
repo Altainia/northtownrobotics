@@ -342,6 +342,13 @@ test.describe('accounts', () => {
       await expect(checked).toHaveCount(0, { timeout: 5000 });
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
 
+      // Two presses inside two seconds still end on the clipboard icon.
+      await copy.click();
+      await copy.click();
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveCount(0, { timeout: 6000 });
+      await expect(copy.locator('svg rect')).toHaveCount(1);
+
       await page.evaluate(() => {
         navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
       });
@@ -349,6 +356,17 @@ test.describe('accounts', () => {
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText(
         "Couldn't copy. Select the link and copy it.",
       );
+      // The long sentence neither widens the popup nor the page at 390 px.
+      expect(
+        await page.evaluate(() => {
+          const d = document.querySelector('#account-dialog') as HTMLElement;
+          return (
+            d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= window.innerWidth
+          );
+        }),
+      ).toBe(true);
+      const box = await page.locator(`${ACCOUNT_DIALOG} .claim-link-region`).boundingBox();
+      expect(box!.width).toBeGreaterThan(150);
     } finally {
       await deleteAccountIfPresent(page, minted);
       await context.close();
