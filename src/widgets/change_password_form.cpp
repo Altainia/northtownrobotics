@@ -217,14 +217,14 @@ namespace ui
 		{
 			return;
 		}
-		const auto email = m_deps.users.email_for(m_deps.session.user_id);
-		if(!email.verified || email.address.empty())
+		const auto address = m_deps.users.verified_email(m_deps.session.user_id);
+		if(!address.has_value())
 		{
 			return;
 		}
 		const auto now  = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
 		const auto when = notice_when(m_deps.users, m_deps.session.user_id, now);
-		m_deps.mail.send_now(mail::compose_password_changed(email.address, when));
+		m_deps.mail.send_now(mail::compose_password_changed(*address, when));
 	}
 
 	std::unique_ptr<Wt::WContainerWidget> make_change_password_page(const render_context& ctx)

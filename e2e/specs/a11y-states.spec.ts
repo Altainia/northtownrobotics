@@ -1957,6 +1957,22 @@ const states: PageState[] = [
     },
   },
   {
+    // My account as a Student sees it (students-no-email spec): no email
+    // panel and no daily summary, and the Signing in card's line saying who
+    // to ask instead. A student of its own, made for this state.
+    name: 'My account, as a student',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      await signedInOnMembers(page, `e2e-a11y-noemail-${scheme}`);
+      await expect(page.locator('#signin-student-note')).toBeVisible();
+      await expect(page.locator('#email-address')).toHaveCount(0);
+      await expect(page.locator('#task-pref-digest-at')).toHaveCount(0);
+    },
+    present: ['#signin-card #signin-student-note', '.task-preferences h2'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, `e2e-a11y-noemail-${scheme}`)),
+  },
+  {
     // The Dates and times section with its "Saved." showing: the status
     // region is empty until a save, so a scan of the plain signed-in page
     // never sees it. It saves the defaults, which leaves the coach's setting

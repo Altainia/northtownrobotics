@@ -123,7 +123,7 @@ TEST_CASE("an opted-in member with a verified address and the board is a recipie
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
@@ -150,7 +150,7 @@ TEST_CASE("a member whose role no longer holds use_task_board is sent nothing",
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
@@ -175,7 +175,7 @@ TEST_CASE("a member whose address was never verified is sent nothing", "[task_di
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	REQUIRE(users.set_email(ada, "ada@example.org", auth::actor::user(ada)) == auth::email_error::none);
 	opt_in_with_unread(board, ada, admin);
 
@@ -191,7 +191,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 	REQUIRE(users.remove_user(ada, auth::actor::user(admin)) == auth::admin_error::none);
@@ -222,11 +222,11 @@ TEST_CASE("one member's failing due check does not cost everybody else their dig
 
 	// Ada first, so she is ahead of Bob in digest_candidates() — which has no
 	// orderBy and so comes back in insertion order.
-	const auto ada = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
-	const auto bob = make_member(users, "bob", "Bob", auth::role::student, admin);
+	const auto bob = make_member(users, "bob", "Bob", auth::role::mentor, admin);
 	verify_address(users, bob, "bob@example.org");
 	opt_in_with_unread(board, bob, admin);
 
@@ -272,7 +272,7 @@ TEST_CASE("a due candidate whose unread scan throws is logged and skipped, not p
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
@@ -309,7 +309,7 @@ TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_so
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
@@ -338,7 +338,7 @@ TEST_CASE("the predicate is asked with the member's verified address and chosen 
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
@@ -363,7 +363,7 @@ TEST_CASE("a candidate the capability gate rejects is never asked about at all",
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 	REQUIRE(users.change_role(ada, auth::role::parent, auth::actor::user(admin)) == auth::admin_error::none);
@@ -385,7 +385,7 @@ TEST_CASE("a candidate with no verified address is never asked about at all",
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	REQUIRE(users.set_email(ada, "ada@example.org", auth::actor::user(ada)) == auth::email_error::none);
 	opt_in_with_unread(board, ada, admin);
 
@@ -411,11 +411,11 @@ TEST_CASE("a throwing predicate costs one member their digest, not the list",
 
 	// Ada first, so she is ahead of Bob in digest_candidates(), which has no
 	// orderBy and so comes back in insertion order.
-	const auto ada = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
-	const auto bob = make_member(users, "bob", "Bob", auth::role::student, admin);
+	const auto bob = make_member(users, "bob", "Bob", auth::role::mentor, admin);
 	verify_address(users, bob, "bob@example.org");
 	opt_in_with_unread(board, bob, admin);
 
@@ -445,8 +445,8 @@ TEST_CASE("a recipient's digest is in their own Dates and times setting", "[task
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
-	const auto grace = make_member(users, "grace", "Grace", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
+	const auto grace = make_member(users, "grace", "Grace", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	verify_address(users, grace, "grace@example.org");
 	REQUIRE(users.set_display_prefs(ada, auth::display_prefs{.order = display::order_setting::year_first, .clock_24h = true}));
@@ -479,7 +479,7 @@ TEST_CASE("an assignment and its removal reach the digest as English, not tokens
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	tasks::user_prefs_entry prefs;
 	prefs.digest_at_minutes = 8 * 60;
@@ -512,7 +512,7 @@ TEST_CASE("someone else editing or deleting a member's comment reaches their dig
 	tasks::task_db board{file.path()};
 
 	const auto admin = make_admin(users);
-	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::mentor, admin);
 	verify_address(users, ada, "ada@example.org");
 	tasks::user_prefs_entry prefs;
 	prefs.digest_at_minutes = 8 * 60;

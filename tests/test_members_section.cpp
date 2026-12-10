@@ -167,7 +167,7 @@ namespace
 	                                const std::string& password,
 	                                const std::string& address)
 	{
-		const auto id = make_signed_up_user(db, username, auth::role::student, password);
+		const auto id = make_signed_up_user(db, username, auth::role::mentor, password);
 		REQUIRE(db.set_email(id, address, auth::actor::user(id)) == auth::email_error::none);
 		const auto token = db.mint_verification_token(id, auth::actor::user(id), address);
 		REQUIRE(token.has_value());
@@ -360,12 +360,15 @@ namespace
 		auth::session_data    session;
 		long long             user_id{0};
 
-		explicit board_member_fixture(digest_mail_state state = digest_mail_state::confirmed):
+		// A Student cannot hold an address, so `confirmed` is never asked
+		// for one.
+		explicit board_member_fixture(digest_mail_state state = digest_mail_state::confirmed,
+		                              auth::role        role  = auth::role::mentor):
 		  mail_cfg{state == digest_mail_state::unconfigured ? mail::config{}
 		                                                    : configured_unreachable_mail_cfg()},
 		  mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"}
 		{
-			user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+			user_id = make_signed_up_user(db, "alice", role, "a-fine-passphrase");
 			if(state == digest_mail_state::confirmed)
 			{
 				// The whole dance, because verified_email() — which is what
@@ -527,7 +530,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -600,7 +603,7 @@ TEST_CASE("the account panel lists sign-in methods")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -637,7 +640,7 @@ TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -668,7 +671,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -694,7 +697,7 @@ TEST_CASE("an administer_site holder gets Site admin and not Manage accounts, an
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 	make_signed_up_user(db, "coach", auth::role::coach, "another-passphrase");
 
 	// A rendering bug here is an authorization bug, which is why this is
@@ -973,7 +976,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-		make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+		make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 		auth::session_data session;
 		const auto          widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.11", [](const std::string&) {}, [] {},
@@ -1016,7 +1019,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-		make_signed_up_user(db, "carol", auth::role::student, "a-fine-passphrase");
+		make_signed_up_user(db, "carol", auth::role::mentor, "a-fine-passphrase");
 		auth::session_data session;
 		const auto          widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.13", [](const std::string&) {}, [] {},
@@ -1051,7 +1054,7 @@ TEST_CASE("a successful sign-in swaps to the account panel and populates the ses
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	std::string        received_token;
@@ -1092,7 +1095,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -1167,7 +1170,7 @@ TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
@@ -1204,7 +1207,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data first_session;
 	const auto          first_widget = make_members_section(
@@ -1243,7 +1246,7 @@ TEST_CASE("a click with both fields blank does not spend either limiter's budget
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
@@ -1282,7 +1285,7 @@ TEST_CASE("a board user sees the task preferences section")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -1344,7 +1347,7 @@ TEST_CASE("both task preferences default to checked")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -1375,7 +1378,7 @@ TEST_CASE("saving a task preference persists it")
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	const auto             user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	const auto             user_id = make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -1422,7 +1425,7 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
@@ -1833,7 +1836,7 @@ TEST_CASE("signing in in place shows the task preferences section without recons
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
@@ -1923,7 +1926,7 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -1931,7 +1934,7 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	session.user_id     = created->user_id;
 	session.username    = "ada";
 	session.display_name = "Ada";
-	session.user_role   = auth::role::student;
+	session.user_role   = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -1963,7 +1966,7 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -1971,7 +1974,7 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2005,7 +2008,7 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2013,7 +2016,7 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2046,7 +2049,7 @@ TEST_CASE("a malformed address is refused without spending the email limiter's b
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2054,7 +2057,7 @@ TEST_CASE("a malformed address is refused without spending the email limiter's b
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2094,7 +2097,7 @@ namespace
 
 		explicit email_remove_fixture(const std::string& address, bool confirmed = false)
 		{
-			const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+			const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 			REQUIRE(created.has_value());
 			user_id = created->user_id;
 			REQUIRE(db.set_email(user_id, address, auth::actor::user(user_id)) == auth::email_error::none);
@@ -2108,7 +2111,7 @@ namespace
 			session.user_id      = user_id;
 			session.username     = "ada";
 			session.display_name = "Ada";
-			session.user_role    = auth::role::student;
+			session.user_role    = auth::role::mentor;
 			raw_token            = db.create_session_token(session);
 		}
 
@@ -2353,7 +2356,7 @@ TEST_CASE("an open removal question does not carry over to the next account sign
 	env.setAjax(false);
 	Wt::WApplication     app{env};
 	email_remove_fixture f{"ada@example.org"};
-	const auto           bob = make_signed_up_user(f.db, "bob", auth::role::student, "a-fine-passphrase");
+	const auto           bob = make_signed_up_user(f.db, "bob", auth::role::mentor, "a-fine-passphrase");
 	REQUIRE(f.db.set_email(bob, "bob@example.org", auth::actor::user(bob)) == auth::email_error::none);
 	const auto widget = f.render();
 
@@ -2524,7 +2527,7 @@ TEST_CASE("with mail unconfigured, the email panel is not offered at all")
 	mail::config          mail_cfg; // unconfigured on purpose: no smtp_host
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2532,7 +2535,7 @@ TEST_CASE("with mail unconfigured, the email panel is not offered at all")
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2571,7 +2574,7 @@ TEST_CASE("saving an address a second time past the email limiter's own cap is r
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2579,7 +2582,7 @@ TEST_CASE("saving an address a second time past the email limiter's own cap is r
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2620,7 +2623,7 @@ TEST_CASE("an address save does not spend the sign-in username limiter's budget"
 	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
-	make_signed_up_user(db, "ada", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "ada", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("ada", "a-fine-passphrase", session));
@@ -2680,7 +2683,7 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
-	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
+	const auto created = db.create_user("ada", "Ada", auth::role::mentor, auth::actor::system());
 	REQUIRE(created.has_value());
 
 	auth::session_data session;
@@ -2688,7 +2691,7 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	session.user_id      = created->user_id;
 	session.username     = "ada";
 	session.display_name = "Ada";
-	session.user_role    = auth::role::student;
+	session.user_role    = auth::role::mentor;
 	// A real sign-in behind it: every card save re-checks it.
 	db.create_session_token(session);
 
@@ -2849,7 +2852,7 @@ TEST_CASE("an account with an unverified address gets that same sentence too")
 	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
 
 	// Set but never verified: set_email() always leaves an address unproved.
-	const auto grace = make_signed_up_user(db, "grace", auth::role::student, "another-passphrase");
+	const auto grace = make_signed_up_user(db, "grace", auth::role::mentor, "another-passphrase");
 	REQUIRE(db.set_email(grace, "grace@example.org", auth::actor::user(grace)) == auth::email_error::none);
 	REQUIRE_FALSE(db.email_for(grace).verified);
 
@@ -3083,7 +3086,7 @@ TEST_CASE("exhausting a name's reset budget leaves that member's email panel wor
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	// No address yet: that is the state the attack freezes her in.
-	make_signed_up_user(db, "ada", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "ada", auth::role::mentor, "a-fine-passphrase");
 
 	{ // the attacker, signed out, spends the whole reset budget for "ada"
 		auth::session_data nobody;
@@ -3700,7 +3703,7 @@ TEST_CASE("signed in, the header card says who this is: initials, name, and one 
 	const auto widget = f.render();
 
 	CHECK(text_of(widget.get(), "account-identity") == "alice");
-	CHECK(text_of(widget.get(), "account-summary") == "alice · Student · password set · no email address");
+	CHECK(text_of(widget.get(), "account-summary") == "alice · Mentor · password set · no email address");
 
 	// Decorative: the name is the heading beside them.
 	auto* const badge = find_by_style_class(widget.get(), "account-initials");
@@ -3718,13 +3721,13 @@ TEST_CASE("the header card names a confirmed address, and an unconfirmed one as 
 
 	board_member_fixture confirmed{digest_mail_state::confirmed};
 	CHECK(text_of(confirmed.render().get(), "account-summary") ==
-	      "alice · Student · password set · alice@example.org");
+	      "alice · Mentor · password set · alice@example.org");
 
 	board_member_fixture unconfirmed{digest_mail_state::unconfirmed};
 	REQUIRE(unconfirmed.db.set_email(unconfirmed.user_id, "alice@example.net", auth::actor::user(unconfirmed.user_id)) ==
 	        auth::email_error::none);
 	CHECK(text_of(unconfirmed.render().get(), "account-summary") ==
-	      "alice · Student · password set · alice@example.net (not confirmed)");
+	      "alice · Mentor · password set · alice@example.net (not confirmed)");
 }
 
 TEST_CASE("a name with no letter gets the person icon, not an empty or punctuation badge")
@@ -3855,7 +3858,7 @@ TEST_CASE("the page heading reads \"My account\" signed in and the page's title 
 	tasks::task_db        tasks_store{":memory:"};
 	mail::config          mail_cfg;
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	Wt::WText          heading{"Members"};
@@ -3898,7 +3901,7 @@ TEST_CASE("a sign-in that moves the tab elsewhere leaves that page's title alone
 	tasks::task_db        tasks_store{":memory:"};
 	mail::config          mail_cfg;
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data           session;
 	Wt::WText                    heading{"Members"};
@@ -4011,7 +4014,7 @@ TEST_CASE("signing in through the form gives the session a sign-in that refresh_
 	tasks::task_db        tasks_store{":memory:"};
 	mail::config          mail_cfg;
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
@@ -4041,7 +4044,7 @@ TEST_CASE("a signed-out notice is gone once the member signs in, and not shown a
 	tasks::task_db        tasks_store{":memory:"};
 	mail::config          mail_cfg;
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
-	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
@@ -4724,7 +4727,7 @@ namespace
 
 		google_account_fixture()
 		{
-			user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+			user_id = make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
 			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 			session.browser_id = "this-browser";
 			this_token         = db.create_session_token(session);
@@ -4841,4 +4844,130 @@ TEST_CASE("signing out on the tab forgets a Link Google press, so a late answer 
 	section->link_runner_for_test().answered({auth::google_answer::kind::identity, {"sub-alice", "a@school.example"}});
 	CHECK_FALSE(called);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}
+
+// Students have no email address (spec 2026-12-09-students-no-email): My
+// account offers a Student no address and no daily summary, and says who to
+// ask instead.
+
+TEST_CASE("a Student's My account offers no email panel and no digest time, and says to ask a coach")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	const auto widget = f.render();
+
+	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-save") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-status") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-email") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-at") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-note") == nullptr);
+	// The bell's two watch settings stay: they need no mail.
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-assign") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-create") != nullptr);
+
+	auto* const note = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-student-note"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "Ask a coach if you need a new link to sign in.");
+	// Inside the Signing in card, under its heading.
+	auto* const card = find_by_id(widget.get(), "signin-card");
+	REQUIRE(card != nullptr);
+	CHECK(find_by_id(card, "signin-student-note") == note);
+}
+
+TEST_CASE("a Student's note is shown when mail is not configured too")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured, auth::role::student};
+
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "signin-student-note") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
+}
+
+TEST_CASE("a mentor keeps the email panel and the digest time, with no Student note")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "email-address") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-at") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-student-note") == nullptr);
+}
+
+TEST_CASE("saving a Student's task preferences leaves a stored digest time alone")
+{
+	// A digest time chosen before (as a mentor, say) is no mail now: a Student
+	// has no verified address. Saving the watch boxes must not rewrite it.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	tasks::user_prefs_entry chosen;
+	chosen.digest_at_minutes = 7 * 60;
+	f.tasks_store.set_prefs(f.user_id, chosen);
+
+	const auto  widget     = f.render();
+	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign_box != nullptr);
+	assign_box->setChecked(false);
+	change(widget.get(), "task-pref-watch-on-assign");
+
+	const auto after = f.tasks_store.prefs_for(f.user_id);
+	CHECK(after.digest_at_minutes == 420);
+	CHECK_FALSE(after.watch_on_assign);
+}
+
+TEST_CASE("a Student's header line names no email address")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	CHECK(text_of(f.render().get(), "account-summary") == "alice · Student · password set");
+}
+
+TEST_CASE("the Forgot your password form tells students to ask a coach")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+	auth::session_data         signed_out;
+
+	const auto widget = make_members_section(members_gate_section(), f.db, signed_out, f.ip_limiter,
+	                                         f.username_limiter, f.email_limiter, f.reset_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, f.tasks_store, f.mail_service,
+	                                         "https://northtownrobotics.com");
+
+	auto* const note = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "reset-student-note"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "Students: ask a coach for a new link.");
+	CHECK(note->hasStyleClass("field-help"));
+	// After the explanation, before the username field.
+	const auto html = render(*widget);
+	CHECK(html.find("ask a coach for a new link instead.") < html.find("id=\"reset-student-note\""));
+	CHECK(html.find("id=\"reset-student-note\"") < html.find("id=\"reset-username\""));
+}
+
+TEST_CASE("an address saved from a page drawn before the account became a Student is refused with the sentence")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+	const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "another-passphrase");
+
+	const auto widget = f.render();
+	REQUIRE(find_by_id(widget.get(), "email-address") != nullptr);
+	REQUIRE(f.db.change_role(f.user_id, auth::role::student, auth::actor::user(coach)) == auth::admin_error::none);
+
+	type_into(widget.get(), "email-address", "alice@example.org");
+	click(widget.get(), "email-save");
+
+	CHECK(summary_of(widget.get(), "email-summary") == std::string{auth::student_email_sentence});
+	CHECK(f.db.email_for(f.user_id).address.empty());
 }

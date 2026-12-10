@@ -1211,6 +1211,34 @@ test.describe('accounts', () => {
   // from the account as stored, in the popup and on the page. The Google
   // values are google-sign-in.spec.ts's and, with Google off,
   // glance-empty.spec.ts's.
+  // Students have no email address (spec 2026-12-09-students-no-email): a
+  // Student's line in Manage says nothing about one, while a mentor without
+  // one still reads "No email address", and a role change moves between them.
+  test('Manage names no email state for a Student, and "No email address" for a mentor without one', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}nell`;
+    try {
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, 'Nell Ward', 'Student');
+      const id = await openManagePage(page, username);
+      const meta = page.locator('#account-manage-meta');
+      await expect(meta).toHaveText(new RegExp(`^${username} · Student · Set up: Not yet`));
+      await expect(meta).not.toContainText('email address');
+      await expect(meta).not.toContainText('onfirmed');
+
+      await setForm(page, [[`#role-select-${id}`, { option: 'Mentor' }]]);
+      await clickSettled(page, `#apply-role-${id}`);
+      await expect(manageStatus(page)).toContainText(`Changed the role for '${username}' to Mentor.`);
+      await gotoSettled(page, `/admin/accounts/${id}`);
+      await expect(meta).toHaveText(new RegExp(`^${username} · Mentor · Set up: Not yet.* · No email address$`));
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
   test('Manage says how an account signs in: Not set up, then Password', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     const member = `${PREFIX}signs-in`;

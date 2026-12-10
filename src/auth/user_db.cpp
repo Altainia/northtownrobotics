@@ -1493,7 +1493,8 @@ namespace auth
 		}
 		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		// A verified address or nothing, as verified_email() decides.
-		if(!user || user->email.empty() || !user->email_verified_at.isValid())
+		if(!user || user->email.empty() || !user->email_verified_at.isValid() ||
+		   role_from_string(user->role_name) == role::student)
 		{
 			return;
 		}
@@ -1888,6 +1889,10 @@ namespace auth
 		{
 			return email_error::not_found;
 		}
+		if(role_from_string(user->role_name) == role::student)
+		{
+			return email_error::student_account;
+		}
 
 		user.modify()->email = address;
 		// ALWAYS unverified, even if the address is unchanged. Re-typing the
@@ -1957,6 +1962,13 @@ namespace auth
 
 	std::optional<std::string> user_db::verified_email(long long user_id)
 	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		// A Student is never mailed, whatever the row holds.
+		if(!user || role_from_string(user->role_name) == role::student)
+		{
+			return std::nullopt;
+		}
 		const auto state = email_for(user_id);
 		if(!state.verified)
 		{
@@ -1985,6 +1997,10 @@ namespace auth
 		if(!user)
 		{
 			return std::unexpected{email_error::not_found};
+		}
+		if(role_from_string(user->role_name) == role::student)
+		{
+			return std::unexpected{email_error::student_account};
 		}
 		if(user->email.empty())
 		{
@@ -2532,6 +2548,30 @@ namespace auth
 		{
 			user.modify()->task_creator = false;
 			record_event_locked(by, user_id, "task_grant_removed");
+		}
+		// A Student holds no address: it goes with the role, with its
+		// verification links and the mail not yet sent to it (unless another
+		// account holds the same address, whose mail is theirs).
+		if(new_role == role::student && !user->email.empty())
+		{
+			const std::string old_address = user->email;
+			user.modify()->email             = "";
+			user.modify()->email_verified_at = Wt::WDateTime{};
+			for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+			{
+				row.remove();
+			}
+			m_dbo.flush();
+			const int others = m_dbo.query<int>("select count(*) from \"auth_user\" where \"email\" = ? and \"id\" <> ?")
+			                     .bind(old_address)
+			                     .bind(user_id)
+			                     .resultValue();
+			const int outbox = m_dbo.query<int>("select count(*) from sqlite_master where type = 'table' and name = 'email_message'")
+			                     .resultValue();
+			if(others == 0 && outbox > 0)
+			{
+				m_dbo.execute("delete from \"email_message\" where \"recipient\" = ? and \"failed\" = 0").bind(old_address);
+			}
 		}
 		record_event_locked(by, user_id, "role_changed");
 

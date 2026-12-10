@@ -37,7 +37,8 @@ async function signIn(page: Page, who: { username: string; password: string }) {
 
 // A fresh member, signed in on a page of its own, with an unconfirmed address.
 async function memberWithAddress(browser: Browser, name: string, address: string, javaScriptEnabled = true) {
-  const member = await members.create(browser, name);
+  // A mentor: a Student holds no address (students-no-email spec).
+  const member = await members.create(browser, name, 'Mentor');
   const context = await newContext(browser, javaScriptEnabled);
   const page = await context.newPage();
   await signIn(page, member);

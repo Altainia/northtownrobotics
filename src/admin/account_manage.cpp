@@ -348,9 +348,14 @@ namespace admin
 
 	void account_manage::build_header(const auth::user_entry& user)
 	{
-		const auto meta = user.username + " · " + std::string{auth::role_label(user.user_role)} +
-		                  " · Set up: " + set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone) +
-		                  " · " + email_text(m_deps.users, user.id);
+		auto meta = user.username + " · " + std::string{auth::role_label(user.user_role)} +
+		            " · Set up: " + set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone);
+		// A Student account cannot hold an address (students-no-email spec):
+		// "No email address" would read as a gap someone could fill.
+		if(user.user_role != auth::role::student)
+		{
+			meta += " · " + email_text(m_deps.users, user.id);
+		}
 		ui::add_paragraph(m_body, meta, "account-manage-meta")->setId("account-manage-meta");
 	}
 

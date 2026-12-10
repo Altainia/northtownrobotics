@@ -50,7 +50,13 @@ namespace auth
 		not_permitted,
 		// The address fails looks_like_an_address (below).
 		invalid_address,
+		// A Student account holds no email address (spec 2026-12-09).
+		student_account,
 	};
+
+	// What every screen says when an email write is refused as student_account.
+	inline constexpr std::string_view student_email_sentence =
+	  "Student accounts don't have an email address. Ask a coach if you need a new link to sign in.";
 
 	// The one rule for an address a member may save. Deliberately shallow
 	// about what an address is: an '@' with something either side, because a

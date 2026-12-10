@@ -142,17 +142,23 @@ namespace
 
 	// "username · Role · password set · no email address": who this account
 	// is, in one line under the name. The address is the member's own, on
-	// their own page.
+	// their own page. A Student holds none and can add none, so their line
+	// says nothing about one.
 	std::string account_summary(const auth::session_data& session, bool password_set,
 	                            const auth::email_state& email)
 	{
+		auto line = session.username + " · " + std::string{auth::role_label(session.user_role)} + " · " +
+		            (password_set ? "password set" : "password not set");
+		if(session.user_role == auth::role::student)
+		{
+			return line;
+		}
 		std::string address = "no email address";
 		if(!email.address.empty())
 		{
 			address = email.verified ? email.address : email.address + " (not confirmed)";
 		}
-		return session.username + " · " + std::string{auth::role_label(session.user_role)} + " · " +
-		       (password_set ? "password set" : "password not set") + " · " + address;
+		return line + " · " + address;
 	}
 } // namespace
 
@@ -564,6 +570,10 @@ void members_section::build_reset_form()
 	explain->setText("If you have confirmed an email address on your account, we can send you a "
 	                 "link to set a new password. If you have not, ask a coach for a new link "
 	                 "instead.");
+	// A Student account never holds an address (students-no-email spec), so
+	// this form can never help one. True of every student, never of a
+	// particular account, so it leaks nothing.
+	ui::add_paragraph(form, "Students: ask a coach for a new link.", "field-help")->setId("reset-student-note");
 
 	auto* const summary = add_error_summary(form, "reset-summary");
 
@@ -925,6 +935,15 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	m_methods->setHtmlTagName("ul");
 	fill_methods();
 
+	// A Student account cannot hold an email address (students-no-email
+	// spec): no panel, and, whether or not mail is configured, who to ask
+	// for the way back in that an address gives everyone else.
+	if(m_session.user_role == auth::role::student)
+	{
+		ui::add_paragraph(card, "Ask a coach if you need a new link to sign in.", "field-help signin-student-note")
+		  ->setId("signin-student-note");
+		return;
+	}
 	build_email_panel(card);
 }
 
@@ -1184,9 +1203,12 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// moment the address is confirmed -- tasks::digest_recipients resolves
 	// through verified_email() and treats unverified as absent.
 	//
+	// A Student is the third case: they hold no address (students-no-email
+	// spec), so a daily summary could never reach them and is not offered.
+	//
 	// m_digest_select stays null when nothing is rendered; the save handler
 	// below reads that and leaves the stored time alone.
-	if(m_mail.configured())
+	if(m_mail.configured() && m_session.user_role != auth::role::student)
 	{
 		auto* const digest_row = section->addNew<Wt::WContainerWidget>();
 		digest_row->setStyleClass("task-preference-row");
@@ -1529,7 +1551,18 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			return;
 		}
 
-		if(m_users.set_email(m_session.user_id, typed, auth::actor::user(m_session.user_id)) != auth::email_error::none)
+		const auto refused = m_users.set_email(m_session.user_id, typed, auth::actor::user(m_session.user_id));
+		if(refused == auth::email_error::student_account)
+		{
+			// Reached only by a page drawn before a coach made this account a
+			// Student, or a forged post: a Student is offered no form.
+			set_field_error(field, std::string{auth::student_email_sentence});
+			summary->setText(Wt::WString::fromUTF8(std::string{auth::student_email_sentence}));
+			summary->show();
+			summary->setFocus();
+			return;
+		}
+		if(refused != auth::email_error::none)
 		{
 			set_field_error(field, "That does not look like an email address.");
 			summary->setText("Your address was not saved.");

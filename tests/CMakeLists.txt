@@ -2291,6 +2291,7 @@ catch_discover_tests(test_auth_schema)
 # matters most in this file.
 add_executable(test_user_email test_user_email.cpp
   ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_email PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_email PRIVATE

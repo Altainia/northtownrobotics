@@ -1021,7 +1021,7 @@ TEST_CASE("removing a user removes their tokens too")
 {
 	auth::user_db db{":memory:"};
 	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
-	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::mentor, "another-passphrase");
 
 	const auto session_raw = db.create_session_token(id);
 	REQUIRE(db.mint_claim_token(id, auth::actor::user(admin_id)).has_value());
