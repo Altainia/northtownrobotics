@@ -53,6 +53,27 @@
     });
   }
 
+  // The server draws Everyone unticked (a ticked one on a form posted without
+  // scripts would put every role back); where scripts run it is ticked, as
+  // the boxes arrive, when all five are. Set quietly: not a change.
+  function sync(everyone) {
+    var boxes = roleBoxes(everyone);
+    everyone.checked = boxes.length > 0 && boxes.every(function (box) { return box.checked; });
+  }
+
+  function syncWithin(root) {
+    if (!root.querySelectorAll) return;
+    if (root.matches && root.matches('input[data-roles-everyone]')) sync(root);
+    root.querySelectorAll('input[data-roles-everyone]').forEach(sync);
+  }
+
+  syncWithin(document);
+  new MutationObserver(function (records) {
+    records.forEach(function (record) {
+      record.addedNodes.forEach(syncWithin);
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   document.addEventListener('change', function (event) {
     var target = event.target;
     if (!(target instanceof HTMLInputElement)) return;

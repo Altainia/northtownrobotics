@@ -564,6 +564,35 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
     const id = await documentIdUnder(page, full!.headingId, title);
     await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
 
+    // Editing it without scripts: Everyone is not drawn ticked (it would put
+    // every role back), the five are, and unticking Parent takes Parent off.
+    await gotoSettled(page, `/admin/documents/${id}`);
+    await expect(page.locator('#documents-role-everyone')).not.toBeChecked();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
+    }
+    await submitForm(page, [['#documents-role-parent', { checked: false }]], '#documents-save');
+    await expect(page).toHaveURL(/\/admin\/documents$/);
+    await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(4);
+    await expect(page.locator(`#documents-row-${id}`)).not.toContainText('Parents');
+    await gotoSettled(page, `/admin/documents/${id}`);
+    await expect(page.locator('#documents-role-parent')).not.toBeChecked();
+
+    // Put the five back and, with scripts, the popup shows Everyone ticked.
+    await submitForm(page, [['#documents-role-everyone', { checked: true }]], '#documents-save');
+    await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
+    const scripted = await signedIn(browser, formCoach!);
+    try {
+      await gotoSettled(scripted.page, '/admin/documents');
+      await clickSettled(scripted.page, `#documents-edit-${id}`);
+      await expect(scripted.page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await expect(scripted.page.locator('#documents-role-everyone')).toBeChecked();
+      await scripted.page.locator('#documents-role-parent').uncheck();
+      await expect(scripted.page.locator('#documents-role-everyone')).not.toBeChecked();
+    } finally {
+      await scripted.context.close();
+    }
+
     await page.locator(`#documents-delete-${id}`).click();
     await submitForm(page, [], '#documents-delete-document-action');
     await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);

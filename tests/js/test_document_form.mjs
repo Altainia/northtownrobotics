@@ -11,8 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../../resources/js/document_form.js'), 'utf8');
 
 const window = {};
-const document = { addEventListener() {} };
-vm.runInNewContext(source, { window, document });
+const document = { addEventListener() {}, querySelectorAll() { return []; }, documentElement: {} };
+vm.runInNewContext(source, { window, document, MutationObserver: class { observe() {} } });
 const form = window.ntrDocumentForm;
 assert.ok(form, 'document_form.js defines window.ntrDocumentForm');
 

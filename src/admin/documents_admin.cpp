@@ -504,12 +504,9 @@ namespace admin
 			m_everyone = row->addWidget(std::make_unique<ui::form_checkbox>());
 			m_everyone->setId("documents-role-everyone");
 			m_everyone->setAttributeValue("data-roles-everyone", "true");
-			bool all = editing.has_value();
-			for(const auto r: auth::all_roles)
-			{
-				all = all && (editing->roles & documents::role_bit(r)) != 0;
-			}
-			m_everyone->setChecked(all);
+			// Never drawn ticked: a form posted without scripts would put
+			// every role back whatever the five say. document_form.js ticks
+			// it, on arrival, when all five are.
 			auto* const label = row->addNew<Wt::WLabel>();
 			ui::set_plain_text(label, "Everyone");
 			label->setBuddy(m_everyone);
