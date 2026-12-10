@@ -475,7 +475,8 @@ test.describe.serial('no page scrolls sideways', () => {
     const password = 'northtown-overflow-claimer';
     await signIn(page);
     await deleteAccountIfPresent(page, username);
-    const claim = await createAccount(page, username, 'E2E Overflow Claimer', 'Student');
+    // A mentor: a Student holds no address to confirm (students-no-email spec).
+    const claim = await createAccount(page, username, 'E2E Overflow Claimer', 'Mentor');
     const visitor = await browser.newContext();
     try {
       const v = await visitor.newPage();

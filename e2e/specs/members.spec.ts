@@ -4,7 +4,8 @@ import * as path from 'node:path';
 
 import { scanBothSchemes } from '../axe-scan';
 
-import { adminCredentials, claimLinkFile } from '../playwright.config';
+import { adminCredentials, claimLinkFile, serverDatabaseFile } from '../playwright.config';
+import { loadSqlite } from '../mail-outbox';
 import {
   clickSettled,
   gotoSettled,
@@ -14,7 +15,7 @@ import {
   submitForm,
   waitForDomQuiet,
 } from '../wt-helpers';
-import { createAccount, deleteAccountIfPresent } from '../accounts';
+import { createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
 import { claimAccount } from '../claim-flow';
 
@@ -1287,6 +1288,184 @@ test.describe('changing your own name', () => {
       await samContext.close();
       await adminTab.close();
       await removeMember(browser, username);
+    }
+  });
+});
+
+// Students have no email address (spec 2026-12-09-students-no-email): My
+// account offers a Student no address and no daily summary and says who to
+// ask, the Forgot form says the same to every student, and a digest time
+// chosen before the account became a Student is left as stored (no mail can
+// reach it: verified_email answers nothing for a Student).
+test.describe('a Student has no email address', () => {
+  const PASSWORD = 'northtown-members-no-email';
+  const STUDENT_NOTE = 'Ask a coach if you need a new link to sign in.';
+
+  function stamp(): string {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  }
+
+  async function asAdmin<T>(browser: Browser, work: (admin: Page) => Promise<T>): Promise<T> {
+    if (!existsSync(membersAdminStateFile)) {
+      throw new Error("run the whole file: needs the sign-in saved by 'signing in shows My account'");
+    }
+    const context = await browser.newContext({ storageState: membersAdminStateFile });
+    try {
+      return await work(await context.newPage());
+    } finally {
+      await context.close();
+    }
+  }
+
+  async function newMember(browser: Browser, what: string, roleLabel: string): Promise<string> {
+    const username = `e2e-noemail-${what}-${stamp()}`;
+    const claim = await asAdmin(browser, (admin) => createAccount(admin, username, username, roleLabel));
+    const claimer = await browser.newContext();
+    try {
+      await claimAccount(await claimer.newPage(), claim, PASSWORD);
+    } finally {
+      await claimer.close();
+    }
+    return username;
+  }
+
+  async function signInAs(page: Page, username: string) {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', username],
+        ['#signin-password', PASSWORD],
+      ],
+      'main .button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+  }
+
+  function storedDigestAt(username: string): number | null {
+    const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile, { readOnly: true });
+    try {
+      const row = db
+        .prepare(
+          'select p.digest_at_minutes as at from task_user_prefs p join auth_user u on u.id = p.user_id where u.username = ?',
+        )
+        .get(username) as { at: number } | undefined;
+      return row === undefined ? null : row.at;
+    } finally {
+      db.close();
+    }
+  }
+
+  async function expectNoEmail(page: Page) {
+    await expect(page.locator('#signin-student-note')).toHaveText(STUDENT_NOTE);
+    await expect(page.locator('#signin-card #signin-student-note')).toBeVisible();
+    await expect(page.locator('#email-address')).toHaveCount(0);
+    await expect(page.locator('.account-email')).toHaveCount(0);
+    await expect(page.locator('#task-pref-digest-at')).toHaveCount(0);
+    await expect(page.locator('#task-pref-digest-note')).toHaveCount(0);
+    // The bell's own settings stay.
+    await expect(page.locator('#task-pref-watch-on-assign')).toBeVisible();
+    await expect(page.locator('.account-summary')).not.toContainText('email address');
+  }
+
+  test("a Student's My account offers no email address or daily summary, with and without JavaScript", async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    let username: string | undefined;
+    try {
+      username = await newMember(browser, 'student', 'Student');
+      const scripted = await browser.newContext();
+      try {
+        const page = await scripted.newPage();
+        await signInAs(page, username);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await expectNoEmail(page);
+      } finally {
+        await scripted.close();
+      }
+      const unscripted = await browser.newContext({ javaScriptEnabled: false });
+      markUnscripted(unscripted);
+      try {
+        const plain = await unscripted.newPage();
+        await signInAs(plain, username);
+        await expectNoEmail(plain);
+      } finally {
+        await unscripted.close();
+      }
+    } finally {
+      const gone = username;
+      if (gone) await asAdmin(browser, (admin) => deleteAccountIfPresent(admin, gone));
+    }
+  });
+
+  test("a mentor's My account still offers an email address and a daily summary", async ({ browser }) => {
+    test.setTimeout(60_000);
+    let username: string | undefined;
+    const context = await browser.newContext();
+    try {
+      username = await newMember(browser, 'mentor', 'Mentor');
+      const page = await context.newPage();
+      await signInAs(page, username);
+      await expect(page.locator('#email-address')).toBeVisible();
+      await expect(page.locator('#task-pref-digest-at')).toBeVisible();
+      await expect(page.locator('#signin-student-note')).toHaveCount(0);
+      await expect(page.locator('.account-summary')).toContainText('no email address');
+    } finally {
+      await context.close();
+      const gone = username;
+      if (gone) await asAdmin(browser, (admin) => deleteAccountIfPresent(admin, gone));
+    }
+  });
+
+  test('signed out, Forgot your password tells students to ask a coach', async ({ page }) => {
+    await gotoSettled(page, '/members');
+    const form = page.locator('.reset-form');
+    await expect(form.locator('h2')).toHaveText('Forgot your password?');
+    await expect(form.locator('#reset-student-note')).toHaveText('Students: ask a coach for a new link.');
+    await expect(form.locator('#reset-student-note')).toHaveClass(/field-help/);
+    // Under the explanation, above the field.
+    const note = await form.locator('#reset-student-note').boundingBox();
+    const field = await form.locator('#reset-username').boundingBox();
+    expect(note!.y).toBeLessThan(field!.y);
+  });
+
+  test("a digest time chosen as a mentor is kept, and no longer offered, once a coach makes them a Student", async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    let username: string | undefined;
+    const context = await browser.newContext();
+    try {
+      username = await newMember(browser, 'digest', 'Mentor');
+      const page = await context.newPage();
+      await signInAs(page, username);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await setForm(page, [['#task-pref-digest-at', { option: '7:00 am' }]]);
+      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      expect(storedDigestAt(username)).toBe(7 * 60);
+
+      const who = username;
+      await asAdmin(browser, async (admin) => {
+        const id = await openManagePage(admin, who);
+        await setForm(admin, [[`#role-select-${id}`, { option: 'Student' }]]);
+        await clickSettled(admin, `#apply-role-${id}`);
+        await expect(manageStatus(admin)).toContainText('to Student.');
+      });
+
+      await reloadSettled(page);
+      await expect(page.locator('.task-preferences .card-saved-note')).toBeVisible();
+      await expectNoEmail(page);
+      const box = page.locator('#task-pref-watch-on-create');
+      const before = await box.isChecked();
+      await clickSettled(page, box);
+      await expect(box).toBeChecked({ checked: !before });
+      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      expect(storedDigestAt(username)).toBe(7 * 60);
+    } finally {
+      await context.close();
+      const gone = username;
+      if (gone) await asAdmin(browser, (admin) => deleteAccountIfPresent(admin, gone));
     }
   });
 });

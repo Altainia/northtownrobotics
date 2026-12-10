@@ -199,7 +199,8 @@ test.describe('sign out elsewhere', () => {
   });
 
   test('a reset elsewhere does the same', async ({ browser }) => {
-    const member = await freshMember(browser, 'reset');
+    // A mentor: a Student holds no address (students-no-email spec).
+    const member = await freshMember(browser, 'reset', 'Mentor');
     const address = `${member.username}@example.invalid`;
     const a = await newContext(browser);
     try {

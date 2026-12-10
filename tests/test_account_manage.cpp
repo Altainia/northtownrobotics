@@ -303,6 +303,8 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 	REQUIRE(token.has_value());
 	REQUIRE(f.db.redeem_verification(*token));
 
+	const auto none = f.db.create_user("lin", "Lin", auth::role::mentor, auth::actor::system())->user_id;
+	f.open(none);
 	CHECK(text_of(*f.widget, "account-manage-meta").ends_with(" · No email address"));
 
 	f.open(unconfirmed);
@@ -2140,4 +2142,17 @@ TEST_CASE("Manage's grid has a Signs in with row read from the account as stored
 		admin::account_manage manage{deps, f.member_id, admin::account_mode::page};
 		CHECK(text_of(manage, "manage-signs-in-value-" + id) == "Google (off)");
 	}
+}
+
+TEST_CASE("Manage says nothing about email for a Student, who cannot hold an address")
+{
+	// A Student account never holds an address (students-no-email spec), so
+	// "No email address" would read as something a coach could fix.
+	manage_fixture f;
+
+	const auto meta = text_of(*f.widget, "account-manage-meta");
+	CHECK(meta.starts_with("ada · Student · Set up: Not yet"));
+	CHECK(meta.find("email") == std::string::npos);
+	CHECK(meta.find("Confirmed") == std::string::npos);
+	CHECK(meta.find("Not confirmed") == std::string::npos);
 }

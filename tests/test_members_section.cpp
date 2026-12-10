@@ -360,12 +360,15 @@ namespace
 		auth::session_data    session;
 		long long             user_id{0};
 
-		explicit board_member_fixture(digest_mail_state state = digest_mail_state::confirmed):
+		// A Student cannot hold an address, so `confirmed` is never asked
+		// for one.
+		explicit board_member_fixture(digest_mail_state state = digest_mail_state::confirmed,
+		                              auth::role        role  = auth::role::mentor):
 		  mail_cfg{state == digest_mail_state::unconfigured ? mail::config{}
 		                                                    : configured_unreachable_mail_cfg()},
 		  mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"}
 		{
-			user_id = make_signed_up_user(db, "alice", auth::role::mentor, "a-fine-passphrase");
+			user_id = make_signed_up_user(db, "alice", role, "a-fine-passphrase");
 			if(state == digest_mail_state::confirmed)
 			{
 				// The whole dance, because verified_email() — which is what
@@ -4841,4 +4844,130 @@ TEST_CASE("signing out on the tab forgets a Link Google press, so a late answer 
 	section->link_runner_for_test().answered({auth::google_answer::kind::identity, {"sub-alice", "a@school.example"}});
 	CHECK_FALSE(called);
 	CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
+}
+
+// Students have no email address (spec 2026-12-09-students-no-email): My
+// account offers a Student no address and no daily summary, and says who to
+// ask instead.
+
+TEST_CASE("a Student's My account offers no email panel and no digest time, and says to ask a coach")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	const auto widget = f.render();
+
+	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-save") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-status") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-email") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-at") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-note") == nullptr);
+	// The bell's two watch settings stay: they need no mail.
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-assign") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-create") != nullptr);
+
+	auto* const note = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-student-note"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "Ask a coach if you need a new link to sign in.");
+	// Inside the Signing in card, under its heading.
+	auto* const card = find_by_id(widget.get(), "signin-card");
+	REQUIRE(card != nullptr);
+	CHECK(find_by_id(card, "signin-student-note") == note);
+}
+
+TEST_CASE("a Student's note is shown when mail is not configured too")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured, auth::role::student};
+
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "signin-student-note") != nullptr);
+	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
+}
+
+TEST_CASE("a mentor keeps the email panel and the digest time, with no Student note")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "email-address") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-at") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-student-note") == nullptr);
+}
+
+TEST_CASE("saving a Student's task preferences leaves a stored digest time alone")
+{
+	// A digest time chosen before (as a mentor, say) is no mail now: a Student
+	// has no verified address. Saving the watch boxes must not rewrite it.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	tasks::user_prefs_entry chosen;
+	chosen.digest_at_minutes = 7 * 60;
+	f.tasks_store.set_prefs(f.user_id, chosen);
+
+	const auto  widget     = f.render();
+	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign_box != nullptr);
+	assign_box->setChecked(false);
+	change(widget.get(), "task-pref-watch-on-assign");
+
+	const auto after = f.tasks_store.prefs_for(f.user_id);
+	CHECK(after.digest_at_minutes == 420);
+	CHECK_FALSE(after.watch_on_assign);
+}
+
+TEST_CASE("a Student's header line names no email address")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed, auth::role::student};
+
+	CHECK(text_of(f.render().get(), "account-summary") == "alice · Student · password set");
+}
+
+TEST_CASE("the Forgot your password form tells students to ask a coach")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+	auth::session_data         signed_out;
+
+	const auto widget = make_members_section(members_gate_section(), f.db, signed_out, f.ip_limiter,
+	                                         f.username_limiter, f.email_limiter, f.reset_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, f.tasks_store, f.mail_service,
+	                                         "https://northtownrobotics.com");
+
+	auto* const note = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "reset-student-note"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "Students: ask a coach for a new link.");
+	CHECK(note->hasStyleClass("field-help"));
+	// After the explanation, before the username field.
+	const auto html = render(*widget);
+	CHECK(html.find("ask a coach for a new link instead.") < html.find("id=\"reset-student-note\""));
+	CHECK(html.find("id=\"reset-student-note\"") < html.find("id=\"reset-username\""));
+}
+
+TEST_CASE("an address saved from a page drawn before the account became a Student is refused with the sentence")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfirmed};
+	const auto coach = make_signed_up_user(f.db, "coach", auth::role::coach, "another-passphrase");
+
+	const auto widget = f.render();
+	REQUIRE(find_by_id(widget.get(), "email-address") != nullptr);
+	REQUIRE(f.db.change_role(f.user_id, auth::role::student, auth::actor::user(coach)) == auth::admin_error::none);
+
+	type_into(widget.get(), "email-address", "alice@example.org");
+	click(widget.get(), "email-save");
+
+	CHECK(summary_of(widget.get(), "email-summary") == std::string{auth::student_email_sentence});
+	CHECK(f.db.email_for(f.user_id).address.empty());
 }
