@@ -7,6 +7,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -280,4 +281,31 @@ TEST_CASE("a migration's delta and its version stamp commit as a single transact
 	// ensure_version_table() and read_version() commit once each per run();
 	// the delta and its stamp are the third.
 	CHECK(after - before == 3);
+}
+
+TEST_CASE("a stored version above the newest migration is refused, naming the domain and both versions")
+{
+	// A database from an older development build may be stamped past what
+	// this build's list reaches (the ladders that build had were removed).
+	// Run under the new numbering it would skip real migrations for good.
+	const auto session = in_memory_session();
+	db::migrator::run(*session, "content", add_extra_column());
+	REQUIRE(db::migrator::current_version(*session, "content") == 2);
+
+	try
+	{
+		db::migrator::run(*session, "content", {});
+		FAIL("run accepted a stored version above the newest migration");
+	}
+	catch(const std::runtime_error& e)
+	{
+		const std::string what = e.what();
+		CHECK(what.find("'content'") != std::string::npos);
+		CHECK(what.find("version 2") != std::string::npos);
+		CHECK(what.find("version 1") != std::string::npos);
+		CHECK(what.find("older development build") != std::string::npos);
+		CHECK(what.find("recreated") != std::string::npos);
+	}
+	// Nothing was rewritten.
+	CHECK(db::migrator::current_version(*session, "content") == 2);
 }

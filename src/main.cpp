@@ -11,6 +11,12 @@
 #include <vector>
 
 #include "admin/content_export.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/revision_db.hpp"
+#include "attendance/attendance_db.hpp"
+#include "contact/contact_db.hpp"
+#include "mail/mail_queue.hpp"
+#include "media/tray_db.hpp"
 #include "media/image_shrink.hpp"
 #include "attendance/team_clock.hpp"
 #include "attendance/terminal_resource.hpp"
@@ -383,6 +389,19 @@ int main(int argc, char** argv)
 			// tables must already be there.
 			{
 				documents::document_db documents_store{db_path};
+			}
+			// Every other domain opened once here as well, so a database stamped
+			// by another build (db::migrator::run refuses a version above what
+			// this build knows) stops the start with "fatal: ..." rather than
+			// failing a visitor's session later.
+			{
+				tasks::task_db              tasks_store{db_path};
+				contact_db                  contact_store{db_path};
+				admin::draft_db             drafts{db_path};
+				admin::revision_db          revisions{db_path};
+				media::tray_db              tray{db_path};
+				mail::queue                 outbox{db_path};
+				attendance::attendance_db   attendance_store{db_path};
 			}
 			content_db db{db_path};
 			// seed_from_directory silently no-ops on a non-empty database (see its

@@ -32,6 +32,10 @@ namespace db::migrator
 	// Bring `domain`'s schema up to date on `session`'s connection. The caller has
 	// already mapped its classes. Applies pending migrations in version order,
 	// each in its own transaction; errors propagate (the transaction rolls back).
+	// A stored version above the newest listed one (or the baseline, for an
+	// empty list) throws std::runtime_error naming the domain and both
+	// versions: a database stamped by another build is never run as if it
+	// were this one's.
 	void run(Wt::Dbo::Session& session, const std::string& domain, const std::vector<migration>& migrations);
 
 	// First contact found tables already there: stamps the baseline only if no
