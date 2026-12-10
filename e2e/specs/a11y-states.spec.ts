@@ -3937,6 +3937,33 @@ const states: PageState[] = [
     },
   },
   {
+    // The same hero placement (placed_image_field) with "Decorative only"
+    // ticked: Alt text hidden and cleared, the ticked box, its hint and
+    // Credit shown, as a page section's image is. Nothing is saved; undo
+    // empties the tray.
+    name: 'robot editor hero placement with Decorative ticked',
+    session: 'coach',
+    reach: async (page) => {
+      const photo = await uploadTrayPhoto(page);
+      await openRobotDraftEditor(page);
+      await page.locator('#robot-hero-asset-key').fill(photo.key);
+      await page.locator('#robot-hero-asset-key').blur();
+      await expect(page.locator('#robot-hero-placement')).toBeVisible();
+      await page.locator('#robot-hero-decorative').check();
+      await expect(page.locator('#robot-hero-alt')).toBeHidden();
+    },
+    present: [
+      '#robot-hero-placement .place-decorative-box input#robot-hero-decorative:checked',
+      '#robot-hero-decorative-hint',
+      '#robot-hero-credit',
+    ],
+    undo: async (page) => {
+      await openRobotDraftEditor(page);
+      await discardMineIfAny(page);
+      await deleteTrayPhotos(page);
+    },
+  },
+  {
     // Publish…'s question for a robot's draft, with its summary. Answered
     // Keep editing; the draft is discarded.
     name: 'robot publish confirmation',
