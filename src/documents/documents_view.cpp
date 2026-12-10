@@ -25,8 +25,13 @@ namespace documents
 			item->setStyleClass("document-item");
 
 			// A download: the resource's own Content-Disposition makes the
-			// browser save it, so the link stays in this tab, unmarked.
+			// browser save it, so the link stays in this tab, unmarked. The
+			// empty download attribute (the server's name kept) makes the
+			// click a download from the start rather than a navigation the
+			// browser turns into one: Firefox, opening an image or a PDF
+			// itself, left the page's connection to Wt hanging otherwise.
 			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::document_prefix} + id));
+			link->setAttributeValue("download", "");
 			link->setId("document-link-" + id);
 			link->setStyleClass("document-title");
 			ui::set_plain_text(link, d.title);

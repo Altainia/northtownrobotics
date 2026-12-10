@@ -116,6 +116,10 @@ for (const javaScriptEnabled of [true, false]) {
 
         const docLink = page.locator(`#document-link-${parentDoc!.id}`);
         await expect(docLink).not.toHaveAttribute('target', /.+/);
+        // A download, never a navigation: a browser that opens a file type
+        // itself (Firefox with an image or a PDF) would otherwise start
+        // leaving the page and leave Wt's connection hanging.
+        await expect(docLink).toHaveAttribute('download', '');
         const [download] = await Promise.all([page.waitForEvent('download'), docLink.click()]);
         expect(download.suggestedFilename()).toBe('Permiso de excursión.pdf');
         const saved = await download.path();
