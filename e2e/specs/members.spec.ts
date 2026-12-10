@@ -223,7 +223,10 @@ test.describe('member accounts', () => {
     // and the field is marked invalid — is asserted once, on the attempt that
     // actually reached the server.
     await expect(async () => {
-      await submitForm(page, [['#claim-password', 'short']], '.claim-submit');
+      await submitForm(page, [
+          ['#claim-password', 'short'],
+          ['#claim-password-again', 'short'],
+        ], '.claim-submit');
       await expect(page.locator('#claim-summary')).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 25_000 });
     await expect(page.locator('#claim-password')).toHaveAttribute('aria-invalid', 'true');
@@ -1159,6 +1162,7 @@ test.describe('changing your own name', () => {
           page,
           [
             ['#claim-password', NAME_PASSWORD],
+            ['#claim-password-again', NAME_PASSWORD],
             ['#claim-name-field', taken.toLowerCase()],
           ],
           '.claim-submit',
@@ -1184,6 +1188,55 @@ test.describe('changing your own name', () => {
       await removeMember(browser, holder);
     }
   });
+
+  // The claim page asks for the new password twice. A repeat that differs is
+  // refused alone: nothing is spent, the typed name stays, both password
+  // fields are emptied, and the same link then claims. With and without scripts.
+  for (const scripted of [true, false]) {
+    test(`a claim whose repeated password differs is refused and the link still claims (${scripted ? 'scripts' : 'no scripts'})`, async ({
+      browser,
+    }) => {
+      test.setTimeout(120_000);
+      const tail = stamp();
+      const claimer = `e2e-repeat-${scripted ? 's' : 'n'}-${tail}`;
+      const typed = `Typed ${tail}`;
+      const claim = await asAdmin(browser, (admin) => createAccount(admin, claimer, `Before ${tail}`, 'Student'));
+      const context = await browser.newContext({ javaScriptEnabled: scripted });
+      if (!scripted) {
+        markUnscripted(context);
+      }
+      try {
+        const page = await context.newPage();
+        await gotoSettled(page, claim);
+        await expect(page.locator('#claim-password-again')).toBeVisible();
+        await expect(async () => {
+          await submitForm(
+            page,
+            [
+              ['#claim-password', NAME_PASSWORD],
+              ['#claim-password-again', `${NAME_PASSWORD}x`],
+              ['#claim-name-field', typed],
+            ],
+            '.claim-submit',
+          );
+          await expect(page.locator('#claim-summary')).toHaveText("The new passwords don't match.", {
+            timeout: 5_000,
+          });
+        }).toPass({ timeout: 25_000 });
+        await expect(page.locator('#claim-password-again')).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.locator('#claim-password')).toHaveValue('');
+        await expect(page.locator('#claim-password-again')).toHaveValue('');
+        await expect(page.locator('#claim-name-field')).toHaveValue(typed);
+
+        // The link is unspent.
+        await claimAccount(page, claim, NAME_PASSWORD, { name: typed });
+        await expect(page.locator('main')).toContainText('password is set');
+      } finally {
+        await context.close();
+        await removeMember(browser, claimer);
+      }
+    });
+  }
 
   test('leaving /account/name right after the "changed since" redraw asks no question', async ({ browser }) => {
     test.setTimeout(90_000);

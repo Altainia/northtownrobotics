@@ -2251,6 +2251,7 @@ const states: PageState[] = [
     },
     present: [
       '#claim-password',
+      '#claim-password-again',
       'label[for="claim-name-field"]',
       '#claim-name-hint',
       '#claim-name-field',
@@ -2289,7 +2290,7 @@ const states: PageState[] = [
       await gotoSettled(page, claim);
       await expect(page.locator('#claim-name-note')).toHaveText(`Your name on the site: ${username}.`);
     },
-    present: ['#claim-password', '#claim-name-note'],
+    present: ['#claim-password', '#claim-password-again', '#claim-name-note'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
   },

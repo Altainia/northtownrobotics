@@ -77,6 +77,18 @@ namespace
 		return nullptr;
 	}
 
+	// Both password fields, as a person who typed the same thing twice.
+	void fill_passwords(Wt::WWidget* page, const std::string& value, const std::string& again)
+	{
+		dynamic_cast<Wt::WLineEdit*>(find_by_id(page, "claim-password"))->setValueText(value);
+		dynamic_cast<Wt::WLineEdit*>(find_by_id(page, "claim-password-again"))->setValueText(again);
+	}
+
+	void fill_passwords(Wt::WWidget* page, const std::string& value)
+	{
+		fill_passwords(page, value, value);
+	}
+
 	Wt::WWidget* find_by_style_class(Wt::WWidget* widget, const std::string& style_class)
 	{
 		if(widget->styleClass().toUTF8().find(style_class) != std::string::npos)
@@ -180,7 +192,7 @@ TEST_CASE("a claim link invalidated while the form sits open still leaves an h1"
 	// exactly this branch.
 	REQUIRE(db.remove_user(created->user_id, auth::actor::user(admin_id)) == auth::admin_error::none);
 
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(count_headings(&page, "h1") == 1);
@@ -201,7 +213,7 @@ TEST_CASE("the finished page has exactly one h1, not two")
 
 	claim_page page{created->claim_token, db, [] {}};
 
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(count_headings(&page, "h1") == 1);
@@ -219,7 +231,7 @@ TEST_CASE("a rejected password leaves the form, and its single h1, in place")
 
 	claim_page page{created->claim_token, db, [] {}};
 
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("short");
+	fill_passwords(&page, "short");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(count_headings(&page, "h1") == 1);
@@ -240,7 +252,7 @@ TEST_CASE("a successful claim calls on_redeemed once, before the done state")
 	int        calls = 0;
 	claim_page page{created->claim_token, db, [&calls] { ++calls; }};
 
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(calls == 1);
@@ -261,13 +273,13 @@ TEST_CASE("a refused claim never calls on_redeemed")
 	claim_page page{created->claim_token, db, [&calls] { ++calls; }};
 
 	// A weak password.
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("short");
+	fill_passwords(&page, "short");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 	CHECK(calls == 0);
 
 	// A link that stopped working while the form sat open.
 	REQUIRE(db.remove_user(created->user_id, auth::actor::user(admin_id)) == auth::admin_error::none);
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 	CHECK(calls == 0);
 
@@ -287,7 +299,7 @@ TEST_CASE("the done text says other browsers were signed out")
 	REQUIRE(created.has_value());
 
 	claim_page page{created->claim_token, db, [] {}};
-	dynamic_cast<Wt::WLineEdit*>(find_by_id(&page, "claim-password"))->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
 	std::stringstream out;
@@ -306,7 +318,7 @@ namespace
 
 	void submit_claim(claim_page& page, const std::string& password, const std::string& name)
 	{
-		line_edit(&page, "claim-password")->setValueText(password);
+		fill_passwords(&page, password);
 		auto* const field = line_edit(&page, "claim-name-field");
 		REQUIRE(field != nullptr);
 		field->setValueText(Wt::WString::fromUTF8(name));
@@ -461,7 +473,7 @@ TEST_CASE("without change_own_name the claim page has no name field and says the
 	CHECK(find_by_id(&page, "claim-name-field") == nullptr);
 	CHECK(rendered(page).find("Your name on the site: Alice Moss.") != std::string::npos);
 
-	line_edit(&page, "claim-password")->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 	CHECK(db.has_usable_credential(created->user_id));
 	CHECK(db.name_history(created->user_id).empty());
@@ -485,7 +497,7 @@ TEST_CASE("a coach's rename after the claim page rendered survives a claim with 
 
 	// The rendered name, as the field holds it (typed again with other
 	// spacing, which normalizes to the same).
-	line_edit(&page, "claim-password")->setValueText("a-fine-passphrase");
+	fill_passwords(&page, "a-fine-passphrase");
 	line_edit(&page, "claim-name-field")->setValueText(" Alice  Moss ");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
 
@@ -828,4 +840,41 @@ TEST_CASE("the claim page, form and invalid link alike, is a form page")
 	CHECK(form.hasStyleClass("form-page"));
 	claim_page invalid{std::string(64, '0'), db, [] {}};
 	CHECK(invalid.hasStyleClass("form-page"));
+}
+
+TEST_CASE("a claim whose repeat differs is refused alone, keeps the name and spends nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice Moss", auth::role::student, auth::actor::system());
+	REQUIRE(created.has_value());
+
+	int        calls = 0;
+	claim_page page{created->claim_token, db, [&calls] { ++calls; }};
+	REQUIRE(find_by_id(&page, "claim-password-again") != nullptr);
+
+	fill_passwords(&page, "a-fine-passphrase", "a-fine-passphrasf");
+	line_edit(&page, "claim-name-field")->setValueText("Ally Moss");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(calls == 0);
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Alice Moss");
+	CHECK(line_edit(&page, "claim-password")->valueText().empty());
+	CHECK(line_edit(&page, "claim-password-again")->valueText().empty());
+	CHECK(line_edit(&page, "claim-password-again")->attributeValue("aria-invalid").toUTF8() == "true");
+	CHECK(line_edit(&page, "claim-password")->attributeValue("aria-invalid").toUTF8() != "true");
+	CHECK(line_edit(&page, "claim-name-field")->valueText().toUTF8() == "Ally Moss");
+	CHECK(line_edit(&page, "claim-name-field")->attributeValue("aria-invalid").toUTF8() != "true");
+	auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(&page, "claim-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK(summary->text().toUTF8() == "The new passwords don't match.");
+
+	// The same link, repeated correctly, still claims.
+	fill_passwords(&page, "a-fine-passphrase");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(&page, "claim-submit"))->clicked().emit(Wt::WMouseEvent{});
+	CHECK(calls == 1);
+	CHECK(db.find_user_by_id(created->user_id)->display_name == "Ally Moss");
 }
