@@ -251,7 +251,9 @@ namespace admin
 		std::optional<int> parse_grad_year(std::string_view text)
 		{
 			const auto typed = trim(text);
-			if(typed.empty())
+			// "0" too: a row with no year was drawn as 0 before it was drawn
+			// blank.
+			if(typed.empty() || typed == "0")
 			{
 				return 0;
 			}
@@ -353,7 +355,7 @@ namespace admin
 			                  std::string offered_key);
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year, form_field name_field,
-			                 Wt::WFormWidget* year_control, Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
+			                 form_field year_field, Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
 			                 Wt::WFormWidget* asset_control, photo_place place, Wt::WCheckBox* replace_box,
 			                 std::string offered_key);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
@@ -984,15 +986,15 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				auto* const year_control  = controls.year.control;
+				const auto& year_field    = controls.year;
 				auto* const role_control  = controls.role;
 				auto* const note_control  = controls.note;
 				auto* const asset_control = asset_field.control;
-				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field,
-				                                year_control, role_control, note_control, asset_control, place,
-				                                replace_box, offered_replace_key] {
-					save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
-					            note_control, asset_control, place, replace_box, offered_replace_key);
+				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field, year_field,
+				                                role_control, note_control, asset_control, place, replace_box,
+				                                offered_replace_key] {
+					save_alumni(index, identity_name, identity_grad_year, name_field, year_field, role_control, note_control,
+					            asset_control, place, replace_box, offered_replace_key);
 				});
 
 				const auto  next_published = !person.published;
@@ -1082,8 +1084,6 @@ namespace admin
 			{
 				const auto controls =
 				  std::make_shared<alumni_controls>(add_alumni_fields(form, naming, alumni_entry{}, form_id));
-				// A new alumnus has no year until one is typed, rather than 0.
-				controls->year.control->setValueText("");
 				name_control = controls->name.control;
 				press        = [this, controls, say, in_popup] {
           const auto name = trim(controls->name.control->valueText().toUTF8());
@@ -1164,16 +1164,8 @@ namespace admin
 				say("Not added: a name is required.");
 				return {result::refused};
 			}
-			const auto role  = trim(c.role->valueText().toUTF8());
-			const auto email = trim(c.email->valueText().toUTF8());
-			// Refused before anything is written: a second (name, role) is a
-			// row this screen could no longer tell from the first.
-			if(staff_identity_count(m_manifest.load().document, name, role) > 0)
-			{
-				set_field_error(c.name, std::string{staff_listed_sentence});
-				say(std::string{staff_listed_sentence});
-				return {result::refused};
-			}
+			const auto role      = trim(c.role->valueText().toUTF8());
+			const auto email     = trim(c.email->valueText().toUTF8());
 			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
 			const auto words     = photo_words(c.place, asset_key, say);
 			if(!words.has_value())
@@ -1181,14 +1173,16 @@ namespace admin
 				return {result::refused};
 			}
 
+			bool       listed  = false;
 			const auto held    = m_manifest.hold_writes();
 			const auto outcome = apply(
-			  [this, &name, &role, &email, &asset_key, &words](media::manifest_document& document) -> bool {
-				  // Again on the fresh document: someone may have added them
-				  // since the check above.
+			  [&name, &role, &email, &asset_key, &words, &listed](media::manifest_document& document) -> bool {
+				  // On the fresh document, under the write lock: a second
+				  // (name, role) is a row this screen could no longer tell
+				  // from the first.
 				  if(staff_identity_count(document, name, role) > 0)
 				  {
-					  report(std::string{staff_listed_sentence});
+					  listed = true;
 					  return false;
 				  }
 				  staff_entry person;
@@ -1203,6 +1197,14 @@ namespace admin
 				  return true;
 			  },
 			  [&name] { return added_sentence(name); });
+			if(listed)
+			{
+				// Refused like any other check on the form: the typing kept,
+				// the Name field marked.
+				set_field_error(c.name, std::string{staff_listed_sentence});
+				say(std::string{staff_listed_sentence});
+				return {result::refused};
+			}
 			if(!outcome.saved)
 			{
 				return {result::failed};
@@ -1246,12 +1248,6 @@ namespace admin
 				say(std::string{year_sentence});
 				return {result::refused};
 			}
-			if(alumni_identity_count(m_manifest.load().document, name, *year) > 0)
-			{
-				set_field_error(c.name, std::string{alumni_listed_sentence});
-				say(std::string{alumni_listed_sentence});
-				return {result::refused};
-			}
 			const auto team_role = trim(c.role->valueText().toUTF8());
 			const auto note      = trim(c.note->valueText().toUTF8());
 			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
@@ -1262,13 +1258,14 @@ namespace admin
 			}
 
 			const int  grad_year = *year;
+			bool       listed    = false;
 			const auto held      = m_manifest.hold_writes();
 			const auto outcome   = apply(
-        [this, &name, grad_year, &team_role, &note, &asset_key,
-         &words](media::manifest_document& document) -> bool {
+        [&name, grad_year, &team_role, &note, &asset_key, &words,
+         &listed](media::manifest_document& document) -> bool {
           if(alumni_identity_count(document, name, grad_year) > 0)
           {
-            report(std::string{alumni_listed_sentence});
+            listed = true;
             return false;
           }
           alumni_entry person;
@@ -1284,6 +1281,12 @@ namespace admin
           return true;
         },
         [&name] { return added_sentence(name); });
+			if(listed)
+			{
+				set_field_error(c.name, std::string{alumni_listed_sentence});
+				say(std::string{alumni_listed_sentence});
+				return {result::refused};
+			}
 			if(!outcome.saved)
 			{
 				return {result::failed};
@@ -1404,8 +1407,13 @@ namespace admin
 
 			c.year = add_form_field(form, naming.id("year"), naming.label("Graduation year"),
 			                        std::make_unique<Wt::WLineEdit>(), false);
-			c.year.control->setValueText(std::to_string(person.grad_year));
-			c.year.control->setAttributeValue("type", "number");
+			// No year (0) is drawn blank, as the Add form starts.
+			c.year.control->setValueText(person.grad_year == 0 ? std::string{} : std::to_string(person.grad_year));
+			// Text, not type=number: a browser posts "" for a number it
+			// cannot read, which would reach the server as no year at all.
+			// The server reads what was typed and refuses it in its own words.
+			c.year.control->setAttributeValue("inputmode", "numeric");
+			c.year.control->setAttributeValue("autocomplete", "off");
 
 			c.role = add_form_field(form, naming.id("role"), naming.label("Team role"),
 			                        std::make_unique<Wt::WLineEdit>(), false)
@@ -2081,7 +2089,7 @@ namespace admin
 		}
 
 		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-		                                       form_field name_field, Wt::WFormWidget* year_control,
+		                                       form_field name_field, form_field year_field,
 		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
 		                                       Wt::WFormWidget* asset_control, photo_place place,
 		                                       Wt::WCheckBox* replace_box, std::string offered_key)
@@ -2103,6 +2111,7 @@ namespace admin
 			const bool with_photo = replace_box != nullptr && replace_box->isChecked();
 
 			clear_field_error(name_field);
+			clear_field_error(year_field);
 
 			const auto name = trim(name_field.control->valueText().toUTF8());
 			if(name.empty())
@@ -2112,7 +2121,16 @@ namespace admin
 				return;
 			}
 
-			const auto year_text = year_control->valueText().toUTF8();
+			// Read as the Add form reads it: blank is no year, anything else
+			// a whole number from 1900 to 2100, or refused rather than
+			// ignored.
+			const auto year = parse_grad_year(year_field.control->valueText().toUTF8());
+			if(!year.has_value())
+			{
+				set_field_error(year_field, std::string{year_sentence});
+				report(year_sentence);
+				return;
+			}
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
@@ -2134,8 +2152,8 @@ namespace admin
 			const auto held    = m_manifest.hold_writes();
 			m_saving_form      = "alumni-form-" + std::to_string(index);
 			const auto outcome = apply(
-			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
-			   &offered_key, &photo, &words](media::manifest_document& document) -> bool {
+			  [this, index, identity_name, identity_grad_year, name, grad_year = *year, role, note, asset_key,
+			   with_photo, &offered_key, &photo, &words](media::manifest_document& document) -> bool {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
@@ -2151,7 +2169,7 @@ namespace admin
 				  // See save_staff: before the new key is written.
 				  photo            = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
 				  person.name      = name;
-				  person.grad_year = parse_int(year_text, person.grad_year);
+				  person.grad_year = grad_year;
 				  person.team_role = role;
 				  person.note      = note;
 				  person.asset_key = asset_key;
@@ -2273,7 +2291,12 @@ namespace admin
 				// what was just read so the screen matches reality without
 				// writing anything: there is nothing honest to save.
 				m_document = std::move(loaded.document);
-				build();
+				// An Add page holds only its form, with the typing the refusal
+				// keeps: nothing on it to refresh.
+				if(m_view == people_view::list)
+				{
+					build();
+				}
 				return {};
 			}
 

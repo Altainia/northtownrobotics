@@ -3343,3 +3343,111 @@ TEST_CASE("people add: the Add control is a link to its page without JavaScript"
 	const auto alumni_tag = html.substr(html.rfind('<', alumni), html.find('>', alumni) - html.rfind('<', alumni));
 	CHECK(alumni_tag.find("admin/media/people/alumni/new\"") != std::string::npos);
 }
+
+TEST_CASE("people add: a graduation year is a text field, so what was typed reaches the server",
+          "[people_editor][add]")
+{
+	// type=number posts "" for anything the browser cannot read, which the
+	// server would take as no year at all.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-year-text"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	click(*widget, "alumni-add");
+
+	for(const auto* const id: {"alumni-add-year", "alumni-year-0"})
+	{
+		CAPTURE(id);
+		auto* const field = find_by_id<Wt::WFormWidget>(*widget, id);
+		REQUIRE(field != nullptr);
+		const auto html = render(*widget);
+		const auto at   = html.find(std::string{"id=\""} + id + "\"");
+		REQUIRE(at != std::string::npos);
+		const auto tag = html.substr(html.rfind('<', at), html.find('>', at) - html.rfind('<', at));
+		CHECK(tag.find("type=\"number\"") == std::string::npos);
+		CHECK(tag.find("inputmode=\"numeric\"") != std::string::npos);
+	}
+}
+
+TEST_CASE("a row's graduation year that is not a number is refused, not ignored", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-row-year"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "alumni-year-0", "twenty");
+	click(*widget, "alumni-save-0");
+	CHECK(text_of(*widget, "alumni-year-0-error") == "Enter the graduation year as a number, like 2024.");
+	CHECK(text_of(*widget, "people-editor-summary") == "Enter the graduation year as a number, like 2024.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+
+	type_into(*widget, "alumni-year-0", "2017");
+	click(*widget, "alumni-save-0");
+	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 2017);
+}
+
+TEST_CASE("people add: without JavaScript a duplicate keeps the typing and marks the name", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-add-page-duplicate"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::add_staff);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-add-name", "Alice Coach");
+	type_into(*widget, "staff-add-role", "Head coach");
+	type_into(*widget, "staff-add-email", "alice.again@example.edu");
+	click(*widget, "staff-add-save");
+
+	CHECK(text_of(*widget, "staff-add-name-error") ==
+	      "Someone with this name and role is already listed under Staff.");
+	CHECK(text_of(*widget, "people-editor-summary") ==
+	      "Someone with this name and role is already listed under Staff.");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-add-name")->valueText() == "Alice Coach");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-add-email")->valueText() == "alice.again@example.edu");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("a row with no graduation year shows it blank and saves", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-row-no-year"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document                = with_three_alumni();
+	document.alumni[0].grad_year = 0;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-year-0")->valueText().empty());
+	type_into(*widget, "alumni-note-0", "A new note");
+	click(*widget, "alumni-save-0");
+	CHECK(text_of(*widget, "people-editor-summary").empty());
+	CHECK(fixture.manifest.load().document.alumni[0].note == "A new note");
+	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 0);
+}
