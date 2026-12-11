@@ -216,9 +216,16 @@ esac
 curl -s "$BASE/sw.js" | grep -q 'registration.unregister()' \
 	&& pass "/sw.js unregisters itself" || fail "/sw.js does not unregister the old service worker"
 [ "$(code /favicon.ico)" = 404 ] && pass "/favicon.ico is a 404" || fail "/favicon.ico is $(code /favicon.ico)"
-[ "$(docker logs "$APP" 2>&1 | grep -c -e '/sw.js' -e '/favicon.ico')" = 0 ] \
-	&& pass "/sw.js and /favicon.ico never reach the app" \
-	|| fail "/sw.js or /favicon.ico reached the app — each request starts a session"
+
+echo "==> a first segment with a dot (answered by Caddy's @dotted, so it starts no session)"
+for dotted in /wp-login.php /.env /favicon.ico; do
+	[ "$(code "$dotted")" = 404 ] && pass "$dotted is a 404" || fail "$dotted is $(code "$dotted")"
+	[ "$(curl -s "$BASE$dotted")" = "Not found." ] \
+		&& pass "$dotted's 404 is Caddy's own" || fail "$dotted's 404 body is not Caddy's 'Not found.'"
+done
+[ "$(docker logs "$APP" 2>&1 | grep -c -e '/sw.js' -e '/favicon.ico' -e '/wp-login.php' -e '/.env')" = 0 ] \
+	&& pass "/sw.js and dotted first segments never reach the app" \
+	|| fail "/sw.js or a dotted first segment reached the app — each request starts a session"
 
 echo "==> the attachment block (CUTOVER BLOCKER gating)"
 [ "$(hdr /attachment/1.png Content-Security-Policy)" = "$HARD" ] \
