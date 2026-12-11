@@ -346,47 +346,53 @@ namespace attendance
 		};
 	}
 
-	attendance_db::attendance_db(const std::string& db_path, person_lookup people): m_people{std::move(people)}
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_attendance(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			// Every table comes from createTables() on a fresh database.
+			db::open_domain(session, std::move(conn), "attendance", [](Wt::Dbo::Session& s) {
+				s.mapClass<number_record>("attendance_number");
+				s.mapClass<number_history_record>("attendance_number_history");
+				s.mapClass<entry_record>("attendance_entry");
+				s.mapClass<void_record>("attendance_void");
+				s.mapClass<correction_log_record>("attendance_correction_log");
+				s.mapClass<notice_seen_record>("attendance_notice_seen");
+				s.mapClass<terminal_record>("attendance_terminal");
+				s.mapClass<roster_change_record>("attendance_roster_change");
+				s.mapClass<refused_record>("attendance_refused");
+			});
 
-		// Every table comes from createTables() on a fresh database.
-		db::open_domain(m_dbo, std::move(conn), "attendance", [](Wt::Dbo::Session& session) {
-			session.mapClass<number_record>("attendance_number");
-			session.mapClass<number_history_record>("attendance_number_history");
-			session.mapClass<entry_record>("attendance_entry");
-			session.mapClass<void_record>("attendance_void");
-			session.mapClass<correction_log_record>("attendance_correction_log");
-			session.mapClass<notice_seen_record>("attendance_notice_seen");
-			session.mapClass<terminal_record>("attendance_terminal");
-			session.mapClass<roster_change_record>("attendance_roster_change");
-			session.mapClass<refused_record>("attendance_refused");
-		});
+			// One number per account and one account per number. assign_number
+			// checks both under the write lock; these are what hold regardless.
+			ensure_unique_index(session, "idx_attendance_number_user", "attendance_number (user_id)");
+			ensure_unique_index(session, "idx_attendance_number_number", "attendance_number (number)");
+			// A resent entry is recorded once (spec §2), whichever terminal's key
+			// it comes under: the id is a UUID, unique on its own, and a
+			// correction's is "correction-<row id>", which no terminal can send
+			// (the endpoint refuses an id that is not a UUID, and add_entry and
+			// record refuse one too).
+			ensure_unique_index(session, "idx_attendance_entry_client_id", "attendance_entry (client_entry_id)");
+			// A resent refusal is stored once. Partial: a refusal whose id could
+			// not be read has none to be unique on.
+			ensure_unique_index(session, "idx_attendance_refused_client_id",
+			                    "attendance_refused (client_entry_id) where client_entry_id <> ''");
+			// One terminal per key, and the lookup terminal_for_key makes.
+			ensure_unique_index(session, "idx_attendance_terminal_key", "attendance_terminal (key_hash)");
+			// One seen mark per student and day (mark_notice_seen checks under
+			// the write lock; this is what holds regardless), and the lookup the
+			// bell makes on every page a student opens.
+			ensure_unique_index(session, "idx_attendance_notice_seen_day", "attendance_notice_seen (user_id, day)");
+			// The bell's other read, and every record's: one student's entries
+			// in a range of time. Not unique; created the same way.
+			ensure_index(session, "idx_attendance_entry_user_time", "attendance_entry (user_id, occurred_at)");
+		}
+	} // namespace
 
-		// One number per account and one account per number. assign_number
-		// checks both under the write lock; these are what hold regardless.
-		ensure_unique_index(m_dbo, "idx_attendance_number_user", "attendance_number (user_id)");
-		ensure_unique_index(m_dbo, "idx_attendance_number_number", "attendance_number (number)");
-		// A resent entry is recorded once (spec §2), whichever terminal's key
-		// it comes under: the id is a UUID, unique on its own, and a
-		// correction's is "correction-<row id>", which no terminal can send
-		// (the endpoint refuses an id that is not a UUID, and add_entry and
-		// record refuse one too).
-		ensure_unique_index(m_dbo, "idx_attendance_entry_client_id", "attendance_entry (client_entry_id)");
-		// A resent refusal is stored once. Partial: a refusal whose id could
-		// not be read has none to be unique on.
-		ensure_unique_index(m_dbo, "idx_attendance_refused_client_id",
-		                    "attendance_refused (client_entry_id) where client_entry_id <> ''");
-		// One terminal per key, and the lookup terminal_for_key makes.
-		ensure_unique_index(m_dbo, "idx_attendance_terminal_key", "attendance_terminal (key_hash)");
-		// One seen mark per student and day (mark_notice_seen checks under
-		// the write lock; this is what holds regardless), and the lookup the
-		// bell makes on every page a student opens.
-		ensure_unique_index(m_dbo, "idx_attendance_notice_seen_day", "attendance_notice_seen (user_id, day)");
-		// The bell's other read, and every record's: one student's entries
-		// in a range of time. Not unique; created the same way.
-		ensure_index(m_dbo, "idx_attendance_entry_user_time", "attendance_entry (user_id, occurred_at)");
+	attendance_db::attendance_db(const std::string& db_path, person_lookup people):
+	  m_shared{db_path, "attendance", open_attendance}, m_people{std::move(people)}
+	{
 	}
 
 	void attendance_db::set_people(person_lookup people)
@@ -406,7 +412,7 @@ namespace attendance
 
 	int attendance_db::schema_version()
 	{
-		return db::migrator::current_version(m_dbo, "attendance");
+		return db::migrator::current_version(dbo(), "attendance");
 	}
 
 	std::optional<std::string> attendance_db::assign_number(long long user_id, const std::string& number)
@@ -432,7 +438,7 @@ namespace attendance
 		// see the same world: a concurrent change_role either committed before
 		// this (and the lookup sees the new role) or waits for this to finish
 		// (and its role-change hook then removes what this wrote).
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return "That could not be saved. Please try again.";
@@ -451,32 +457,33 @@ namespace attendance
 			return "Only a student can have an attendance number.";
 		}
 
-		if(const auto holder = current_holder_on(m_dbo, number); holder.has_value() && *holder != user_id)
+		if(const auto holder = current_holder_on(dbo(), number); holder.has_value() && *holder != user_id)
 		{
 			const auto holder_person = m_people(*holder);
 			return "That number already belongs to " +
 			       (holder_person.has_value() ? holder_person->name : std::string{auth::removed_member_name}) + ".";
 		}
 
-		const auto current = number_of_on(m_dbo, user_id);
+		const auto current = number_of_on(dbo(), user_id);
 		if(current == number)
 		{
 			return std::nullopt;
 		}
 
 		const auto at = to_wt(now());
-		unassign_on(m_dbo, user_id, at);
-		m_dbo.execute("insert into attendance_number (version, user_id, number, assigned_at) values (0, ?, ?, ?)")
+		unassign_on(dbo(), user_id, at);
+		dbo()
+		  .execute("insert into attendance_number (version, user_id, number, assigned_at) values (0, ?, ?, ?)")
 		  .bind(user_id)
 		  .bind(number)
 		  .bind(at);
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_number_history (version, number, user_id, held_from, held_until) "
 		           "values (0, ?, ?, ?, null)")
 		  .bind(number)
 		  .bind(user_id)
 		  .bind(at);
-		write_roster(m_dbo, roster_kind::upsert, number, who->name, user_id, at);
+		write_roster(dbo(), roster_kind::upsert, number, who->name, user_id, at);
 
 		guard->commit();
 		return std::nullopt;
@@ -484,18 +491,18 @@ namespace attendance
 
 	void attendance_db::remove_number(long long user_id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::remove_number called inside a transaction"};
 		}
-		unassign_on(m_dbo, user_id, to_wt(now()));
+		unassign_on(dbo(), user_id, to_wt(now()));
 		guard->commit();
 	}
 
 	std::optional<std::string> attendance_db::remove_number_as(long long actor, long long user_id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::remove_number_as called inside a transaction"};
@@ -504,35 +511,35 @@ namespace attendance
 		{
 			return std::string{numbers_refused};
 		}
-		unassign_on(m_dbo, user_id, to_wt(now()));
+		unassign_on(dbo(), user_id, to_wt(now()));
 		guard->commit();
 		return std::nullopt;
 	}
 
 	std::optional<long long> attendance_db::holder_at(const std::string& number, std::chrono::sys_seconds at)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return holder_at_on(m_dbo, number, at);
+		Wt::Dbo::Transaction t{dbo()};
+		return holder_at_on(dbo(), number, at);
 	}
 
 	std::optional<std::string> attendance_db::number_of(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return number_of_on(m_dbo, user_id);
+		Wt::Dbo::Transaction t{dbo()};
+		return number_of_on(dbo(), user_id);
 	}
 
 	roster_page attendance_db::roster_after(long long seq)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		roster_page page;
 		page.through =
-		  m_dbo.query<long long>("select coalesce(max(id), 0) from attendance_roster_change").resultValue();
+		  dbo().query<long long>("select coalesce(max(id), 0) from attendance_roster_change").resultValue();
 
 		if(seq > 0 && seq <= page.through)
 		{
 			using row        = std::tuple<long long, std::string, std::string, std::string>;
-			const auto later = m_dbo
+			const auto later = dbo()
 			                     .query<row>("select id, kind, number, name from attendance_roster_change "
 			                                 "where id > ? order by id")
 			                     .bind(seq)
@@ -554,7 +561,7 @@ namespace attendance
 		// with seq strictly increasing, and a full one is no exception.
 		page.full          = true;
 		using row          = std::tuple<long long, std::string, std::string>;
-		const auto current = m_dbo
+		const auto current = dbo()
 		                       .query<row>("select r.id, n.number, r.name from attendance_number n "
 		                                   "join attendance_roster_change r on r.id = ("
 		                                   "  select max(id) from attendance_roster_change "
@@ -580,7 +587,7 @@ namespace attendance
 		// the same table: a resend racing its original finds one or the
 		// other, never neither. That is also why a duplicate is a lookup and
 		// not a caught constraint violation.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::add_entry called inside a transaction"};
@@ -619,7 +626,8 @@ namespace attendance
 		if(entry.client_entry_id.has_value())
 		{
 			// By the id alone, across every terminal: see the unique index.
-			const auto existing = m_dbo.query<long long>("select id from attendance_entry where client_entry_id = ?")
+			const auto existing = dbo()
+			                        .query<long long>("select id from attendance_entry where client_entry_id = ?")
 			                        .bind(*entry.client_entry_id)
 			                        .resultList();
 			for(const auto id: existing)
@@ -633,7 +641,7 @@ namespace attendance
 		// nothing else can hold: the unique index forbids two rows alike,
 		// and every correction shares terminal_id 0.
 		constexpr std::string_view placeholder = "correction-pending";
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_entry (version, user_id, occurred_at, received_at, terminal_id, "
 		           "client_entry_id, source) values (0, ?, ?, ?, ?, ?, ?)")
 		  .bind(entry.user_id)
@@ -642,10 +650,11 @@ namespace attendance
 		  .bind(terminal_id)
 		  .bind(entry.client_entry_id.value_or(std::string{placeholder}))
 		  .bind(std::string{to_string(entry.source)});
-		const auto id = m_dbo.query<long long>("select last_insert_rowid()").resultValue();
+		const auto id = dbo().query<long long>("select last_insert_rowid()").resultValue();
 		if(!entry.client_entry_id.has_value())
 		{
-			m_dbo.execute("update attendance_entry set client_entry_id = ? where id = ?")
+			dbo()
+			  .execute("update attendance_entry set client_entry_id = ? where id = ?")
 			  .bind(std::string{correction_id_prefix} + std::to_string(id))
 			  .bind(id);
 		}
@@ -655,20 +664,20 @@ namespace attendance
 	std::vector<entry_view> attendance_db::entries_for(long long user_id, std::chrono::sys_seconds from,
 	                                                   std::chrono::sys_seconds to)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return entries_for_on(m_dbo, user_id, from, to);
+		Wt::Dbo::Transaction t{dbo()};
+		return entries_for_on(dbo(), user_id, from, to);
 	}
 
 	bool attendance_db::mark_notice_seen(long long user_id, year_month_day day)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::mark_notice_seen called inside a transaction"};
 		}
 		// Checked and written under the write lock, so two tabs opening the
 		// record at once write one row.
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_notice_seen (version, user_id, day, seen_at) "
 		           "select 0, ?, ?, ? where not exists "
 		           "(select 1 from attendance_notice_seen where user_id = ? and day = ?)")
@@ -677,7 +686,7 @@ namespace attendance
 		  .bind(to_wt(now()))
 		  .bind(user_id)
 		  .bind(iso_day(day));
-		const bool wrote = changed_rows(m_dbo) > 0;
+		const bool wrote = changed_rows(dbo()) > 0;
 		guard->commit();
 		return wrote;
 	}
@@ -689,15 +698,15 @@ namespace attendance
 		const auto from   = day_bounds(season.first, zone).first;
 		const auto to     = day_bounds(local_day(now, zone), zone).second;
 
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           seen_rows = m_dbo
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           seen_rows = dbo()
 		                         .query<std::string>("select day from attendance_notice_seen "
 		                                             "where user_id = ? and day >= ?")
 		                         .bind(user_id)
 		                         .bind(iso_day(season.first))
 		                         .resultList();
 		std::vector<std::string> seen{seen_rows.begin(), seen_rows.end()};
-		const auto               days = derive_days(entries_for_on(m_dbo, user_id, from, to), now, zone);
+		const auto               days = derive_days(entries_for_on(dbo(), user_id, from, to), now, zone);
 
 		std::vector<year_month_day> out;
 		for(auto day = days.rbegin(); day != days.rend(); ++day)
@@ -713,9 +722,9 @@ namespace attendance
 	std::map<long long, std::vector<entry_view>> attendance_db::entries_between(std::chrono::sys_seconds from,
 	                                                                            std::chrono::sys_seconds to)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string, long long>;
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select e.user_id, e.id, e.occurred_at, e.source, "
 		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
 		                                "from attendance_entry e "
@@ -738,16 +747,16 @@ namespace attendance
 
 	bool attendance_db::has_entries(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return has_entries_on(m_dbo, user_id);
+		Wt::Dbo::Transaction t{dbo()};
+		return has_entries_on(dbo(), user_id);
 	}
 
 	std::vector<void_view> attendance_db::voids_for(long long user_id, std::chrono::sys_seconds from,
 	                                                std::chrono::sys_seconds to)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string>;
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select v.entry_id, v.voided_by, v.voided_at, v.reason "
 		                                "from attendance_void v join attendance_entry e on e.id = v.entry_id "
 		                                "where e.user_id = ? and e.occurred_at >= ? and e.occurred_at < ? "
@@ -802,7 +811,7 @@ namespace attendance
 			return 0;
 		}
 
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::add_correction called inside a transaction"};
@@ -816,7 +825,7 @@ namespace attendance
 		// adult who has no attendance at all, who would otherwise appear in
 		// the coach table and be counted in Team by day.
 		const auto who = m_people(user_id);
-		if(!who.has_value() || (!who->student && !has_entries_on(m_dbo, user_id)))
+		if(!who.has_value() || (!who->student && !has_entries_on(dbo(), user_id)))
 		{
 			return 0;
 		}
@@ -841,7 +850,7 @@ namespace attendance
 			return false;
 		}
 
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::void_entry called inside a transaction"};
@@ -852,7 +861,7 @@ namespace attendance
 		}
 
 		using row       = std::tuple<long long, Wt::WDateTime, long long>;
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select e.user_id, e.occurred_at, "
 		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
 		                                "from attendance_entry e where e.id = ?")
@@ -872,7 +881,7 @@ namespace attendance
 		}
 
 		const auto stamp = now();
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
 		           "values (0, ?, ?, ?, ?)")
 		  .bind(entry_id)
@@ -889,7 +898,7 @@ namespace attendance
 	                                         correction_action action, long long entry_id, year_month_day day,
 	                                         const std::string& reason)
 	{
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_correction_log (version, user_id, actor_id, at, action, entry_id, day, "
 		           "reason) values (0, ?, ?, ?, ?, ?, ?, ?)")
 		  .bind(user_id)
@@ -903,10 +912,10 @@ namespace attendance
 
 	std::vector<correction_log_entry> attendance_db::log_for(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		using row = std::tuple<long long, long long, Wt::WDateTime, std::string, long long, Wt::WDateTime, std::string,
 		                       std::string>;
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select l.id, l.actor_id, l.at, l.action, l.entry_id, e.occurred_at, l.day, "
 		                                "l.reason from attendance_correction_log l "
 		                                "join attendance_entry e on e.id = l.entry_id "
@@ -983,18 +992,18 @@ namespace attendance
 		}
 
 		auto key   = random_key();
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::register_terminal called inside a transaction"};
 		}
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_terminal (version, name, key_hash, registered_at, revoked_at, "
 		           "last_seen_at) values (0, ?, ?, ?, null, null)")
 		  .bind(trimmed)
 		  .bind(key_hash(key))
 		  .bind(to_wt(now()));
-		const auto id = m_dbo.query<long long>("select last_insert_rowid()").resultValue();
+		const auto id = dbo().query<long long>("select last_insert_rowid()").resultValue();
 		// The table's id is "integer primary key autoincrement" (Wt::Dbo's
 		// surrogate key), which starts at 1 and never reuses an id. Checked
 		// anyway: an entry filed under terminal 0 would be a correction.
@@ -1008,15 +1017,16 @@ namespace attendance
 
 	bool attendance_db::revoke_terminal(long long id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::revoke_terminal called inside a transaction"};
 		}
-		m_dbo.execute("update attendance_terminal set revoked_at = ? where id = ? and revoked_at is null")
+		dbo()
+		  .execute("update attendance_terminal set revoked_at = ? where id = ? and revoked_at is null")
 		  .bind(to_wt(now()))
 		  .bind(id);
-		const bool revoked = changed_rows(m_dbo) > 0;
+		const bool revoked = changed_rows(dbo()) > 0;
 		guard->commit();
 		return revoked;
 	}
@@ -1044,9 +1054,10 @@ namespace attendance
 		{
 			return std::nullopt;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		const auto           rows =
-		  m_dbo.query<terminal_row>(std::string{terminal_columns} + "where key_hash = ? and revoked_at is null")
+		  dbo()
+		    .query<terminal_row>(std::string{terminal_columns} + "where key_hash = ? and revoked_at is null")
 		    .bind(key_hash(key))
 		    .resultList();
 		for(const auto& row: rows)
@@ -1058,15 +1069,16 @@ namespace attendance
 
 	std::vector<terminal_entry> attendance_db::terminals()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto rows = m_dbo.query<terminal_row>(std::string{terminal_columns} + "order by id").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto rows = dbo().query<terminal_row>(std::string{terminal_columns} + "order by id").resultList();
 		return db::collect(rows, to_terminal);
 	}
 
 	void attendance_db::mark_seen(long long terminal_id, sys_seconds at)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		m_dbo.execute("update attendance_terminal set last_seen_at = ? where id = ?")
+		Wt::Dbo::Transaction t{dbo()};
+		dbo()
+		  .execute("update attendance_terminal set last_seen_at = ? where id = ?")
 		  .bind(to_wt(at))
 		  .bind(terminal_id);
 		t.commit();
@@ -1076,18 +1088,19 @@ namespace attendance
 	{
 		// By the id alone, whichever terminal sent it first: an entry resent
 		// under a rotated key is the same entry.
-		const auto recorded = m_dbo.query<long long>("select user_id from attendance_entry where client_entry_id = ?")
+		const auto recorded = dbo()
+		                        .query<long long>("select user_id from attendance_entry where client_entry_id = ?")
 		                        .bind(client_entry_id)
 		                        .resultList();
 		for(const auto user_id: recorded)
 		{
-			return record_result{.status = entry_status::duplicate, .name = roster_name_on(m_dbo, user_id)};
+			return record_result{.status = entry_status::duplicate, .name = roster_name_on(dbo(), user_id)};
 		}
 
-		const auto refused =
-		  m_dbo.query<std::string>("select reason from attendance_refused where client_entry_id = ?")
-		    .bind(client_entry_id)
-		    .resultList();
+		const auto refused = dbo()
+		                       .query<std::string>("select reason from attendance_refused where client_entry_id = ?")
+		                       .bind(client_entry_id)
+		                       .resultList();
 		for(const auto& reason: refused)
 		{
 			return record_result{.status = entry_status::refused,
@@ -1100,7 +1113,7 @@ namespace attendance
 	                                           const std::string& number, std::optional<sys_seconds> occurred_at,
 	                                           refusal_reason reason, sys_seconds received_at)
 	{
-		m_dbo
+		dbo()
 		  .execute("insert into attendance_refused (version, number, occurred_at, terminal_id, reason, received_at, "
 		           "client_entry_id) values (0, ?, ?, ?, ?, ?, ?)")
 		  .bind(number.substr(0, max_stored_refused_number))
@@ -1126,16 +1139,16 @@ namespace attendance
 		// by /members either happened before this (and holder_at sees its
 		// history) or waits for it — never between "who held it" and the
 		// insert that credits them.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::record called inside a transaction"};
 		}
 
-		const auto registered =
-		  m_dbo.query<Wt::WDateTime>("select registered_at from attendance_terminal where id = ?")
-		    .bind(terminal_id)
-		    .resultList();
+		const auto registered = dbo()
+		                          .query<Wt::WDateTime>("select registered_at from attendance_terminal where id = ?")
+		                          .bind(terminal_id)
+		                          .resultList();
 		if(registered.empty())
 		{
 			throw std::invalid_argument{"attendance_db::record: no such terminal"};
@@ -1166,7 +1179,7 @@ namespace attendance
 		else
 		{
 			// Whoever held it when it was typed, not whoever holds it now.
-			holder = holder_at_on(m_dbo, number, occurred_at);
+			holder = holder_at_on(dbo(), number, occurred_at);
 			if(!holder.has_value())
 			{
 				refusal = refusal_reason::unknown_number;
@@ -1192,10 +1205,10 @@ namespace attendance
 		// screens will show, until a later entry or a correction changes it.
 		const auto day          = local_day(occurred_at, zone);
 		const auto [start, end] = day_bounds(day, zone);
-		const auto counted      = counting_entries(day, entries_for_on(m_dbo, *holder, start, end), zone);
+		const auto counted      = counting_entries(day, entries_for_on(dbo(), *holder, start, end), zone);
 		const auto found        = std::ranges::find(counted, added.id, &counted_entry::id);
 
-		record_result result{.name = roster_name_on(m_dbo, *holder)};
+		record_result result{.name = roster_name_on(dbo(), *holder)};
 		if(found == counted.end())
 		{
 			// A double press: recorded, never counted.
@@ -1213,7 +1226,7 @@ namespace attendance
 	                                              const std::string& number, std::optional<sys_seconds> occurred_at,
 	                                              sys_seconds received_at)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::refuse_malformed called inside a transaction"};
@@ -1233,9 +1246,9 @@ namespace attendance
 
 	std::vector<refused_entry> attendance_db::refused_entries(std::size_t limit)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		using row       = std::tuple<long long, std::string, Wt::WDateTime, long long, std::string, Wt::WDateTime>;
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select id, number, occurred_at, terminal_id, reason, received_at "
 		                                "from attendance_refused order by received_at desc, id desc limit ?")
 		                    .bind(static_cast<long long>(limit))
@@ -1253,14 +1266,15 @@ namespace attendance
 
 	long long attendance_db::refused_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return m_dbo.query<long long>("select count(*) from attendance_refused").resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		return dbo().query<long long>("select count(*) from attendance_refused").resultValue();
 	}
 
 	long long attendance_db::refused_since(sys_seconds since)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return m_dbo.query<long long>("select count(*) from attendance_refused where received_at >= ?")
+		Wt::Dbo::Transaction t{dbo()};
+		return dbo()
+		  .query<long long>("select count(*) from attendance_refused where received_at >= ?")
 		  .bind(to_wt(since))
 		  .resultValue();
 	}
