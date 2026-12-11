@@ -1,5 +1,6 @@
 #include "people_editor.hpp"
 
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WEnvironment.h>
@@ -34,6 +35,9 @@
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/status_region.hpp"
 
 namespace admin
 {
@@ -198,6 +202,83 @@ namespace admin
 			photo_place      place;
 		};
 
+		// Which section an Add is for.
+		enum class person_kind
+		{
+			staff,
+			alumni,
+		};
+
+		constexpr std::string_view kind_text(person_kind kind)
+		{
+			return kind == person_kind::staff ? "staff" : "alumni";
+		}
+
+		// Where an Add form is a page of its own, without JavaScript.
+		std::string add_path(person_kind kind)
+		{
+			return "/admin/media/people/" + std::string{kind_text(kind)} + "/new";
+		}
+
+		// A new coach goes at the end of Staff: one above the highest order,
+		// or 1 for an empty list.
+		int next_staff_ordinal(const std::vector<staff_entry>& staff)
+		{
+			int highest = 0;
+			for(const auto& person: staff)
+			{
+				highest = std::max(highest, person.ordinal);
+			}
+			return highest + 1;
+		}
+
+		// A new alumnus's place: before the first one who graduated earlier,
+		// else last, so a list kept newest first stays so and a year left
+		// blank (0) goes last.
+		std::size_t alumni_insert_at(const std::vector<alumni_entry>& alumni, int grad_year)
+		{
+			for(std::size_t i = 0; i < alumni.size(); ++i)
+			{
+				if(alumni[i].grad_year < grad_year)
+				{
+					return i;
+				}
+			}
+			return alumni.size();
+		}
+
+		// A graduation year as typed: blank is 0 (the public card then
+		// prints no "Class of"), else a whole number from 1900 to 2100.
+		std::optional<int> parse_grad_year(std::string_view text)
+		{
+			const auto typed = trim(text);
+			if(typed.empty())
+			{
+				return 0;
+			}
+			if(typed.size() != 4 || !std::ranges::all_of(typed, [](char c) { return c >= '0' && c <= '9'; }))
+			{
+				return std::nullopt;
+			}
+			const auto year = parse_int(typed, 0);
+			if(year < 1900 || year > 2100)
+			{
+				return std::nullopt;
+			}
+			return year;
+		}
+
+		std::string added_sentence(const std::string& name)
+		{
+			return "Added " + name + ". They are not on the site until you publish them.";
+		}
+
+		constexpr std::string_view staff_listed_sentence =
+		  "Someone with this name and role is already listed under Staff.";
+		constexpr std::string_view alumni_listed_sentence =
+		  "Someone with this name and graduation year is already listed under Alumni.";
+		constexpr std::string_view year_sentence = "Enter the graduation year as a number, like 2024.";
+
 		class people_editor_screen: public admin_shell
 		{
 		public:
@@ -224,6 +305,41 @@ namespace admin
 			// `replace_box` and `offered_key`: the row's "Also delete their
 			// previous photo if you change it" box, and the saved photo key it
 			// was offered for (null and empty when it was not offered).
+			// The Add control at the end of a section: a button opening the
+			// popup with JavaScript, a link to the section's Add page without.
+			void add_add_control(person_kind kind);
+			// The Add form for `kind` in `parent`: the row's fields (no
+			// Order), Add, and Cancel in the popup or the way back on the
+			// page. Answers the Name field, which an open focuses.
+			Wt::WFormWidget* build_add_form(Wt::WContainerWidget* parent, person_kind kind, bool in_popup);
+			// Fills the popup for `kind` afresh and opens it.
+			void open_add(person_kind kind);
+
+			// What an Add press came to. `refused`: a check before the write
+			// (the name, the year, a duplicate, the photo's words, the
+			// permission), said through the form's `say`, the typing kept.
+			// `failed`: the write itself, said in the screen's summary.
+			// `added`: the new person's row index in m_document.
+			struct add_outcome
+			{
+				enum class result
+				{
+					refused,
+					failed,
+					added,
+					signed_out,
+				};
+				result      what{result::refused};
+				std::size_t index{0};
+			};
+
+			add_outcome add_staff(const staff_controls& c, const std::function<void(const std::string&)>& say);
+			add_outcome add_alumni(const alumni_controls& c, const std::function<void(const std::string&)>& say);
+			// After an Add: the popup closes onto the new row's Publish, or
+			// onto the summary after a failed write; the page goes back to
+			// the list, which says what was added.
+			void after_add(person_kind kind, const add_outcome& outcome, const std::string& name, bool in_popup);
+
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
 			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control, photo_place place,
@@ -432,6 +548,11 @@ namespace admin
 			// Every Delete's question, outside m_host too: a <dialog> is built
 			// on the full render, never in an Ajax update.
 			ui::confirm_popup* m_confirm{nullptr};
+			// The two Add popups, outside m_host for the same reason, and the
+			// summary of whichever is filled.
+			ui::modal_dialog* m_staff_add_dialog{nullptr};
+			ui::modal_dialog* m_alumni_add_dialog{nullptr};
+			status_region     m_add_status;
 			// An answered in-place question (no JavaScript), kept until the
 			// next one: its own button's click is what removed it.
 			std::unique_ptr<Wt::WWidget> m_retired_question;
@@ -618,6 +739,8 @@ namespace admin
 			m_host    = body()->addNew<Wt::WContainerWidget>();
 			m_picker  = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			m_confirm = body()->addNew<ui::confirm_popup>("people-confirm");
+			m_staff_add_dialog  = body()->addNew<ui::modal_dialog>("staff-add-dialog", "Add a coach");
+			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
 			build();
 		}
 
@@ -784,6 +907,8 @@ namespace admin
 					           });
 				});
 			}
+
+			add_add_control(person_kind::staff);
 		}
 
 		void people_editor_screen::build_alumni()
@@ -866,6 +991,308 @@ namespace admin
 					           });
 				});
 			}
+
+			add_add_control(person_kind::alumni);
+		}
+
+		void people_editor_screen::add_add_control(person_kind kind)
+		{
+			const std::string id    = std::string{kind_text(kind)} + "-add";
+			const std::string label = kind == person_kind::staff ? "+ Add coach" : "+ Add alumnus";
+			auto* const       row   = m_host->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("people-add");
+			row->addNew<ui::scripted_slot>(
+			  [this, kind, id, label](Wt::WContainerWidget* slot) {
+				  auto* const add = ui::add_button(slot, label, ui::button_kind::secondary, id, ui::button_size::small);
+				  add->clicked().connect([this, kind] { open_add(kind); });
+			  },
+			  [kind, id, label](Wt::WContainerWidget* slot) {
+				  auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(add_path(kind)));
+				  ui::set_plain_text(link, label);
+				  link->setId(id);
+				  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+			  });
+		}
+
+		Wt::WFormWidget* people_editor_screen::build_add_form(Wt::WContainerWidget* parent, person_kind kind,
+		                                                      bool in_popup)
+		{
+			const std::string kind_name = std::string{kind_text(kind)};
+			const auto        form_id   = kind_name + "-add-form";
+			auto* const       form      = parent->addNew<Wt::WContainerWidget>();
+			form->setStyleClass("admin-form people-add-form");
+			ui::track_dirty(form, form_id);
+
+			// The popup's own summary, or the screen's on the page.
+			const auto say =
+			  in_popup
+			    ? std::function<void(const std::string&)>{[this](const std::string& message) {
+				      m_add_status.report(message);
+			      }}
+			    : std::function<void(const std::string&)>{[this](const std::string& message) { report(message); }};
+			const std::string   summary_id = in_popup ? kind_name + "-add-summary" : "people-editor-summary";
+			const person_naming naming{kind_name, "", ""};
+
+			Wt::WFormWidget*      name_control = nullptr;
+			std::function<void()> press;
+			if(kind == person_kind::staff)
+			{
+				const auto controls =
+				  std::make_shared<staff_controls>(add_staff_fields(form, naming, staff_entry{}, form_id, false));
+				name_control = controls->name.control;
+				press        = [this, controls, say, in_popup] {
+          const auto name = trim(controls->name.control->valueText().toUTF8());
+          after_add(person_kind::staff, add_staff(*controls, say), name, in_popup);
+				};
+			}
+			else
+			{
+				const auto controls =
+				  std::make_shared<alumni_controls>(add_alumni_fields(form, naming, alumni_entry{}, form_id));
+				// A new alumnus has no year until one is typed, rather than 0.
+				controls->year.control->setValueText("");
+				name_control = controls->name.control;
+				press        = [this, controls, say, in_popup] {
+          const auto name = trim(controls->name.control->valueText().toUTF8());
+          after_add(person_kind::alumni, add_alumni(*controls, say), name, in_popup);
+				};
+			}
+
+			auto* const actions = form->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			const std::string label = kind == person_kind::staff ? "Add coach" : "Add alumnus";
+			auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, kind_name + "-add-save");
+			// Without JavaScript the page is one form: the browser's own
+			// required check would stop the press before the server could say
+			// what is missing in the site's words.
+			save->setAttributeValue("formnovalidate", "formnovalidate");
+			ui::follow_dirty(save, form_id, label, summary_id);
+			save->clicked().connect([this, kind, in_popup, press] {
+				// A press from a popup since closed (a second click in flight)
+				// adds nobody.
+				if(in_popup && !(kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog)->is_open())
+				{
+					return;
+				}
+				press();
+			});
+
+			if(in_popup)
+			{
+				auto* const cancel =
+				  ui::add_button(actions, "Cancel", ui::button_kind::secondary, kind_name + "-add-cancel");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+			}
+			else
+			{
+				auto* const back = actions->addNew<Wt::WAnchor>(ui::page_link("/admin/media/people"));
+				ui::set_plain_text(back, "Back to staff and alumni");
+				back->setId("people-add-back");
+			}
+			return name_control;
+		}
+
+		void people_editor_screen::open_add(person_kind kind)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			auto* const dialog  = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
+			auto* const content = dialog->content();
+			content->clear();
+			// One new div, so everything below it is written as HTML.
+			auto* const holder = content->addNew<Wt::WContainerWidget>();
+			m_add_status.attach(holder, std::string{kind_text(kind)} + "-add-summary", false);
+			auto* const name = build_add_form(holder, kind, true);
+			dialog->open();
+			name->setFocus();
+		}
+
+		people_editor_screen::add_outcome people_editor_screen::add_staff(
+		  const staff_controls& c, const std::function<void(const std::string&)>& say)
+		{
+			using result = add_outcome::result;
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return {result::signed_out};
+			}
+			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
+			{
+				say(refusal);
+				return {result::refused};
+			}
+			clear_field_error(c.name);
+			const auto name = trim(c.name.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(c.name, "A name is required.");
+				say("Not added: a name is required.");
+				return {result::refused};
+			}
+			const auto role  = trim(c.role->valueText().toUTF8());
+			const auto email = trim(c.email->valueText().toUTF8());
+			// Refused before anything is written: a second (name, role) is a
+			// row this screen could no longer tell from the first.
+			if(staff_identity_count(m_manifest.load().document, name, role) > 0)
+			{
+				set_field_error(c.name, std::string{staff_listed_sentence});
+				say(std::string{staff_listed_sentence});
+				return {result::refused};
+			}
+			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
+			const auto words     = photo_words(c.place, asset_key, say);
+			if(!words.has_value())
+			{
+				return {result::refused};
+			}
+
+			const auto held    = m_manifest.hold_writes();
+			const auto outcome = apply(
+			  [this, &name, &role, &email, &asset_key, &words](media::manifest_document& document) -> bool {
+				  // Again on the fresh document: someone may have added them
+				  // since the check above.
+				  if(staff_identity_count(document, name, role) > 0)
+				  {
+					  report(std::string{staff_listed_sentence});
+					  return false;
+				  }
+				  staff_entry person;
+				  person.name      = name;
+				  person.role      = role;
+				  person.email     = email;
+				  person.ordinal   = next_staff_ordinal(document.staff);
+				  person.asset_key = asset_key;
+				  person.words     = *words;
+				  person.published = false;
+				  document.staff.push_back(std::move(person));
+				  return true;
+			  },
+			  [&name] { return added_sentence(name); });
+			if(!outcome.saved)
+			{
+				return {result::failed};
+			}
+			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
+			{
+				if(m_document.staff[i].name == name && m_document.staff[i].role == role)
+				{
+					return {result::added, i};
+				}
+			}
+			return {result::failed};
+		}
+
+		people_editor_screen::add_outcome people_editor_screen::add_alumni(
+		  const alumni_controls& c, const std::function<void(const std::string&)>& say)
+		{
+			using result = add_outcome::result;
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return {result::signed_out};
+			}
+			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
+			{
+				say(refusal);
+				return {result::refused};
+			}
+			clear_field_error(c.name);
+			clear_field_error(c.year);
+			const auto name = trim(c.name.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(c.name, "A name is required.");
+				say("Not added: a name is required.");
+				return {result::refused};
+			}
+			const auto year = parse_grad_year(c.year.control->valueText().toUTF8());
+			if(!year.has_value())
+			{
+				set_field_error(c.year, std::string{year_sentence});
+				say(std::string{year_sentence});
+				return {result::refused};
+			}
+			if(alumni_identity_count(m_manifest.load().document, name, *year) > 0)
+			{
+				set_field_error(c.name, std::string{alumni_listed_sentence});
+				say(std::string{alumni_listed_sentence});
+				return {result::refused};
+			}
+			const auto team_role = trim(c.role->valueText().toUTF8());
+			const auto note      = trim(c.note->valueText().toUTF8());
+			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
+			const auto words     = photo_words(c.place, asset_key, say);
+			if(!words.has_value())
+			{
+				return {result::refused};
+			}
+
+			const int  grad_year = *year;
+			const auto held      = m_manifest.hold_writes();
+			const auto outcome   = apply(
+        [this, &name, grad_year, &team_role, &note, &asset_key,
+         &words](media::manifest_document& document) -> bool {
+          if(alumni_identity_count(document, name, grad_year) > 0)
+          {
+            report(std::string{alumni_listed_sentence});
+            return false;
+          }
+          alumni_entry person;
+          person.name      = name;
+          person.grad_year = grad_year;
+          person.team_role = team_role;
+          person.note      = note;
+          person.asset_key = asset_key;
+          person.words     = *words;
+          person.published = false;
+          const auto at    = alumni_insert_at(document.alumni, grad_year);
+          document.alumni.insert(document.alumni.begin() + static_cast<std::ptrdiff_t>(at), std::move(person));
+          return true;
+        },
+        [&name] { return added_sentence(name); });
+			if(!outcome.saved)
+			{
+				return {result::failed};
+			}
+			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
+			{
+				if(m_document.alumni[i].name == name && m_document.alumni[i].grad_year == grad_year)
+				{
+					return {result::added, i};
+				}
+			}
+			return {result::failed};
+		}
+
+		void people_editor_screen::after_add(person_kind kind, const add_outcome& outcome, const std::string& name,
+		                                     bool in_popup)
+		{
+			using result = add_outcome::result;
+			if(outcome.what == result::signed_out || outcome.what == result::refused)
+			{
+				return;
+			}
+			if(!in_popup)
+			{
+				return;
+			}
+			auto* const dialog = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
+			if(outcome.what == result::added)
+			{
+				const auto publish_id = std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index);
+				if(auto* const publish = m_host->findById(publish_id); publish != nullptr)
+				{
+					dialog->return_focus_to(*publish);
+				}
+			}
+			else if(status().summary() != nullptr)
+			{
+				// The write failed: the screen's summary says why.
+				dialog->return_focus_to(*status().summary());
+			}
+			dialog->close();
+			(void)name;
 		}
 
 		staff_controls people_editor_screen::add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,

@@ -2890,3 +2890,351 @@ TEST_CASE("a person's photo whose key the image list lacks needs no words", "[pe
 	CHECK(saved.asset_key == "no.such.photo");
 	CHECK(saved.words == media::place_words{});
 }
+
+// ── Adding a coach or an alumnus ─────────────────────────────────────────────
+
+TEST_CASE("people add: a coach with only a name is added unpublished at the end of Staff", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-coach"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	REQUIRE(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
+	type_into(*widget, "staff-add-name", "Dana Coach");
+	click(*widget, "staff-add-save");
+
+	const auto doc = fixture.manifest.load().document;
+	REQUIRE(doc.staff.size() == 4);
+	CHECK(doc.staff[3].name == "Dana Coach");
+	CHECK_FALSE(doc.staff[3].published);
+	CHECK(doc.staff[3].ordinal == 4);
+	CHECK(doc.staff[3].role.empty());
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
+	CHECK(text_of(*widget, "people-editor-live") ==
+	      "Added Dana Coach. They are not on the site until you publish them.");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-publish-3") != nullptr);
+	CHECK(
+	  std::ranges::none_of(fixture.media.load_staff(true), [](const auto& s) { return s.name == "Dana Coach"; }));
+	CHECK(
+	  std::ranges::any_of(fixture.media.load_staff(false), [](const auto& s) { return s.name == "Dana Coach"; }));
+	CHECK(fixture.revisions.recent(50).empty());
+}
+
+TEST_CASE("people add: a blank name is refused on the Name field and writes nothing", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-blank"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "   ");
+	type_into(*widget, "staff-add-role", "Mentor");
+	click(*widget, "staff-add-save");
+
+	CHECK(text_of(*widget, "staff-add-name-error") == "A name is required.");
+	CHECK(text_of(*widget, "staff-add-summary") == "Not added: a name is required.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
+	// The typing is kept.
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-add-role")->valueText() == "Mentor");
+}
+
+TEST_CASE("people add: a coach already listed by name and role is refused", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-duplicate"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "Alice Coach");
+	type_into(*widget, "staff-add-role", "Head coach");
+	click(*widget, "staff-add-save");
+
+	CHECK(text_of(*widget, "staff-add-name-error") ==
+	      "Someone with this name and role is already listed under Staff.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
+}
+
+TEST_CASE("people add: a listed photo with no words is refused, and added once described", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-photo"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "Dana Coach");
+	type_into(*widget, "staff-add-asset", "coach.photo");
+	find_by_id<Wt::WFormWidget>(*widget, "staff-add-asset")->changed().emit();
+	click(*widget, "staff-add-save");
+
+	CHECK(text_of(*widget, "staff-add-photo-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK(text_of(*widget, "staff-add-summary") == "Describe this image, or tick Decorative.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+
+	type_into(*widget, "staff-add-photo-alt", "A coach in the shop");
+	click(*widget, "staff-add-save");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.staff.back().name == "Dana Coach");
+	CHECK(doc.staff.back().asset_key == "coach.photo");
+	CHECK(doc.staff.back().words.alt_text == "A coach in the shop");
+}
+
+TEST_CASE("people add: a photo key the image list lacks needs no words", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-missing-key"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "Dana Coach");
+	type_into(*widget, "staff-add-asset", "nothing.here");
+	click(*widget, "staff-add-save");
+
+	const auto doc = fixture.manifest.load().document;
+	REQUIRE(doc.staff.size() == 4);
+	CHECK(doc.staff.back().asset_key == "nothing.here");
+	CHECK(doc.staff.back().words == media::place_words{});
+}
+
+TEST_CASE("people add: each open starts empty", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-reopen"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "Half Typed");
+	close_dialog_in_browser(*widget, "staff-add-dialog");
+	click(*widget, "staff-add");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-add-name")->valueText().empty());
+}
+
+TEST_CASE("people add: a demotion between the render and the press adds nobody", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-demotion"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-add");
+	type_into(*widget, "staff-add-name", "Dana Coach");
+	fixture.demote(editor_id, auth::role::student);
+	click(*widget, "staff-add-save");
+
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "staff-add-summary").find("access changed") != std::string::npos);
+}
+
+TEST_CASE("people add: the Add control sits after the last staff row", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-place"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto add = html.find("id=\"staff-add\"");
+	REQUIRE(add != std::string::npos);
+	CHECK(add > html.find("id=\"staff-save-2\""));
+	CHECK(add < html.find("id=\"people-alumni-heading\""));
+}
+
+namespace
+{
+	// Alumni kept newest first, as the fixture's own list is: 2020, 2019, 2018.
+	media::manifest_document with_three_alumni_newest_first()
+	{
+		auto document = with_three_alumni();
+		std::ranges::reverse(document.alumni);
+		return document;
+	}
+
+	std::vector<std::string> alumni_names(const media::manifest_document& document)
+	{
+		std::vector<std::string> names;
+		for(const auto& person: document.alumni)
+		{
+			names.push_back(person.name);
+		}
+		return names;
+	}
+
+	void add_alumnus(Wt::WWidget& root, const std::string& name, const std::string& year)
+	{
+		click(root, "alumni-add");
+		REQUIRE(find_by_id<ui::modal_dialog>(root, "alumni-add-dialog")->is_open());
+		type_into(root, "alumni-add-name", name);
+		type_into(root, "alumni-add-year", year);
+		click(root, "alumni-add-save");
+	}
+} // namespace
+
+TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-alumni-order"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni_newest_first()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	add_alumnus(*widget, "Mid Grad", "2019");
+	auto doc = fixture.manifest.load().document;
+	CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Mid Grad", "Grad One"});
+	CHECK_FALSE(doc.alumni[2].published);
+	CHECK(text_of(*widget, "people-editor-live") ==
+	      "Added Mid Grad. They are not on the site until you publish them.");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-publish-2") != nullptr);
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "alumni-add-dialog")->is_open());
+
+	add_alumnus(*widget, "New Grad", "2024");
+	doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.front().name == "New Grad");
+
+	add_alumnus(*widget, "No Year", "");
+	doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.back().name == "No Year");
+	CHECK(doc.alumni.back().grad_year == 0);
+	CHECK(fixture.revisions.recent(50).empty());
+}
+
+TEST_CASE("people add: a graduation year that is not a number is refused", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-alumni-year"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	for(const auto* const typed: {"twenty", "20199", "1850"})
+	{
+		CAPTURE(typed);
+		add_alumnus(*widget, "Year Grad", typed);
+		CHECK(text_of(*widget, "alumni-add-year-error") == "Enter the graduation year as a number, like 2024.");
+		CHECK(text_of(*widget, "alumni-add-summary") == "Enter the graduation year as a number, like 2024.");
+		CHECK(fixture.manifest.load().on_disk_text == before);
+		close_dialog_in_browser(*widget, "alumni-add-dialog");
+	}
+}
+
+TEST_CASE("people add: an alumnus already listed by name and year is refused", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-alumni-duplicate"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	add_alumnus(*widget, "Grad Two", "2019");
+	CHECK(text_of(*widget, "alumni-add-name-error") ==
+	      "Someone with this name and graduation year is already listed under Alumni.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("people add: every alumnus field is kept", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-add-alumni-fields"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "alumni-add");
+	// A new alumnus has no year until one is typed.
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-add-year")->valueText().empty());
+	type_into(*widget, "alumni-add-name", "Field Grad");
+	type_into(*widget, "alumni-add-year", "2021");
+	type_into(*widget, "alumni-add-role", "Driver");
+	type_into(*widget, "alumni-add-note", "Studying engineering");
+	click(*widget, "alumni-add-save");
+
+	const auto doc   = fixture.manifest.load().document;
+	const auto found = std::ranges::find_if(doc.alumni, [](const auto& a) { return a.name == "Field Grad"; });
+	REQUIRE(found != doc.alumni.end());
+	CHECK(found->grad_year == 2021);
+	CHECK(found->team_role == "Driver");
+	CHECK(found->note == "Studying engineering");
+	CHECK(found->asset_key.empty());
+	CHECK_FALSE(found->published);
+}
