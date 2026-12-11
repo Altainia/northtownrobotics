@@ -463,6 +463,7 @@ TEST_CASE("Add section keeps typed text")
 	CHECK(value_of(*ed, body_id) == "Typed and not yet saved");
 	// The new section, named by its draft-only id.
 	CHECK(find_by_id<Wt::WFormWidget>(*ed, "section-new-1-type") != nullptr);
+	CHECK(find_by_id<Wt::WContainerWidget>(*ed, "section-new-1") != nullptr);
 
 	// Into this person's working copy, with the typing; no draft yet.
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
@@ -2730,4 +2731,22 @@ TEST_CASE("the page editor loads as a Wt widget once it joins the page")
 	auto* const editor = ed.get();
 	app.root()->addWidget(std::move(ed));
 	CHECK(editor->loaded());
+}
+
+TEST_CASE("each section block carries the id Used in lands on", "[anchors]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page    = fx.add_page("frc", true);
+	const auto     section = fx.add_section(page, 1, "text");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	auto* const block = find_by_id<Wt::WContainerWidget>(*ed, "section-" + std::to_string(section));
+	REQUIRE(block != nullptr);
+	CHECK(block->htmlTagName() == "section");
+	CHECK(find_by_id<Wt::WWidget>(*block, "section-" + std::to_string(section) + "-body") != nullptr);
 }

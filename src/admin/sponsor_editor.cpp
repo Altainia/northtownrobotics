@@ -22,6 +22,7 @@
 #include "admin/draft_item_editor.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -335,13 +336,17 @@ namespace admin
 			m_url = add_form_field(form, "sponsor-url", "Website", std::make_unique<Wt::WLineEdit>(), false);
 			m_url.control->setValueText(Wt::WString::fromUTF8(sponsor.url));
 
+			// The logo's field and its placement in one block, the spot a
+			// Used in link lands on (editor_anchors.hpp).
+			auto* const logo = form->addNew<Wt::WContainerWidget>();
+			logo->setId(std::string{sponsor_logo_anchor});
 			m_logo_asset_key =
-			  add_form_field(form, "sponsor-logo-asset-key", "Logo asset key", std::make_unique<Wt::WLineEdit>(), false);
+			  add_form_field(logo, "sponsor-logo-asset-key", "Logo asset key", std::make_unique<Wt::WLineEdit>(), false);
 			// Before the button: its preview reads the field's value as it is
 			// built.
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor.logo_asset_key));
 			m_logo.build(
-			  form, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
+			  logo, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
 			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
 			  [this] { m_frame->mark_dirty(); });
 

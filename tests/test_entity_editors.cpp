@@ -3688,3 +3688,38 @@ TEST_CASE("each drafted item editor loads as a Wt widget once it joins the page"
 		CHECK(editor->loaded());
 	}
 }
+
+TEST_CASE("the robot's hero, gallery and the sponsor's logo each have the block Used in lands on", "[anchors]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	robot_entry r;
+	r.year = 2014;
+	r.name = "Robbie";
+	r.slug = "robbie-2014";
+	r.id   = fx.content.add_robot(r);
+
+	sponsor_entry s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto ctx   = fx.context();
+	auto robot = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(robot != nullptr);
+	auto* const hero = find_by_id<Wt::WContainerWidget>(*robot, "robot-hero-image");
+	REQUIRE(hero != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*hero, "robot-hero-asset-key") != nullptr);
+	auto* const gallery = find_by_id<Wt::WContainerWidget>(*robot, "robot-gallery-album");
+	REQUIRE(gallery != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*gallery, "robot-gallery-album-photos") != nullptr);
+
+	auto sponsor = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(sponsor != nullptr);
+	auto* const logo = find_by_id<Wt::WContainerWidget>(*sponsor, "sponsor-logo-image");
+	REQUIRE(logo != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*logo, "sponsor-logo-asset-key") != nullptr);
+}

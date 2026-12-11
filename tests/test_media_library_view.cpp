@@ -1008,3 +1008,100 @@ TEST_CASE("a coach demoted in another tab can no longer open an image, search or
 	CHECK_FALSE(has_tile(*widget, "image_2e061"));
 	CHECK_FALSE(fixture.signed_out);
 }
+
+TEST_CASE("Used in links land on the section, gallery, field or card that uses the image",
+          "[media_library][anchors]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"library-used-in-anchors"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	// Album "tim" holds the image; it is shown by a page's gallery and by
+	// the robot Tim.
+	document.media_items.push_back(gallery_entry("tim", "logo.site"));
+	staff_entry coach;
+	coach.name           = "A Coach";
+	coach.role           = "Coach";
+	coach.asset_key      = "logo.site";
+	coach.words.alt_text = "A coach";
+	document.staff.push_back(coach);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	page_entry page;
+	page.slug        = "events";
+	page.title       = "Events";
+	page.published   = true;
+	const auto    id = fixture.content.add_page(page);
+	section_entry image;
+	image.page_id          = id;
+	image.ordinal          = 1;
+	image.type             = "text";
+	image.asset_key        = "logo.site";
+	const auto    image_id = fixture.content.add_section(image);
+	section_entry gallery;
+	gallery.page_id       = id;
+	gallery.ordinal       = 2;
+	gallery.type          = "gallery";
+	gallery.asset_key     = "tim";
+	const auto gallery_id = fixture.content.add_section(gallery);
+
+	robot_entry robot;
+	robot.slug          = "tim";
+	robot.name          = "Tim";
+	robot.year          = 2016;
+	const auto robot_id = fixture.content.add_robot(robot);
+
+	auto ctx    = fixture.context();
+	auto widget = library(ctx);
+	press(*widget, "media-tile-logo_2esite");
+	const auto html = render(*find_by_id<ui::modal_dialog>(*widget, "media-image-dialog"));
+
+	CHECK(html.find("admin/pages/events#section-" + std::to_string(image_id) + "\"") != std::string::npos);
+	CHECK(html.find("admin/pages/events#section-" + std::to_string(gallery_id) + "\"") != std::string::npos);
+	CHECK(html.find("admin/robots/" + std::to_string(robot_id) + "#robot-gallery-album\"") != std::string::npos);
+	CHECK(html.find("admin/media/people#staff-card-0\"") != std::string::npos);
+	// One entry per gallery that shows the album.
+	CHECK(html.find("Album tim on Page: Events, section 2") != std::string::npos);
+	CHECK(html.find("Album tim on Robot: Tim (2016)") != std::string::npos);
+	// Never a person's name in a label or an address.
+	CHECK(html.find("A Coach") == std::string::npos);
+
+	// Without JavaScript, the image's own page links the same way.
+	auto       page_widget = library(ctx, "/admin/media/image/logo.site");
+	const auto page_html   = render(*page_widget);
+	CHECK(page_html.find("admin/pages/events#section-" + std::to_string(image_id) + "\"") != std::string::npos);
+	CHECK(page_html.find("Album tim on Robot: Tim (2016)") != std::string::npos);
+}
+
+TEST_CASE("a draft's Used in link opens its editor at the top", "[media_library][anchors]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"library-draft-anchor"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	page_entry page;
+	page.slug        = "frc";
+	page.title       = "FRC";
+	page.published   = true;
+	const auto    id = fixture.content.add_page(page);
+	section_entry hero;
+	hero.page_id = id;
+	hero.ordinal = 1;
+	hero.type    = "hero";
+	fixture.content.add_section(hero);
+	save_page_draft(fixture, id, [](admin::page_snapshot& snap) { snap.sections.at(0).asset_key = "logo.site"; });
+
+	auto ctx    = fixture.context();
+	auto widget = library(ctx);
+	press(*widget, "media-tile-logo_2esite");
+	const auto html = render(*find_by_id<ui::modal_dialog>(*widget, "media-image-dialog"));
+	CHECK(html.find("admin/pages/frc\"") != std::string::npos);
+	CHECK(html.find("admin/pages/frc#") == std::string::npos);
+}

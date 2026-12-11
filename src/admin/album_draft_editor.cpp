@@ -164,6 +164,9 @@ namespace admin
 	{
 		auto* const album = parent->addNew<Wt::WContainerWidget>();
 		album->setStyleClass("album-photos");
+		// The block a Used in link lands on (robot_gallery_anchor for the
+		// robot editor's prefix).
+		album->setId(block.prefix + "-album");
 		ui::add_heading(album, heading_tag(block.heading_level), "Photos in this album");
 
 		auto* const list = album->addNew<Wt::WContainerWidget>();

@@ -25,6 +25,7 @@
 #include "admin/draft_item_editor.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -342,7 +343,11 @@ namespace admin
 			  add_form_field(form, "robot-description", "Description", std::make_unique<Wt::WTextArea>(), false);
 			m_specs  = add_form_field(form, "robot-specs", "Specifications", std::make_unique<Wt::WTextArea>(), false);
 			m_awards = add_form_field(form, "robot-awards", "Awards", std::make_unique<Wt::WTextArea>(), false);
-			m_hero_asset_key = add_form_field(form, "robot-hero-asset-key", "Hero image asset key",
+			// The hero's field and its placement in one block, the spot a
+			// Used in link lands on (editor_anchors.hpp).
+			auto* const hero = form->addNew<Wt::WContainerWidget>();
+			hero->setId(std::string{robot_hero_anchor});
+			m_hero_asset_key = add_form_field(hero, "robot-hero-asset-key", "Hero image asset key",
 			                                  std::make_unique<Wt::WLineEdit>(), false);
 
 			m_name.control->setValueText(Wt::WString::fromUTF8(robot.name));
@@ -367,7 +372,7 @@ namespace admin
 			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot.hero_asset_key));
 
 			m_hero.build(
-			  form, *m_picker, m_hero_asset_key,
+			  hero, *m_picker, m_hero_asset_key,
 			  "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
 			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
 			  [this] { m_frame->mark_dirty(); });

@@ -58,6 +58,28 @@ namespace admin
 		}
 	} // namespace
 
+	std::string use_anchor(const image_reference& use)
+	{
+		switch(use.kind)
+		{
+		case reference_kind::section:
+			return section_anchor(use.owner_id);
+		case reference_kind::robot:
+			return std::string{robot_hero_anchor};
+		case reference_kind::sponsor:
+			return std::string{sponsor_logo_anchor};
+		case reference_kind::staff_photo:
+		case reference_kind::alumni:
+			return use.person_index.has_value()
+			         ? person_card_anchor(use.kind == reference_kind::staff_photo, *use.person_index)
+			         : std::string{};
+		case reference_kind::gallery_entry:
+		case reference_kind::draft:
+			return {};
+		}
+		return {};
+	}
+
 	std::string words_summary(const media::place_words& words)
 	{
 		if(words.decorative)
@@ -147,35 +169,35 @@ namespace admin
 		}
 
 		// An album is edited where it is shown (the album editor, spec
-		// 2026-12-11-media-library-album-editor-design.md): the first page in
-		// page order with a gallery section naming it, else the robot whose
-		// slug names it. An album nobody shows has no editor, and says so.
-		struct album_home
-		{
-			std::string edit_path;
-			std::string view_path;
-		};
-		std::map<std::string, album_home> album_homes;
+		// 2026-12-11-media-library-album-editor-design.md): every gallery
+		// section naming it, in page order, then the robot whose slug names
+		// it. The first is its editor; the library's Used in lists each, so
+		// each lands on its own gallery (people cards spec, §1). An album
+		// nobody shows has no editor, and says so.
+		std::map<std::string, std::vector<album_home>> album_homes;
 		for(const auto& page: content.load_pages(false))
 		{
 			for(const auto& section: content.load_sections(page.id))
 			{
 				if(section.type == "gallery" && !section.asset_key.empty())
 				{
-					album_homes.try_emplace(
-					  section.asset_key,
-					  album_home{.edit_path = page_editor_path(page.slug),
-					             .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug)});
+					album_homes[section.asset_key].push_back(
+					  album_home{.label = std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title,
+					                                  section.ordinal),
+					             .edit_path = page_editor_path(page.slug),
+					             .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug),
+					             .anchor    = section_anchor(section.id)});
 				}
 			}
 		}
 		for(const auto& robot: content.load_robots())
 		{
 			const auto editor = std::format("{}/{}", path_for(screen::robots), robot.id);
-			album_homes.try_emplace(
-			  robot.slug,
-			  album_home{.edit_path = editor,
-			             .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug : editor});
+			album_homes[robot.slug].push_back(
+			  album_home{.label     = std::format("Robot: {} ({})", robot.name, robot.year),
+			             .edit_path = editor,
+			             .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug : editor,
+			             .anchor    = std::string{robot_gallery_anchor}});
 		}
 
 		for(const auto& item: doc.media_items)
@@ -191,47 +213,52 @@ namespace admin
 			  .kind      = reference_kind::gallery_entry,
 			  .key       = item.asset_key,
 			  .label     = "Album " + name + (shown ? "" : " (not on any page)"),
-			  .view_path = shown ? home->second.view_path : std::string{path_for(screen::media)},
-			  .edit_path = shown ? home->second.edit_path : std::string{},
+			  .view_path = shown ? home->second.front().view_path : std::string{path_for(screen::media)},
+			  .edit_path = shown ? home->second.front().edit_path : std::string{},
 			  .owner_id  = 0,
 			  .words     = item.words,
+			  .homes     = shown ? home->second : std::vector<album_home>{},
 			});
 		}
 
 		// Every alumni entry, published or not: a draft entry's photo is
 		// still the one it will show the moment it is published.
-		for(const auto& person: doc.alumni)
+		for(std::size_t i = 0; i < doc.alumni.size(); ++i)
 		{
+			const auto& person = doc.alumni[i];
 			if(person.asset_key.empty())
 			{
 				continue;
 			}
 			refs.push_back({
-			  .kind      = reference_kind::alumni,
-			  .key       = person.asset_key,
-			  .label     = "Alumni photo",
-			  .view_path = std::string{path_for(screen::media)} + "/people",
-			  .edit_path = std::string{path_for(screen::media)} + "/people",
-			  .owner_id  = 0,
-			  .words     = person.words,
+			  .kind         = reference_kind::alumni,
+			  .key          = person.asset_key,
+			  .label        = "Alumni photo",
+			  .view_path    = std::string{path_for(screen::media)} + "/people",
+			  .edit_path    = std::string{path_for(screen::media)} + "/people",
+			  .owner_id     = 0,
+			  .words        = person.words,
+			  .person_index = i,
 			});
 		}
 
 		// Every staff entry, published or not, by the alumni rule above.
-		for(const auto& person: doc.staff)
+		for(std::size_t i = 0; i < doc.staff.size(); ++i)
 		{
+			const auto& person = doc.staff[i];
 			if(person.asset_key.empty())
 			{
 				continue;
 			}
 			refs.push_back({
-			  .kind      = reference_kind::staff_photo,
-			  .key       = person.asset_key,
-			  .label     = "Staff photo",
-			  .view_path = std::string{path_for(screen::media)} + "/people",
-			  .edit_path = std::string{path_for(screen::media)} + "/people",
-			  .owner_id  = 0,
-			  .words     = person.words,
+			  .kind         = reference_kind::staff_photo,
+			  .key          = person.asset_key,
+			  .label        = "Staff photo",
+			  .view_path    = std::string{path_for(screen::media)} + "/people",
+			  .edit_path    = std::string{path_for(screen::media)} + "/people",
+			  .owner_id     = 0,
+			  .words        = person.words,
+			  .person_index = i,
 			});
 		}
 

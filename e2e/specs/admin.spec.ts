@@ -3958,7 +3958,8 @@ test.describe('the editing cycle', () => {
       const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
       await expect(use).toHaveCount(1);
       await expect(use).toContainText(`Alt: ${albumWords}`);
-      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}$`));
+      // It lands on the gallery section showing the album (scroll_to_use.js).
+      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}#section-\\d+$`));
 
       // The words are changed where the album is edited: the photo's popup in
       // the page editor, then Publish.
