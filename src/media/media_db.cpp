@@ -143,26 +143,30 @@ namespace
 	}
 } // namespace
 
-media_db::media_db(const std::string& db_path)
+namespace
 {
-	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-	m_conn    = conn.get();
-	db::open_domain(m_dbo, std::move(conn), "media", [](Wt::Dbo::Session& session) {
-		session.mapClass<asset_record>("asset");
-		session.mapClass<media_item_record>("media_item");
-		session.mapClass<alumni_record>("alumni");
-		session.mapClass<staff_record>("staff");
-		session.mapClass<place_record>("place");
-	});
-	// createTables() builds no index: the place key's is made here.
-	Wt::Dbo::Transaction t{m_dbo};
-	m_dbo.execute(place_index_sql);
-	t.commit();
-}
+	// Once per thread for each database (db/shared_connection.hpp).
+	void open_media(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+	{
+		db::open_domain(session, std::move(conn), "media", [](Wt::Dbo::Session& s) {
+			s.mapClass<asset_record>("asset");
+			s.mapClass<media_item_record>("media_item");
+			s.mapClass<alumni_record>("alumni");
+			s.mapClass<staff_record>("staff");
+			s.mapClass<place_record>("place");
+		});
+		// createTables() builds no index: the place key's is made here.
+		Wt::Dbo::Transaction t{session};
+		session.execute(place_index_sql);
+		t.commit();
+	}
+} // namespace
+
+media_db::media_db(const std::string& db_path): m_shared{db_path, "media", open_media} {}
 
 void media_db::in_one_write(const std::function<void()>& writes)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 	try
 	{
 		writes();
@@ -177,18 +181,18 @@ void media_db::in_one_write(const std::function<void()>& writes)
 
 long long media_db::transactions_opened() const
 {
-	return m_conn->transactions_opened();
+	return conn().transactions_opened();
 }
 
 void media_db::upsert_asset(const asset_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                existing = m_dbo.find<asset_record>().where("key = ?").bind(e.key).resultValue();
+	db::read_then_write t{conn(), dbo()}; // find, then insert or update: the write lock first
+	auto                existing = dbo().find<asset_record>().where("key = ?").bind(e.key).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<asset_record>();
 		r->key   = e.key;
-		existing = m_dbo.add(std::move(r));
+		existing = dbo().add(std::move(r));
 	}
 	set_if_changed(existing, &asset_record::path, e.path);
 	set_if_changed(existing, &asset_record::width, e.width);
@@ -198,8 +202,9 @@ void media_db::upsert_asset(const asset_entry& e)
 
 void media_db::upsert_media_item(const media_item_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                existing = m_dbo.find<media_item_record>()
+	db::read_then_write t{conn(), dbo()}; // find, then insert or update: the write lock first
+	auto                existing = dbo()
+	                  .find<media_item_record>()
 	                  .where("asset_key = ? and album = ?")
 	                  .bind(e.asset_key)
 	                  .bind(e.album)
@@ -212,7 +217,7 @@ void media_db::upsert_media_item(const media_item_entry& e)
 		// insert that left it to the assignment further down would briefly
 		// exist as a row this same function could not find again.
 		r->album = e.album;
-		existing = m_dbo.add(std::move(r));
+		existing = dbo().add(std::move(r));
 	}
 	set_if_changed(existing, &media_item_record::year, e.year);
 	set_if_changed(existing, &media_item_record::album, e.album);
@@ -223,15 +228,15 @@ void media_db::upsert_media_item(const media_item_entry& e)
 
 void media_db::upsert_alumni(const alumni_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
+	db::read_then_write t{conn(), dbo()}; // find, then insert or update: the write lock first
 	auto                existing =
-	  m_dbo.find<alumni_record>().where("name = ? and grad_year = ?").bind(e.name).bind(e.grad_year).resultValue();
+	  dbo().find<alumni_record>().where("name = ? and grad_year = ?").bind(e.name).bind(e.grad_year).resultValue();
 	if(!existing)
 	{
 		auto r       = std::make_unique<alumni_record>();
 		r->name      = e.name;
 		r->grad_year = e.grad_year;
-		existing     = m_dbo.add(std::move(r));
+		existing     = dbo().add(std::move(r));
 	}
 	set_if_changed(existing, &alumni_record::team_role, e.team_role);
 	set_if_changed(existing, &alumni_record::note, e.note);
@@ -242,15 +247,15 @@ void media_db::upsert_alumni(const alumni_entry& e)
 
 void media_db::upsert_staff(const staff_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
+	db::read_then_write t{conn(), dbo()}; // find, then insert or update: the write lock first
 	auto                existing =
-	  m_dbo.find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
+	  dbo().find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<staff_record>();
 		r->name  = e.name;
 		r->role  = e.role;
-		existing = m_dbo.add(std::move(r));
+		existing = dbo().add(std::move(r));
 	}
 	set_if_changed(existing, &staff_record::email, e.email);
 	set_if_changed(existing, &staff_record::ordinal, e.ordinal);
@@ -262,13 +267,13 @@ void media_db::upsert_staff(const staff_entry& e)
 void media_db::upsert_place(const media::place_entry& e)
 {
 	const auto          place = media::to_string(e.key);
-	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
-	auto                existing = m_dbo.find<place_record>().where("place = ?").bind(place).resultValue();
+	db::read_then_write t{conn(), dbo()}; // find, then insert or update: the write lock first
+	auto                existing = dbo().find<place_record>().where("place = ?").bind(place).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<place_record>();
 		r->place = place;
-		existing = m_dbo.add(std::move(r));
+		existing = dbo().add(std::move(r));
 	}
 	set_if_changed(existing, &place_record::image_key, e.image_key);
 	set_words(existing, e.words);
@@ -277,7 +282,7 @@ void media_db::upsert_place(const media::place_entry& e)
 int media_db::prune_assets(const std::vector<std::string>& keep_keys)
 {
 	const std::unordered_set<std::string> keep{keep_keys.begin(), keep_keys.end()};
-	return prune<asset_record>(*m_conn, m_dbo,
+	return prune<asset_record>(conn(), dbo(),
 	                           [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
 }
 
@@ -285,21 +290,21 @@ int media_db::prune_staff(const std::vector<std::pair<std::string, std::string>>
 {
 	const std::set<std::pair<std::string, std::string>> keep{keep_name_role.begin(), keep_name_role.end()};
 	return prune<staff_record>(
-	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<staff_record>& r) { return keep.contains({r->name, r->role}); });
+	  conn(), dbo(), [&](const Wt::Dbo::ptr<staff_record>& r) { return keep.contains({r->name, r->role}); });
 }
 
 int media_db::prune_alumni(const std::vector<std::pair<std::string, int>>& keep_name_year)
 {
 	const std::set<std::pair<std::string, int>> keep{keep_name_year.begin(), keep_name_year.end()};
 	return prune<alumni_record>(
-	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
+	  conn(), dbo(), [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
 }
 
 int media_db::prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album)
 {
 	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(),
 	                                                         keep_asset_key_album.end()};
-	return prune<media_item_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) {
+	return prune<media_item_record>(conn(), dbo(), [&](const Wt::Dbo::ptr<media_item_record>& r) {
 		return keep.contains({r->asset_key, r->album});
 	});
 }
@@ -311,14 +316,14 @@ int media_db::prune_places(const std::vector<media::place_key>& keep_places)
 	{
 		keep.insert(media::to_string(key));
 	}
-	return prune<place_record>(*m_conn, m_dbo,
+	return prune<place_record>(conn(), dbo(),
 	                           [&](const Wt::Dbo::ptr<place_record>& r) { return keep.contains(r->place); });
 }
 
 std::optional<media::place_entry> media_db::find_place(const media::place_key& key)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<place_record>().where("place = ?").bind(media::to_string(key)).resultValue();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           r = dbo().find<place_record>().where("place = ?").bind(media::to_string(key)).resultValue();
 	if(!r)
 	{
 		return std::nullopt;
@@ -328,8 +333,8 @@ std::optional<media::place_entry> media_db::find_place(const media::place_key& k
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<asset_record>().where("key = ?").bind(key).resultValue();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           r = dbo().find<asset_record>().where("key = ?").bind(key).resultValue();
 	if(!r)
 	{
 		return std::nullopt;
@@ -339,17 +344,17 @@ std::optional<asset_entry> media_db::find_asset(const std::string& key)
 
 std::vector<media_item_entry> media_db::load_album(const std::string& album)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	const auto           results =
-	  m_dbo.find<media_item_record>().where("album = ?").bind(album).orderBy("ordinal").resultList();
+	  dbo().find<media_item_record>().where("album = ?").bind(album).orderBy("ordinal").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<std::string> media_db::load_album_names()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<media_item_record>().orderBy("year desc, album").resultList();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           results = dbo().find<media_item_record>().orderBy("year desc, album").resultList();
 
 	// Deduplicate against everything seen, not just the previous row: album and
 	// year are independent fields, so one album spanning two years interleaves
@@ -369,16 +374,16 @@ std::vector<std::string> media_db::load_album_names()
 
 std::vector<std::string> media_db::load_asset_paths()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<asset_record>().resultList();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           results = dbo().find<asset_record>().resultList();
 
 	return db::collect(results, [](const auto& r) { return r->path; });
 }
 
 std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<alumni_record>();
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<alumni_record>();
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
@@ -390,8 +395,8 @@ std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 
 std::vector<staff_entry> media_db::load_staff(bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<staff_record>();
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<staff_record>();
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
