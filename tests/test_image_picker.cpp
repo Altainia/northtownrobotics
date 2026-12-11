@@ -637,7 +637,10 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(find_by_id<ui::modal_dialog>(*screen, "repoint-confirmation")->is_open());
 	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm-action") != nullptr);
 	const auto gallery = text_of(*screen, "repoint-gallery");
-	CHECK(gallery.find("1 gallery entry also uses \"gallery.gone\"") != std::string::npos);
+	CHECK(gallery.find("1 album photo also uses \"gallery.gone\"") != std::string::npos);
+	// Album photos change in the album's own editor now, never on Media.
+	CHECK(gallery.find("on Media") == std::string::npos);
+	CHECK(gallery.find("the album's editor") != std::string::npos);
 	click(*screen, "repoint-confirm-action");
 	CHECK(fixture.content.find_robot_by_id(other.id)->hero_asset_key == "robot.tim.hero");
 	// The gallery entry still uses it, so the row stays, its uses redrawn.
@@ -646,6 +649,8 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(still.find("gallery.gone") != std::string::npos);
 	CHECK(still.find("Robot: Other Robot") == std::string::npos);
 	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
+	CHECK(render(*screen).find("1 album photo still uses \"gallery.gone\"") != std::string::npos);
+	CHECK(render(*screen).find("on Media") == std::string::npos);
 }
 
 TEST_CASE("the re-point summary says what is true of working copies, naming nobody", "[picker][unsaved]")

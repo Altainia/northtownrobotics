@@ -25,6 +25,7 @@ import {
   waitForDomQuiet,
   type FormEntry,
   expectTabAt,
+  expectAllSaved,
 } from '../wt-helpers';
 import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -36,7 +37,7 @@ import { placementWords, restorePlacementWords } from '../placement-words';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
-import { plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
+import { plantLegacyAlbumDraft, plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -261,6 +262,13 @@ async function adminLinkTargets(page: Page): Promise<string[]> {
 // rather than bypassing it.
 const UPLOAD_FIXTURE_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// A second PNG, two pixels by five (global-setup.ts's portrait fixture): a
+// Replace file whose bytes differ from UPLOAD_FIXTURE_PNG's.
+const REPLACEMENT_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAIAAADg0arLAAAAEElEQVR4nGNoSDgARAx4KAAaEhBBYmj1UwAAAABJRU5ErkJggg==',
   'base64',
 );
 
@@ -2508,7 +2516,7 @@ test.describe('the editing cycle', () => {
           ? actor.page.locator('dialog#media-confirm[open]')
           : actor.page.locator(`#asset-delete-confirm-${assetIdPart(key)}-question`);
         await expect(question).toContainText(
-          `Delete "${key}" from the image list, with its gallery entries and its image file?`,
+          `Delete "${key}" from the image list, with its album photos and its image file?`,
         );
         if (scripted) {
           // Stacked over the image's popup.
@@ -4152,6 +4160,417 @@ test.describe('the editing cycle', () => {
         if (live) {
           await deletePage(page, live, title);
         }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  // ── The album editor (spec 2026-12-11-media-library-album-editor) ──
+  //
+  // Each test makes its own published page whose one gallery section names
+  // its own album, filled through the picker's Add tab with photos uploaded
+  // under its own keys, so nothing another worker reads moves. The photos
+  // leave with their images (deleteListedImage), then the page goes.
+  async function publishedAlbumPage(
+    page: Page,
+    stamp: string,
+    count: number,
+  ): Promise<{ slug: string; title: string; album: string; prefix: string; keys: string[]; names: string[] }> {
+    const slug = `e2e-album-ed-${stamp}`;
+    const title = `E2E Album Editor ${stamp}`;
+    const album = `E2E album editor ${stamp}`;
+    const keys = Array.from({ length: count }, (_, i) => `e2e-album-ed-${stamp}-${i + 1}`);
+    const names = Array.from({ length: count }, (_, i) => `Album editor photo ${i + 1} ${stamp}`);
+    const live = await createPage(page, { slug, title });
+    await clickSettled(page, '#add-section');
+    const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+    await expect(ordinal).toHaveCount(1);
+    await openPageEditor(page, live, title);
+    const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    await saveForm(
+      page,
+      [
+        [`#${draftPrefix}-type`, { option: 'Gallery' }],
+        [`#${draftPrefix}-asset-key`, album],
+      ],
+      '#save-draft',
+    );
+    await publishDraft(page, live);
+    await openPageEditor(page, slug, title);
+    const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    for (const [i, key] of keys.entries()) {
+      await clickSettled(page, `#${prefix}-album-add`);
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-add');
+      await page.locator('#picker-upload-key').fill(key);
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: `album-editor-${i}.png`,
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
+      await page.locator('#placement-alt').fill(`Words for ${names[i]}`);
+      await page.locator('#placement-caption').fill(names[i]);
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(`#${prefix}-album-photos button[data-album-key="${key}"]`)).toHaveCount(1);
+    }
+    await clickSettled(page, '#publish-page');
+    await expect(page.locator('#publish-confirm')).toBeVisible();
+    await clickSettled(page, '#publish-confirm');
+    await expect(page.locator('#page-editor-live')).toContainText('Published.');
+    return { slug, title, album, prefix, keys, names };
+  }
+
+  async function removeAlbumPage(page: Page, made: { slug: string; title: string; keys: string[] } | undefined) {
+    if (made === undefined) return;
+    for (const key of made.keys) {
+      await deleteListedImage(page, key);
+    }
+    await deletePage(page, made.slug, made.title);
+  }
+
+  // The public gallery's photos, in order: each its alt text.
+  async function publicGallery(browser: Browser, slug: string): Promise<string[]> {
+    const anonymous = await browser.newContext();
+    try {
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, `/${slug}`);
+      return await visitor
+        .locator('.section-gallery img')
+        .evaluateAll((imgs) => imgs.map((img) => img.getAttribute('alt') ?? '(none)'));
+    } finally {
+      await anonymous.close();
+    }
+  }
+
+  test('the album editor: moves in the popup, words and caption, Remove and Undo, and Publish', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 4);
+      const { slug, title, prefix, keys, names } = made;
+      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+      await openPageEditor(page, slug, title);
+      const grid = page.locator(`#${prefix}-album-photos`);
+      const tiles = grid.locator('ul.album-grid > li > button[data-album-key]');
+      const order = () => tiles.evaluateAll((all) => all.map((t) => t.getAttribute('data-album-key')));
+      await expect.poll(order).toEqual(keys);
+
+      // Move later twice: the sentence and the outlined square follow, and
+      // the focus stays on Move later.
+      await clickSettled(page, tiles.nth(0));
+      const popup = page.locator('dialog#album-photo-dialog[open]');
+      await expect(popup).toBeVisible();
+      await expect(page.locator('#album-photo-position')).toHaveText(`Position 1 of 4 — first, before “${names[1]}”`);
+      await expect(page.locator('#album-photo-first')).toBeDisabled();
+      await page.locator('#album-photo-later').click();
+      await expect(page.locator('#album-photo-position')).toHaveText(
+        `Position 2 of 4 — after “${names[1]}”, before “${names[2]}”`,
+      );
+      await expect(page.locator('#album-photo-later')).toBeFocused();
+      await page.locator('#album-photo-later').click();
+      await expect(page.locator('#album-photo-position')).toHaveText(
+        `Position 3 of 4 — after “${names[2]}”, before “${names[3]}”`,
+      );
+      await expect(page.locator('#album-photo-later')).toBeFocused();
+      const cells = page.locator('#album-photo-strip > *');
+      await expect(cells).toHaveCount(4);
+      await expect(cells.nth(2)).toHaveClass(/is-current/);
+      await expect(page.locator('#album-photo-strip .is-current')).toHaveCount(1);
+
+      // Its caption and words, stored as typed; Done only closes.
+      await page.locator('#album-photo-caption').fill(`Renamed ${stamp}`);
+      await page.locator('#album-photo-alt').fill(`New words ${stamp}`);
+      await clickSettled(page, '#album-photo-done');
+      await expect(popup).toHaveCount(0);
+      await expect.poll(order).toEqual([keys[1], keys[2], keys[0], keys[3]]);
+      await expect(tiles.nth(2)).toHaveAccessibleName(`Renamed ${stamp}, photo 3 of 4`);
+
+      // Preview is the public renderer over the copy.
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
+      await expect(page.locator('.section-gallery figcaption', { hasText: `Renamed ${stamp}` })).toHaveCount(1);
+      await expect(page.locator(`.section-gallery img[alt="New words ${stamp}"]`)).toHaveCount(1);
+      // Not on the site yet.
+      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+      // Remove from album asks, the photo leaves the grid, and Undo puts it back.
+      await openPageEditor(page, slug, title);
+      await clickSettled(page, tiles.nth(3));
+      await expect(popup).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-explanation')).toBeVisible();
+      await expect(page.locator('#album-remove-safe')).toBeFocused();
+      await clickSettled(page, '#album-remove-action');
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(tiles).toHaveCount(3);
+      const removed = page.locator(`#${prefix}-album-removed`);
+      await expect(removed).toContainText('1 photo removed, still on the site until published');
+      await removed.locator('summary').click();
+      await expect(removed.locator('.album-removed-name')).toHaveText(names[3]);
+      await clickSettled(page, `#${prefix}-album-undo-1`);
+      await expect(tiles).toHaveCount(4);
+      await expect(page.locator(`#${prefix}-album-removed`)).toHaveCount(0);
+
+      // A photo's words cleared, Decorative unticked: Publish refuses it, naming it.
+      await clickSettled(page, tiles.nth(0));
+      await expect(popup).toBeVisible();
+      await page.locator('#album-photo-alt').fill('');
+      await clickSettled(page, '#album-photo-done');
+      await expect(popup).toHaveCount(0);
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-page');
+      await expect(page.getByText(`“${names[1]}” has no description. Describe this photo, or tick Decorative.`).first()).toBeVisible();
+      await expect(page.locator('#publish-confirm')).toHaveCount(0);
+      // Described again, it publishes, in the new order with the new words.
+      await openPageEditor(page, slug, title);
+      await clickSettled(page, tiles.nth(0));
+      await page.locator('#album-photo-alt').fill(`Words for ${names[1]}`);
+      await clickSettled(page, '#album-photo-done');
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      expect(await publicGallery(browser, slug)).toEqual([
+        `Words for ${names[1]}`,
+        `Words for ${names[2]}`,
+        `New words ${stamp}`,
+        `Words for ${names[3]}`,
+      ]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test("without JavaScript the album photo's page moves it, saves its caption and Decorative, and removes it", async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 3);
+      const { slug, title, prefix, keys, names } = made;
+      const section = prefix.replace(/^section-/, '');
+      const p = plain.page;
+
+      // A tile is a link to its photo's page.
+      await openPageEditor(p, slug, title);
+      const second = p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`).nth(1);
+      await expect(second).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/album/${section}/2$`));
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/2`);
+      await expect(p.locator('#album-photo-key')).toHaveText(keys[1]);
+
+      // Move earlier lands on the photo's new page.
+      await clickSettled(p, '#album-photo-earlier');
+      await expect(p).toHaveURL(new RegExp(`/album/${section}/1$`));
+      await expect(p.locator('#album-photo-position')).toHaveText(`Position 1 of 3 — first, before “${names[0]}”`);
+
+      // Its caption, and Decorative with its alt text cleared, saved together.
+      await setForm(p, [
+        ['#album-photo-caption', `Plain caption ${stamp}`],
+        ['#album-photo-decorative', { checked: true }],
+        ['#album-photo-alt', ''],
+      ]);
+      await clickSettled(p, '#album-photo-save');
+      await expect(p.getByText('Saved.').first()).toBeAttached();
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/1`);
+      await expect(p.locator('#album-photo-caption')).toHaveValue(`Plain caption ${stamp}`);
+      await expect(p.locator('#album-photo-decorative')).toBeChecked();
+
+      // Remove the last photo, asked in place.
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/3`);
+      await expect(p.locator('#album-photo-key')).toHaveText(keys[2]);
+      await clickSettled(p, '#album-photo-remove');
+      await expect(p.locator('#album-remove-safe')).toBeVisible();
+      await clickSettled(p, '#album-remove-action');
+      await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}$`));
+      await expect(p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`)).toHaveCount(2);
+
+      await publishDraft(p, slug);
+      const anonymous = await browser.newContext();
+      try {
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, `/${slug}`);
+        const imgs = visitor.locator('.section-gallery img');
+        await expect(imgs).toHaveCount(2);
+        // Decorative: an empty alt, its caption still shown.
+        await expect(imgs.nth(0)).toHaveAttribute('alt', '');
+        await expect(visitor.locator('.section-gallery figcaption').first()).toHaveText(`Plain caption ${stamp}`);
+        await expect(imgs.nth(1)).toHaveAttribute('alt', `Words for ${names[0]}`);
+      } finally {
+        await anonymous.close();
+      }
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await plain.context.close();
+        await coach.close();
+      }
+    }
+  });
+
+  test("a draft in the old form opens as the album with its change, and publishes it", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 3);
+      const { slug, title, album, prefix, keys, names } = made;
+      // A draft of the page, then its album changes written as a build
+      // before this one wrote them: a list of changes, removing photo 2.
+      await openPageEditor(page, slug, title);
+      await setForm(page, [['#page-meta-description', `Old form ${stamp}`]]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#draft-banner-preview')).toBeAttached();
+      expect(plantLegacyAlbumDraft(slug, JSON.stringify([{ album, key: keys[1], add: false }]))).toBe(1);
+
+      await openPageEditor(page, slug, title);
+      const tiles = page.locator(`#${prefix}-album-photos ul.album-grid > li > button[data-album-key]`);
+      await expect(tiles).toHaveCount(2);
+      await expect(page.locator(`#${prefix}-album-removed`)).toContainText('1 photo removed');
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      expect(await publicGallery(browser, slug)).toEqual([`Words for ${names[0]}`, `Words for ${names[2]}`]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  // ── The library (/admin/media) ──
+  test('the library: a search by words, each chip, Used in, Replace file, and Delete naming the places', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    const unused = `e2e-library-${stamp}`;
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 1);
+      const { slug, album, keys, names } = made;
+      const inAlbum = keys[0];
+      await uploadImage(page, unused);
+      const tile = (key: string) => page.locator(`#media-tile-${assetIdPart(key)}`);
+
+      // The toolbar: the search and the sort each labelled above, their
+      // controls' bottoms level on a wide screen, and the chips below both.
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/admin/media');
+        await expect(page.locator('label[for="media-search"]')).toBeVisible();
+        const search = (await page.locator('#media-search').boundingBox())!;
+        const sort = (await page.locator('#media-sort').boundingBox())!;
+        const chips = (await page.locator('.media-chips-group').boundingBox())!;
+        if (width === 1280) {
+          expect(Math.abs(search.y + search.height - (sort.y + sort.height))).toBeLessThanOrEqual(2);
+        }
+        expect(chips.y).toBeGreaterThanOrEqual(Math.max(search.y + search.height, sort.y + sort.height));
+        await page.locator('.media-toolbar').screenshot({ path: test.info().outputPath(`media-toolbar-${width}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`media-library-${width}.png`) });
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+
+      // A search by the words one place wrote for the image finds it alone.
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#media-search').fill(`words for ${names[0].toLowerCase()}`);
+      await expect(tile(inAlbum)).toBeVisible();
+      await expect(page.locator('#media-grid > li')).toHaveCount(1);
+      await page.locator('#media-search').press('Enter');
+      await expect(page).toHaveURL(/\/admin\/media\/find\//);
+
+      // Each chip shows its own images: an album photo, a page section's
+      // image (the seeded home page's logo), a robot's hero, and one nothing uses.
+      const chips: [string, string[], string[]][] = [
+        // (A seeded image may be in more than one, so only this test's own
+        // two are ever expected missing.)
+        ['/admin/media/in/albums', [inAlbum], [unused]],
+        ['/admin/media/in/pages', ['logo.site'], [unused, inAlbum]],
+        ['/admin/media/in/items', ['robot.guido-2015.hero'], [unused, inAlbum]],
+        ['/admin/media/in/unused', [unused], [inAlbum, 'logo.site']],
+      ];
+      for (const [path, shown, hidden] of chips) {
+        // Each key searched for under the chip, so no page of other
+        // workers' images hides a tile.
+        for (const key of shown) {
+          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+          await expect(tile(key), `${path} shows ${key}`).toHaveCount(1);
+        }
+        for (const key of hidden) {
+          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+          await expect(page.locator('#media-chip-all')).toBeVisible();
+          await expect(tile(key), `${path} hides ${key}`).toHaveCount(0);
+        }
+      }
+
+      // The popup's Used in links to the page editor, in a new tab.
+      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+      await clickSettled(page, tile(inAlbum));
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
+      await expect(use).toContainText(`Alt: Words for ${names[0]}`);
+      const [editorTab] = await Promise.all([page.context().waitForEvent('page'), use.getByRole('link').click()]);
+      await editorTab.waitForLoadState();
+      expect(new URL(editorTab.url()).pathname).toBe(`/admin/pages/${slug}`);
+      await editorTab.close();
+
+      // Replace file: the same key serves the new file's bytes.
+      const address = `/asset/img/${unused}.png`;
+      const before = await (await page.request.get(address)).body();
+      await gotoSettled(page, `/admin/media/find/${unused}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, tile(unused));
+      await clickSettled(page, '#media-replace-open');
+      await expect(page.locator('#replace-key')).toHaveValue(unused);
+      await page.locator('#media-replace input[type="file"]').setInputFiles({
+        name: 'replacement.png',
+        mimeType: 'image/png',
+        buffer: REPLACEMENT_PNG,
+      });
+      await clickSettled(page, '#replace-submit');
+      await expect(page.getByText(`Replaced the file for ${unused}.`).first()).toBeAttached({ timeout: 20_000 });
+      const servedAfter = (await page.request.get(address));
+      expect(servedAfter.status()).toBe(200);
+      expect((await servedAfter.body()).equals(before)).toBe(false);
+
+      // Delete… names the places that stop showing it, then the tile goes.
+      await page.keyboard.press('Escape');
+      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+      await clickSettled(page, tile(inAlbum));
+      await clickSettled(page, `#asset-delete-${assetIdPart(inAlbum)}`);
+      const question = page.locator('dialog#media-confirm[open]');
+      await expect(question).toContainText('Every place below stops showing it.');
+      await expect(question.locator('.media-delete-places > li')).toHaveText([new RegExp(`Album ${album}`)]);
+      await clickSettled(page, `#asset-delete-confirm-${assetIdPart(inAlbum)}-action`);
+      await expect(tile(inAlbum)).toHaveCount(0);
+      expect(await publicGallery(browser, slug)).toEqual([]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+        await deleteListedImage(page, unused);
       } finally {
         await coach.close();
       }

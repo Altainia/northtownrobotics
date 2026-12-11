@@ -240,3 +240,20 @@ export function removeRobotRow(id: number) {
     db.prepare('delete from robot where id = ?').run(id);
   });
 }
+
+// Writes `json` as the album changes of the saved draft of the page slugged
+// `slug`, as a build before the album editor stored them: a JSON array of
+// changes ({album, key, add}), which the server reads against the live album
+// (album_state.hpp's old form). The UI never writes that form any more.
+// Returns how many drafts it changed (1, or 0 when the page has none).
+export function plantLegacyAlbumDraft(slug: string, json: string): number {
+  return withDatabase((db) => {
+    const result = db
+      .prepare(
+        "update content_draft set album_changes_json = ? where entity_kind = 'page' and " +
+          'entity_id = (select id from page where slug = ?)',
+      )
+      .run(json, slug);
+    return Number(result.changes);
+  });
+}

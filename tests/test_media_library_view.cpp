@@ -200,6 +200,42 @@ TEST_CASE("typing a search filters the grid in place, and a search that finds no
 	CHECK(html.find("admin/media/in/albums/find/zzz") != std::string::npos);
 }
 
+TEST_CASE("the search and the sort each have a visible label, and the chips follow them", "[media_library]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"library-toolbar"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto       ctx    = fixture.context();
+	auto       widget = library(ctx);
+	const auto html   = render(*widget);
+
+	// A label the eye sees, as every other field on the site has, rather
+	// than a placeholder that goes as soon as anything is typed.
+	const auto label = html.find("for=\"media-search\"");
+	REQUIRE(label != std::string::npos);
+	const auto tag = html.rfind("<label", label);
+	REQUIRE(tag != std::string::npos);
+	CHECK(html.substr(tag, label - tag).find("visually-hidden") == std::string::npos);
+	CHECK(html.find("placeholder=\"Search images\"") == std::string::npos);
+	CHECK(html.find("for=\"media-sort\"") != std::string::npos);
+
+	// Reading order is the drawn order: the two fields on one line, then
+	// the chips on a line of their own.
+	const auto search = html.find("id=\"media-search\"");
+	const auto sort   = html.find("id=\"media-sort\"");
+	const auto chips  = html.find("id=\"media-chip-all\"");
+	REQUIRE(search != std::string::npos);
+	REQUIRE(sort != std::string::npos);
+	REQUIRE(chips != std::string::npos);
+	CHECK(search < sort);
+	CHECK(sort < chips);
+}
+
 TEST_CASE("a chip's address shows only its images, and the chips count the whole library", "[media_library]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -488,8 +524,7 @@ TEST_CASE("one press of an image's Delete asks first over its popup, and Cancel 
 	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "media-confirm");
 	REQUIRE(dialog != nullptr);
 	CHECK(dialog->is_open());
-	CHECK(dialog->title() ==
-	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
+	CHECK(dialog->title() == "Delete \"logo.site\" from the image list, with its album photos and its image file?");
 	CHECK(render(*dialog).find("There is no undo.") != std::string::npos);
 	auto* const action = find_by_id<Wt::WPushButton>(*widget, "asset-delete-confirm-logo_2esite-action");
 	REQUIRE(action != nullptr);
@@ -552,7 +587,7 @@ TEST_CASE("without JavaScript an image's page asks before Delete, in place, with
 	click(*widget, "asset-delete-logo_2esite");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "media-confirm")->is_open());
 	CHECK(text_of(*widget, "asset-delete-confirm-logo_2esite-question") ==
-	      "Delete \"logo.site\" from the image list, with its gallery entries and its image file?");
+	      "Delete \"logo.site\" from the image list, with its album photos and its image file?");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "asset-delete-logo_2esite") == nullptr);
 
 	click(*widget, "asset-delete-confirm-logo_2esite-safe");
@@ -740,8 +775,8 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
 	const auto confirmation = text_of(*widget, "media-editor-live");
-	CHECK(confirmation.find("1 gallery entry") != std::string::npos);
-	CHECK(confirmation.find("2 gallery entries") == std::string::npos);
+	CHECK(confirmation.find("the 1 album photo that") != std::string::npos);
+	CHECK(confirmation.find("2 album photos") == std::string::npos);
 	CHECK(fixture.manifest.load().document.media_items.empty());
 }
 

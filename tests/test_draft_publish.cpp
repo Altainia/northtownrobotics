@@ -1082,6 +1082,8 @@ TEST_CASE("publish_robot_draft refuses a slug whose album already has photos and
 	const auto result = admin::publish_robot_draft(ctx, robot);
 	CHECK(result.outcome == admin::publish_outcome::refused);
 	CHECK(result.message.starts_with("The draft was not published. Photos are already filed under 'taken'"));
+	// Media moves no photo between albums any more: only a slug is offered.
+	CHECK(result.message.find("on Media") == std::string::npos);
 	// Not half-applied: the robot, both albums, History and the draft as
 	// they were.
 	const auto live = fx.content.find_robot_by_id(robot);

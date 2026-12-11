@@ -319,15 +319,16 @@ namespace admin
 			{
 				auto* const bar = add_tag(m_host, "div", "media-toolbar");
 
+				// The search and the sort each a labelled field on one line, the
+				// labels seen (a placeholder goes as soon as anything is typed),
+				// and the chips on a line of their own below them.
 				auto* const find  = add_tag(bar, "div", "media-search");
 				auto* const label = find->addNew<Wt::WLabel>();
 				ui::set_plain_text(label, "Search images");
-				label->setStyleClass("visually-hidden");
 				m_search = find->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_view.query));
 				m_search->setId("media-search");
 				m_search->setAttributeValue("type", "search");
 				m_search->setAttributeValue("autocomplete", "off");
-				m_search->setPlaceholderText("Search images");
 				label->setBuddy(m_search);
 				// With JavaScript the grid filters as typed, in place; the
 				// address follows on Enter and when the field loses focus (one
@@ -343,10 +344,6 @@ namespace admin
 					                              go->clicked().connect([this] { submitted(); });
 				                              })
 				  ->setStyleClass("media-search-slot");
-
-				m_chips = add_tag(bar, "div", "media-chips-group");
-				m_chips->setAttributeValue("role", "group");
-				m_chips->setAttributeValue("aria-label", "Show");
 
 				auto* const sort = add_tag(bar, "div", "media-sort");
 				auto        box  = std::make_unique<Wt::WComboBox>();
@@ -373,6 +370,10 @@ namespace admin
 					                              go->clicked().connect([this] { submitted(); });
 				                              })
 				  ->setStyleClass("media-sort-slot");
+
+				m_chips = add_tag(bar, "div", "media-chips-group");
+				m_chips->setAttributeValue("role", "group");
+				m_chips->setAttributeValue("aria-label", "Show");
 			}
 
 			// Links, not toggles: each an address, carrying the search and
@@ -985,7 +986,7 @@ namespace admin
 					}
 				}
 				return ui::confirmation{
-				  .question     = "Delete \"" + key + "\" from the image list, with its gallery entries and its image file?",
+				  .question     = "Delete \"" + key + "\" from the image list, with its album photos and its image file?",
 				  .explanation  = places.empty() ? "Nothing uses it. There is no undo."
 				                                 : "Every place below stops showing it. There is no undo.",
 				  .safe_label   = "Cancel",
@@ -1058,7 +1059,7 @@ namespace admin
 				std::string said = outcome.gallery_entries == 0
 				                     ? "Deleted " + key + "."
 				                     : "Deleted " + key + ", and the " + std::to_string(outcome.gallery_entries) +
-				                         (outcome.gallery_entries == 1 ? " gallery entry" : " gallery entries") +
+				                         (outcome.gallery_entries == 1 ? " album photo" : " album photos") +
 				                         " that used it.";
 				if(outcome.file == file_fate::deleted)
 				{

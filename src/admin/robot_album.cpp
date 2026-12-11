@@ -29,8 +29,7 @@ namespace admin
 		if(album_has_photos(loaded.document, to) && album_has_photos(loaded.document, from))
 		{
 			return "Photos are already filed under '" + to +
-			       "', so this robot's photos cannot move there. Choose another slug, or move those photos to another "
-			       "album on Media first.";
+			       "', so this robot's photos cannot move there. Choose another slug.";
 		}
 		return {};
 	}
@@ -45,7 +44,7 @@ namespace admin
 		const auto held   = ctx.manifest.hold_writes();
 		auto       loaded = ctx.manifest.load();
 		const auto stayed = "The robot's photos stayed in the album '" + from +
-		                    "', so its page shows no gallery until they are moved to '" + to + "' on Media";
+		                    "', so its page shows no gallery until its slug is '" + from + "' again";
 		if(loaded.parse_failed)
 		{
 			return stayed + ": the image list could not be read.";

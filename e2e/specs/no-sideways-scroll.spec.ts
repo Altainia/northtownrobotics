@@ -7,7 +7,7 @@ import { claimAccount } from '../claim-flow';
 import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent, setAttendanceNumber } from '../accounts';
 import { addAssignee, openNewTaskPopup } from '../task-board';
 import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
-import { ROBOT_GALLERY } from '../global-setup';
+import { GALLERY_PAGE, ROBOT_GALLERY } from '../global-setup';
 import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -208,6 +208,10 @@ test.describe.serial('no page scrolls sideways', () => {
   let entryDay = '';
   let rangeFrom = '';
   let notificationId = '';
+  // The gallery fixture page's eight-photo section, and the robot showing a
+  // gallery: each album photo's own page is swept.
+  let gallerySection = '';
+  let galleryRobotId = '';
 
   test('fixture: an admin, a student with door entries, a terminal and a dated task', async ({ page }) => {
     test.setTimeout(150_000);
@@ -266,6 +270,17 @@ test.describe.serial('no page scrolls sideways', () => {
       await gotoSettled(page, list);
       set(await firstIdUnder(page, `${list}/`, named));
     }
+
+    await gotoSettled(page, '/admin/robots');
+    galleryRobotId = await firstIdUnder(page, '/admin/robots/', 'Guido');
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+    gallerySection = await page.evaluate(() => {
+      const field = Array.from(document.querySelectorAll<HTMLInputElement>('input[id$="-asset-key"]')).find(
+        (input) => input.value === 'e2e-eight',
+      );
+      return field ? field.id.replace(/^section-/, '').replace(/-asset-key$/, '') : '';
+    });
+    expect(gallerySection, 'no gallery section naming e2e-eight').toMatch(/^\d+$/);
 
     const now = new Date();
     await gotoSettled(page, '/tasks/new');
@@ -364,6 +379,16 @@ test.describe.serial('no page scrolls sideways', () => {
     `/admin/events/${eventId}`,
     `/admin/events/${eventId}/preview`,
     '/admin/media',
+    // The library's other addresses: a chip with a search, a sort, the
+    // upload page and an image's own page (the no-JavaScript popup).
+    '/admin/media/in/albums/find/e2e-gallery',
+    '/admin/media/sort/key',
+    '/admin/media/new',
+    '/admin/media/image/e2e-gallery.panorama',
+    // An album photo's own page, a page's and a robot's.
+    `/admin/pages${GALLERY_PAGE}/album/${gallerySection}/2`,
+    `/admin/robots/${galleryRobotId}`,
+    `/admin/robots/${galleryRobotId}/album/1`,
     '/admin/media/people',
     '/admin/media/people/staff/new',
     '/admin/media/people/alumni/new',
@@ -430,6 +455,25 @@ test.describe.serial('no page scrolls sideways', () => {
           await check('/tasks, the quick look open');
           await page.keyboard.press('Escape');
           await expect(page.locator('#board-dialog')).toBeHidden();
+        }
+        if (route === '/admin/media') {
+          // An image's popup: its picture beside its facts, or under them.
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          await clickSettled(page, page.locator('#media-grid > li button').first());
+          await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+          await check('/admin/media, an image popup open');
+          await page.keyboard.press('Escape');
+          await expect(page.locator('dialog#media-image-dialog[open]')).toHaveCount(0);
+        }
+        if (route === `/admin/pages${GALLERY_PAGE}`) {
+          // An album photo's popup, its strip of the whole album inside it.
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          const grid = page.locator(`#section-${gallerySection}-album-photos`);
+          await clickSettled(page, grid.locator('ul.album-grid > li > button[data-album-key]').nth(1));
+          await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+          await check(`/admin/pages${GALLERY_PAGE}, an album photo's popup open`);
+          await page.keyboard.press('Escape');
+          await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
         }
         if (route === '/admin/pages/frc') {
           // The preview of this person's working copy: its note over the

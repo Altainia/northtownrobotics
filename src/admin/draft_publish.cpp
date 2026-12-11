@@ -967,11 +967,13 @@ namespace admin
 		   .write         = [&ctx](const robot_entry& after) { write_robot(ctx, after); },
 		   // The gallery is the album named by the slug: a new slug takes it
 		   // along, before the album step applies the draft's changes to it.
-		   .after_content        = [&ctx](const robot_entry& live,
+		   .after_content      = [&ctx](const robot_entry& live,
                                const robot_entry& after) { return move_robot_album(ctx, live.slug, after.slug); },
-		   .published            = "Published. The robot's page on the site now shows this version.",
-		   .albums_failed_lead   = "The robot is published, but its gallery was not updated: ",
-		   .after_content_failed = "Its gallery photos could not be moved to the new slug; move them on Media."});
+		   .published          = "Published. The robot's page on the site now shows this version.",
+		   .albums_failed_lead = "The robot is published, but its gallery was not updated: ",
+		   .after_content_failed =
+		     "Its gallery photos could not be moved to the new slug, so its page shows no gallery until the "
+		     "slug is changed back."});
 	}
 
 	bool unpublish_robot(const render_context& ctx, long long robot_id)

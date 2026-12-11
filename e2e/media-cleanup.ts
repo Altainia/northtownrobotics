@@ -44,7 +44,7 @@ export function assetIdPart(key: string): string {
 }
 
 // Deletes the listed image `key` through /admin/media's library, used or not:
-// its popup's Delete… takes the image, every gallery entry that shows it and
+// its popup's Delete… takes the image, every album photo that shows it and
 // its file, which is how a test takes out a photo it published into an album.
 // Says whether the image was there. Searched for by its key, so no page of
 // other workers' images hides its tile.
