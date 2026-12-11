@@ -531,9 +531,28 @@ namespace admin
 				return refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out;
 			}
 
-			void query_typed()
+			// A press that reads the library (an image's popup, a search,
+			// Show more): the sign-in, then the screen's own rule, may_open,
+			// on the capabilities as the re-check found them. A coach demoted
+			// in another tab is told, and shown nothing new: the popup lists
+			// every place's words.
+			bool may_not_read(const std::string& what_did_not_happen)
 			{
 				if(signed_out())
+				{
+					return true;
+				}
+				if(may_open(access_of(m_ctx.session), path_for(screen::media)))
+				{
+					return false;
+				}
+				report(access_changed_message(what_did_not_happen, "edit this site's content"));
+				return true;
+			}
+
+			void query_typed()
+			{
+				if(may_not_read("searched"))
 				{
 					return;
 				}
@@ -545,7 +564,7 @@ namespace admin
 
 			void show_more_pressed()
 			{
-				if(signed_out())
+				if(may_not_read("shown"))
 				{
 					return;
 				}
@@ -717,7 +736,7 @@ namespace admin
 
 			void open_image(const std::string& key, const Wt::WWidget& opener)
 			{
-				if(signed_out())
+				if(may_not_read("opened"))
 				{
 					return;
 				}

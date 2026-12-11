@@ -973,3 +973,38 @@ TEST_CASE("the library links onward to both tier-2 screens", "[media_library]")
 	CHECK(html.find("admin/media/people") != std::string::npos);
 	CHECK(html.find("admin/media/tasks") != std::string::npos);
 }
+
+TEST_CASE("a coach demoted in another tab can no longer open an image, search or page through", "[media_library]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"library-demoted"};
+	const auto     coach = fixture.sign_in_as(auth::role::admin);
+	auto           doc   = many_images(fixture, 70);
+	doc.media_items.push_back(gallery_entry("2025", "image.001"));
+	REQUIRE(fixture.seed_manifest(doc).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = library(ctx, "/admin/media/sort/key");
+	fixture.demote(coach, auth::role::mentor);
+
+	// The popup lists every use's words: not for someone who no longer
+	// administers the site.
+	press(*widget, "media-tile-image_2e001");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "media-image-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->is_open());
+	CHECK(render(*dialog).find("A described photo") == std::string::npos);
+	CHECK(text_of(*widget, "media-editor-summary").find("no longer") != std::string::npos);
+
+	// Neither a search nor Show more reads the library again.
+	auto* const search = find_by_id<Wt::WLineEdit>(*widget, "media-search");
+	REQUIRE(search != nullptr);
+	search->setText("image.070");
+	search->textInput().emit();
+	CHECK(has_tile(*widget, "image_2e001"));
+	click(*widget, "media-show-more");
+	CHECK_FALSE(has_tile(*widget, "image_2e061"));
+	CHECK_FALSE(fixture.signed_out);
+}
