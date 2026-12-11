@@ -107,7 +107,7 @@ namespace admin
 	}
 
 	template<typename Entry>
-	void draft_item_editor<Entry>::load()
+	void draft_item_editor<Entry>::read_saved()
 	{
 		m_live             = traits::find(m_content, m_id);
 		m_draft            = m_drafts.find(traits::kind, m_id);
@@ -174,7 +174,7 @@ namespace admin
 	template<typename Entry>
 	void draft_item_editor<Entry>::rebuilt()
 	{
-		load();
+		read_saved();
 		build();
 		// What the form shows is what is stored: nothing typed is waiting.
 		m_frame->mark_clean();

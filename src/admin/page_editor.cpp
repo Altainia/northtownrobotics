@@ -332,7 +332,9 @@ namespace admin
 				std::string  place_key;
 			};
 
-			void load();
+			// Reads the live item, its draft and this person's working copy. Never
+			// named load(): that is Wt's virtual, which marks the widget loaded.
+			void read_saved();
 			// The form, built twice when a copy is loaded: first showing what
 			// is saved, whose payload is what the copy is measured against
 			// (draft_item_editor::build says why), then showing the copy.
@@ -340,7 +342,7 @@ namespace admin
 			// One build of the form from m_base, m_placements and
 			// m_album_changes.
 			void build_form();
-			// EVERY rebuild after a press goes through here: load(), build()
+			// EVERY rebuild after a press goes through here: read_saved(), build()
 			// and working_copy.js's state reset.
 			void rebuilt();
 			// What the form holds now, as a working copy's payload.
@@ -434,7 +436,7 @@ namespace admin
 
 			long long m_page_id{0};
 
-			// What load() read: the live page, its draft, this person's
+			// What read_saved() read: the live page, its draft, this person's
 			// working copy of it (only when its snapshot reads), what is
 			// saved (the draft's snapshot, or the live page) and what the
 			// form starts from (the copy's snapshot, or what is saved).
@@ -583,13 +585,13 @@ namespace admin
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});
-			load();
+			read_saved();
 			build();
 		}
 
 		void page_editor_screen::rebuilt()
 		{
-			load();
+			read_saved();
 			build();
 			// What the form shows is what is stored: nothing typed is waiting.
 			m_frame->mark_clean();
@@ -697,7 +699,7 @@ namespace admin
 			return valid_draft(form_state(), refused);
 		}
 
-		void page_editor_screen::load()
+		void page_editor_screen::read_saved()
 		{
 			m_live  = m_content.find_page_by_id(m_page_id);
 			m_draft = m_drafts.find(entity_kind::page, m_page_id);
@@ -1119,7 +1121,7 @@ namespace admin
 						// The place's words as plain fields under the key, so
 						// any image can be described without JavaScript too;
 						// the picker's step fills them. This section's own
-						// placement for its image (load() started it from the
+						// placement for its image (read_saved() started it from the
 						// place's live words), never another place's.
 						fields.place = add_place_fields(block, prefix);
 						fields.place.box->hide();

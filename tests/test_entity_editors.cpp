@@ -3648,3 +3648,41 @@ TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Su
 	CHECK(admin::event_from_json(draft->payload.snapshot_json)->starts_at.date() == Wt::WDate{2026, 9, 8});
 	CHECK(draft->payload.raw_fields.empty());
 }
+
+// Wt calls a widget's virtual load() when the widget joins a loaded tree, and
+// its own load() is what marks the widget and its children loaded. An editor
+// that declares its own load() (it once read its saved state under that name)
+// silently overrides Wt's: the widget never loads, Wt logs "improper load()
+// implementation", and its state is read again behind its back.
+TEST_CASE("each drafted item editor loads as a Wt widget once it joins the page")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    r;
+	r.slug = "tim";
+	r.name = "Tim";
+	r.id   = fx.content.add_robot(r);
+	sponsor_entry s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	s.id   = fx.content.add_sponsor(s);
+	event_entry e;
+	e.title     = "Kickoff";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{9, 0}};
+	e.id        = fx.content.add_event(e);
+
+	auto                                      ctx = fx.context();
+	std::vector<std::unique_ptr<Wt::WWidget>> editors;
+	editors.push_back(admin::make_robot_editor(r.id, ctx));
+	editors.push_back(admin::make_sponsor_editor(s.id, ctx));
+	editors.push_back(admin::make_event_editor(e.id, ctx));
+	for(auto& made: editors)
+	{
+		REQUIRE(made != nullptr);
+		auto* const editor = made.get();
+		app.root()->addWidget(std::move(made));
+		CHECK(editor->loaded());
+	}
+}
