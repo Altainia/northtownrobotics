@@ -880,6 +880,11 @@ Google notice cookie, so the reloaded page shows it.
 template's `* -debug -*:Auth.OidcService`): they log Google's answer, email and account id with it. Google
 stays off otherwise (`auth::google_logging_is_quiet`); a custom log sink is not checked.
 
+**A path whose first segment contains a dot never reaches the app** (the `Caddyfile`'s `@dotted`, a plain
+404 with no session; `/sw.js` keeps its own block): junk requests (`/wp-login.php`, `/.env`) used to start
+a Wt session each. A page slug or a new top-level path must never contain a dot (the seed loader and the
+editors refuse one), and `/.well-known/*` and `/robots.txt` are Caddy's 404.
+
 **`NORTHTOWN_E2E_GOOGLE_BASE` is test-only and never set in production**, like
 `NORTHTOWN_SIGNIN_MAX_PER_HOUR`: it points Google's three endpoints at the suite's fake Google
 (`e2e/fake-google.ts`, port 9123, `useGoogleIdentity` per browser context), is honored only for
@@ -1138,7 +1143,7 @@ stamped above what the build knows is refused**: `migrator::run` throws, naming 
 versions ("from an older development build and must be recreated"), and `main` opens every domain in
 its front-loaded startup block, so the start fails with `fatal: …` and exit 1 rather than a visitor's
 session. A database from an older development build is recreated, never upgraded. Indexes are made in
-each store's constructor, since `createTables()` makes none: `auth::user_db` builds the unique
+each store's opener (once per thread), since `createTables()` makes none: `auth::user_db` builds the unique
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
@@ -1173,7 +1178,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-three headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-four headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1380,6 +1385,19 @@ hand-written loop.** `Wt::Dbo::collection` is not a `std::ranges::input_range` �
 so `std::indirectly_readable` fails twice over. No `views::transform`, no `ranges::to`, not
 now and not after any standard-library progress, because the obstacle is in Wt. Plain
 `std::vector`s elsewhere in the tree *are* ranges and do use `std::ranges::`.
+
+**`src/db/shared_connection.hpp` — a store's connection.** A store opens nothing of its own:
+`db::shared_domain` lends it the current thread's `Wt::Dbo::Session` for (database, domain), opened once
+per thread by the store's opener and kept for the thread's life, so connections are threads × domains,
+never sessions (the live site ran out of open files with one set per session). Use `dbo()` / `conn()`,
+never a member session. **Nothing (a `Dbo::ptr`, a query, a collection, an open `Transaction`) may
+outlive the call it was made in**: the next event on that thread may be another visitor's.
+**`db::settle_this_thread()`** discards what a failed write left unflushed and any unused immediate
+request; it runs at the start of `northtown_app::notify` (and its constructor), at the top of every
+mounted resource's `handleRequest` that reaches a store, and before each mail thread tick. A new entry
+point that reaches a store calls it first; never call it from `get()` (Dbo transactions begin lazily). A
+read-only store has its own key and never migrates; `":memory:"` stays private to its object. A new
+store is one more key and opener.
 
 **`src/db/open.hpp` and `src/db/immediate_transaction.hpp` — the two ordering rules.**
 `db::open_domain(session, conn, domain, map, migrations)` connects, maps, then migrates, in
