@@ -104,19 +104,10 @@ $thumb-size: 44px;
   color: v.role(text-muted);
 }
 
-// An album's photo row (src/admin/album_draft_editor.cpp). What is pending for
-// a photo is a tag after its key, in the amber pair the draft banner uses
-// (warning-text on warning-tint, measured in both palettes), so there is no
-// new colour combination; the words carry the meaning, the tint only helps.
-// The tag never breaks across lines: where it does not fit beside the key it
-// drops under it, whole.
-.album-key-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-xs v.$space-sm;
-}
-
+// What is pending for an album photo (src/admin/album_draft_editor.cpp): a
+// tag in the amber pair the draft banner uses (warning-text on warning-tint,
+// measured in both palettes), so there is no new colour combination; the
+// words carry the meaning, the tint only helps.
 .album-change-tag {
   display: inline-block;
   white-space: nowrap;
@@ -128,25 +119,4 @@ $thumb-size: 44px;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.5;
-}
-
-// Remove sits at the row's end; on a phone it takes a line of its own under
-// the details, aligned with them (the thumbnail's side and the row's gap).
-.album-row .album-remove {
-  flex: none;
-  margin-left: auto;
-}
-
-@media (max-width: 47.99rem) {
-  .album-row {
-    flex-wrap: wrap;
-  }
-
-  .album-row .worklist-details {
-    flex: 1 1 calc(100% - #{$thumb-size} - #{v.$space-md});
-  }
-
-  .album-row .album-remove {
-    margin-left: calc(#{$thumb-size} + #{v.$space-md});
-  }
 }

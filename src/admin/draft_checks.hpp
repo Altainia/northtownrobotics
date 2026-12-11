@@ -135,6 +135,14 @@ namespace admin
 	// every place: whether an image exists cannot then be told.
 	std::vector<image_place> places_with_images(const render_context& ctx, std::vector<image_place> places);
 
+	// Every photo of every album state whose words the copy added or changed
+	// (photo_needs_words) is described: else "“<name>” has no description.
+	// Describe this photo, or tick Decorative.", naming the photo by its
+	// caption or key, marking nothing. A photo whose key names nothing (left
+	// out at Publish) is not asked, nor, for a drafter, one they may not see.
+	// Submit, Publish and run_publish ask it.
+	draft_refusal album_states_refusal(const render_context& ctx, const std::vector<album_state>& states);
+
 	// The placements an editor starts from: `placements`, then, for each of
 	// `places` with no placement for the image it shows, one holding the
 	// place's live words (image_source::words_for over the image list), when

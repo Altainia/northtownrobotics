@@ -88,21 +88,6 @@ namespace admin
 		return out;
 	}
 
-	std::string album_changes_to_json(const std::vector<album_change>& v)
-	{
-		Wt::Json::Array out;
-		for(const auto& c: v)
-		{
-			Wt::Json::Object obj;
-			obj["album"]   = put_string(c.album);
-			obj["key"]     = put_string(c.key);
-			obj["add"]     = c.add;
-			obj["caption"] = put_string(c.caption);
-			out.push_back(Wt::Json::Value{obj});
-		}
-		return Wt::Json::serialize(out);
-	}
-
 	std::vector<album_change> album_changes_from_json(const std::string& text)
 	{
 		std::vector<album_change> out;

@@ -21,7 +21,7 @@
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/inbox_view.hpp"
-#include "admin/media_editor.hpp"
+#include "admin/media_library_view.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/photo_tray_view.hpp"
 #include "admin/people_editor.hpp"
@@ -241,6 +241,18 @@ namespace admin
 			// exist (slugify strips it), so anything with a further separator is
 			// a probe and resolves to nullptr — which routing turns into a 404.
 			const std::string rest = path.substr(std::string_view{"/admin/pages/"}.size());
+			// <slug>/album/<section>/<n>: a gallery photo's own page, before
+			// the slug's own parse (a slug holds no '/').
+			if(const auto album = rest.find("/album/"); album != std::string::npos)
+			{
+				const auto slug  = rest.substr(0, album);
+				const auto photo = parse_album_photo(std::string_view{rest}.substr(album + 7), true);
+				if(slug.empty() || slug.find('/') != std::string::npos || !photo.has_value())
+				{
+					return nullptr;
+				}
+				return make_page_editor(slug, ctx, *photo);
+			}
 			// <slug>/preview/draft: the shared draft, always (the 404 with
 			// none).
 			constexpr std::string_view draft = "/preview/draft";
@@ -302,7 +314,17 @@ namespace admin
 			{
 				continue;
 			}
-			const auto                 rest  = std::string_view{path}.substr(item.prefix.size());
+			const auto rest = std::string_view{path}.substr(item.prefix.size());
+			// <id>/album/<n>: a robot's gallery photo's own page.
+			if(item.prefix == "/admin/robots/")
+			{
+				if(const auto album = rest.find("/album/"); album != std::string_view::npos)
+				{
+					const auto id    = parse_id(rest.substr(0, album));
+					const auto photo = parse_album_photo(rest.substr(album + 7), false);
+					return id.has_value() && photo.has_value() ? make_robot_editor(*id, ctx, *photo) : nullptr;
+				}
+			}
 			constexpr std::string_view draft = "/preview/draft";
 			if(rest.ends_with(draft))
 			{
@@ -373,6 +395,17 @@ namespace admin
 			return make_people_editor(ctx, people_view::add_alumni);
 		}
 
+		// The library and everything under it but People and the task
+		// attachments (matched above and below): its chips, sort, paging and
+		// search, /admin/media/new and /admin/media/image/<key>.
+		// media_library_view.cpp decides what each path means, and nullptr
+		// (the 404) for the rest.
+		if(path == path_for(screen::media) ||
+		   (path.starts_with(std::string{path_for(screen::media)} + "/") && path != path_for(screen::people)))
+		{
+			return make_media_library(path, ctx);
+		}
+
 		// /admin/documents and its no-JavaScript pages: documents_admin.cpp
 		// decides what each path under it means, and nullptr for the rest.
 		if(path.starts_with("/admin/documents/"))
@@ -421,7 +454,7 @@ namespace admin
 		}
 		case screen::media:
 		{
-			return make_media_editor(ctx);
+			return make_media_library(path, ctx);
 		}
 		case screen::inbox:
 		{

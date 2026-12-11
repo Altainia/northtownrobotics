@@ -184,10 +184,16 @@ namespace admin
 	// of its images as a draft does (a tray photo it places cannot be
 	// deleted, and the worklists count it).
 	std::set<std::string> image_keys_of(const unsaved_copy& copy);
-	// What a person-photo takedown leaves of a payload of `kind`: `key` out
+	// image_keys_of and every key an album state's base holds (a photo the
+	// draft removed, whose words wait there for Undo): every key the draft
+	// names at all. What an image's delete takes out of drafts and copies,
+	// and what keys_in_use counts, so a new tray photo is never given one.
+	std::set<std::string> keys_named_by(const draft_entry& draft);
+	std::set<std::string> keys_named_by(const unsaved_copy& copy);
+	// What a deleted image leaves of a payload of `kind`: `key` out
 	// of a page section's image key, a robot's hero and a sponsor's logo
-	// (cleared), and every placement of it and album add of it dropped; the
-	// rest as it was. strip_key_from_unsaved applies it to every copy, and an
+	// (cleared), and every placement of it and every album state's photo of
+	// it, in `photos` and in `base`, dropped; the rest as it was. strip_key_from_unsaved applies it to every copy, and an
 	// open editor to its own typing when a store finds the takedown.
 	draft_payload strip_key_from_payload(entity_kind kind, draft_payload payload, const std::string& key);
 
@@ -225,9 +231,11 @@ namespace admin
 		// Newest saved first.
 		std::vector<draft_entry> all();
 
-		// Keys of from_tray placements over every draft and working copy.
+		// Keys of from_tray placements over every draft and working copy, and
+		// every album state photo a photo_tray row names now (an album photo
+		// carries no tray mark).
 		std::set<std::string> tray_keys_in_use();
-		// image_keys_of over every draft and working copy.
+		// keys_named_by over every draft and working copy.
 		std::set<std::string> keys_in_use();
 
 		// ── The item revision (table item_revision) ─────────────────────────
@@ -293,12 +301,16 @@ namespace admin
 		bool discard_unsaved_for_item(entity_kind kind, long long entity_id);
 		// Every copy the owner holds: their account is being deleted.
 		bool discard_unsaved_for_owner(long long owner);
-		// A person-photo takedown overrides working copies: `key` leaves
-		// every copy that names it (a page section's image key, a robot's
-		// hero and a sponsor's logo cleared; every placement of it and every
-		// album add of it dropped), and the rest of each copy stays. Saved
-		// drafts are untouched. False when it could not be written.
+		// A deleted image (a person-photo takedown, or a delete on Media)
+		// overrides working copies: `key` leaves every copy that names it
+		// (keys_named_by; strip_key_from_payload), and the rest of each copy
+		// stays. False when it could not be written.
 		bool strip_key_from_unsaved(const std::string& key);
+		// The same for saved drafts: `key` out of every draft naming it
+		// (keys_named_by), the version kept. An image's delete refuses while
+		// a draft uses the key, so what this takes is a base's photo (one the
+		// draft removed). False when it could not be written.
+		bool strip_key_from_drafts(const std::string& key);
 		// Every copy of every owner, newest saved first. For the image-use
 		// readers only; a screen shows a person their own (find_unsaved).
 		std::vector<unsaved_copy> all_unsaved();

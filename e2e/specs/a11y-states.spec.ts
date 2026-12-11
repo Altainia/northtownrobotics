@@ -1,4 +1,3 @@
-import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -461,7 +460,7 @@ async function deleteA11yEvent(page: Page, title: string) {
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
 async function openAlbumSection(page: Page) {
   await gotoSettled(page, '/admin/pages/media');
-  const section = page.locator('section.section-block').filter({ has: page.locator('img.worklist-thumb') }).first();
+  const section = page.locator('section.section-block').filter({ has: page.locator('img.album-tile-thumb') }).first();
   await expect(section).toBeVisible();
   return section;
 }
@@ -4847,6 +4846,8 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
+      await clickSettled(page, '#media-add');
+      await expect(page.locator('dialog#media-add-dialog[open]')).toBeVisible();
       await page.locator('#upload-file-group input[type="file"]').setInputFiles({
         name: 'preview.png',
         mimeType: 'image/png',
@@ -4866,6 +4867,8 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
+      await clickSettled(page, '#media-add');
+      await expect(page.locator('dialog#media-add-dialog[open]')).toBeVisible();
       await page.locator('#upload-file-group input[type="file"]').setInputFiles({
         name: 'not-an-image.png',
         mimeType: 'image/png',
@@ -4899,14 +4902,63 @@ const states: PageState[] = [
     ],
   },
   {
-    // An image row's Delete… on /admin/media (admin/media_editor.cpp) asks
-    // first, in the screen's ui::confirm_popup: built only by the press.
-    name: '/admin/media, an image row asking to confirm its deletion',
+    // /admin/media's library (admin/media_library_view.cpp) searched for
+    // nothing it holds: no tiles, and the polite "No images match." in their
+    // place, which only typing makes.
+    name: '/admin/media, a search that matches nothing',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.getByRole('button', { name: 'Delete…' }).first());
+      await page.locator('#media-search').fill('zzz-no-such-image-anywhere');
+      await expect(page.locator('#media-empty')).toHaveText('No images match.');
+    },
+    present: ['#media-empty[role="status"]', 'label[for="media-search"]', '#media-chip-all[aria-current="true"]'],
+  },
+  {
+    // An image's popup, opened from its tile: the picture, its facts, Used
+    // in, Replace file… and Delete…, built only by the press.
+    name: '/admin/media, an image open in its popup',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#media-image-dialog[open] .media-image-facts',
+      'dialog#media-image-dialog[open] #media-image-key',
+      'dialog#media-image-dialog[open] #media-replace-open',
+      'dialog#media-image-dialog[open] [id^="asset-delete-"]',
+    ],
+  },
+  {
+    // The same popup's Replace file…: the upload form under it, its key
+    // given and read-only.
+    name: '/admin/media, an image popup with Replace file open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#media-replace-open');
+      await expect(page.locator('#media-replace')).toBeVisible();
+    },
+    present: ['#media-replace-open[aria-expanded="true"]', '#media-replace #replace-key', '#media-replace #replace-submit'],
+  },
+  {
+    // An image's Delete… asks first, in the screen's ui::confirm_popup,
+    // stacked over the image's popup. Cancel is all the scan presses.
+    name: '/admin/media, an image asking to confirm its deletion',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      await clickSettled(page, page.locator('dialog#media-image-dialog [id^="asset-delete-"]'));
       await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();
     },
     present: [
@@ -4917,15 +4969,30 @@ const states: PageState[] = [
     ],
   },
   {
-    // The same Delete… without JavaScript: the question in the row, in place
-    // of its buttons (ui::add_inline_confirmation), with the same ids. Never
-    // answered, so nothing is deleted.
-    name: '/admin/media without JavaScript, an image row asking in place',
+    // Without JavaScript a tile is a link to the image's own page
+    // (/admin/media/image/<key>): the same facts and Used in.
+    name: "/admin/media without JavaScript, an image's own page",
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await clickSettled(page, page.locator('#media-grid > li > a').first());
+      await expect(page).toHaveURL(/\/admin\/media\/image\//);
+    },
+    present: ['.media-image-facts', '#media-image-key', '#media-back', '#media-replace-nojs', '[id^="asset-delete-"]'],
+  },
+  {
+    // Its Delete… without JavaScript: the question in place of the button
+    // (ui::add_inline_confirmation), with the same ids. Never answered, so
+    // nothing is deleted.
+    name: "/admin/media without JavaScript, an image's page asking in place",
     session: 'coach',
     scripted: false,
     posted: true,
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
+      await clickSettled(page, page.locator('#media-grid > li > a').first());
+      await expect(page).toHaveURL(/\/admin\/media\/image\//);
       await clickSettled(page, page.getByRole('button', { name: 'Delete…' }).first());
       await expect(page.locator('[id^="asset-delete-confirm-"][id$="-question"]')).toBeVisible();
     },
@@ -4935,64 +5002,6 @@ const states: PageState[] = [
       '.inline-confirmation .confirm-explanation',
       '[id^="asset-delete-confirm-"][id$="-safe"]',
       '[id^="asset-delete-confirm-"][id$="-action"]',
-    ],
-  },
-  {
-    // A gallery entry's Delete… on /admin/media asks too (the partner's
-    // ruling, 2026-12-03: its caption, year and order go with it), in the
-    // same popup. Cancel is all the scan presses, so the entry stays.
-    name: '/admin/media, a gallery entry asking to confirm its removal from the album',
-    session: 'coach',
-    reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('.media-item-row button[id^="item-delete-"]').first());
-      await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();
-    },
-    present: [
-      'dialog#media-confirm[open][aria-labelledby="media-confirm-title"]',
-      'dialog#media-confirm[open] .confirm-explanation',
-      'dialog#media-confirm[open] [id^="item-delete-confirm-"][id$="-safe"]',
-      'dialog#media-confirm[open] [id^="item-delete-confirm-"][id$="-action"]',
-    ],
-  },
-  {
-    // A gallery entry's words in its album (alt text per use): the three
-    // place fields on its row, Decorative ticked, which hides and clears Alt
-    // text (part_toggle.js). Never saved, so nothing is written.
-    name: '/admin/media, a gallery entry with Decorative ticked',
-    session: 'coach',
-    reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const box = page.locator('.media-item-row input[type="checkbox"][id$="-decorative"]').first();
-      await box.check();
-      await expect(box).toBeChecked();
-      await expect(page.locator('.media-item-row [id$="-alt"]').first()).toBeHidden();
-    },
-    present: [
-      '.media-item-row .place-decorative-box input[type="checkbox"]:checked',
-      '.media-item-row label[for$="-credit"]',
-    ],
-  },
-  {
-    // The same row saved with no words and Decorative unticked: refused on
-    // its Alt text, before anything is written.
-    name: '/admin/media, a gallery entry refused for a missing description',
-    session: 'coach',
-    reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const row = page.locator('.media-item-row').first();
-      await row.locator('input[id$="-alt"]').fill('');
-      await clickSettled(page, row.locator('button[id^="item-save-"]'));
-      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
-    },
-    present: [
-      '#media-editor-summary',
-      '.media-item-row input[id$="-alt"][aria-invalid="true"]',
-      '.media-item-row [id$="-alt-error"]',
-      '.media-item-row [id$="-alt-hint"]',
     ],
   },
   {
@@ -5072,35 +5081,83 @@ const states: PageState[] = [
   },
   {
     // Under a saved gallery section's Album field: the album's photos as a
-    // list of thumbnails with their alt text, each with Remove from this
-    // album, Add image to this album and the link to Media. Rendered only for
-    // a section saved as a gallery.
+    // grid of numbered tiles, each a button opening the photo popup, and Add
+    // image to this album. Rendered only for a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
     reach: async (page) => {
       await openAlbumSection(page);
     },
     present: [
-      '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
-      '[id$="-album-photos"] li.worklist-row button[id*="-album-remove-"][aria-label^="Remove "]',
+      '[id$="-album-photos"][data-album-editor] ul.album-grid > li > button[data-album-key][aria-label*=", photo 1 of "]',
+      '[id$="-album-photos"] ul.album-grid > li > button .album-tile-number',
       '[id$="-album-add"][aria-haspopup="dialog"]',
-      'a[id$="-album-edit-link"][href$="/admin/media"]',
     ],
   },
   {
-    // A live photo removed in the coach's working copy: its row says "Removed,
-    // still on the site" in a tag after the key, with no Remove left.
+    // A tile pressed: the photo popup, its picture, the position block (the
+    // strip, the sentence, First / Move earlier / Move later / Last), the
+    // caption and the place's words, Remove from album and Done. The album
+    // here holds one photo, so the moves are disabled (the moves' own states
+    // are unit-tested). Nothing typed, so no copy.
+    name: 'gallery photo popup with its position block',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#album-photo-dialog[open] [role="group"] #album-photo-position',
+      '#album-photo-strip .is-current',
+      '#album-photo-first',
+      '#album-photo-last',
+      'label[for="album-photo-caption"]',
+      '#album-photo-alt',
+      '#album-photo-remove',
+      '#album-photo-done',
+    ],
+  },
+  {
+    // Remove from album pressed: the question stacked over the photo popup,
+    // Keep it first and focused. Never answered, so nothing is removed.
+    name: 'gallery photo popup asking to remove the photo',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-safe')).toBeFocused();
+    },
+    present: ['dialog#album-photo-dialog[open]', '#album-remove-safe', '#album-remove-action', '#album-remove-explanation'],
+  },
+  {
+    // A live photo removed in the coach's working copy, through the photo
+    // popup's Remove from album: it leaves the grid and is listed under it,
+    // "1 photo removed, still on the site until published", with Undo.
     name: 'gallery photo list with a photo removed in the working copy',
     session: 'coach',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
-      await clickSettled(page, photos.locator('button[id*="-album-remove-"]').first());
-      await expect(photos.locator('.album-change-tag', { hasText: 'Removed, still on the site' })).toBeVisible();
-      await expectAlbumTagLayout(page, photos, 'Removed, still on the site', false);
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-action')).toBeVisible();
+      await clickSettled(page, '#album-remove-action');
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      const removed = photos.locator('[id$="-album-removed"]');
+      await expect(removed).toContainText('1 photo removed, still on the site until published');
+      await removed.locator('summary').click();
+      await expect(removed.locator('button[id*="-album-undo-"]')).toBeVisible();
     },
-    present: ['[id$="-album-photos"] li.worklist-row .album-change-tag'],
+    present: ['[id$="-album-removed"] details[open] button[id*="-album-undo-"][aria-label^="Undo removing "]'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'media');
     },
@@ -5124,6 +5181,49 @@ const states: PageState[] = [
       'label[for$="-album-new-caption"]',
       '[id$="-album-new-submit"]',
     ],
+  },
+  {
+    // Without JavaScript a tile is a link to the photo's own page
+    // (/admin/pages/<slug>/album/<section>/<n>): the picture, the position
+    // block with its moves, the caption and the place's words with Save,
+    // Remove from album and Back to the editor. Nothing pressed.
+    name: 'gallery photo page without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await expect(tile).toBeVisible();
+      await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
+      await expect(page.locator('#album-photo-page')).toBeVisible();
+    },
+    present: [
+      '#album-photo-page h3#album-photo-heading',
+      '#album-photo-position',
+      '#album-photo-first',
+      'label[for="album-photo-caption"]',
+      '#album-photo-alt',
+      '#album-photo-save',
+      '#album-photo-remove',
+      '#album-photo-back',
+    ],
+  },
+  {
+    // The photo page's Remove from album pressed without JavaScript: the
+    // question in place, Keep it first. Never answered, so nothing is removed.
+    name: 'gallery photo page asking to remove the photo, without JavaScript',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await expect(tile).toBeVisible();
+      await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-safe')).toBeVisible();
+    },
+    present: ['#album-remove-question', '#album-remove-safe', '#album-remove-action'],
   },
   {
     // The picker's placement step for an album, after Use: the picture, alt

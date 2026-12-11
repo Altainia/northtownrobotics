@@ -225,7 +225,7 @@ TEST_CASE("a tray photo placed in one section does not resolve in another", "[im
 	CHECK(draft.find_asset("photo.2026-12-01-1").has_value());
 }
 
-TEST_CASE("load_album applies adds and removes, an add carrying its placement's words", "[image_source]")
+TEST_CASE("load_album draws the album as its state merges, in order, numbered 1..n", "[image_source]")
 {
 	stores s;
 	s.media.upsert_asset({.key = "album.a", .path = "img/a.jpg"});
@@ -243,18 +243,19 @@ TEST_CASE("load_album applies adds and removes, an add carrying its placement's 
 	  {.year = 2025, .album = "other", .caption = "Elsewhere", .asset_key = "album.c", .ordinal = 1});
 	live_images live{s.media};
 
-	admin::draft_payload payload;
-	payload.album_changes.push_back({.album = "2025", .key = "album.a", .add = false, .caption = ""});
-	payload.album_changes.push_back(
-	  {.album = "2025", .key = "photo.2026-12-01-1", .add = true, .caption = "From the tray"});
-	payload.album_changes.push_back({.album = "2025", .key = "album.c", .add = true, .caption = "Also here"});
-	auto tray_words   = place("album:2025", "photo.2026-12-01-1", "Students at the lathe", true);
-	tray_words.credit = "Sam";
-	payload.placements.push_back(tray_words);
-	// Another album's placement of the same key is not this album's.
-	payload.placements.push_back(place("album:other", "album.c", "Words for elsewhere", false));
-	// Another album's removal leaves this one alone.
-	payload.album_changes.push_back({.album = "other", .key = "album.b", .add = false, .caption = ""});
+	const admin::album_photo a{.key = "album.a", .caption = "First", .words = {}};
+	const admin::album_photo b{.key = "album.b", .caption = "Second", .words = {.alt_text = "B as filed"}};
+	admin::draft_payload     payload;
+	// a removed; a tray photo, a listed photo and a key nothing holds added.
+	payload.album_states = {
+	  admin::album_state{.album  = "2025",
+	                     .base   = {a, b},
+	                     .photos = {b,
+	                                {.key     = "photo.2026-12-01-1",
+	                                 .caption = "From the tray",
+	                                 .words   = {.alt_text = "Students at the lathe", .credit = "Sam"}},
+	                                {.key = "nothing.holds.it", .caption = "Gone", .words = {.alt_text = "Gone"}},
+	                                {.key = "album.c", .caption = "Also here", .words = {}}}}};
 	draft_images draft{live, s.tray, payload};
 
 	const auto album = draft.load_album("2025");
@@ -262,25 +263,30 @@ TEST_CASE("load_album applies adds and removes, an add carrying its placement's 
 	CHECK(album[0].asset_key == "album.b");
 	CHECK(album[0].caption == "Second");
 	CHECK(album[0].words.alt_text == "B as filed");
+	CHECK(album[0].year == 2025);
 	CHECK(album[1].asset_key == "photo.2026-12-01-1");
 	CHECK(album[1].caption == "From the tray");
 	CHECK(album[1].words.alt_text == "Students at the lathe");
 	CHECK(album[1].words.credit == "Sam");
 	CHECK(album[2].asset_key == "album.c");
 	CHECK_FALSE(album[2].words.described());
-	CHECK(album[1].ordinal > album[0].ordinal);
-	CHECK(album[2].ordinal > album[1].ordinal);
-	CHECK(album[1].album == "2025");
+	for(std::size_t i = 0; i < album.size(); ++i)
+	{
+		CHECK(album[i].ordinal == static_cast<int>(i) + 1);
+		CHECK(album[i].album == "2025");
+	}
 
-	// The tray photo an album change adds resolves through the tray.
+	// The tray photo an album state adds resolves through the tray.
 	const auto image = resolve_image(draft, "photo.2026-12-01-1", album[1].words);
 	REQUIRE(image.resolved);
 	CHECK(image.src == "/unlisted/tray/2026-12-01-1.jpg");
 	CHECK(image.alt == "Students at the lathe");
 
-	// The live album is untouched.
+	// The live album is untouched, and an album with no state is the live
+	// one.
 	CHECK(live.load_album("2025").size() == 2);
-	CHECK(draft.load_album("other").size() == 1);
+	REQUIRE(draft.load_album("other").size() == 1);
+	CHECK(draft.load_album("other").front().caption == "Elsewhere");
 }
 
 TEST_CASE("draft_images gives the drafted robot's hero its robot-hero placement's words", "[image_source]")

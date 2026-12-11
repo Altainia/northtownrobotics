@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include "admin_test_fixture.hpp"
+#include "admin/album_state.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_publish_steps.hpp"
 #include "auth/capability.hpp"
@@ -369,8 +371,10 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	fake_kind            kind;
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
-	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
-	payload.placements = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
+	payload.album_states  = {
+    admin::album_state{.album  = "rex",
+	                      .base   = {},
+	                      .photos = {{.key = "robot.hero", .caption = {}, .words = {.alt_text = "Rex at the pit"}}}}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
@@ -392,9 +396,8 @@ TEST_CASE("run_publish runs after_content when the album step fails, and keeps i
 	const auto kept = fx.drafts.find(admin::entity_kind::robot, kind.id);
 	REQUIRE(kept.has_value());
 	CHECK(kept->payload.snapshot_json == "{\"live\":\"after\"}");
-	CHECK(kept->payload.album_changes.size() == 1);
-	// And its placements, so publishing it again describes the photo.
-	CHECK(kept->payload.placements == payload.placements);
+	// The album states, which carry the photo's words.
+	CHECK(kept->payload.album_states == payload.album_states);
 }
 
 TEST_CASE("run_publish runs after_content before the album step")
@@ -409,8 +412,10 @@ TEST_CASE("run_publish runs after_content before the album step")
 	fake_kind            kind;
 	admin::draft_payload payload;
 	payload.snapshot_json = "{}";
-	payload.album_changes = {admin::album_change{.album = "rex", .key = "robot.hero", .add = true, .caption = {}}};
-	payload.placements = {admin::placement{.where = "album:rex", .key = "robot.hero", .alt_text = "Rex at the pit"}};
+	payload.album_states  = {
+    admin::album_state{.album  = "rex",
+	                      .base   = {},
+	                      .photos = {{.key = "robot.hero", .caption = {}, .words = {.alt_text = "Rex at the pit"}}}}};
 	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
 	        admin::draft_save::saved);
 	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
@@ -474,4 +479,168 @@ TEST_CASE("a history() that throws undoes the media step and writes nothing")
 	CHECK(fx.tray.find_by_key(photo.key).has_value());
 	CHECK(fx.drafts.find(admin::entity_kind::robot, kind.id).has_value());
 	CHECK(fx.revisions.history_for(admin::entity_kind::robot, kind.id).empty());
+}
+
+// ── Album states ────────────────────────────────────────────────────────────
+
+namespace
+{
+	int this_year()
+	{
+		const auto now =
+		  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())};
+		return static_cast<int>(now.year());
+	}
+
+	admin::album_photo album_photo(std::string key, std::string caption = {}, std::string alt = {})
+	{
+		return admin::album_photo{.key     = std::move(key),
+		                          .caption = std::move(caption),
+		                          .words   = media::place_words{.alt_text = std::move(alt)}};
+	}
+
+	// Images a, b, c, n and t listed, and the album rex live as a (2014),
+	// b, c, then n (added live after the copy's base was taken).
+	void seed_album(editor_fixture& fx)
+	{
+		media::manifest_document doc;
+		for(const char* key: {"a", "b", "c", "n", "t", "other"})
+		{
+			fx.write_media_file(std::string{"img/"} + key + ".png");
+			doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = std::string{"img/"} + key + ".png"});
+		}
+		int ordinal = 0;
+		for(const char* key: {"a", "b", "c", "n"})
+		{
+			doc.media_items.push_back(media_item_entry{.id        = 0,
+			                                           .year      = 2014,
+			                                           .album     = "rex",
+			                                           .caption   = std::string{"Live "} + key,
+			                                           .asset_key = key,
+			                                           .ordinal   = ++ordinal,
+			                                           .words     = {.alt_text = std::string{"Alt "} + key}});
+		}
+		doc.media_items.push_back(media_item_entry{
+		  .id = 0, .year = 2013, .album = "elsewhere", .caption = "", .asset_key = "other", .ordinal = 1});
+		REQUIRE(fx.seed_manifest(doc).ok);
+	}
+
+	std::vector<media_item_entry> album_of(editor_fixture& fx, const std::string& album)
+	{
+		std::vector<media_item_entry> out;
+		for(const auto& item: fx.manifest.load().document.media_items)
+		{
+			if(item.album == album)
+			{
+				out.push_back(item);
+			}
+		}
+		std::ranges::sort(out, {}, &media_item_entry::ordinal);
+		return out;
+	}
+} // namespace
+
+TEST_CASE("apply_album_states writes the merged album, ordinals 1..n", "[album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-album-states"};
+	seed_album(fx);
+	auto ctx = fx.context();
+
+	// The copy's base is the album before n was added live; it moves c
+	// first, drops b, re-captions a, adds t and a key the image list lacks.
+	admin::draft_payload payload;
+	payload.album_states = {
+	  admin::album_state{.album  = "rex",
+	                     .base   = {album_photo("a", "Live a", "Alt a"), album_photo("b", "Live b", "Alt b"),
+	                                album_photo("c", "Live c", "Alt c")},
+	                     .photos = {album_photo("c", "Live c", "Alt c"), album_photo("a", "Kickoff", "Alt a"),
+	                                album_photo("t", "New one", "T alt"), album_photo("gone", "Gone", "Gone alt")}}};
+	REQUIRE(admin::apply_album_states(ctx, payload).empty());
+
+	const auto album = album_of(fx, "rex");
+	REQUIRE(album.size() == 4);
+	CHECK(album[0].asset_key == "c");
+	CHECK(album[1].asset_key == "a");
+	CHECK(album[2].asset_key == "t");
+	CHECK(album[3].asset_key == "n");
+	for(std::size_t i = 0; i < album.size(); ++i)
+	{
+		CHECK(album[i].ordinal == static_cast<int>(i) + 1);
+	}
+	// A photo that stays keeps its year; a new one is this year's, with the
+	// state's caption and words; one added live since keeps its own.
+	CHECK(album[1].year == 2014);
+	CHECK(album[1].caption == "Kickoff");
+	CHECK(album[2].year == this_year());
+	CHECK(album[2].caption == "New one");
+	CHECK(album[2].words.alt_text == "T alt");
+	CHECK(album[3].caption == "Live n");
+	CHECK(album[3].words.alt_text == "Alt n");
+	// Another album is untouched.
+	REQUIRE(album_of(fx, "elsewhere").size() == 1);
+	CHECK(album_of(fx, "elsewhere").front().year == 2013);
+}
+
+TEST_CASE("run_publish refuses an album photo with no words, and writes nothing", "[album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-album-undescribed"};
+	const auto                 coach = sign_in_coach(fx);
+	seed_album(fx);
+	auto ctx = fx.context();
+
+	fake_kind            kind;
+	admin::draft_payload payload;
+	payload.snapshot_json = "{}";
+	payload.album_states  = {
+    admin::album_state{.album = "rex", .base = {}, .photos = {album_photo("t", "He said \"hi\"")}}};
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
+	        admin::draft_save::saved);
+	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
+
+	const auto result = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, kind.ops("t"));
+	CHECK(result.outcome == admin::publish_outcome::refused);
+	CHECK(result.message == "Nothing was published: \u201cHe said \"hi\"\u201d has no description. Describe this "
+	                        "photo, or tick Decorative.");
+	CHECK(kind.live == "before");
+	CHECK(album_of(fx, "rex").size() == 4);
+}
+
+TEST_CASE("run_publish lists a tray photo an album state adds, and puts it in the album", "[album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"steps-album-tray"};
+	const auto                 coach = sign_in_coach(fx);
+	seed_album(fx);
+	const auto photo = put_in_tray(fx, "photo.2026-12-11-1", "2026-12-11-1.jpg");
+	auto       ctx   = fx.context();
+
+	fake_kind            kind;
+	admin::draft_payload payload;
+	payload.snapshot_json = "{}";
+	// Over the album as it is live: the copy adds the tray photo at its end.
+	std::vector<admin::album_photo> live;
+	for(const char* key: {"a", "b", "c", "n"})
+	{
+		live.push_back(album_photo(key, std::string{"Live "} + key, std::string{"Alt "} + key));
+	}
+	auto photos = live;
+	photos.push_back(album_photo(photo.key, "From the tray", "At the lathe"));
+	payload.album_states = {admin::album_state{.album = "rex", .base = live, .photos = photos}};
+	REQUIRE(fx.drafts.save(admin::entity_kind::robot, kind.id, payload, std::nullopt, coach, 0) ==
+	        admin::draft_save::saved);
+	kind.draft = *fx.drafts.find(admin::entity_kind::robot, kind.id);
+
+	const auto result = admin::run_publish(ctx, admin::entity_kind::robot, kind.id, std::nullopt, {}, kind.ops("a"));
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(listed(fx.manifest.load(), photo.key) != nullptr);
+	CHECK_FALSE(fx.tray.find_by_key(photo.key).has_value());
+	const auto album = album_of(fx, "rex");
+	REQUIRE(album.size() == 5);
+	CHECK(album.back().asset_key == photo.key);
+	CHECK(album.back().words.alt_text == "At the lathe");
 }

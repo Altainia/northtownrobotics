@@ -995,7 +995,7 @@ namespace admin
 
 			const auto quoted_missing = "\"" + missing_key + "\"";
 			const auto quoted_chosen  = "\"" + chosen_key + "\"";
-			const auto gallery_words  = std::to_string(gallery) + (gallery == 1 ? " gallery entry" : " gallery entries");
+			const auto gallery_words  = std::to_string(gallery) + (gallery == 1 ? " album photo" : " album photos");
 
 			// A draft keeps its own copy of the page, changed in its editor.
 			const auto drafts_sentence =
@@ -1017,7 +1017,8 @@ namespace admin
 				                     ", and drafts are not changed here: change the image in "
 				                     "the draft's editor."
 				                 : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
-				                     ", and gallery entries are not changed here: change them on Media.")
+				                     ", and album photos are not changed here: change them in the album's editor, on "
+				                     "the page or robot that shows the album.")
 				  ->setId("repoint-nothing");
 				if(gallery > 0 && drafts > 0)
 				{
@@ -1052,8 +1053,8 @@ namespace admin
 				if(gallery > 0)
 				{
 					add_paragraph(parent, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
-					                        ". Gallery entries are not changed here: change them on Media. Until they "
-					                        "are, " +
+					                        ". Album photos are not changed here: change them in the album's editor, on "
+					                        "the page or robot that shows the album. Until they are, " +
 					                        quoted_missing + " stays in the list.")
 					  ->setId("repoint-gallery");
 				}
@@ -1157,9 +1158,8 @@ namespace admin
 			if(!outcome.not_editable.empty())
 			{
 				const auto n = outcome.not_editable.size();
-				message += " " + std::to_string(n) +
-				           (n == 1 ? " gallery entry still uses " : " gallery entries still use ") + quoted_missing +
-				           "; change " + (n == 1 ? "it" : "them") + " on Media.";
+				message += " " + std::to_string(n) + (n == 1 ? " album photo still uses " : " album photos still use ") +
+				           quoted_missing + "; change " + (n == 1 ? "it" : "them") + " in the album's editor.";
 			}
 			if(!outcome.error.empty())
 			{

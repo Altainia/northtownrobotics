@@ -1928,8 +1928,13 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 	// Into this person's working copy, until Submit for review.
 	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot.id);
 	REQUIRE(copy.has_value());
-	REQUIRE(copy->payload.album_changes.size() == 1);
-	CHECK(copy->payload.album_changes.front().album == "tim");
+	REQUIRE(copy->payload.album_states.size() == 1);
+	CHECK(copy->payload.album_states.front().album == "tim");
+	// Over the live album: its photo, then the one added with its words.
+	REQUIRE(copy->payload.album_states.front().photos.size() == 2);
+	CHECK(copy->payload.album_states.front().photos.back().words.alt_text == "Tim in week one");
+	CHECK(copy->payload.album_states.front().photos.back().caption == "Week one");
+	CHECK(copy->payload.placements.empty());
 	std::optional<admin::draft_entry> draft;
 	// Not on the site: the image list's album is as it was.
 	CHECK(photos_in(fx, "tim") == 1);
@@ -1937,12 +1942,11 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 	type_into(*ed, "robot-slug", "tim-2024");
 	click(*ed, "save-draft");
 	draft = fx.drafts.find(admin::entity_kind::robot, robot.id);
-	REQUIRE(draft->payload.album_changes.size() == 1);
-	CHECK(draft->payload.album_changes.front().album == "tim-2024");
-	for(const auto& p: draft->payload.placements)
-	{
-		CHECK((!p.where.starts_with("album:") || p.where == "album:tim-2024"));
-	}
+	// The renamed slug takes the state along, its base the live album under
+	// the old slug.
+	REQUIRE(draft->payload.album_states.size() == 1);
+	CHECK(draft->payload.album_states.front().album == "tim-2024");
+	CHECK(draft->payload.album_states.front().base.size() == 1);
 
 	// Published: the old photo moved, the new one joined it.
 	publish_robot(*ed);
@@ -2054,7 +2058,7 @@ TEST_CASE("a drafter's album add is stored with the typing, and Submit refuses a
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
 	REQUIRE(copy.has_value());
-	CHECK(copy->payload.album_changes.size() == 1);
+	CHECK(copy->payload.album_states.size() == 1);
 	// The typing is kept, to be put right.
 	CHECK(value_of(*ed, "robot-hero-asset-key") == "staff.coach-rivera");
 
@@ -2069,7 +2073,7 @@ TEST_CASE("a drafter's album add is stored with the typing, and Submit refuses a
 	click(*ed, "save-draft");
 	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
-	CHECK(draft->payload.album_changes.size() == 1);
+	CHECK(draft->payload.album_states.size() == 1);
 }
 
 TEST_CASE("Unpublish submits what is typed into the robot's draft first, and refuses typing Submit would")
@@ -2166,7 +2170,7 @@ TEST_CASE("a robot draft's slug naming an album with photos lists them, and refu
 	type_into(*ed, "robot-gallery-album-new-alt", "Tim in 2024");
 	click(*ed, "robot-gallery-album-new-submit");
 	CHECK(text_of(*ed, "robot-editor-summary").find("already in this album") != std::string::npos);
-	CHECK(fx.drafts.find(admin::entity_kind::robot, robot.id)->payload.album_changes.empty());
+	CHECK(fx.drafts.find(admin::entity_kind::robot, robot.id)->payload.album_states.empty());
 }
 
 // ── The sponsor editor on drafts (Part B) ─────────────────────────────────────
@@ -3361,11 +3365,9 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 	// Into this person's working copy.
 	const auto draft = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
-	REQUIRE(draft->payload.album_changes.size() == 1);
-	const auto placed =
-	  std::ranges::find(draft->payload.placements, std::string{"album:sparky"}, &admin::placement::where);
-	REQUIRE(placed != draft->payload.placements.end());
-	CHECK(placed->decorative);
+	REQUIRE(draft->payload.album_states.size() == 1);
+	REQUIRE(draft->payload.album_states.front().photos.size() == 1);
+	CHECK(draft->payload.album_states.front().photos.front().words.decorative);
 }
 
 TEST_CASE("Save draft accepts a robot hero and a sponsor logo whose key the image list lacks, with no words")
@@ -3534,14 +3536,14 @@ TEST_CASE(
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 	copy = fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot);
 	REQUIRE(copy.has_value());
-	CHECK(copy->payload.album_changes.size() == 1);
+	CHECK(copy->payload.album_states.size() == 1);
 	CHECK(value_of(*ed, "robot-season") == "Reefscape");
 
 	click(*ed, "save-draft");
 	const auto draft = fx.drafts.find(admin::entity_kind::robot, robot);
 	REQUIRE(draft.has_value());
 	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->season == "Reefscape");
-	CHECK(draft->payload.album_changes.size() == 1);
+	CHECK(draft->payload.album_states.size() == 1);
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
 }

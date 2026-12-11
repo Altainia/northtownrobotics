@@ -23,6 +23,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/album_state.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
@@ -294,7 +295,12 @@ namespace admin
 		class page_editor_screen: public admin_shell
 		{
 		public:
-			page_editor_screen(const page_entry& page, const render_context& ctx);
+			page_editor_screen(const page_entry& page, const render_context& ctx,
+			                   std::optional<album_photo_ref> photo = std::nullopt);
+
+			// Without JavaScript, a gallery photo's own page in place of the
+			// form: false when the page has no such photo (the 404).
+			bool photo_found() const { return m_photo_found; }
 
 			// The live page overlaid with the draft's structure and the
 			// form's values: what Save draft writes and Publish publishes.
@@ -340,14 +346,17 @@ namespace admin
 			// (draft_item_editor::build says why), then showing the copy.
 			void build();
 			// One build of the form from m_base, m_placements and
-			// m_album_changes.
+			// m_album_states.
 			void build_form();
 			// EVERY rebuild after a press goes through here: read_saved(), build()
 			// and working_copy.js's state reset.
 			void rebuilt();
 			// What the form holds now, as a working copy's payload.
 			draft_payload payload_now() const;
-			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements) const;
+			// `states`: the album states to carry, else the form's. Pruned
+			// (prune_album_states) to the albums the gallery sections name.
+			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements,
+			                         std::optional<std::vector<album_state>> states = std::nullopt) const;
 			// Stores the form first, as every press does: false when the press
 			// must stop (each reason already said).
 			bool stored_first(const std::string& verb);
@@ -359,6 +368,9 @@ namespace admin
 			// Submit's checks. False: reported, the typing kept.
 			bool submittable(const std::string& refused);
 			void build_title();
+			// The photo page (m_photo) in the form's place: false when the
+			// copy has no such gallery section or photo.
+			bool build_photo_page();
 			// What the shared frame shows: the live row, the draft, and this
 			// session's rights as they are now.
 			frame_state frame_now() const;
@@ -462,7 +474,7 @@ namespace admin
 			// as stored, or, with no draft, the image places' live words.
 			std::vector<placement> m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
-			std::vector<album_change> m_album_changes;
+			std::vector<album_state> m_album_states;
 			// The tray photos the last valid_draft accepted image keys for
 			// (draft_refusal::tray_keys), re-checked by the save after it.
 			std::set<std::string> m_checked_tray_keys;
@@ -492,9 +504,13 @@ namespace admin
 			// A gallery section's album, edited in the draft
 			// (album_draft_editor.hpp).
 			std::unique_ptr<album_draft_editor> m_album;
+			// Set: this screen is a gallery photo's own page (no JavaScript).
+			std::optional<album_photo_ref> m_photo;
+			bool                           m_photo_found{true};
 		};
 
-		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
+		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx,
+		                                       std::optional<album_photo_ref> photo):
 		  admin_shell{screen::pages, "Edit page", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
@@ -503,7 +519,8 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
 		  m_page_id{page.id},
-		  m_ctx{ctx}
+		  m_ctx{ctx},
+		  m_photo{std::move(photo)}
 		{
 			// The <h1> is the shell's and says only "Edit page"; this says which
 			// page, with its Live / Not on site pill beside it. A title is
@@ -549,24 +566,23 @@ namespace admin
 			// The page's title: the control that opened a confirmation may be
 			// rebuilt away.
 			m_frame->set_focus_target(m_title_text);
+			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
-			  ctx, *m_picker,
+			  ctx, *m_picker, add_album_popups(body()),
 			  album_draft_host{
+			    .said       = [this] { return status().summary()->text().toUTF8(); },
 			    .kind_noun  = "page",
 			    .may_write  = [this](const std::string& verb) { return may_write_draft(verb); },
 			    .exists     = [this] { return m_live.has_value() && m_content.find_page_by_id(m_page_id).has_value(); },
 			    .placements = [this]() -> const std::vector<placement>& { return m_placements; },
-			    .saved_changes = [this] { return m_album_changes; },
+			    .states     = [this] { return m_album_states; },
 			    // A store like any other (working-copy spec): no Submit
 			    // checks, which Submit and Publish ask.
 			    .write =
-			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes) {
-				      const auto state  = form_state();
-				      auto       placed = placements_for(state);
-				      edit(placed);
-				      auto payload          = payload_of(state, std::move(placed));
-				      payload.album_changes = std::move(changes);
-				      const auto outcome    = m_frame->store_now(std::move(payload));
+			      [this](std::vector<album_state> states) {
+				      const auto state   = form_state();
+				      const auto payload = payload_of(state, placements_for(state), std::move(states));
+				      const auto outcome = m_frame->store_now(payload);
 				      if(!outcome.has_value())
 				      {
 					      return album_write{.refusal = status().summary()->text().toUTF8()};
@@ -597,13 +613,33 @@ namespace admin
 			m_frame->mark_clean();
 		}
 
-		draft_payload page_editor_screen::payload_of(const page_snapshot&   state,
-		                                             std::vector<placement> placements) const
+		draft_payload page_editor_screen::payload_of(const page_snapshot& state, std::vector<placement> placements,
+		                                             std::optional<std::vector<album_state>> states) const
 		{
 			draft_payload payload;
 			payload.snapshot_json = to_json(state);
 			payload.placements    = std::move(placements);
-			payload.album_changes = m_album_changes;
+			payload.album_states  = states.has_value() ? std::move(*states) : m_album_states;
+			// A state follows the albums the page's gallery sections name, and
+			// one equal to the live album now is no change.
+			if(!payload.album_states.empty())
+			{
+				std::set<std::string> shown;
+				for(const auto& section: state.sections)
+				{
+					if(section.type == "gallery" && !section.asset_key.empty())
+					{
+						shown.insert(section.asset_key);
+					}
+				}
+				const auto loaded = m_ctx.manifest.load();
+				// Unread, every album would read as empty, and a state only
+				// reordering its photos would merge to that and be dropped.
+				const auto live = [&loaded](const std::string& album) {
+					return album_photos_of(loaded.document.media_items, album);
+				};
+				prune_album_states(payload.album_states, shown, loaded.parse_failed ? live_album_reader{} : live);
+			}
 			return payload;
 		}
 
@@ -709,7 +745,7 @@ namespace admin
 			m_copy_at.reset();
 			m_copy_unreadable  = false;
 			m_draft_unreadable = false;
-			m_album_changes    = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+			m_album_states     = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 			if(!m_live.has_value())
 			{
 				return;
@@ -847,16 +883,16 @@ namespace admin
 				return;
 			}
 			// What is saved first: its payload is the copy's base.
-			m_base          = m_saved;
-			m_placements    = m_saved_placements;
-			m_album_changes = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+			m_base         = m_saved;
+			m_placements   = m_saved_placements;
+			m_album_states = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 			build_form();
 			auto base = payload_now();
 			if(m_copy.has_value() && m_typed.has_value())
 			{
-				m_base          = *m_typed;
-				m_placements    = with_live_words(m_ctx, m_copy->payload.placements, page_image_places(m_base));
-				m_album_changes = m_copy->payload.album_changes;
+				m_base         = *m_typed;
+				m_placements   = with_live_words(m_ctx, m_copy->payload.placements, page_image_places(m_base));
+				m_album_states = m_copy->payload.album_states;
 				build_form();
 			}
 			m_frame->loaded(std::move(base), m_copy_found);
@@ -884,6 +920,11 @@ namespace admin
 			}
 
 			build_title();
+			if(m_photo.has_value())
+			{
+				m_photo_found = build_photo_page();
+				return;
+			}
 			const auto state = frame_now();
 			m_frame->add_banner(m_body, state);
 			m_frame->add_unsaved_note(m_body, state);
@@ -900,6 +941,32 @@ namespace admin
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
 			  "Delete the page '" + m_live->slug + "'? It leaves the site at once, with its sections and its draft.");
+		}
+
+		bool page_editor_screen::build_photo_page()
+		{
+			// The section as its placement key spells it: "12", or "new-1"
+			// for the one a draft added with id -1.
+			const auto&                section = m_photo->section;
+			constexpr std::string_view added   = "new-";
+			const auto                 id      = section.starts_with(added) ? -parse_int(section.substr(added.size()), 0)
+			                                                                : static_cast<long long>(parse_int(section, 0));
+			const auto                 found   = std::ranges::find(m_base.sections, id, &section_entry::id);
+			if(id == 0 || found == m_base.sections.end() || found->type != "gallery" || found->asset_key.empty())
+			{
+				return false;
+			}
+			const auto album = found->asset_key;
+			const auto slug  = m_live->slug;
+			return m_album->build_photo_page(
+			  m_body, photo_page{.block = album_block{
+			                       .prefix = section_prefix(id),
+			                       .names  = [album] { return album_names{.live = album, .draft = album}; },
+			                       .photo_path =
+			                         [slug, section](std::size_t n) { return page_album_photo_path(slug, section, n); }},
+			                     .n         = m_photo->n,
+			                     .back_path = editor_path(slug),
+			                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
 		}
 
 		frame_state page_editor_screen::frame_now() const
@@ -1168,21 +1235,27 @@ namespace admin
 						// A refusal for a missing name stays on the Album field
 						// until something is typed there.
 						field->changed().connect([album = fields.asset_key] { clear_field_error(album); });
-						m_album->build(block, album_block{.prefix = prefix,
-						                                  .names =
-						                                    [field] {
-							                                    const auto name = trim(field->valueText().toUTF8());
-							                                    return album_names{.live = name, .draft = name};
-						                                    },
-						                                  .follow    = field,
-						                                  .add_label = "Add image to this album: section " +
-						                                               std::to_string(section.ordinal),
-						                                  .heading_level = 5,
-						                                  .name_missing =
-						                                    [album = fields.asset_key](const std::string& message) {
-							                                    set_field_error(album, message);
-							                                    album.control->setFocus();
-						                                    }});
+						// Without JavaScript a tile links to the photo's own
+						// page, by the section's placement spelling.
+						const auto segment = prefix.substr(std::string_view{"section-"}.size());
+						m_album->build(
+						  block,
+						  album_block{.prefix = prefix,
+						              .names =
+						                [field] {
+							                const auto name = trim(field->valueText().toUTF8());
+							                return album_names{.live = name, .draft = name};
+						                },
+						              .follow        = field,
+						              .add_label     = "Add image to this album: section " + std::to_string(section.ordinal),
+						              .heading_level = 5,
+						              .name_missing =
+						                [album = fields.asset_key](const std::string& message) {
+							                set_field_error(album, message);
+							                album.control->setFocus();
+						                },
+						              .photo_path = [slug = m_live->slug, segment](
+						                              std::size_t n) { return page_album_photo_path(slug, segment, n); }});
 					}
 				}
 
@@ -1266,7 +1339,18 @@ namespace admin
 				report(refusal.led(refused));
 				return false;
 			}
-			return show_image_marks(state, refusal, refused);
+			if(!show_image_marks(state, refusal, refused))
+			{
+				return false;
+			}
+			// Then every album photo the copy added or re-described: the
+			// sentence names the photo, so no field is marked.
+			if(const auto albums = album_states_refusal(m_ctx, payload_of(state, {}).album_states); albums)
+			{
+				report(albums.led(refused));
+				return false;
+			}
+			return true;
 		}
 
 		bool page_editor_screen::show_image_marks(const page_snapshot& state, const draft_refusal& refusal,
@@ -1883,13 +1967,20 @@ namespace admin
 		return std::make_unique<page_list_screen>(ctx);
 	}
 
-	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx,
+	                                              std::optional<album_photo_ref> photo)
 	{
 		const auto page = ctx.content.find_page(slug);
 		if(!page.has_value())
 		{
 			return nullptr;
 		}
-		return std::make_unique<page_editor_screen>(*page, ctx);
+		const bool asked  = photo.has_value();
+		auto       screen = std::make_unique<page_editor_screen>(*page, ctx, std::move(photo));
+		if(asked && !screen->photo_found())
+		{
+			return nullptr;
+		}
+		return screen;
 	}
 } // namespace admin

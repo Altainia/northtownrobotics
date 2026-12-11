@@ -106,6 +106,13 @@ namespace admin
 
 			auto* const action = item->addNew<Wt::WContainerWidget>();
 			action->setStyleClass("worklist-action");
+			// An album no page or robot shows has no editor: its words can
+			// be changed only once a gallery shows it.
+			if(place.edit_path.empty())
+			{
+				add_text(action, "No editor: show this album in a gallery to describe it.", "worklist-meta");
+				continue;
+			}
 			// A page link: it works without JavaScript and in a new tab.
 			auto* const edit = action->addNew<Wt::WAnchor>(ui::page_link(place.edit_path));
 			ui::style_as_button(edit, ui::button_kind::secondary);

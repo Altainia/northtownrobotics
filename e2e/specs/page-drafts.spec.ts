@@ -23,7 +23,7 @@ import {
   waitForDomQuiet,
 } from '../wt-helpers';
 import { allowWorkingCopyStores, newestTrayPhotoOf, refuseWorkingCopyStores, workingCopyOf } from '../draft-fixtures';
-import { removeUnusedImage } from '../media-cleanup';
+import { deleteListedImage, removeUnusedImage } from '../media-cleanup';
 import { placementWords, restorePlacementWords } from '../placement-words';
 import { scanBothSchemes } from '../axe-scan';
 
@@ -978,10 +978,16 @@ test.describe('Page drafts', () => {
       );
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
-      const thumb = photos.locator(`img[alt="${alt}"]`);
-      await expect(thumb).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
-      await expect(photos.getByRole('button', { name: `Remove ${photo.key} from this album` })).toBeVisible();
-      await expectAlbumTagLayout(drafterPage, photos, 'Added, not on the site yet', true);
+      const added = photos.locator(`li button[data-album-key="${photo.key}"]`);
+      await expect(added).toHaveAccessibleName(new RegExp(`^${caption}, photo \\d+ of \\d+$`));
+      await expect(added.locator('img')).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+      // Its words in this album are the photo popup's.
+      await clickSettled(drafterPage, added);
+      await expect(drafterPage.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await expect(drafterPage.locator('#album-photo-alt')).toHaveValue(alt);
+      await clickSettled(drafterPage, '#album-photo-done');
+      await expect(drafterPage.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      await expectAlbumTagLayout(drafterPage, photos, 'Added, not on the site yet');
       await scanBothSchemes(drafterPage, "a gallery section's album with a photo added in the draft");
 
       // Not public: the album on the site is unchanged.
@@ -1001,20 +1007,10 @@ test.describe('Page drafts', () => {
       await clickSettled(coachPage, '#publish-confirm');
       albumPublished = true;
       await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
-      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText(/Added, not on the site yet|Removed, still on the site/);
+      await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText(/Added, not on the site yet|still on the site until published/);
       await visitorSees(true);
     } finally {
       try {
-        if (albumPublished) {
-          // The album entry, through /admin/media, then the image itself.
-          await gotoSettled(coachPage, '/admin/media');
-          const remove = coachPage.locator(`[id^="item-delete-"][id$="--${album}"]`);
-          if ((await remove.count()) > 0) {
-            await clickSettled(coachPage, remove.first());
-            await clickSettled(coachPage, coachPage.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
-            await expect(remove).toHaveCount(0);
-          }
-        }
         if (live) {
           await gotoSettled(coachPage, `/admin/pages/${published ? slug : live}`);
           if ((await coachPage.locator('#delete-page').count()) > 0) {
@@ -1026,7 +1022,9 @@ test.describe('Page drafts', () => {
         }
         if (photo) {
           if (albumPublished) {
-            await removeUnusedImage(coachPage, photo.key);
+            // The image, through /admin/media: its Delete takes the album
+            // entry with it.
+            await deleteListedImage(coachPage, photo.key);
           } else {
             await deleteTrayPhoto(coachPage, photo.file);
           }
@@ -1084,7 +1082,11 @@ test.describe('Page drafts', () => {
       );
       await expect(list).toContainText('Added, not on the site yet');
       await expect(list).toContainText(caption);
-      await expect(list.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+      // A tile's picture is alt="" (its caption and name are beside it); the words are the place's, in the popup.
+      await expect(list.locator(`[data-album-key="${photo.key}"] img.album-tile-thumb`)).toHaveAttribute(
+        'src',
+        new RegExp(`/unlisted/tray/${photo.file}$`),
+      );
 
       // Not on the site.
       const v = await coachContext.newPage();

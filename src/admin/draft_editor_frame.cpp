@@ -541,8 +541,8 @@ namespace admin
 			auto       kept   = typed;
 			if(stored.has_value())
 			{
-				const auto had = image_keys_of(unsaved_copy{.kind = m_hooks.kind, .payload = m_last_stored});
-				const auto now = image_keys_of(*stored);
+				const auto had = keys_named_by(unsaved_copy{.kind = m_hooks.kind, .payload = m_last_stored});
+				const auto now = keys_named_by(*stored);
 				for(const auto& key: had)
 				{
 					if(!now.contains(key))
@@ -590,13 +590,18 @@ namespace admin
 		m_store_seq = 0;
 	}
 
-	void draft_editor_frame::tell_browser(int seq, store_outcome outcome)
+	void answer_working_store(const std::string& form_id, const int seq, const store_outcome outcome)
 	{
 		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 		{
-			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.result(" + js_literal(m_form_id) + "," +
+			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.result(" + js_literal(form_id) + "," +
 			                  std::to_string(seq) + ",'" + std::string{browser_word(outcome)} + "');");
 		}
+	}
+
+	void draft_editor_frame::tell_browser(int seq, store_outcome outcome)
+	{
+		answer_working_store(m_form_id, seq, outcome);
 	}
 
 	void draft_editor_frame::show_discard_mine()

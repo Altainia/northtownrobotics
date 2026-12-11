@@ -461,8 +461,8 @@ namespace admin
 			                                   const std::string& offered_key);
 
 			// Once a save has detached the photo `key`: out of every unsaved
-			// copy too (draft_db::strip_key_from_unsaved), logged when it
-			// could not be.
+			// copy and every draft's album base too (strip_deleted_key),
+			// logged when it could not be.
 			void strip_from_copies(const std::string& key);
 
 			// What both takedowns do once apply() has returned.
@@ -2038,11 +2038,7 @@ namespace admin
 
 		void people_editor_screen::strip_from_copies(const std::string& key)
 		{
-			if(!m_ctx.drafts.strip_key_from_unsaved(key))
-			{
-				std::cerr << "people_editor: a removed photo's key could not be taken out of unsaved copies; they "
-				             "will show it as Missing\n";
-			}
+			strip_deleted_key(m_ctx, key);
 		}
 
 		void people_editor_screen::finish_photo_change(const apply_outcome& outcome, const photo_takedown& photo)

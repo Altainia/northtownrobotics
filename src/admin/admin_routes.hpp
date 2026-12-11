@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "auth/capability.hpp"
@@ -205,6 +207,77 @@ namespace admin
 		return access == admin_access::drafter || access == admin_access::uploader;
 	}
 
+	// An album photo's own page without JavaScript (the album editor spec):
+	// /admin/pages/<slug>/album/<section>/<n> and /admin/robots/<id>/album/<n>.
+	// `section` is the gallery section's id as its placement key spells it
+	// ("12", or "new-1" for a section a draft added), empty for a robot; `n`
+	// is the photo's place in the album as the copy has it, from 1.
+	struct album_photo_ref
+	{
+		std::string section;
+		std::size_t n{0};
+	};
+
+	namespace detail
+	{
+		// A positive number in its one spelling: digits, no leading zero,
+		// at most nine of them.
+		constexpr std::optional<std::size_t> positive(std::string_view digits)
+		{
+			if(digits.empty() || digits.size() > 9 || digits.front() == '0')
+			{
+				return std::nullopt;
+			}
+			std::size_t value = 0;
+			for(const char c: digits)
+			{
+				if(c < '0' || c > '9')
+				{
+					return std::nullopt;
+				}
+				value = value * 10 + static_cast<std::size_t>(c - '0');
+			}
+			return value;
+		}
+	} // namespace detail
+
+	// What follows "/album/": "<section>/<n>" for a page (`with_section`),
+	// "<n>" for a robot. Anything else, nullopt (the ordinary 404).
+	constexpr std::optional<album_photo_ref> parse_album_photo(std::string_view tail, const bool with_section)
+	{
+		if(!with_section)
+		{
+			const auto n = detail::positive(tail);
+			return n.has_value() ? std::optional<album_photo_ref>{album_photo_ref{.section = {}, .n = *n}}
+			                     : std::nullopt;
+		}
+		const auto slash = tail.find('/');
+		if(slash == std::string_view::npos)
+		{
+			return std::nullopt;
+		}
+		const auto                 section = tail.substr(0, slash);
+		const auto                 n       = detail::positive(tail.substr(slash + 1));
+		constexpr std::string_view added   = "new-";
+		const bool named = section.starts_with(added) ? detail::positive(section.substr(added.size())).has_value()
+		                                              : detail::positive(section).has_value();
+		if(!n.has_value() || !named)
+		{
+			return std::nullopt;
+		}
+		return album_photo_ref{.section = std::string{section}, .n = *n};
+	}
+
+	inline std::string page_album_photo_path(std::string_view slug, std::string_view section, const std::size_t n)
+	{
+		return "/admin/pages/" + std::string{slug} + "/album/" + std::string{section} + "/" + std::to_string(n);
+	}
+
+	inline std::string robot_album_photo_path(const long long id, const std::size_t n)
+	{
+		return "/admin/robots/" + std::to_string(id) + "/album/" + std::to_string(n);
+	}
+
 	// May this viewer open this /admin path at all? The one table: the route
 	// gate, the tab bar and the member nav's Admin link all ask it. Accounts
 	// has its own capability and is routed before it; `full` answers true for
@@ -258,7 +331,20 @@ namespace admin
 				}
 				if(const auto slash = rest.find('/'); slash != std::string_view::npos)
 				{
-					return slash != 0 && (rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft");
+					if(slash == 0)
+					{
+						return false;
+					}
+					// A gallery photo's own page: a page's (by section) and a
+					// robot's.
+					constexpr std::string_view album = "/album/";
+					if(const auto tail = rest.substr(slash); tail.starts_with(album))
+					{
+						const bool page = list == "/admin/pages";
+						return (page || list == "/admin/robots") &&
+						       parse_album_photo(tail.substr(album.size()), page).has_value();
+					}
+					return rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft";
 				}
 				return true;
 			}

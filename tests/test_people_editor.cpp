@@ -2201,8 +2201,7 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			copy.snapshot_json = admin::to_json(snap);
 			copy.placements    = {{.where = "section:new-1", .key = row.key, .alt_text = "A photo", .from_tray = false},
 			                      {.where = "section:new-2", .key = "site.other", .alt_text = "Other", .from_tray = false}};
-			copy.album_changes = {{.album = "frc", .key = row.key, .add = true, .caption = ""},
-			                      {.album = "frc", .key = "site.kept", .add = true, .caption = ""}};
+			copy.album_states  = {{.album = "frc", .base = {}, .photos = {{.key = row.key}, {.key = "site.kept"}}}};
 			REQUIRE(test_support::put_copy(fixture.drafts, 4242, admin::entity_kind::page, page, copy));
 			// A takedown changes only copies, never the live page: it does
 			// not move the item on, so the copy is not made stale by it.
@@ -2238,8 +2237,9 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			CHECK(kept->sections[1].asset_key == "site.other");
 			REQUIRE(after->payload.placements.size() == 1);
 			CHECK(after->payload.placements[0].key == "site.other");
-			REQUIRE(after->payload.album_changes.size() == 1);
-			CHECK(after->payload.album_changes[0].key == "site.kept");
+			REQUIRE(after->payload.album_states.size() == 1);
+			REQUIRE(after->payload.album_states[0].photos.size() == 1);
+			CHECK(after->payload.album_states[0].photos[0].key == "site.kept");
 
 			CHECK(fixture.drafts.item_revision(admin::entity_kind::page, page) == revision_was);
 			CHECK_FALSE(admin::stale_copy_refusal(fixture.drafts, *after, "page").has_value());

@@ -19,6 +19,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/album_state.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_item_editor.hpp"
@@ -223,7 +224,12 @@ namespace admin
 		class robot_editor_screen final: public draft_item_editor<robot_entry>
 		{
 		public:
-			robot_editor_screen(const robot_entry& robot, const render_context& ctx);
+			robot_editor_screen(const robot_entry& robot, const render_context& ctx,
+			                    std::optional<album_photo_ref> photo = std::nullopt);
+
+			// Without JavaScript, a gallery photo's own page in place of the
+			// form: false when the gallery has no such photo (the 404).
+			bool photo_found() const { return m_photo_found; }
 
 		private:
 			void                   reset_fields() override;
@@ -236,9 +242,12 @@ namespace admin
 				m_hero.mark(state.hero_asset_key, mark);
 			}
 			draft_payload payload_for(const robot_entry& state, std::vector<placement> placements,
-			                          std::optional<std::vector<album_change>> album_changes) override;
+			                          std::optional<std::vector<album_state>> album_states) override;
 
 			void build_gallery(Wt::WContainerWidget* parent);
+			bool fields_only() const override { return m_photo.has_value(); }
+			// The gallery's block, the same for the editor and a photo's page.
+			album_block gallery_block() const;
 
 			form_field         m_year;
 			form_field         m_name;
@@ -251,26 +260,32 @@ namespace admin
 			placed_image_field m_hero;
 			// The gallery: the album named by the slug, edited in the draft.
 			std::unique_ptr<album_draft_editor> m_album;
+			// Set: this screen is a gallery photo's own page (no JavaScript).
+			std::optional<album_photo_ref> m_photo;
+			bool                           m_photo_found{true};
 		};
 
-		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
+		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx,
+		                                         std::optional<album_photo_ref> photo):
 		  draft_item_editor{robot.id, ctx, item_words<robot_entry>()},
-		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
+		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements},
+		  m_photo{std::move(photo)}
 		{
+			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
-			  ctx, *m_picker,
+			  ctx, *m_picker, add_album_popups(body()),
 			  album_draft_host{
-			    .kind_noun     = "robot",
-			    .may_write     = [this](const std::string& verb) { return may_write_draft(verb); },
-			    .exists        = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
-			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
-			    .saved_changes = [this] { return m_album_changes; },
-			    .write         = [this](const std::function<void(std::vector<placement>&)>& edit,
-                          std::vector<album_change> changes) { return write_typed(edit, std::move(changes)); },
-			    .rebuilt       = [this] { rebuilt(); },
-			    .report_stale  = [this] { report(std::string{other_tab_words}); },
-			    .report        = [this](const std::string& message) { report(message); },
-			    .announce      = [this](const std::string& message) { announce(message); }});
+			    .said         = [this] { return status().summary()->text().toUTF8(); },
+			    .kind_noun    = "robot",
+			    .may_write    = [this](const std::string& verb) { return may_write_draft(verb); },
+			    .exists       = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
+			    .placements   = [this]() -> const std::vector<placement>& { return m_placements; },
+			    .states       = [this] { return m_album_states; },
+			    .write        = [this](std::vector<album_state> states) { return write_typed(std::move(states)); },
+			    .rebuilt      = [this] { rebuilt(); },
+			    .report_stale = [this] { report(std::string{other_tab_words}); },
+			    .report       = [this](const std::string& message) { report(message); },
+			    .announce     = [this](const std::string& message) { announce(message); }});
 			read_saved();
 			build();
 		}
@@ -283,6 +298,15 @@ namespace admin
 
 		void robot_editor_screen::build_fields(Wt::WContainerWidget* parent)
 		{
+			if(m_photo.has_value())
+			{
+				m_photo_found = m_album->build_photo_page(
+				  parent, photo_page{.block     = gallery_block(),
+				                     .n         = m_photo->n,
+				                     .back_path = editor_path(m_id),
+				                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
+				return;
+			}
 			const auto& robot = m_base;
 
 			auto* const group = parent->addNew<Wt::WContainerWidget>();
@@ -363,12 +387,18 @@ namespace admin
 			              "field-help");
 			// The album the robot has now, and the one the draft's changes
 			// name: a draft's new slug takes the album there on publish.
-			m_album->build(
-			  group, album_block{.prefix    = "robot-gallery",
-			                     .names     = [this] { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
-			                     .follow    = nullptr,
-			                     .add_label = {},
-			                     .heading_level = 4});
+			m_album->build(group, gallery_block());
+		}
+
+		album_block robot_editor_screen::gallery_block() const
+		{
+			return album_block{.prefix    = "robot-gallery",
+			                   .names     = [this] { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
+			                   .follow    = nullptr,
+			                   .add_label = {},
+			                   .heading_level = 4,
+			                   .name_missing  = {},
+			                   .photo_path    = [id = m_id](std::size_t n) { return robot_album_photo_path(id, n); }};
 		}
 
 		robot_entry robot_editor_screen::form_state() const
@@ -411,6 +441,14 @@ namespace admin
 			}
 			if(!refusal)
 			{
+				// Then every gallery photo the copy added or re-described: the
+				// sentence names the photo, so no field is marked.
+				if(const auto albums = album_states_refusal(m_ctx, payload_for(state, {}, std::nullopt).album_states);
+				   albums)
+				{
+					report(albums.led(refused));
+					return false;
+				}
 				return true;
 			}
 			if(mark != nullptr)
@@ -435,23 +473,46 @@ namespace admin
 		}
 
 		draft_payload robot_editor_screen::payload_for(const robot_entry& state, std::vector<placement> placements,
-		                                               std::optional<std::vector<album_change>> album_changes)
+		                                               std::optional<std::vector<album_state>> album_states)
 		{
-			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_changes));
-			// The robot has one album, the one its slug names: every change
-			// (and the words written for its photos) names the slug this write
-			// saves, so a slug changed in the draft takes them along. Publish
-			// moves the live album there before applying them.
-			for(auto& change: payload.album_changes)
+			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_states));
+			// The robot has one album, the one its slug names: its state names
+			// the slug this write saves, so a slug changed in the draft takes it
+			// along, keeping its base (the live album under the old slug,
+			// which Publish moves there before the album step).
+			for(auto& album: payload.album_states)
 			{
-				change.album = state.slug;
+				album.album = state.slug;
 			}
-			for(auto& p: payload.placements)
+			if(payload.album_states.size() > 1)
 			{
-				if(p.where.starts_with("album:"))
-				{
-					p.where = "album:" + state.slug;
-				}
+				payload.album_states.resize(1);
+			}
+			if(!payload.album_states.empty())
+			{
+				// Equal to the album as the editor shows it live (the live
+				// slug's photos, then the new slug's) is no change.
+				const auto loaded = m_ctx.manifest.load();
+				const auto live   = m_live.has_value() ? m_live->slug : state.slug;
+				// The live album as the editor shows it; none when the image list
+				// could not be read, where every album would read as empty (see
+				// the page editor's prune).
+				const auto read = [&](const std::string& album) {
+					auto photos = album_photos_of(loaded.document.media_items, live);
+					if(album != live)
+					{
+						for(auto& photo: album_photos_of(loaded.document.media_items, album))
+						{
+							if(!std::ranges::contains(photos, photo.key, &album_photo::key))
+							{
+								photos.push_back(std::move(photo));
+							}
+						}
+					}
+					return photos;
+				};
+				prune_album_states(payload.album_states, {state.slug},
+				                   loaded.parse_failed ? live_album_reader{} : live_album_reader{read});
 			}
 			return payload;
 		}
@@ -484,11 +545,23 @@ namespace admin
 
 	std::unique_ptr<Wt::WWidget> make_robot_editor(long long id, const render_context& ctx)
 	{
+		return make_robot_editor(id, ctx, std::nullopt);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_robot_editor(long long id, const render_context& ctx,
+	                                               std::optional<album_photo_ref> photo)
+	{
 		const auto robot = ctx.content.find_robot_by_id(id);
 		if(!robot.has_value())
 		{
 			return nullptr;
 		}
-		return std::make_unique<robot_editor_screen>(*robot, ctx);
+		const bool asked  = photo.has_value();
+		auto       screen = std::make_unique<robot_editor_screen>(*robot, ctx, std::move(photo));
+		if(asked && !screen->photo_found())
+		{
+			return nullptr;
+		}
+		return screen;
 	}
 } // namespace admin

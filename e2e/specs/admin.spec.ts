@@ -25,10 +25,11 @@ import {
   waitForDomQuiet,
   type FormEntry,
   expectTabAt,
+  expectAllSaved,
 } from '../wt-helpers';
 import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { removeUnusedImage } from '../media-cleanup';
+import { assetIdPart, deleteListedImage, removeUnusedImage } from '../media-cleanup';
 import { pdfBytes, removeSeededDocument, seedDocument } from '../document-fixtures';
 import { deleteRobotAt, openSeededRobotEditor, publishRobot } from '../robot-editor';
 import { archiveTask, openNewTaskPopup } from '../task-board';
@@ -36,31 +37,17 @@ import { placementWords, restorePlacementWords } from '../placement-words';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
-import { plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
+import { plantLegacyAlbumDraft, plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
   ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
   MISSING_ALUMNI_PHOTO,
-  STAFF_PHOTO_KEY,
   STAFF_KEEPS_PHOTO_SCRIPTED,
   STAFF_KEEPS_PHOTO_UNSCRIPTED,
   UNLISTED_NOT_IMAGE,
   UNLISTED_PHOTO,
 } from '../global-setup';
-
-// An image key as /admin/media spells it in a row's ids (`form_id_part` in
-// media_editor.cpp): letters, digits and '-' as they are, every other byte,
-// '_' included, '_' and its two hex digits. The row (`asset-form-`), its file
-// line (`asset-file-`), its Delete (`asset-delete-`) and the confirmation's
-// ids (`asset-delete-confirm-<part>-…`) all use it.
-function assetIdPart(key: string): string {
-  return Array.from(new TextEncoder().encode(key), (b) =>
-    (b >= 0x61 && b <= 0x7a) || (b >= 0x41 && b <= 0x5a) || (b >= 0x30 && b <= 0x39) || b === 0x2d
-      ? String.fromCharCode(b)
-      : '_' + b.toString(16).padStart(2, '0'),
-  ).join('');
-}
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
 // is serial. That is deliberate and it is the answer to a specific failure:
@@ -277,6 +264,13 @@ const UPLOAD_FIXTURE_PNG = Buffer.from(
   'base64',
 );
 
+// A second PNG, two pixels by five (global-setup.ts's portrait fixture): a
+// Replace file whose bytes differ from UPLOAD_FIXTURE_PNG's.
+const REPLACEMENT_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAIAAADg0arLAAAAEElEQVR4nGNoSDgARAx4KAAaEhBBYmj1UwAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 // The /admin/media/tasks fixture: one task on the board, one image attached
 // to it, both made by this file's own accessibility group.
 //
@@ -335,6 +329,7 @@ const NEW_PERSON_PHOTO_WORDS = 'A newer e2e photograph of a person';
 // upload needs JavaScript.
 async function uploadImage(page: Page, key: string) {
   await gotoSettled(page, '/admin/media');
+  await openAddImage(page);
   await page.locator('#upload-key').fill(key);
   await page.locator('input[type="file"]').setInputFiles({
     name: `${key}.png`,
@@ -342,7 +337,20 @@ async function uploadImage(page: Page, key: string) {
     buffer: UPLOAD_FIXTURE_PNG,
   });
   await clickSettled(page, '#upload-submit');
-  await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+}
+
+// /admin/media's "+ Add an image": the upload form in its popup.
+async function openAddImage(page: Page) {
+  await clickSettled(page, '#media-add');
+  await expect(page.locator('dialog#media-add-dialog[open]')).toBeVisible();
+  await expect(page.locator('#upload-key')).toBeFocused();
+}
+
+// An image's popup on /admin/media, opened from its tile.
+async function openImagePopup(page: Page, key: string) {
+  await clickSettled(page, `#media-tile-${assetIdPart(key)}`);
+  await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
 }
 
 // The row index /admin/media/people gave the person named `name` on the screen
@@ -2341,6 +2349,7 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media');
+      await openAddImage(page);
       const input = page.locator('#upload-file-group input[type="file"]');
       const preview = page.locator('#upload-preview');
       await expect(preview).toBeEmpty();
@@ -2392,21 +2401,17 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  test('an upload draws only its own new row, and states the size the server takes', async ({ browser }) => {
+  test('an upload adds its own tile, says so, and states the size the server takes', async ({ browser }) => {
     const key = 'e2e-upload-one-row';
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openAddImage(page);
       // The smaller of the shrinker's 40 MB and the server's request size.
-      await expect(page.locator('main')).toContainText(/JPEG, PNG, WebP or SVG, up to \d+ MB \(SVG up to 1 MB\)/);
-      // Every row already listed, marked on its DOM node: a rebuild of the
-      // list makes new nodes, which carry no mark.
-      const marked = await page.locator('.media-asset-row').evaluateAll((rows) => {
-        rows.forEach((row) => ((row as HTMLElement & { ntrKept?: boolean }).ntrKept = true));
-        return rows.length;
-      });
-      expect(marked).toBeGreaterThan(0);
+      await expect(page.locator('#media-add-dialog')).toContainText(
+        /JPEG, PNG, WebP or SVG, up to \d+ MB \(SVG up to 1 MB\)/,
+      );
 
       await page.locator('#upload-key').fill(key);
       await page.locator('input[type="file"]').setInputFiles({
@@ -2415,15 +2420,17 @@ test.describe('the editing cycle', () => {
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+      const tile = page.locator(`#media-tile-${assetIdPart(key)}`);
+      await expect(tile).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('#media-editor-live')).toContainText(`Uploaded the image for ${key}.`);
+      // The popup closed, on the new image's tile: newest first, so first.
+      await expect(page.locator('dialog#media-add-dialog[open]')).toHaveCount(0);
+      await expect(tile).toBeFocused();
+      await expect(page.locator('#media-grid > li').first().locator(`#media-tile-${assetIdPart(key)}`)).toHaveCount(1);
+      await expect(page.locator(`#media-tile-${assetIdPart(key)}-uses`)).toHaveText('Not used');
 
-      const kept = await page
-        .locator('.media-asset-row')
-        .evaluateAll((rows) => rows.filter((row) => (row as HTMLElement & { ntrKept?: boolean }).ntrKept).length);
-      expect(kept).toBe(marked);
-      await expect(page.locator('.media-asset-row')).toHaveCount(marked + 1);
       // A fresh form for the next image: no key, no file.
+      await openAddImage(page);
       await expect(page.locator('#upload-key')).toHaveValue('');
       await expect
         .poll(() => page.locator('#upload-file-group input[type="file"]').evaluate((i) => (i as HTMLInputElement).files?.length ?? 0))
@@ -2438,15 +2445,7 @@ test.describe('the editing cycle', () => {
     const key = 'e2e-review-remove';
     const { context: coach, page } = await coachBrowser(browser);
     // An image nothing uses, made the way a coach makes one.
-    await gotoSettled(page, '/admin/media');
-    await page.locator('#upload-key').fill(key);
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'fixture.png',
-      mimeType: 'image/png',
-      buffer: UPLOAD_FIXTURE_PNG,
-    });
-    await clickSettled(page, '#upload-submit');
-    await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+    await uploadImage(page, key);
     const address = `/asset/img/${key}.png`;
     expect((await page.request.get(address)).status()).toBe(200);
 
@@ -2485,11 +2484,12 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  // /admin/media's Delete… asks in a popup of its own (admin/media_editor.cpp),
-  // Cancel focused and returning to the Delete… that asked; without
-  // JavaScript the same question and ids stand in the row.
+  // /admin/media's Delete… asks in a popup of its own, over the image's popup
+  // (admin/media_library_view.cpp), Cancel focused and returning to the
+  // Delete… that asked; without JavaScript the same question and ids stand
+  // in place on the image's own page.
   for (const scripted of [true, false]) {
-    test(`an image's Delete… asks first, ${scripted ? 'in a popup' : 'in its row without JavaScript'}`, async ({
+    test(`an image's Delete… asks first, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
       browser,
     }) => {
       const key = scripted ? 'e2e-media-delete-asks' : 'e2e-media-delete-asks-plain';
@@ -2500,19 +2500,26 @@ test.describe('the editing cycle', () => {
         const address = `/asset/img/${key}.png`;
         expect((await page.request.get(address)).status()).toBe(200);
 
-        await gotoSettled(actor.page, '/admin/media');
         if (scripted) {
+          await gotoSettled(actor.page, '/admin/media');
           await actor.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          await openImagePopup(actor.page, key);
+        } else {
+          // Its tile links to its own page.
+          await gotoSettled(actor.page, '/admin/media');
+          await clickSettled(actor.page, `#media-tile-${assetIdPart(key)}`);
+          await expect(actor.page).toHaveURL(new RegExp(`/admin/media/image/${key}$`));
         }
         await clickSettled(actor.page, `#asset-delete-${assetIdPart(key)}`);
         const question = scripted
           ? actor.page.locator('dialog#media-confirm[open]')
           : actor.page.locator(`#asset-delete-confirm-${assetIdPart(key)}-question`);
         await expect(question).toContainText(
-          `Delete "${key}" from the image list, with its gallery entries and its image file?`,
+          `Delete "${key}" from the image list, with its album photos and its image file?`,
         );
         if (scripted) {
-          await expect(actor.page.locator('dialog[open]')).toHaveCount(1);
+          // Stacked over the image's popup.
+          await expect(actor.page.locator('dialog[open]')).toHaveCount(2);
           await expect(actor.page.locator(`#asset-delete-confirm-${assetIdPart(key)}-safe`)).toBeFocused();
         }
         await clickSettled(actor.page, `#asset-delete-confirm-${assetIdPart(key)}-safe`);
@@ -2524,11 +2531,16 @@ test.describe('the editing cycle', () => {
 
         await clickSettled(actor.page, `#asset-delete-${assetIdPart(key)}`);
         await clickSettled(actor.page, `#asset-delete-confirm-${assetIdPart(key)}-action`);
-        await expect(actor.page.locator(`#asset-delete-${assetIdPart(key)}`)).toHaveCount(0);
-        await expect(actor.page.locator('.form-success')).toContainText(`Deleted ${key}`);
+        // Its tile leaves the library, or, on its own page, its Delete goes.
+        await expect(
+          actor.page.locator(scripted ? `#media-tile-${assetIdPart(key)}` : `#asset-delete-${assetIdPart(key)}`),
+        ).toHaveCount(0);
+        await expect(actor.page.locator('#media-editor-live')).toContainText(`Deleted ${key}`);
         if (scripted) {
           await expect(actor.page.locator('dialog[open]')).toHaveCount(0);
-          await expect(actor.page.locator('#media-assets-heading')).toBeFocused();
+          await expect(actor.page.locator(`#media-tile-${assetIdPart(key)}`)).toHaveCount(0);
+          // The first tile, its own having gone.
+          await expect(actor.page.locator('#media-grid > li').first().locator('button')).toBeFocused();
         }
         expect((await page.request.get(address)).status()).toBe(404);
       } finally {
@@ -2537,55 +2549,6 @@ test.describe('the editing cycle', () => {
           await actor.context.close();
         }
         await coach.close();
-      }
-    });
-  }
-
-  // A gallery entry's Delete… asks too (the partner's ruling, 2026-12-03):
-  // its caption, year and order go with it, though the image stays listed.
-  // Only Cancel is pressed here, on an entry the server already holds; the
-  // removal itself goes through the same action in the drafts specs'
-  // clean-ups and in test_media_editor.
-  for (const scripted of [true, false]) {
-    test(`a gallery entry's Delete… asks first, ${scripted ? 'in a popup' : 'in its row without JavaScript'}`, async ({
-      browser,
-    }) => {
-      const { context, page } = await coachBrowser(browser, { javaScriptEnabled: scripted });
-      try {
-        await gotoSettled(page, '/admin/media');
-        if (scripted) {
-          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-        }
-        const opener = page.locator('.media-item-row button[id^="item-delete-"]').first();
-        const openerId = (await opener.getAttribute('id')) ?? '';
-        expect(openerId).not.toBe('');
-        const confirmId = openerId.replace(/^item-delete-/, 'item-delete-confirm-');
-        await expect(opener).toHaveText('Delete…');
-        await clickSettled(page, `#${openerId}`);
-        const question = scripted ? page.locator('#media-confirm-title') : page.locator(`#${confirmId}-question`);
-        await expect(question).toHaveText(/^Remove ".+" from the album ".+"\?$/);
-        const explanation = scripted
-          ? page.locator('dialog#media-confirm[open] .confirm-explanation')
-          : page.locator(`#${confirmId}-question ~ .confirm-explanation`);
-        await expect(explanation).toContainText('Its caption, year and order in that album are removed with it.');
-        await expect(explanation).toContainText("The image itself stays on the site's image list.");
-        await expect(page.locator(`#${confirmId}-action`)).toHaveText('Remove from album');
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(1);
-          await expect(page.locator(`#${confirmId}-safe`)).toBeFocused();
-        } else {
-          await expect(page.locator(`#${openerId}`)).toHaveCount(0);
-        }
-        await clickSettled(page, `#${confirmId}-safe`);
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(0);
-          await expect(page.locator(`#${openerId}`)).toBeFocused();
-        } else {
-          await expect(page.locator(`#${confirmId}-question`)).toHaveCount(0);
-        }
-        await expect(page.locator(`#${openerId}`)).toHaveCount(1);
-      } finally {
-        await context.close();
       }
     });
   }
@@ -3025,6 +2988,7 @@ test.describe('the editing cycle', () => {
     let saved = false;
     try {
       await gotoSettled(page, '/admin/media');
+      await openAddImage(page);
       await page.locator('#upload-key').fill(key);
       await page.locator('input[type="file"]').setInputFiles({
         name: 'coach.png',
@@ -3032,7 +2996,7 @@ test.describe('the editing cycle', () => {
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
 
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
@@ -3086,6 +3050,7 @@ test.describe('the editing cycle', () => {
     try {
       for (const key of [oldKey, newKey]) {
         await gotoSettled(page, '/admin/media');
+        await openAddImage(page);
         await page.locator('#upload-key').fill(key);
         await page.locator('input[type="file"]').setInputFiles({
           name: `${key}.png`,
@@ -3093,7 +3058,7 @@ test.describe('the editing cycle', () => {
           buffer: UPLOAD_FIXTURE_PNG,
         });
         await clickSettled(page, '#upload-submit');
-        await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
       }
 
       await gotoSettled(page, '/admin/media/people');
@@ -3300,46 +3265,21 @@ test.describe('the editing cycle', () => {
     });
   }
 
-  // Alt text per use without JavaScript: a gallery entry's words and a
-  // person's photo words are each saved from their own row by a plain form
-  // post, and a visitor's page draws them.
-  test("with JavaScript off, a gallery entry's and a person's photo words save from their rows", async ({
+  // Alt text per use without JavaScript: a person's photo words are saved
+  // from their own row by a plain form post, and a visitor's page draws them.
+  // (An album photo's words are the album editor's now, through a draft:
+  // its photo page without JavaScript, album-editor.spec.ts.)
+  test("with JavaScript off, a person's photo words save from their row", async ({
     browser,
   }) => {
     const key = 'e2e-nojs-person-words';
-    const galleryWords = 'An e2e description of the 2025 album photo, written without JavaScript';
     // The scripted coach uploads and cleans up (upload needs JavaScript).
     const { context: coach, page: coachPage } = await coachBrowser(browser);
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     const anonymous = await browser.newContext();
-    let galleryBefore: { alt: string; credit: string } | null = null;
-    let row = '';
     try {
       await uploadImage(coachPage, key);
       const visitor = await anonymous.newPage();
-
-      // The seeded 2025 album photo on /media (global-setup.ts).
-      await gotoSettled(page, '/admin/media');
-      const album = page.locator('input[id^="item-album-"][value="2025"]');
-      await expect(album).toHaveCount(1);
-      row = (await album.getAttribute('id'))!.replace(/^item-album-/, '');
-      galleryBefore = {
-        alt: await page.locator(`#item-${row}-alt`).inputValue(),
-        credit: await page.locator(`#item-${row}-credit`).inputValue(),
-      };
-      expect(galleryBefore.alt).not.toBe('');
-      // Blank and not Decorative: refused on the row's Alt text.
-      await page.locator(`#item-${row}-alt`).fill('');
-      await clickSettled(page, `#item-save-${row}`);
-      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
-      await expect(page.locator(`#item-${row}-alt`)).toHaveAttribute('aria-invalid', 'true');
-      await page.locator(`#item-${row}-alt`).fill(galleryWords);
-      await clickSettled(page, `#item-save-${row}`);
-      await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
-      await gotoSettled(page, '/admin/media');
-      await expect(page.locator(`#item-${row}-alt`)).toHaveValue(galleryWords);
-      await gotoSettled(visitor, '/media');
-      await expect(visitor.locator(`.section-gallery img[alt="${galleryWords}"]`)).toHaveCount(1);
 
       // A person with no photo: the words are asked for once a photo is.
       await gotoSettled(page, '/admin/media/people');
@@ -3369,17 +3309,6 @@ test.describe('the editing cycle', () => {
       await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
     } finally {
       try {
-        if (galleryBefore !== null) {
-          await gotoSettled(coachPage, '/admin/media');
-          await saveForm(
-            coachPage,
-            [
-              [`#item-${row}-alt`, galleryBefore.alt],
-              [`#item-${row}-credit`, galleryBefore.credit],
-            ],
-            `#item-save-${row}`,
-          );
-        }
         await gotoSettled(coachPage, '/admin/media/people');
         const i = await peopleRowIndex(coachPage, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
         if ((await coachPage.locator(`#alumni-asset-${i}`).inputValue()) === key) {
@@ -3396,59 +3325,6 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  // Without scripts every field shows, so words typed in Alt text can sit
-  // under a ticked Decorative only: the posted form (ui::form_checkbox) saves
-  // the place Decorative and the words are not kept. The seeded 2025 album
-  // photo again, in this describe's order after the test above, put back as
-  // it was.
-  test('with JavaScript off, a ticked Decorative only saves decorative and ignores typed Alt text', async ({
-    browser,
-  }) => {
-    const typed = 'Typed words that a ticked Decorative only ignores';
-    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-    const anonymous = await browser.newContext();
-    let row = '';
-    let before: { alt: string; credit: string } | null = null;
-    try {
-      await gotoSettled(page, '/admin/media');
-      const album = page.locator('input[id^="item-album-"][value="2025"]');
-      await expect(album).toHaveCount(1);
-      row = (await album.getAttribute('id'))!.replace(/^item-album-/, '');
-      before = {
-        alt: await page.locator(`#item-${row}-alt`).inputValue(),
-        credit: await page.locator(`#item-${row}-credit`).inputValue(),
-      };
-      expect(before.alt).not.toBe('');
-      // Every field shows without scripts: Alt text beside the ticked box.
-      await page.locator(`#item-${row}-alt`).fill(typed);
-      await page.getByRole('checkbox', { name: 'Decorative only' }).and(page.locator(`#item-${row}-decorative`)).check();
-      await expect(page.locator(`#item-${row}-alt`)).toBeVisible();
-      await clickSettled(page, `#item-save-${row}`);
-      await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
-
-      await gotoSettled(page, '/admin/media');
-      await expect(page.locator(`#item-${row}-decorative`)).toBeChecked();
-      await expect(page.locator(`#item-${row}-alt`)).toHaveValue('');
-      const visitor = await anonymous.newPage();
-      await gotoSettled(visitor, '/media');
-      await expect(visitor.locator(`.section-gallery img[alt="${typed}"]`)).toHaveCount(0);
-      await expect(visitor.locator('.section-gallery img[alt=""]').first()).toBeAttached();
-    } finally {
-      try {
-        if (before !== null) {
-          await gotoSettled(page, '/admin/media');
-          await page.locator(`#item-${row}-decorative`).uncheck();
-          await page.locator(`#item-${row}-alt`).fill(before.alt);
-          await page.locator(`#item-${row}-credit`).fill(before.credit);
-          await clickSettled(page, `#item-save-${row}`);
-          await expect(page.locator('#media-editor-live')).toContainText('Saved the gallery entry');
-        }
-      } finally {
-        await anonymous.close();
-        await context.close();
-      }
-    }
-  });
 
   test('with JavaScript off, Unpublish… takes a page off the site and keeps it', async ({ browser }) => {
     const slug = 'e2e-nojs-unpublish';
@@ -3853,6 +3729,7 @@ test.describe('the editing cycle', () => {
       // The image to choose: uploaded here, so no other spec's image changes
       // from unused to used under it.
       await gotoSettled(page, '/admin/media');
+      await openAddImage(page);
       await page.locator('#upload-key').fill(chosen);
       await page.locator('input[type="file"]').setInputFiles({
         name: 'fixture.png',
@@ -3860,7 +3737,7 @@ test.describe('the editing cycle', () => {
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-delete-${assetIdPart(chosen)}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#media-tile-${assetIdPart(chosen)}`)).toBeVisible({ timeout: 20_000 });
       uploaded = true;
 
       // A page section and a robot, both referring to a key nothing provides.
@@ -4004,7 +3881,7 @@ test.describe('the editing cycle', () => {
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       const photos = page.locator(`#${prefix}-album-photos`);
       await expect(photos).toHaveText('No photos in this album yet.');
-      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveAttribute('href', /\/admin\/media$/);
+      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveCount(0);
 
       const addToAlbum = async () => {
         await clickSettled(page, `#${prefix}-album-add`);
@@ -4047,7 +3924,8 @@ test.describe('the editing cycle', () => {
         'Added to your changes. It goes on the site when the page is published.',
       );
       await expect(photos.locator('img[alt]')).toHaveCount(1);
-      await expect(photos).toContainText(key);
+      // A tile is named by its caption; the key is its data, and the popup's.
+      await expect(photos.locator(`button[data-album-key="${key}"]`)).toHaveCount(1);
       await expect(photos).toContainText(caption);
       await expect(photos).toContainText('Added, not on the site yet');
 
@@ -4072,18 +3950,27 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
       await expect(again).toBeVisible();
 
-      // On /admin/media the entry's row carries its words in this album, and
-      // its Save asks for a description or Decorative.
-      await gotoSettled(page, '/admin/media');
-      const row = 'item-logo-site--e2e-album-add';
-      await expect(page.locator(`#${row}-alt`)).toHaveValue(albumWords);
-      await page.locator(`#${row}-alt`).fill('');
-      await clickSettled(page, '#item-save-logo-site--e2e-album-add');
-      await expect(page.locator('#media-editor-summary')).toHaveText('Describe this photo, or tick Decorative.');
-      await expect(page.locator(`#${row}-alt-error`)).toHaveText('Describe this photo, or tick Decorative.');
-      await page.locator(`#${row}-alt`).fill('The team logo, in the album');
-      await clickSettled(page, '#item-save-logo-site--e2e-album-add');
-      await expect(page.locator('#media-editor-live')).toHaveText('Saved the gallery entry for logo.site.');
+      // On /admin/media the image's popup lists this album among its uses,
+      // with the words written for it there, linking to the page that shows it.
+      await gotoSettled(page, `/admin/media/find/${key}`);
+      await clickSettled(page, `#media-tile-${assetIdPart(key)}`);
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
+      await expect(use).toHaveCount(1);
+      await expect(use).toContainText(`Alt: ${albumWords}`);
+      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}$`));
+
+      // The words are changed where the album is edited: the photo's popup in
+      // the page editor, then Publish.
+      await openPageEditor(page, slug, 'E2E Album Add');
+      await clickSettled(page, photos.locator(`button[data-album-key="${key}"]`));
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await page.locator('#album-photo-alt').fill('The team logo, in the album');
+      await clickSettled(page, '#album-photo-done');
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      await clickSettled(page, '#publish-page');
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
       const anonymous = await browser.newContext();
       try {
         const visitor = await anonymous.newPage();
@@ -4096,10 +3983,19 @@ test.describe('the editing cycle', () => {
       // Leave nothing behind, through the app: the gallery entry, then the page.
       try {
         if (added) {
-          await gotoSettled(page, '/admin/media');
-          await clickSettled(page, '#item-delete-logo-site--e2e-album-add');
-          await clickSettled(page, '#item-delete-confirm-logo-site--e2e-album-add-action');
-          await expect(page.locator('#item-delete-logo-site--e2e-album-add')).toHaveCount(0);
+          // The album's entry, through its editor: Remove from album, then
+          // Publish (logo.site itself is the home page's and stays).
+          await openPageEditor(page, slug, 'E2E Album Add');
+          const tile = page.locator(`button[data-album-key="${key}"]`);
+          if ((await tile.count()) > 0) {
+            await clickSettled(page, tile);
+            await clickSettled(page, '#album-photo-remove');
+            await clickSettled(page, '#album-remove-action');
+            await expect(tile).toHaveCount(0);
+            await clickSettled(page, '#publish-page');
+            await clickSettled(page, '#publish-confirm');
+            await expect(page.locator('#page-editor-live')).toContainText('Published.');
+          }
         }
         if (pageMade) {
           await deletePage(page, slug, 'E2E Album Add');
@@ -4269,6 +4165,417 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  // ── The album editor (spec 2026-12-11-media-library-album-editor) ──
+  //
+  // Each test makes its own published page whose one gallery section names
+  // its own album, filled through the picker's Add tab with photos uploaded
+  // under its own keys, so nothing another worker reads moves. The photos
+  // leave with their images (deleteListedImage), then the page goes.
+  async function publishedAlbumPage(
+    page: Page,
+    stamp: string,
+    count: number,
+  ): Promise<{ slug: string; title: string; album: string; prefix: string; keys: string[]; names: string[] }> {
+    const slug = `e2e-album-ed-${stamp}`;
+    const title = `E2E Album Editor ${stamp}`;
+    const album = `E2E album editor ${stamp}`;
+    const keys = Array.from({ length: count }, (_, i) => `e2e-album-ed-${stamp}-${i + 1}`);
+    const names = Array.from({ length: count }, (_, i) => `Album editor photo ${i + 1} ${stamp}`);
+    const live = await createPage(page, { slug, title });
+    await clickSettled(page, '#add-section');
+    const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+    await expect(ordinal).toHaveCount(1);
+    await openPageEditor(page, live, title);
+    const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    await saveForm(
+      page,
+      [
+        [`#${draftPrefix}-type`, { option: 'Gallery' }],
+        [`#${draftPrefix}-asset-key`, album],
+      ],
+      '#save-draft',
+    );
+    await publishDraft(page, live);
+    await openPageEditor(page, slug, title);
+    const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    for (const [i, key] of keys.entries()) {
+      await clickSettled(page, `#${prefix}-album-add`);
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-add');
+      await page.locator('#picker-upload-key').fill(key);
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: `album-editor-${i}.png`,
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
+      await page.locator('#placement-alt').fill(`Words for ${names[i]}`);
+      await page.locator('#placement-caption').fill(names[i]);
+      await clickSettled(page, '#placement-done');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(`#${prefix}-album-photos button[data-album-key="${key}"]`)).toHaveCount(1);
+    }
+    await clickSettled(page, '#publish-page');
+    await expect(page.locator('#publish-confirm')).toBeVisible();
+    await clickSettled(page, '#publish-confirm');
+    await expect(page.locator('#page-editor-live')).toContainText('Published.');
+    return { slug, title, album, prefix, keys, names };
+  }
+
+  async function removeAlbumPage(page: Page, made: { slug: string; title: string; keys: string[] } | undefined) {
+    if (made === undefined) return;
+    for (const key of made.keys) {
+      await deleteListedImage(page, key);
+    }
+    await deletePage(page, made.slug, made.title);
+  }
+
+  // The public gallery's photos, in order: each its alt text.
+  async function publicGallery(browser: Browser, slug: string): Promise<string[]> {
+    const anonymous = await browser.newContext();
+    try {
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, `/${slug}`);
+      return await visitor
+        .locator('.section-gallery img')
+        .evaluateAll((imgs) => imgs.map((img) => img.getAttribute('alt') ?? '(none)'));
+    } finally {
+      await anonymous.close();
+    }
+  }
+
+  test('the album editor: moves in the popup, words and caption, Remove and Undo, and Publish', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 4);
+      const { slug, title, prefix, keys, names } = made;
+      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+      await openPageEditor(page, slug, title);
+      const grid = page.locator(`#${prefix}-album-photos`);
+      const tiles = grid.locator('ul.album-grid > li > button[data-album-key]');
+      const order = () => tiles.evaluateAll((all) => all.map((t) => t.getAttribute('data-album-key')));
+      await expect.poll(order).toEqual(keys);
+
+      // Move later twice: the sentence and the outlined square follow, and
+      // the focus stays on Move later.
+      await clickSettled(page, tiles.nth(0));
+      const popup = page.locator('dialog#album-photo-dialog[open]');
+      await expect(popup).toBeVisible();
+      await expect(page.locator('#album-photo-position')).toHaveText(`Position 1 of 4 — first, before “${names[1]}”`);
+      await expect(page.locator('#album-photo-first')).toBeDisabled();
+      await page.locator('#album-photo-later').click();
+      await expect(page.locator('#album-photo-position')).toHaveText(
+        `Position 2 of 4 — after “${names[1]}”, before “${names[2]}”`,
+      );
+      await expect(page.locator('#album-photo-later')).toBeFocused();
+      await page.locator('#album-photo-later').click();
+      await expect(page.locator('#album-photo-position')).toHaveText(
+        `Position 3 of 4 — after “${names[2]}”, before “${names[3]}”`,
+      );
+      await expect(page.locator('#album-photo-later')).toBeFocused();
+      const cells = page.locator('#album-photo-strip > *');
+      await expect(cells).toHaveCount(4);
+      await expect(cells.nth(2)).toHaveClass(/is-current/);
+      await expect(page.locator('#album-photo-strip .is-current')).toHaveCount(1);
+
+      // Its caption and words, stored as typed; Done only closes.
+      await page.locator('#album-photo-caption').fill(`Renamed ${stamp}`);
+      await page.locator('#album-photo-alt').fill(`New words ${stamp}`);
+      await clickSettled(page, '#album-photo-done');
+      await expect(popup).toHaveCount(0);
+      await expect.poll(order).toEqual([keys[1], keys[2], keys[0], keys[3]]);
+      await expect(tiles.nth(2)).toHaveAccessibleName(`Renamed ${stamp}, photo 3 of 4`);
+
+      // Preview is the public renderer over the copy.
+      await clickSettled(page, '#preview-draft');
+      await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
+      await expect(page.locator('.section-gallery figcaption', { hasText: `Renamed ${stamp}` })).toHaveCount(1);
+      await expect(page.locator(`.section-gallery img[alt="New words ${stamp}"]`)).toHaveCount(1);
+      // Not on the site yet.
+      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+      // Remove from album asks, the photo leaves the grid, and Undo puts it back.
+      await openPageEditor(page, slug, title);
+      await clickSettled(page, tiles.nth(3));
+      await expect(popup).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-explanation')).toBeVisible();
+      await expect(page.locator('#album-remove-safe')).toBeFocused();
+      await clickSettled(page, '#album-remove-action');
+      await expect(page.locator('dialog[open]')).toHaveCount(0);
+      await expect(tiles).toHaveCount(3);
+      const removed = page.locator(`#${prefix}-album-removed`);
+      await expect(removed).toContainText('1 photo removed, still on the site until published');
+      await removed.locator('summary').click();
+      await expect(removed.locator('.album-removed-name')).toHaveText(names[3]);
+      await clickSettled(page, `#${prefix}-album-undo-1`);
+      await expect(tiles).toHaveCount(4);
+      await expect(page.locator(`#${prefix}-album-removed`)).toHaveCount(0);
+
+      // A photo's words cleared, Decorative unticked: Publish refuses it, naming it.
+      await clickSettled(page, tiles.nth(0));
+      await expect(popup).toBeVisible();
+      await page.locator('#album-photo-alt').fill('');
+      await clickSettled(page, '#album-photo-done');
+      await expect(popup).toHaveCount(0);
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-page');
+      await expect(page.getByText(`“${names[1]}” has no description. Describe this photo, or tick Decorative.`).first()).toBeVisible();
+      await expect(page.locator('#publish-confirm')).toHaveCount(0);
+      // Described again, it publishes, in the new order with the new words.
+      await openPageEditor(page, slug, title);
+      await clickSettled(page, tiles.nth(0));
+      await page.locator('#album-photo-alt').fill(`Words for ${names[1]}`);
+      await clickSettled(page, '#album-photo-done');
+      await expectAllSaved(page);
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      expect(await publicGallery(browser, slug)).toEqual([
+        `Words for ${names[1]}`,
+        `Words for ${names[2]}`,
+        `New words ${stamp}`,
+        `Words for ${names[3]}`,
+      ]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test("without JavaScript the album photo's page moves it, saves its caption and Decorative, and removes it", async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 3);
+      const { slug, title, prefix, keys, names } = made;
+      const section = prefix.replace(/^section-/, '');
+      const p = plain.page;
+
+      // A tile is a link to its photo's page.
+      await openPageEditor(p, slug, title);
+      const second = p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`).nth(1);
+      await expect(second).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/album/${section}/2$`));
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/2`);
+      await expect(p.locator('#album-photo-key')).toHaveText(keys[1]);
+
+      // Move earlier lands on the photo's new page.
+      await clickSettled(p, '#album-photo-earlier');
+      await expect(p).toHaveURL(new RegExp(`/album/${section}/1$`));
+      await expect(p.locator('#album-photo-position')).toHaveText(`Position 1 of 3 — first, before “${names[0]}”`);
+
+      // Its caption, and Decorative with its alt text cleared, saved together.
+      await setForm(p, [
+        ['#album-photo-caption', `Plain caption ${stamp}`],
+        ['#album-photo-decorative', { checked: true }],
+        ['#album-photo-alt', ''],
+      ]);
+      await clickSettled(p, '#album-photo-save');
+      await expect(p.getByText('Saved.').first()).toBeAttached();
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/1`);
+      await expect(p.locator('#album-photo-caption')).toHaveValue(`Plain caption ${stamp}`);
+      await expect(p.locator('#album-photo-decorative')).toBeChecked();
+
+      // Remove the last photo, asked in place.
+      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/3`);
+      await expect(p.locator('#album-photo-key')).toHaveText(keys[2]);
+      await clickSettled(p, '#album-photo-remove');
+      await expect(p.locator('#album-remove-safe')).toBeVisible();
+      await clickSettled(p, '#album-remove-action');
+      await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}$`));
+      await expect(p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`)).toHaveCount(2);
+
+      await publishDraft(p, slug);
+      const anonymous = await browser.newContext();
+      try {
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, `/${slug}`);
+        const imgs = visitor.locator('.section-gallery img');
+        await expect(imgs).toHaveCount(2);
+        // Decorative: an empty alt, its caption still shown.
+        await expect(imgs.nth(0)).toHaveAttribute('alt', '');
+        await expect(visitor.locator('.section-gallery figcaption').first()).toHaveText(`Plain caption ${stamp}`);
+        await expect(imgs.nth(1)).toHaveAttribute('alt', `Words for ${names[0]}`);
+      } finally {
+        await anonymous.close();
+      }
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await plain.context.close();
+        await coach.close();
+      }
+    }
+  });
+
+  test("a draft in the old form opens as the album with its change, and publishes it", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 3);
+      const { slug, title, album, prefix, keys, names } = made;
+      // A draft of the page, then its album changes written as a build
+      // before this one wrote them: a list of changes, removing photo 2.
+      await openPageEditor(page, slug, title);
+      await setForm(page, [['#page-meta-description', `Old form ${stamp}`]]);
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator('#draft-banner-preview')).toBeAttached();
+      expect(plantLegacyAlbumDraft(slug, JSON.stringify([{ album, key: keys[1], add: false }]))).toBe(1);
+
+      await openPageEditor(page, slug, title);
+      const tiles = page.locator(`#${prefix}-album-photos ul.album-grid > li > button[data-album-key]`);
+      await expect(tiles).toHaveCount(2);
+      await expect(page.locator(`#${prefix}-album-removed`)).toContainText('1 photo removed');
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      expect(await publicGallery(browser, slug)).toEqual([`Words for ${names[0]}`, `Words for ${names[2]}`]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  // ── The library (/admin/media) ──
+  test('the library: a search by words, each chip, Used in, Replace file, and Delete naming the places', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    const unused = `e2e-library-${stamp}`;
+    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+    try {
+      made = await publishedAlbumPage(page, stamp, 1);
+      const { slug, album, keys, names } = made;
+      const inAlbum = keys[0];
+      await uploadImage(page, unused);
+      const tile = (key: string) => page.locator(`#media-tile-${assetIdPart(key)}`);
+
+      // The toolbar: the search and the sort each labelled above, their
+      // controls' bottoms level on a wide screen, and the chips below both.
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/admin/media');
+        await expect(page.locator('label[for="media-search"]')).toBeVisible();
+        const search = (await page.locator('#media-search').boundingBox())!;
+        const sort = (await page.locator('#media-sort').boundingBox())!;
+        const chips = (await page.locator('.media-chips-group').boundingBox())!;
+        if (width === 1280) {
+          expect(Math.abs(search.y + search.height - (sort.y + sort.height))).toBeLessThanOrEqual(2);
+        }
+        expect(chips.y).toBeGreaterThanOrEqual(Math.max(search.y + search.height, sort.y + sort.height));
+        await page.locator('.media-toolbar').screenshot({ path: test.info().outputPath(`media-toolbar-${width}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`media-library-${width}.png`) });
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+
+      // A search by the words one place wrote for the image finds it alone.
+      await gotoSettled(page, '/admin/media');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#media-search').fill(`words for ${names[0].toLowerCase()}`);
+      await expect(tile(inAlbum)).toBeVisible();
+      await expect(page.locator('#media-grid > li')).toHaveCount(1);
+      await page.locator('#media-search').press('Enter');
+      await expect(page).toHaveURL(/\/admin\/media\/find\//);
+
+      // Each chip shows its own images: an album photo, a page section's
+      // image (the seeded home page's logo), a robot's hero, and one nothing uses.
+      const chips: [string, string[], string[]][] = [
+        // (A seeded image may be in more than one, so only this test's own
+        // two are ever expected missing.)
+        ['/admin/media/in/albums', [inAlbum], [unused]],
+        ['/admin/media/in/pages', ['logo.site'], [unused, inAlbum]],
+        ['/admin/media/in/items', ['robot.guido-2015.hero'], [unused, inAlbum]],
+        ['/admin/media/in/unused', [unused], [inAlbum, 'logo.site']],
+      ];
+      for (const [path, shown, hidden] of chips) {
+        // Each key searched for under the chip, so no page of other
+        // workers' images hides a tile.
+        for (const key of shown) {
+          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+          await expect(tile(key), `${path} shows ${key}`).toHaveCount(1);
+        }
+        for (const key of hidden) {
+          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+          await expect(page.locator('#media-chip-all')).toBeVisible();
+          await expect(tile(key), `${path} hides ${key}`).toHaveCount(0);
+        }
+      }
+
+      // The popup's Used in links to the page editor, in a new tab.
+      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+      await clickSettled(page, tile(inAlbum));
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
+      await expect(use).toContainText(`Alt: Words for ${names[0]}`);
+      const [editorTab] = await Promise.all([page.context().waitForEvent('page'), use.getByRole('link').click()]);
+      await editorTab.waitForLoadState();
+      expect(new URL(editorTab.url()).pathname).toBe(`/admin/pages/${slug}`);
+      await editorTab.close();
+
+      // Replace file: the same key serves the new file's bytes.
+      const address = `/asset/img/${unused}.png`;
+      const before = await (await page.request.get(address)).body();
+      await gotoSettled(page, `/admin/media/find/${unused}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, tile(unused));
+      await clickSettled(page, '#media-replace-open');
+      await expect(page.locator('#replace-key')).toHaveValue(unused);
+      await page.locator('#media-replace input[type="file"]').setInputFiles({
+        name: 'replacement.png',
+        mimeType: 'image/png',
+        buffer: REPLACEMENT_PNG,
+      });
+      await clickSettled(page, '#replace-submit');
+      await expect(page.getByText(`Replaced the file for ${unused}.`).first()).toBeAttached({ timeout: 20_000 });
+      const servedAfter = (await page.request.get(address));
+      expect(servedAfter.status()).toBe(200);
+      expect((await servedAfter.body()).equals(before)).toBe(false);
+
+      // Delete… names the places that stop showing it, then the tile goes.
+      await page.keyboard.press('Escape');
+      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+      await clickSettled(page, tile(inAlbum));
+      await clickSettled(page, `#asset-delete-${assetIdPart(inAlbum)}`);
+      const question = page.locator('dialog#media-confirm[open]');
+      await expect(question).toContainText('Every place below stops showing it.');
+      await expect(question.locator('.media-delete-places > li')).toHaveText([new RegExp(`Album ${album}`)]);
+      await clickSettled(page, `#asset-delete-confirm-${assetIdPart(inAlbum)}-action`);
+      await expect(tile(inAlbum)).toHaveCount(0);
+      expect(await publicGallery(browser, slug)).toEqual([]);
+    } finally {
+      try {
+        await removeAlbumPage(page, made);
+        await deleteListedImage(page, unused);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
@@ -4291,6 +4598,7 @@ test.describe('the editing cycle', () => {
     const key = 'e2e-svg-upload';
     try {
       await gotoSettled(page, '/admin/media');
+      await openAddImage(page);
       // The file chooser is steered toward all four formats; the bytes, not
       // this, decide what is accepted.
       await expect(page.locator('input[type="file"]')).toHaveAttribute(
@@ -4311,7 +4619,7 @@ test.describe('the editing cycle', () => {
         `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
         { timeout: 20_000 },
       );
-      await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible();
+      await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible();
     } finally {
       // A listed image nothing uses, left behind, moves the dashboard's
       // Unused count that other workers read.
@@ -4330,6 +4638,7 @@ test.describe('the editing cycle', () => {
     const alt = 'An e2e fixture image uploaded through the admin media screen';
 
     await gotoSettled(page, '/admin/media');
+    await openAddImage(page);
     await page.locator('#upload-key').fill(key);
     // The real <input type=file>, whichever element WFileUpload wraps it in
     // under Ajax — see media_editor.cpp's comment on why the id it renders
@@ -4340,7 +4649,7 @@ test.describe('the editing cycle', () => {
       buffer: UPLOAD_FIXTURE_PNG,
     });
     await clickSettled(page, '#upload-submit');
-    await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
 
     const live = await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload' });
     await clickSettled(page, '#add-section');
@@ -4414,6 +4723,7 @@ test.describe('the editing cycle', () => {
       await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toBeVisible();
 
       await gotoSettled(page, '/admin/media');
+      await openAddImage(page);
       await page.locator('#upload-key').fill(key);
       await page.locator('input[type="file"]').setInputFiles({
         name: 'mentor.png',
@@ -4421,7 +4731,7 @@ test.describe('the editing cycle', () => {
         buffer: UPLOAD_FIXTURE_PNG,
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator(`#asset-delete-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
 
       await gotoSettled(page, '/admin/media/people');
       // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
@@ -4528,7 +4838,7 @@ test.describe('the editing cycle', () => {
       // here (that no upload form is offered is checked by the test below).
       // This visibility check is still what would have caught Task 13's label defect had it been on
       // the axe sweep from the start: the finding this task exists to close.
-      await gotoSettled(page, '/admin/media');
+      await gotoSettled(page, '/admin/media/new');
       await expect(page.locator('#upload-nojs')).toBeVisible();
     } finally {
       await context.close();
@@ -4550,6 +4860,7 @@ test.describe('the editing cycle', () => {
   }) => {
     const scripted = await coachBrowser(browser);
     await gotoSettled(scripted.page, '/admin/media');
+    await openAddImage(scripted.page);
     await expect(scripted.page.locator('#upload-key')).toBeVisible();
     // No words are asked: each place the image is shown describes it there.
     await expect(scripted.page.locator('#upload-alt')).toHaveCount(0);
@@ -4560,6 +4871,10 @@ test.describe('the editing cycle', () => {
 
     const plain = await coachBrowser(browser, { javaScriptEnabled: false });
     await gotoSettled(plain.page, '/admin/media');
+    // "+ Add an image" is a link to the add page without scripts.
+    await expect(plain.page.locator('a#media-add')).toHaveAttribute('href', /\/admin\/media\/new$/);
+    await clickSettled(plain.page, '#media-add');
+    await expect(plain.page).toHaveURL(/\/admin\/media\/new$/);
     await expect(plain.page.locator('#upload-nojs')).toBeVisible();
     await expect(plain.page.locator('#upload-nojs')).toContainText('needs JavaScript, which is off');
     await expect(plain.page.locator('#upload-key')).toHaveCount(0);
@@ -4574,7 +4889,7 @@ test.describe('the editing cycle', () => {
   // the no-JS instructions are in it. They must not be SEEN: nav.js marks <html>
   // from <head> before first paint and the stylesheet hides them. Wt's upgrade
   // request is blocked so the page stays in exactly that first-response state.
-  test('a scripted direct landing on /admin/media never shows the no-JavaScript instructions', async ({
+  test('a scripted direct landing on /admin/media/new never shows the no-JavaScript instructions', async ({
     browser,
   }) => {
     const { context, page } = await coachBrowser(browser);
@@ -4582,7 +4897,7 @@ test.describe('the editing cycle', () => {
       (url) => url.searchParams.get('request') === 'script',
       (route) => route.abort(),
     );
-    const response = await page.goto('/admin/media', { waitUntil: 'domcontentloaded' });
+    const response = await page.goto('/admin/media/new', { waitUntil: 'domcontentloaded' });
     const html = await response!.text();
     // The premise: still the plain first response, instructions present, and
     // nav.js a synchronous script ahead of the body.
@@ -4606,6 +4921,7 @@ test.describe('the editing cycle', () => {
     const { context, page } = await coachBrowser(browser);
     await page.setViewportSize({ width: 1280, height: 900 });
     await gotoSettled(page, '/admin/media');
+    await openAddImage(page);
     const caption = await page.getByText('Image file', { exact: true }).boundingBox();
     const box = await page.locator('input[type="file"]').boundingBox();
     const keyLabel = await page.locator('label[for="upload-key"]').boundingBox();
@@ -4858,14 +5174,14 @@ test.describe('accessibility across the admin surface', () => {
       // empty table proves close to nothing, the same lesson
       // docs/known-issues.md records about the tier-2 renderers.
       await expect(page.locator('main h1')).toHaveCount(1);
-      // /admin/media and /admin/media/people render rows as plain
-      // "admin-form" blocks, never a <table> — media_editor.cpp and
-      // people_editor.cpp neither one calls add_table — so the generic
-      // table-row check below does not apply to them; row classes stand in
-      // for it instead.
+      // /admin/media is a grid of tiles and /admin/media/people rows of
+      // plain "admin-form" blocks, never a <table>, so the generic table-row
+      // check below does not apply to them; their own items stand in for it.
       if (route === '/admin/media') {
-        await expect(page.locator('.media-asset-row')).not.toHaveCount(0);
-        await expect(page.locator('.media-item-row')).not.toHaveCount(0);
+        await expect(page.locator('#media-grid > li')).not.toHaveCount(0);
+        // The upload form is in "+ Add an image"'s popup: opened for the
+        // iframe check below, and closed again so the scan reads the library.
+        await openAddImage(page);
 
         // Direct evidence that media_editor.cpp's MutationObserver patch
         // actually ran, not an inference from "axe found nothing" — a
@@ -4877,6 +5193,8 @@ test.describe('accessibility across the admin surface', () => {
         const uploadIframe = page.locator('#upload-file iframe, form#upload-file iframe');
         await expect(uploadIframe).toHaveAttribute('aria-hidden', 'true', { timeout: 15_000 });
         await expect(uploadIframe).toHaveAttribute('tabindex', '-1');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog#media-add-dialog[open]')).toHaveCount(0);
       } else if (route === '/admin/media/people') {
         await expect(page.locator('.people-row')).not.toHaveCount(0);
       } else if (route.startsWith('/admin/media/people/')) {
@@ -5330,14 +5648,15 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('a media image row has no Save: an image has no words of its own', async ({ browser }) => {
+  test('a media image has no Save: an image has no words of its own', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     const key = 'e2e-save-button';
     try {
       await uploadImage(page, key);
-      await expect(page.locator(`#asset-save-${key}`)).toHaveCount(0);
-      await expect(page.locator(`#asset-alt-${key}`)).toHaveCount(0);
-      await expect(page.locator(`#asset-file-${assetIdPart(key)}`)).toHaveText(`File: img/${key}.png`);
+      await openImagePopup(page, key);
+      await expect(page.locator('#media-image-file')).toHaveText(`img/${key}.png`);
+      await expect(page.locator('dialog#media-image-dialog').getByRole('button', { name: 'Save' })).toHaveCount(0);
+      await expect(page.locator('dialog#media-image-dialog input[id$="-alt"]')).toHaveCount(0);
     } finally {
       try {
         await removeUnusedImage(page, key);
@@ -5661,6 +5980,7 @@ test.describe('adding people', () => {
 
   test('a coach added through the popup is on the Staff page once published', async ({ browser }) => {
     const name = 'E2E Added Coach';
+    const photoKey = 'e2e-added-coach-photo';
     const { context: coach, page } = await coachBrowser(browser);
     const anonymous = await browser.newContext();
     try {
@@ -5674,18 +5994,23 @@ test.describe('adding people', () => {
       await page.locator('#staff-add-role').fill('E2E role');
 
       // The picker opens over the popup, fills the field and closes alone.
+      // Its own photo, uploaded here: borrowing a fixture's would make that
+      // photo shared while this runs, which another test reads.
       await clickSettled(page, '#staff-add-asset-choose');
       const picker = page.locator('dialog#picker-dialog[open]');
       await expect(picker).toBeVisible();
-      await page.locator('#picker-search').fill(STAFF_PHOTO_KEY);
-      await waitForDomQuiet(page);
-      const tile = picker.locator('.picker-grid > li > button', { hasText: STAFF_PHOTO_KEY });
-      await clickSettled(page, tile);
-      await clickSettled(page, picker.getByRole('button', { name: `Use ${STAFF_PHOTO_KEY}` }));
-      await expect(picker).toHaveCount(0);
+      await clickSettled(page, '#picker-tab-add');
+      await page.locator('#picker-upload-key').fill(photoKey);
+      await picker.locator('input[type="file"]').setInputFiles({
+        name: 'added-coach.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(picker).toHaveCount(0, { timeout: 20_000 });
       await expect(dialog).toBeVisible();
       await expect(page.locator('#staff-add-name')).toHaveValue(name);
-      await expect(page.locator('#staff-add-asset')).toHaveValue(STAFF_PHOTO_KEY);
+      await expect(page.locator('#staff-add-asset')).toHaveValue(photoKey);
 
       // A listed photo is described, or the Add is refused in the popup.
       await clickSettled(page, '#staff-add-save');
@@ -5714,6 +6039,7 @@ test.describe('adding people', () => {
     } finally {
       try {
         await deletePerson(page, 'staff', name);
+        await deleteListedImage(page, photoKey);
       } finally {
         await anonymous.close();
         await coach.close();

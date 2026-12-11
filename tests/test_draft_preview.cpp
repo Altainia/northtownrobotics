@@ -688,16 +688,17 @@ TEST_CASE("a robot's preview after a rename and an added photo shows the old pho
 	                                 .words     = {.alt_text = "In the pits"}});
 	auto robot = *fixture.content.find_robot_by_id(fixture.robot_id);
 	robot.slug = "drafted-slug";
-	// The draft's album change names the draft's slug, as the editor writes it.
-	admin::draft_payload payload;
+	// The draft's album state names the draft's slug, over the album the
+	// editor showed, as the editor writes it.
+	const admin::album_photo pits{.key = "robot.pits", .caption = "", .words = {.alt_text = "In the pits"}};
+	admin::draft_payload     payload;
 	payload.snapshot_json = admin::to_json(robot);
-	payload.placements    = {{.where     = "album:drafted-slug",
-	                          .key       = "photo.2026-12-01-1",
-	                          .alt_text  = "Week one on the field",
-	                          .caption   = "Week one",
-	                          .from_tray = true}};
-	payload.album_changes = {
-	  {.album = "drafted-slug", .key = "photo.2026-12-01-1", .add = true, .caption = "Week one"}};
+	payload.album_states  = {
+    {.album  = "drafted-slug",
+	    .base   = {pits},
+	    .photos = {
+       pits,
+       {.key = "photo.2026-12-01-1", .caption = "Week one", .words = {.alt_text = "Week one on the field"}}}}};
 	REQUIRE(fixture.drafts.save(admin::entity_kind::robot, fixture.robot_id, payload, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 

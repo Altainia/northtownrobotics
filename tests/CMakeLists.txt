@@ -96,11 +96,15 @@ set(NTR_TASK_PAGE_SRC
 
 # The tier-2 media store: the manifest, its scanner, and the database it
 # writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
-# is the CMS write path and only the admin targets link it.
+# is the CMS write path and only the admin targets link it. image_source.cpp's
+# draft overlay merges album states, so album_state.cpp and draft_payload.cpp
+# come with it.
 set(NTR_MEDIA_SRC
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
 
@@ -176,6 +180,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_in_use.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_library.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_library_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   # The attachments page opens a live task in the quick look.
@@ -203,7 +209,6 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
@@ -609,6 +614,13 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_document_form.mjs
   )
 
+  # album_drag.js's drop slot, the index a dropped photo takes and where its
+  # bar is drawn, without a browser.
+  add_test(
+    NAME    js_album_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_album_drag.mjs
+  )
+
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
   add_test(
     NAME    js_gallery_strip
@@ -732,6 +744,8 @@ add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -748,6 +762,8 @@ add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -765,6 +781,8 @@ add_executable(test_robot_page test_robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -1198,6 +1216,13 @@ target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_page_editor)
 
+# test_album_editor — the album grid, the photo popup and its moves.
+add_executable(test_album_editor test_album_editor.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_album_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_album_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_album_editor)
+
 # test_draft_publish — Publish's three steps for a page draft (media,
 # content, albums), the undo of each, Unpublish, and the confirmation's
 # preview.
@@ -1276,6 +1301,15 @@ target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_editor)
 
+# test_media_library_view — /admin/media as a library: the grid, its search,
+# chips and paging, the image popup with Delete and Replace file, and the two
+# pages without JavaScript.
+add_executable(test_media_library_view test_media_library_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_media_library_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_library_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_media_library_view)
+
 # test_media_store — media/pending/, where an upload waits until its entry
 # exists, and the routine that finishes an interrupted one. Links the admin
 # screen set because the ordering case drives accept_upload itself.
@@ -1296,6 +1330,16 @@ add_executable(test_media_worklist test_media_worklist.cpp
 target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_worklist)
+
+# test_media_library — the library's chips, search, sort, paths and tile
+# line, over a fixture manifest (admin/media_library.hpp, pure). Links the
+# admin screen set for find_unused_images, which the Not used chip must agree
+# with.
+add_executable(test_media_library test_media_library.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_media_library PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_library PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_media_library)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
 # Threads::Threads is unused here; it is on the link line only for parity with
@@ -1341,6 +1385,7 @@ add_executable(test_needs_input test_needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
@@ -2133,7 +2178,6 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   # revision_db.cpp calls entity_kind_from_string/to_string, which live in
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
@@ -2649,10 +2693,20 @@ target_include_directories(test_draft_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_payload PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_draft_payload)
 
+# test_album_state — an album's intended state: its JSON, the old array form,
+# the Publish merge, moves and the position sentence. No database.
+add_executable(test_album_state test_album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp)
+target_include_directories(test_album_state PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_album_state PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_album_state)
+
 # test_draft_db — the drafts table: versioned saves, discard, keys in use.
 add_executable(test_draft_db test_draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)

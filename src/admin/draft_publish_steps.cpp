@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/album_state.hpp"
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "media/tray_listing.hpp"
@@ -100,13 +101,13 @@ namespace admin
 		media_plan plan;
 
 		// Every key the content will show once live: what the kind's content
-		// shows, and the photos its album changes add.
+		// shows, and every photo of its albums.
 		auto used = used_keys;
-		for(const auto& change: payload.album_changes)
+		for(const auto& state: payload.album_states)
 		{
-			if(change.add)
+			for(const auto& photo: state.photos)
 			{
-				used.insert(change.key);
+				used.insert(photo.key);
 			}
 		}
 
@@ -149,9 +150,31 @@ namespace admin
 			plan.tray.push_back({*photo, p.words()});
 		}
 
+		// An album photo from the tray is listed like a placed one, with the
+		// photo's words in its album. One the image list does not hold and
+		// the tray does not either is missing, and the album step leaves it
+		// out: never a refusal.
+		for(const auto& state: payload.album_states)
+		{
+			for(const auto& photo: state.photos)
+			{
+				if(planned.contains(photo.key) || image_list_holds(doc, photo.key))
+				{
+					continue;
+				}
+				const auto in_tray = ctx.tray.find_by_key(photo.key);
+				if(!in_tray.has_value() || !photo.words.described())
+				{
+					// Undescribed: the refusal below.
+					continue;
+				}
+				planned.insert(photo.key);
+				plan.tray.push_back({*in_tray, photo.words});
+			}
+		}
+
 		// What the anti-goal forbids: published content naming a tray photo
-		// that is not being listed (no placement described it), or an
-		// album gaining a photo the image list does not hold.
+		// that is not being listed (no placement described it).
 		for(const auto& key: used)
 		{
 			if(planned.contains(key) || image_list_holds(doc, key))
@@ -162,15 +185,6 @@ namespace admin
 			{
 				plan.refusal = "This draft uses a photo from the tray that has no description yet, so nothing was "
 				               "published. Describe it, or tick Decorative, then publish.";
-				return plan;
-			}
-		}
-		for(const auto& change: payload.album_changes)
-		{
-			if(change.add && !planned.contains(change.key) && !image_list_holds(doc, change.key))
-			{
-				plan.refusal = "This draft adds an image to the album '" + change.album +
-				               "' that is not in the image list, so nothing was published.";
 				return plan;
 			}
 		}
@@ -338,7 +352,7 @@ namespace admin
 		return {};
 	}
 
-	std::string apply_album_changes(const render_context& ctx, const draft_payload& payload)
+	std::string apply_album_states(const render_context& ctx, const draft_payload& payload)
 	{
 		const auto held   = ctx.manifest.hold_writes();
 		auto       loaded = ctx.manifest.load();
@@ -346,56 +360,41 @@ namespace admin
 		{
 			return "the image list could not be read or has errors";
 		}
-		auto& items = loaded.document.media_items;
-		for(const auto& change: payload.album_changes)
+		auto&      items  = loaded.document.media_items;
+		const auto listed = [&loaded](const std::string& key) { return image_list_holds(loaded.document, key); };
+		for(const auto& state: payload.album_states)
 		{
-			const auto same = [&change](const media_item_entry& item) {
-				return item.album == change.album && item.asset_key == change.key;
-			};
-			if(!change.add)
+			// The live album now, merged with what changed live since the
+			// copy's base, then written whole: a key that stays keeps its
+			// entry (its id and year), and the ordinals run 1..n.
+			const auto                    merged = merge_album_state(state, album_photos_of(items, state.album), listed);
+			std::vector<media_item_entry> kept;
+			std::vector<media_item_entry> others;
+			for(auto& item: items)
 			{
-				std::erase_if(items, same);
-				continue;
+				(item.album == state.album ? kept : others).push_back(std::move(item));
 			}
-			if(!image_list_holds(loaded.document, change.key))
+			items = std::move(others);
+			for(std::size_t i = 0; i < merged.size(); ++i)
 			{
-				return "an image added to the album '" + change.album + "' is not in the image list";
-			}
-			if(std::ranges::any_of(items, same))
-			{
-				continue;
-			}
-			// The words written for the photo in this album, and the caption
-			// written in the picker if the change carries none.
-			auto               caption = change.caption;
-			media::place_words words;
-			const auto         placed = std::ranges::find_if(payload.placements, [&change](const placement& p) {
-        return p.key == change.key && p.where == "album:" + change.album;
-      });
-			if(placed != payload.placements.end())
-			{
-				words = placed->words();
-				if(caption.empty())
+				const auto&      photo = merged[i];
+				const auto       live  = std::ranges::find(kept, photo.key, &media_item_entry::asset_key);
+				media_item_entry entry;
+				if(live != kept.end())
 				{
-					caption = placed->caption;
+					entry = *live;
 				}
-			}
-			int highest = 0;
-			for(const auto& item: items)
-			{
-				if(item.album == change.album)
+				else
 				{
-					highest = std::max(highest, item.ordinal);
+					entry.album     = state.album;
+					entry.asset_key = photo.key;
+					entry.year      = current_year();
 				}
+				entry.caption = photo.caption;
+				entry.words   = photo.words;
+				entry.ordinal = static_cast<int>(i) + 1;
+				items.push_back(std::move(entry));
 			}
-			media_item_entry entry;
-			entry.album     = change.album;
-			entry.asset_key = change.key;
-			entry.caption   = caption;
-			entry.year      = current_year();
-			entry.ordinal   = highest + 1;
-			entry.words     = words;
-			items.push_back(std::move(entry));
 		}
 		const auto saved = ctx.manifest.save(loaded.document, loaded.on_disk_text);
 		if(!saved.ok)
@@ -509,16 +508,9 @@ namespace admin
 				               " has no description. " + std::string{undescribed_image});
 			}
 		}
-		for(const auto& change: payload.album_changes)
+		if(const auto albums = album_states_refusal(ctx, payload.album_states); albums)
 		{
-			const auto where = "album:" + change.album;
-			if(change.add && !std::ranges::any_of(payload.placements, [&](const placement& p) {
-				   return p.where == where && p.key == change.key && p.words().described();
-			   }))
-			{
-				return refused("Nothing was published: the photo " + change.key + " added to the album " + change.album +
-				               " has no description. " + std::string{undescribed_photo});
-			}
+			return refused("Nothing was published: " + albums.sentence);
 		}
 
 		// ── Step 1: media, first ──────────────────────────────────────────
@@ -656,9 +648,9 @@ namespace admin
 			}
 		}
 
-		// ── Step 3: album changes, last ───────────────────────────────────
+		// ── Step 3: albums, last ──────────────────────────────────────────
 		std::string album_error;
-		if(!payload.album_changes.empty())
+		if(!payload.album_states.empty())
 		{
 			try
 			{
@@ -666,7 +658,7 @@ namespace admin
 				{
 					hooks.before_albums();
 				}
-				album_error = apply_album_changes(ctx, payload);
+				album_error = apply_album_states(ctx, payload);
 			}
 			catch(const std::exception& e)
 			{
@@ -696,7 +688,7 @@ namespace admin
 				rest.placements    = live_placements;
 				if(albums_left)
 				{
-					rest.album_changes = payload.album_changes;
+					rest.album_states = payload.album_states;
 				}
 				switch(ctx.drafts.save(kind, id, rest, source->draft.version, ctx.session.user_id,
 				                       ctx.revisions.latest_revision_id(kind, id).value_or(0)))

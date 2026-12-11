@@ -162,7 +162,7 @@ namespace admin
 		                                  const std::function<std::string(const std::vector<std::string>&)>& describe)
 		{
 			const auto also =
-			  draft.payload.album_changes.empty() ? std::vector<std::string>{} : std::vector<std::string>{"gallery"};
+			  draft.payload.album_states.empty() ? std::vector<std::string>{} : std::vector<std::string>{"gallery"};
 			const auto changed = describe(also);
 			const bool none    = changed == describe_changes({});
 			const auto by      = draft.saved_by != ctx.session.user_id
@@ -915,9 +915,9 @@ namespace admin
 
 		// Albums are shared: a change shows on every live gallery naming it.
 		std::set<std::string> albums;
-		for(const auto& change: pd->draft.payload.album_changes)
+		for(const auto& state: pd->draft.payload.album_states)
 		{
-			albums.insert(change.album);
+			albums.insert(state.album);
 		}
 		if(!albums.empty())
 		{
@@ -967,11 +967,13 @@ namespace admin
 		   .write         = [&ctx](const robot_entry& after) { write_robot(ctx, after); },
 		   // The gallery is the album named by the slug: a new slug takes it
 		   // along, before the album step applies the draft's changes to it.
-		   .after_content        = [&ctx](const robot_entry& live,
+		   .after_content      = [&ctx](const robot_entry& live,
                                const robot_entry& after) { return move_robot_album(ctx, live.slug, after.slug); },
-		   .published            = "Published. The robot's page on the site now shows this version.",
-		   .albums_failed_lead   = "The robot is published, but its gallery was not updated: ",
-		   .after_content_failed = "Its gallery photos could not be moved to the new slug; move them on Media."});
+		   .published          = "Published. The robot's page on the site now shows this version.",
+		   .albums_failed_lead = "The robot is published, but its gallery was not updated: ",
+		   .after_content_failed =
+		     "Its gallery photos could not be moved to the new slug, so its page shows no gallery until the "
+		     "slug is changed back."});
 	}
 
 	bool unpublish_robot(const render_context& ctx, long long robot_id)
@@ -1017,7 +1019,7 @@ namespace admin
 			  }
 
 			  // The robot's album is its slug's; a page's gallery may show it too.
-			  if(!read.draft.payload.album_changes.empty() || read.live.slug != after.slug)
+			  if(!read.draft.payload.album_states.empty() || read.live.slug != after.slug)
 			  {
 				  for(const auto& page: ctx.content.load_pages(true))
 				  {

@@ -116,10 +116,11 @@ TEST_CASE("tray_keys_in_use is the union over drafts of from_tray placements", "
 	  payload("a", {{"section:1", "photo.1", "x", "", "", true}, {"section:2", "site.key", "x", "", "", false}});
 	admin::draft_payload b =
 	  payload("b", {{"robot-hero", "photo.2", "x", "", "", true}, {"section:1", "photo.1", "x", "", "", true}});
-	b.album_changes.push_back({"frc", "photo.3", true, ""});
+	b.album_states = {admin::album_state{.album = "frc", .base = {}, .photos = {{.key = "photo.3"}}}};
 	db.save(admin::entity_kind::page, 1, a, std::nullopt, 7, 0);
 	db.save(admin::entity_kind::robot, 1, b, std::nullopt, 7, 0);
 
+	// An album photo carries no tray mark, and no tray holds photo.3.
 	CHECK(db.tray_keys_in_use() == std::set<std::string>{"photo.1", "photo.2"});
 	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "photo.2", "photo.3", "site.key"});
 }
@@ -148,7 +149,8 @@ TEST_CASE("image_keys_of: a page snapshot's image sections, every placement, alb
 	page_draft.payload.snapshot_json = admin::to_json(snap);
 	page_draft.payload.placements    = {{"section:new-1", "photo.1", "alt", "", "", true},
 	                                    {"album:an-album", "", "alt", "", "", false}};
-	page_draft.payload.album_changes = {{"an-album", "photo.2", true, ""}, {"an-album", "site.removed", false, ""}};
+	page_draft.payload.album_states  = {
+    admin::album_state{.album = "an-album", .base = {{.key = "site.removed"}}, .photos = {{.key = "photo.2"}}}};
 
 	CHECK(admin::image_keys_of(page_draft) == std::set<std::string>{"photo.1", "photo.2", "site.text-image"});
 
@@ -166,7 +168,7 @@ TEST_CASE("image_keys_of: a page snapshot's image sections, every placement, alb
 	CHECK(admin::image_keys_of(broken) == std::set<std::string>{"photo.4"});
 }
 
-TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
+TEST_CASE("keys_in_use is keys_named_by over every draft, an album base's removed photo included", "[draft_db]")
 {
 	auto                 db = make_db();
 	admin::page_snapshot snap;
@@ -178,9 +180,11 @@ TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
 	hero.asset_key         = "site.hero";
 	snap.sections          = {hero};
 	admin::draft_payload a = payload(admin::to_json(snap), {{"section:1", "photo.1", "x", "", "", true}});
-	a.album_changes.push_back({"frc", "site.gone", false, ""});
+	a.album_states         = {admin::album_state{.album = "frc", .base = {{.key = "site.gone"}}, .photos = {}}};
 	db.save(admin::entity_kind::page, 1, a, std::nullopt, 7, 0);
-	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.hero"});
+	// A removed photo's key waits in the base with its words: never a new
+	// tray photo's.
+	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.gone", "site.hero"});
 }
 
 TEST_CASE("image_keys_of counts a robot draft's hero and a sponsor draft's logo", "[draft_db]")
@@ -224,8 +228,9 @@ TEST_CASE("a stored copy reads back its payload, apart from drafts and other kin
 	auto db = make_db();
 	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 3).has_value());
 
-	auto p = payload("{\"name\":\"Tim\"}", {{"robot-hero", "photo.1", "A robot", "", "", true}});
-	p.album_changes.push_back({"tim", "photo.2", true, "A caption"});
+	auto p         = payload("{\"name\":\"Tim\"}", {{"robot-hero", "photo.1", "A robot", "", "", true}});
+	p.album_states = {
+	  admin::album_state{.album = "tim", .base = {}, .photos = {{.key = "photo.2", .caption = "A caption"}}}};
 	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::robot, 3, p));
 
 	const auto c = db.find_unsaved(7, admin::entity_kind::robot, 3);
@@ -237,8 +242,7 @@ TEST_CASE("a stored copy reads back its payload, apart from drafts and other kin
 	REQUIRE(c->payload.placements.size() == 1);
 	CHECK(c->payload.placements[0].key == "photo.1");
 	CHECK(c->payload.placements[0].from_tray);
-	REQUIRE(c->payload.album_changes.size() == 1);
-	CHECK(c->payload.album_changes[0].key == "photo.2");
+	CHECK(c->payload.album_states == p.album_states);
 	CHECK(c->saved_at.isValid());
 
 	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::page, 3, payload("page")));
@@ -388,10 +392,10 @@ TEST_CASE("strip_key_from_unsaved marks the copies it changed, and a later store
 
 TEST_CASE("keys_in_use counts a tray photo placed only in a copy", "[draft_db][unsaved]")
 {
-	auto db = make_db();
-	auto p  = payload("{not json", {{"section:new-1", "photo.2026-12-01-1", "A robot", "", "", true},
-	                                {"section:2", "site.key", "x", "", "", false}});
-	p.album_changes.push_back({"frc", "photo.2026-12-01-2", true, ""});
+	auto db        = make_db();
+	auto p         = payload("{not json", {{"section:new-1", "photo.2026-12-01-1", "A robot", "", "", true},
+	                                       {"section:2", "site.key", "x", "", "", false}});
+	p.album_states = {admin::album_state{.album = "frc", .base = {}, .photos = {{.key = "photo.2026-12-01-2"}}}};
 	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::page, 1, p));
 
 	CHECK(db.keys_in_use() == std::set<std::string>{"photo.2026-12-01-1", "photo.2026-12-01-2", "site.key"});
@@ -417,11 +421,12 @@ TEST_CASE("strip_key_from_unsaved clears the key from every copy and leaves draf
 {
 	auto        db = make_db();
 	robot_entry robot;
-	robot.name               = "Typed name";
-	robot.slug               = "tim";
-	robot.hero_asset_key     = "coach.photo";
-	auto robot_copy          = payload(admin::to_json(robot), {{"robot-hero", "coach.photo", "alt", "", "", false}});
-	robot_copy.album_changes = {{"tim", "coach.photo", true, ""}, {"tim", "coach.photo", false, ""}};
+	robot.name              = "Typed name";
+	robot.slug              = "tim";
+	robot.hero_asset_key    = "coach.photo";
+	auto robot_copy         = payload(admin::to_json(robot), {{"robot-hero", "coach.photo", "alt", "", "", false}});
+	robot_copy.album_states = {admin::album_state{
+	  .album = "tim", .base = {{.key = "coach.photo"}, {.key = "kept"}}, .photos = {{.key = "coach.photo"}}}};
 	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::robot, 1, robot_copy));
 
 	sponsor_entry sponsor;
@@ -440,9 +445,11 @@ TEST_CASE("strip_key_from_unsaved clears the key from every copy and leaves draf
 	CHECK(admin::image_keys_of(*r).empty());
 	CHECK(admin::robot_from_json(r->payload.snapshot_json)->name == "Typed name");
 	CHECK(r->payload.placements.empty());
-	// A removal is not a use, and stays.
-	REQUIRE(r->payload.album_changes.size() == 1);
-	CHECK_FALSE(r->payload.album_changes[0].add);
+	// The photo leaves the album's photos and its base, where its words
+	// would wait for an Undo.
+	REQUIRE(r->payload.album_states.size() == 1);
+	CHECK(r->payload.album_states[0].photos.empty());
+	CHECK(r->payload.album_states[0].base == std::vector<admin::album_photo>{{.key = "kept"}});
 	CHECK(admin::sponsor_from_json(db.find_unsaved(8, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
 	        ->logo_asset_key.empty());
 	CHECK(admin::sponsor_from_json(db.find_unsaved(9, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
@@ -802,4 +809,159 @@ TEST_CASE("store_working: after a takedown, the tab's next store is told and nev
 	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 1)->photo_removed);
 	CHECK(db.store_working(7, admin::entity_kind::robot, 1, more, base, first.copy_version).outcome ==
 	      admin::store_outcome::other_tab);
+}
+
+// ── Album states, and the old album_changes array ───────────────────────────
+
+namespace
+{
+	admin::album_photo photo(std::string key, std::string caption = {}, std::string alt = {})
+	{
+		return admin::album_photo{.key     = std::move(key),
+		                          .caption = std::move(caption),
+		                          .words   = media::place_words{.alt_text = std::move(alt)}};
+	}
+
+	// The live album 2014 = [x, y], written straight into the same file's
+	// media_item table, as media_db's mapping makes it.
+	void put_live_album(const std::string& path)
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("create table media_item (id integer primary key autoincrement, version integer not null, year "
+		              "integer not null, album text not null, caption text not null, asset_key text not null, ordinal "
+		              "integer not null, alt_text text not null, credit text not null, decorative boolean not null)");
+		other.execute("insert into media_item (version, year, album, caption, asset_key, ordinal, alt_text, credit, "
+		              "decorative) values (0, 2014, '2014', 'Second', 'y', 2, 'Y alt', '', 0)");
+		other.execute("insert into media_item (version, year, album, caption, asset_key, ordinal, alt_text, credit, "
+		              "decorative) values (0, 2014, '2014', '', 'x', 1, 'X alt', '', 0)");
+		t.commit();
+	}
+
+	// Overwrites every draft's and copy's album and placement columns with
+	// the old form, as a draft saved before album states holds them.
+	void put_old_form(const std::string& path)
+	{
+		const std::string changes =
+		  R"([{"album":"2014","key":"y","add":false,"caption":""},{"album":"2014","key":"z","add":true,"caption":"Zed"}])";
+		const std::string placements =
+		  R"([{"where":"album:2014","key":"z","alt_text":"Zed","credit":"","caption":"","from_tray":true,"decorative":false}])";
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		for(const char* table: {"content_draft", "unsaved_copy"})
+		{
+			other.execute(std::string{"update "} + table + " set album_changes_json = ?, placements_json = ?")
+			  .bind(changes)
+			  .bind(placements);
+		}
+		t.commit();
+	}
+} // namespace
+
+TEST_CASE("an old album_changes array reads as a state over the live album", "[draft_db][album]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-old-album").string() + ".sqlite3";
+	admin::draft_db db{path};
+	put_live_album(path);
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("page"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::page, 3, payload("copy")));
+	put_old_form(path);
+
+	const auto expected = std::vector<admin::album_state>{
+	  admin::album_state{.album  = "2014",
+	                     .base   = {photo("x", "", "X alt"), photo("y", "Second", "Y alt")},
+	                     .photos = {photo("x", "", "X alt"), photo("z", "Zed", "Zed")}}};
+	const auto draft = db.find(admin::entity_kind::page, 3);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_states == expected);
+	CHECK(draft->payload.placements.empty());
+	const auto copy = db.find_unsaved(7, admin::entity_kind::page, 3);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload.album_states == expected);
+	CHECK(copy->payload.placements.empty());
+
+	// What it adds is a use of its key, and what it removes is not.
+	CHECK(admin::image_keys_of(*draft).contains("z"));
+	CHECK_FALSE(admin::image_keys_of(*draft).contains("y"));
+}
+
+TEST_CASE("an old album_changes array with no media_item table reads over an empty album", "[draft_db][album]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-old-album-no-table").string() + ".sqlite3";
+	admin::draft_db db{path};
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("page"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	put_old_form(path);
+	std::optional<admin::draft_entry> draft;
+	REQUIRE_NOTHROW(draft = db.find(admin::entity_kind::page, 3));
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_states == std::vector<admin::album_state>{admin::album_state{
+	                                       .album = "2014", .base = {}, .photos = {photo("z", "Zed", "Zed")}}});
+}
+
+TEST_CASE("album states: keys in use, tray keys and a stripped key", "[draft_db][album]")
+{
+	const auto           path = test_support::unique_temp_path("draft-db-album-keys").string() + ".sqlite3";
+	admin::draft_db      db{path};
+	admin::draft_payload p = payload("robot");
+	p.album_states         = {admin::album_state{
+	          .album = "tim", .base = {photo("only.base"), photo("both")}, .photos = {photo("both"), photo("photo.9")}}};
+	admin::draft_entry draft;
+	draft.kind    = admin::entity_kind::robot;
+	draft.payload = p;
+	CHECK(admin::image_keys_of(draft) == std::set<std::string>{"both", "photo.9"});
+
+	REQUIRE(db.save(admin::entity_kind::robot, 1, p, std::nullopt, 7, 0) == admin::draft_save::saved);
+	// An album photo is a tray key only while the tray holds it.
+	CHECK_FALSE(db.tray_keys_in_use().contains("photo.9"));
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("create table photo_tray (id integer primary key, photo_key text not null)");
+		other.execute("insert into photo_tray (photo_key) values ('photo.9')");
+		t.commit();
+	}
+	const auto tray_keys = db.tray_keys_in_use();
+	CHECK(tray_keys.contains("photo.9"));
+	CHECK_FALSE(tray_keys.contains("both"));
+	CHECK(db.find(admin::entity_kind::robot, 1)->payload.album_states == p.album_states);
+
+	const auto stripped = admin::strip_key_from_payload(admin::entity_kind::robot, p, "both");
+	REQUIRE(stripped.album_states.size() == 1);
+	CHECK(stripped.album_states.front().photos == std::vector{photo("photo.9")});
+	CHECK(stripped.album_states.front().base == std::vector{photo("only.base")});
+	// A key only a base holds (a photo the draft removed) is named, so a
+	// new tray photo is never given it while its words wait there.
+	CHECK(db.keys_in_use().contains("only.base"));
+	CHECK(admin::keys_named_by(draft) == std::set<std::string>{"both", "only.base", "photo.9"});
+}
+
+TEST_CASE("a key only a base holds leaves every copy and draft", "[draft_db][album]")
+{
+	auto                 db = make_db();
+	admin::draft_payload p  = payload("robot");
+	p.album_states          = {admin::album_state{
+	           .album = "tim", .base = {photo("gone", "", "Names a student"), photo("kept")}, .photos = {photo("kept")}}};
+	REQUIRE(db.save(admin::entity_kind::robot, 1, p, std::nullopt, 7, 0) == admin::draft_save::saved);
+	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::robot, 1, p));
+	admin::draft_payload other = payload("other robot");
+	other.album_states         = {admin::album_state{.album = "x", .base = {photo("x1")}, .photos = {}}};
+	REQUIRE(db.save(admin::entity_kind::robot, 2, other, std::nullopt, 7, 0) == admin::draft_save::saved);
+	const auto version = db.find(admin::entity_kind::robot, 1)->version;
+
+	REQUIRE(db.strip_key_from_unsaved("gone"));
+	REQUIRE(db.strip_key_from_drafts("gone"));
+
+	const auto copy = db.find_unsaved(7, admin::entity_kind::robot, 1);
+	REQUIRE(copy.has_value());
+	CHECK(copy->photo_removed);
+	CHECK(copy->payload.album_states.front().base == std::vector{photo("kept")});
+	const auto draft = db.find(admin::entity_kind::robot, 1);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_states.front().base == std::vector{photo("kept")});
+	CHECK(draft->version == version);
+	CHECK(db.find(admin::entity_kind::robot, 2)->payload == other);
+	CHECK_FALSE(db.keys_in_use().contains("gone"));
 }

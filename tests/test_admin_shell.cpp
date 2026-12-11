@@ -1933,8 +1933,8 @@ TEST_CASE("the unused review names the image's key and file and where it is used
 
 		click(*screen, first_review(*screen, "dashboard-unused-review-"));
 		const auto used = render(*find_by_id<Wt::WWidget>(*screen, "review-used-in"));
-		CHECK(used.find("Gallery: 2025: Our team at the regional") != std::string::npos);
-		CHECK(used.find("Gallery: 2024: Decorative") != std::string::npos);
+		CHECK(used.find("Album 2025 (not on any page): Our team at the regional") != std::string::npos);
+		CHECK(used.find("Album 2024 (not on any page): Decorative") != std::string::npos);
 		CHECK(used.find("Alumni photo: No description") != std::string::npos);
 	}
 }

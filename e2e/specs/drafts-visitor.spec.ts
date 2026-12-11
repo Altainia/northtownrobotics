@@ -12,7 +12,7 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, expectAllSaved, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
-import { removeUnusedImage } from '../media-cleanup';
+import { deleteListedImage } from '../media-cleanup';
 
 // The release gates of drafts (drafts spec, "Anti-goals"):
 //
@@ -398,24 +398,17 @@ test.describe('Drafts and visitors', () => {
       await visitorSees(true);
     } finally {
       try {
-        // The pages (their drafts with them), the album's entry, then the
-        // photos: listed ones through Unused, tray ones through Photos.
+        // The pages (their drafts with them), then the photos: listed ones
+        // (and their album entries) through /admin/media, tray ones through Photos.
         await deletePageAt(coach.page, newSlug);
         if (newPageLive) await deletePageAt(coach.page, newPageLive);
         await deletePageAt(coach.page, liveSlug);
         if (liveCreated) await deletePageAt(coach.page, liveCreated);
-        if (published) {
-          await gotoSettled(coach.page, '/admin/media');
-          const remove = coach.page.locator(`[id^="item-delete-"][id$="--${album}"]`);
-          if ((await remove.count()) > 0) {
-            await clickSettled(coach.page, remove.first());
-            await clickSettled(coach.page, coach.page.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
-            await expect(remove).toHaveCount(0);
-          }
-        }
         for (const photo of [sectionPhoto, albumPhoto]) {
           if (!photo) continue;
-          if (!(await removeUnusedImage(coach.page, photo.key))) {
+          // A published album photo is still in its album: /admin/media's
+          // Delete takes the entry with the image.
+          if (!(await deleteListedImage(coach.page, photo.key))) {
             await deleteTrayPhoto(coach.page, photo.file);
           }
         }

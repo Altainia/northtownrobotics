@@ -36,6 +36,9 @@ namespace admin
 		bool operator==(const placement&) const = default;
 	};
 
+	// A change to an album in the old form: drafts saved before album
+	// states held a list of these (album_state.hpp reads them, never writes
+	// them).
 	struct album_change
 	{
 		std::string album;
@@ -46,11 +49,36 @@ namespace admin
 		bool operator==(const album_change&) const = default;
 	};
 
+	// One photo of an album as a draft intends it: its caption and its
+	// words in this album.
+	struct album_photo
+	{
+		std::string        key;
+		std::string        caption;
+		media::place_words words;
+
+		bool operator==(const album_photo&) const = default;
+	};
+
+	// An album as a draft or working copy intends it (album_state.hpp): the
+	// whole list of its photos, in order, and the live album as it stood when
+	// the copy first touched it, so Publish merges what changed live since.
+	struct album_state
+	{
+		std::string              album;
+		std::vector<album_photo> base;
+		std::vector<album_photo> photos;
+
+		bool operator==(const album_state&) const = default;
+	};
+
 	struct draft_payload
 	{
-		std::string               snapshot_json;
-		std::vector<placement>    placements;
-		std::vector<album_change> album_changes;
+		std::string            snapshot_json;
+		std::vector<placement> placements;
+		// One per album the copy or draft has touched (album_state.hpp);
+		// stored in the album_changes_json column.
+		std::vector<album_state> album_states;
 		// A working copy's typing that its entry cannot hold (an event's date
 		// or time picker that does not read), by field id: kept so nothing
 		// typed lives only in the browser, and put back into the fields on
@@ -64,8 +92,9 @@ namespace admin
 
 	std::string placements_to_json(const std::vector<placement>&);
 	// Empty for anything malformed; never throws.
-	std::vector<placement>    placements_from_json(const std::string&);
-	std::string               album_changes_to_json(const std::vector<album_change>&);
+	std::vector<placement> placements_from_json(const std::string&);
+	// The old form, for album_state.hpp's reading of it. Empty for anything
+	// malformed; never throws.
 	std::vector<album_change> album_changes_from_json(const std::string&);
 	// A JSON object of field id to text; empty (no JSON at all) for none.
 	std::string raw_fields_to_json(const std::map<std::string, std::string>&);

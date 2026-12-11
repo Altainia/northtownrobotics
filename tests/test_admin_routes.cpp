@@ -500,3 +500,59 @@ TEST_CASE("the Documents tab is administer_site's alone, and last in the Content
 	student.capabilities = auth::capabilities_for(auth::role::student);
 	CHECK_FALSE(may_open(admin::access_of(student), path));
 }
+
+TEST_CASE("may_open lets a drafter open an album photo's own page, in its one spelling", "[admin_routes]")
+{
+	using admin::admin_access;
+	using admin::may_open;
+
+	for(const auto* path:
+	    {"/admin/pages/frc/album/12/3", "/admin/pages/frc/album/new-1/1", "/admin/robots/7/album/2"})
+	{
+		INFO(path);
+		CHECK(may_open(admin_access::drafter, path));
+		CHECK_FALSE(may_open(admin_access::uploader, path));
+		CHECK_FALSE(may_open(admin_access::none, path));
+	}
+	for(const auto* path:
+	    {"/admin/pages/frc/album/12", "/admin/pages/frc/album/12/3/x", "/admin/pages/frc/album/12/0",
+	     "/admin/pages/frc/album/12/03", "/admin/pages/frc/album/x/3", "/admin/pages/frc/album/new-/3",
+	     "/admin/pages/frc/album/new-0/3", "/admin/pages/frc/album/012/3", "/admin/pages/frc/album//3",
+	     "/admin/pages//album/12/3", "/admin/robots/7/album/0", "/admin/robots/7/album/x", "/admin/robots/7/album",
+	     "/admin/robots/7/album/2/x", "/admin/robots/7/album/12/3", "/admin/sponsors/4/album/1",
+	     "/admin/events/5/album/1"})
+	{
+		INFO(path);
+		CHECK_FALSE(may_open(admin_access::drafter, path));
+	}
+}
+
+TEST_CASE("an album photo's page path reads back as what it was built from", "[admin_routes]")
+{
+	CHECK(admin::page_album_photo_path("frc", "12", 3) == "/admin/pages/frc/album/12/3");
+	CHECK(admin::page_album_photo_path("frc", "new-1", 1) == "/admin/pages/frc/album/new-1/1");
+	CHECK(admin::robot_album_photo_path(7, 2) == "/admin/robots/7/album/2");
+
+	const auto page = admin::parse_album_photo("12/3", true);
+	REQUIRE(page.has_value());
+	CHECK(page->section == "12");
+	CHECK(page->n == 3);
+	const auto added = admin::parse_album_photo("new-2/10", true);
+	REQUIRE(added.has_value());
+	CHECK(added->section == "new-2");
+	CHECK(added->n == 10);
+	const auto robot = admin::parse_album_photo("4", false);
+	REQUIRE(robot.has_value());
+	CHECK(robot->section.empty());
+	CHECK(robot->n == 4);
+	for(const auto* bad: {"", "0", "x", "12/", "/3", "12/3/4", "12/99999999999999999999", "new-1"})
+	{
+		INFO(bad);
+		CHECK_FALSE(admin::parse_album_photo(bad, true).has_value());
+	}
+	for(const auto* bad: {"", "0", "04", "1/2", "-1", "99999999999999999999"})
+	{
+		INFO(bad);
+		CHECK_FALSE(admin::parse_album_photo(bad, false).has_value());
+	}
+}

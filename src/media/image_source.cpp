@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <ranges>
 
+#include "admin/album_state.hpp"
 #include "paths.hpp"
 
 namespace
@@ -141,9 +142,9 @@ const admin::placement* draft_images::placement_for(const std::string& key) cons
 
 bool draft_images::draft_uses(const std::string& key) const
 {
-	return placement_for(key) != nullptr ||
-	       std::ranges::any_of(m_payload.album_changes,
-	                           [&key](const admin::album_change& c) { return c.add && c.key == key; });
+	return placement_for(key) != nullptr || std::ranges::any_of(m_payload.album_states, [&key](const auto& state) {
+		       return std::ranges::contains(state.photos, key, &admin::album_photo::key);
+	       });
 }
 
 std::optional<asset_entry> draft_images::find_asset(const std::string& key)
@@ -181,44 +182,33 @@ std::vector<media_item_entry> draft_images::load_album(const std::string& album)
 	// item drawn before it: a robot's gallery photo is not its hero.
 	m_album = album;
 	m_item.reset();
-	auto items = m_base.load_album(album);
-	for(const auto& change: m_payload.album_changes)
+	auto       items = m_base.load_album(album);
+	const auto state = std::ranges::find(m_payload.album_states, album, &admin::album_state::album);
+	if(state == m_payload.album_states.end())
 	{
-		if(change.album == album && !change.add)
-		{
-			std::erase_if(items, [&change](const media_item_entry& item) { return item.asset_key == change.key; });
-		}
+		return items;
 	}
-
-	int next = 0;
-	for(const auto& item: items)
+	// The album as Publish would leave it: the same merge, over the image
+	// list or the tray, so a key neither holds is left out and never drawn.
+	const auto listed = [this](const std::string& key) {
+		return m_base.find_asset(key).has_value() || m_tray.find_by_key(key).has_value();
+	};
+	const auto merged = admin::merge_album_state(*state, admin::album_photos_of(items, album), listed);
+	std::vector<media_item_entry> out;
+	for(const auto& photo: merged)
 	{
-		next = std::max(next, item.ordinal);
+		const auto       live = std::ranges::find(items, photo.key, &media_item_entry::asset_key);
+		media_item_entry entry;
+		entry.id        = live != items.end() ? live->id : 0;
+		entry.year      = live != items.end() ? live->year : 0;
+		entry.album     = album;
+		entry.caption   = photo.caption;
+		entry.asset_key = photo.key;
+		entry.ordinal   = static_cast<int>(out.size()) + 1;
+		entry.words     = photo.words;
+		out.push_back(std::move(entry));
 	}
-	const int year = items.empty() ? 0 : items.front().year;
-	for(const auto& change: m_payload.album_changes)
-	{
-		if(change.album != album || !change.add)
-		{
-			continue;
-		}
-		media_item_entry added;
-		added.year      = year;
-		added.album     = album;
-		added.caption   = change.caption;
-		added.asset_key = change.key;
-		added.ordinal   = ++next;
-		// The words the draft wrote for the photo in this album, if any.
-		const auto placed = std::ranges::find_if(m_payload.placements, [&](const admin::placement& p) {
-			return p.key == change.key && p.where == "album:" + album;
-		});
-		if(placed != m_payload.placements.end())
-		{
-			added.words = words_of(*placed);
-		}
-		items.push_back(std::move(added));
-	}
-	return items;
+	return out;
 }
 
 withholding_images::withholding_images(image_source& base, std::set<std::string> shown, std::string words):

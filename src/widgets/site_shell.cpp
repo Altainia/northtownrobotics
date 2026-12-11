@@ -179,6 +179,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/working_copy.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
+	// Dragging an album photo to a new place (album_drop_bridge's ntrAlbumDrop).
+	app->require("/js/album_drag.js?v=" BUILD_VERSION);
 	// An optional part's box clearing its fields (the event editor's All
 	// day, Has an end time and Ends on a later day), with the page for the
 	// same reason.

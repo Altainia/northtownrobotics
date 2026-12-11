@@ -196,8 +196,57 @@ TEST_CASE("a dangling alumni photo or gallery entry is missing", "[worklist]")
 
 	REQUIRE(missing[1].uses.size() == 1);
 	CHECK(missing[1].uses[0].kind == admin::reference_kind::gallery_entry);
-	CHECK(missing[1].uses[0].label == "Gallery: 2024");
+	// No page or robot shows album 2024: it has no editor.
+	CHECK(missing[1].uses[0].label == "Album 2024 (not on any page)");
 	CHECK(missing[1].uses[0].view_path == "/admin/media");
+	CHECK(missing[1].uses[0].edit_path.empty());
+}
+
+TEST_CASE("a gallery entry is named by its album and edited where a page or robot shows it", "[worklist]")
+{
+	content_db db{":memory:"};
+	// Two pages show album 2014; the first (in page order) is its editor.
+	const auto first = add_page(db, "events", "Events", true);
+	add_section(db, first, 1, "gallery", "2014");
+	const auto second = add_page(db, "history", "History", false);
+	add_section(db, second, 1, "gallery", "2014");
+
+	robot_entry robot;
+	robot.slug          = "tim";
+	robot.name          = "Tim";
+	robot.year          = 2016;
+	robot.published     = false;
+	const auto robot_id = db.add_robot(robot);
+
+	media::manifest_document doc;
+	for(const auto& [album, key]: std::vector<std::pair<std::string, std::string>>{
+	      {"2014", "a.photo"}, {"tim", "b.photo"}, {"nowhere", "c.photo"}})
+	{
+		doc.assets.push_back(asset(key, "img/" + key + ".png"));
+		media_item_entry item;
+		item.year      = 2014;
+		item.album     = album;
+		item.asset_key = key;
+		doc.media_items.push_back(item);
+	}
+
+	const auto refs = admin::collect_image_references(db, doc);
+	const auto use  = [&refs](const std::string& key) {
+    const auto found = std::ranges::find(refs, key, &admin::image_reference::key);
+    REQUIRE(found != refs.end());
+    return *found;
+	};
+	CHECK(use("a.photo").label == "Album 2014");
+	CHECK(use("a.photo").edit_path == "/admin/pages/events");
+	// Published: its public page.
+	CHECK(use("a.photo").view_path == "/events");
+	CHECK(use("b.photo").label == "Album tim");
+	CHECK(use("b.photo").edit_path == "/admin/robots/" + std::to_string(robot_id));
+	// A robot not on the site: its editor.
+	CHECK(use("b.photo").view_path == "/admin/robots/" + std::to_string(robot_id));
+	CHECK(use("c.photo").label == "Album nowhere (not on any page)");
+	CHECK(use("c.photo").edit_path.empty());
+	CHECK(use("c.photo").view_path == "/admin/media");
 }
 
 TEST_CASE("a pending file named by an entry is not unlisted; one no entry names is", "[worklist]")
@@ -969,7 +1018,7 @@ TEST_CASE("a key only a draft uses is not Unused", "[worklist][drafts]")
 
 	// An album photo a draft adds counts as well.
 	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
-	save_page_draft(fx, page, {}, {}, {{.album = "2025", .key = "robot.idle", .add = true, .caption = ""}});
+	save_page_draft(fx, page, {}, {}, {{.album = "2025", .base = {}, .photos = {{.key = "robot.idle"}}}});
 	const auto after = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
 	REQUIRE(after.size() == 1);
 	CHECK(after[0].key == "robot.drafted");
@@ -1278,7 +1327,7 @@ TEST_CASE("a drafter's copy naming an image they may not see is no use of it and
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
 	payload.placements    = {{.where = "robot-hero", .key = "robot.secret", .alt_text = "Guess"}};
-	payload.album_changes = {{.album = "tim", .key = "robot.shown", .add = true}};
+	payload.album_states  = {{.album = "tim", .base = {}, .photos = {{.key = "robot.shown"}}}};
 	REQUIRE(fx.drafts.store_working(dana->user_id, admin::entity_kind::robot, robot.id, payload, {}, 0).outcome ==
 	        admin::store_outcome::stored);
 
@@ -1409,7 +1458,8 @@ TEST_CASE("find_undescribed_places lists every place whose image resolves and ha
 	CHECK(std::ranges::count(found, std::pair{admin::reference_kind::section, std::string{"/admin/pages/frc"}}) ==
 	      2);
 	CHECK(has(admin::reference_kind::robot, "/admin/robots/" + std::to_string(robot_id)));
-	CHECK(has(admin::reference_kind::gallery_entry, "/admin/media"));
+	// The album no page or robot shows: no editor to link.
+	CHECK(has(admin::reference_kind::gallery_entry, ""));
 	CHECK(has(admin::reference_kind::staff_photo, "/admin/media/people"));
 	CHECK_FALSE(std::ranges::any_of(undescribed, [](const admin::image_reference& r) {
 		return r.kind == admin::reference_kind::alumni || r.key == "img.gone";

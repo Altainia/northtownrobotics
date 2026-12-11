@@ -12,7 +12,7 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, expectAllSaved, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { newestTrayPhotoOf, workingCopyOf } from '../draft-fixtures';
-import { removeUnusedImage } from '../media-cleanup';
+import { deleteListedImage, removeUnusedImage } from '../media-cleanup';
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
 
@@ -135,19 +135,6 @@ async function visit(browser: Browser, slug: string) {
   const page = await context.newPage();
   const response = await gotoSettled(page, `/robots/${slug}`);
   return { context, page, status: response?.status() };
-}
-
-// The album entries a published draft wrote under `album`, through /admin/media.
-async function removeAlbumEntries(page: Page, album: string) {
-  await gotoSettled(page, '/admin/media');
-  const remove = page.locator(`[id^="item-delete-"][id$="--${album}"]`);
-  while ((await remove.count()) > 0) {
-    const before = await remove.count();
-    await clickSettled(page, remove.first());
-    // Delete… asks first (the popup, or the row without scripts).
-    await clickSettled(page, page.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
-    await expect(remove).toHaveCount(before - 1);
-  }
 }
 
 test.describe('Robot drafts', () => {
@@ -363,7 +350,10 @@ test.describe('Robot drafts', () => {
       );
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
-      await expect(photos.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+      await expect(photos.locator(`li button[data-album-key="${photo.key}"] img`)).toHaveAttribute(
+        'src',
+        new RegExp(`/unlisted/tray/${photo.file}$`),
+      );
       await scanBothSchemes(page, "a robot's gallery with a photo added in the draft");
 
       // Not public: the robot's page has no gallery yet.
@@ -379,15 +369,15 @@ test.describe('Robot drafts', () => {
       await scripted(page);
       await publish(page);
       albumPublished = true;
-      await expect(photos).not.toContainText(/Added, not on the site yet|Removed, still on the site/);
+      await expect(photos).not.toContainText(/Added, not on the site yet|still on the site until published/);
       await visitorSees(true);
     } finally {
       try {
-        if (albumPublished) await removeAlbumEntries(page, slug);
         if (path) await deleteRobotAt(page, path);
         if (photo) {
           if (albumPublished) {
-            await removeUnusedImage(page, photo.key);
+            // Its Delete on /admin/media takes the album entry with it.
+            await deleteListedImage(page, photo.key);
           } else {
             await deleteTrayPhoto(page, photo.file);
           }

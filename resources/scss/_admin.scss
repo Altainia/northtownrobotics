@@ -767,3 +767,565 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 .terminals-intro {
   overflow-wrap: anywhere;
 }
+
+// ── The album editor (src/admin/album_draft_editor.cpp) ──────────────────────
+// A gallery's photos as a grid of numbered tiles, each a button (the tile
+// family: its fill, border and padding are _buttons.scss's) opening the photo
+// popup. The picture fills the tile's top to its edges (cropped, never
+// letterboxed), on the surface fill while it loads; the caption sits under
+// it. Roles only: the number is footer-text on footer-bg (the filter chip's
+// current pair), the rest text and text-muted on raised; the drop bar is
+// album-drop on the page (ui-album-drop).
+.album-grid {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.album-grid > li {
+  min-width: 0;
+}
+
+// The tile's layout: the button (with JavaScript) or its stand-in.
+.album-grid > li > button,
+.album-tile {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  width: 100%;
+  height: 100%;
+  text-align: start;
+}
+
+// Without JavaScript, and a photo a drafter may not see: the tile's look
+// (_buttons.scss's album tile), on a box that is not a button.
+.album-tile {
+  padding: 0 0 v.$space-xs;
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  overflow: hidden;
+  background: v.role(raised);
+  color: v.role(text);
+}
+
+.album-tile-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+// No picture: words in its place, the same footprint.
+.album-tile-blank {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: v.$space-xs;
+  border: 1px dashed v.role(border);
+  text-align: center;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.album-tile-withheld .album-tile-stand-in {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  padding: v.$space-xs;
+  background: v.role(surface);
+  text-align: center;
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.album-tile-number {
+  position: absolute;
+  top: v.$space-xs;
+  left: v.$space-xs;
+  z-index: 1;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+// The caption, else the key: two lines at most (the tile's name has it whole).
+.album-tile-caption {
+  margin: 0 v.$space-xs;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+// In a tile the tag may wrap: a tile is narrower than its words on a phone.
+.album-grid .album-change-tag {
+  align-self: flex-start;
+  margin: 0 v.$space-xs;
+  white-space: normal;
+}
+
+// A photo being dragged (resources/js/album_drag.js): where it was, a dashed
+// outline and nothing faded (as a board card's, _tasks.scss); the copy under
+// the pointer; and the orange bar where it will land, 3:1 on the page.
+.album-grid > li > .is-drag-origin {
+  outline: 2px dashed v.role(border);
+  outline-offset: 2px;
+}
+
+.album-drag-copy {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  box-shadow: 0 8px 24px v.role(shadow);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .album-drag-copy {
+    transform: rotate(-2deg);
+  }
+}
+
+.album-drop-bar {
+  position: fixed;
+  z-index: 1001;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: v.role(album-drop);
+  pointer-events: none;
+}
+
+html.album-drag-active,
+html.album-drag-active * {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grabbing;
+}
+
+// iOS's callout on a long press would take the hold that lifts a photo, and
+// a pen near the screen (board_drag.js's html.board-pen-near) drags rather
+// than pans.
+[data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.board-pen-near [data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+  touch-action: none;
+}
+
+// The photos the copy removes, under the grid, each with Undo.
+.album-removed-holder {
+  display: block;
+  margin-top: v.$space-sm;
+}
+
+.album-removed-list {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+}
+
+.album-removed-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  margin-bottom: v.$space-xs;
+}
+
+.album-removed-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+// The photo popup: the photo beside its position, caption and words; one
+// column on a phone.
+.album-photo-popup {
+  display: grid;
+  gap: v.$space-md;
+}
+
+@media (min-width: 48rem) {
+  .album-photo-popup {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.album-photo-figure {
+  min-width: 0;
+}
+
+.album-photo-picture {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.album-photo-picture.album-tile-blank {
+  aspect-ratio: 4 / 3;
+}
+
+.album-photo-key,
+.album-photo-file {
+  display: block;
+  margin-top: v.$space-xs;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.album-photo-file {
+  color: v.role(text-muted);
+}
+
+.album-photo-side {
+  min-width: 0;
+}
+
+// The strip: the whole album, small, this photo outlined in the brand colour
+// (the picked tile's border, on the same raised fill). The sentence beneath
+// says it in words.
+.album-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+
+.album-strip-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 1.75rem;
+  object-fit: cover;
+  border-radius: 2px;
+  opacity: 0.6;
+}
+
+.album-strip-blank {
+  border: 1px dashed v.role(border);
+}
+
+.album-strip-cell.is-current {
+  opacity: 1;
+  outline: 3px solid v.role(brand);
+  outline-offset: 1px;
+}
+
+.album-position-sentence {
+  margin: v.$space-xs 0 v.$space-sm;
+  overflow-wrap: anywhere;
+}
+
+.album-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.album-photo-form {
+  margin-top: v.$space-md;
+}
+
+.album-photo-actions {
+  margin-top: v.$space-md;
+}
+
+// Without JavaScript a tile is a link to its photo's own page: the tile's
+// look, its words not underlined, its frame in the brand colour on hover.
+a.album-tile {
+  text-decoration: none;
+}
+
+a.album-tile:hover {
+  border-color: v.role(brand);
+}
+
+// The photo's own page (no JavaScript): the popup's content in the editor's
+// place, the question asked in place under its buttons, and the way back.
+.album-photo-page {
+  margin-top: v.$space-md;
+}
+
+.album-photo-question:not(:empty) {
+  margin-top: v.$space-md;
+}
+
+.album-photo-back {
+  display: inline-block;
+  margin-top: v.$space-lg;
+}
+
+// Why a press in the photo popup did nothing: danger text on the popup's
+// raised fill (the danger-raised pair).
+.album-photo-problem {
+  margin: v.$space-sm 0 0;
+  color: v.role(danger);
+  font-weight: 600;
+}
+
+// ── The media library (src/admin/media_library_view.cpp) ─────────────────────
+// /admin/media as a grid of thumbnails, the album tile's look (above): the
+// picture to the tile's edges on the surface fill, the key under it in text
+// and where it is used in text-muted (or "Not used" in danger) on raised;
+// the toolbar as Accounts' (search, filter chips) with the sort beside it.
+// The image popup: the picture beside its facts from 48rem, under them on a
+// phone. Every pair is one the album tile and Accounts already use.
+.media-links p {
+  margin: 0 0 v.$space-xs;
+}
+
+.media-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm v.$space-md;
+  margin: v.$space-md 0;
+}
+
+// The search and the sort on one line, their inputs' bottoms aligned (the
+// toolbar's flex-end), each label above its control as on every form; the
+// chips take a line of their own below.
+.media-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-xs v.$space-sm;
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.media-search > label {
+  flex: 1 0 100%;
+  font-weight: 600;
+}
+
+.media-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.media-chips-group {
+  flex: 1 0 100%;
+}
+
+.media-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A chip: the filter chip family (_buttons.scss), its count set apart.
+.media-chips a {
+  gap: v.$space-xs;
+}
+
+.media-chip-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.media-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm;
+}
+
+.media-sort .field {
+  margin: 0;
+}
+
+.media-sort select {
+  min-height: 44px;
+}
+
+.media-empty:empty {
+  display: none;
+}
+
+.media-grid {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.media-grid > li {
+  min-width: 0;
+}
+
+// The tile's layout: the button (with JavaScript) or the link (without).
+.media-grid > li > button,
+.media-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  width: 100%;
+  height: 100%;
+  text-align: start;
+}
+
+// Without JavaScript: the tile's look on the link.
+.media-tile {
+  padding: 0 0 v.$space-xs;
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  overflow: hidden;
+  background: v.role(raised);
+  color: v.role(text);
+  text-decoration: none;
+}
+
+a.media-tile:hover {
+  border-color: v.role(brand);
+}
+
+.media-tile-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+.media-tile-blank {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: v.$space-xs;
+  border: 1px dashed v.role(border);
+  text-align: center;
+  font-size: 0.875rem;
+}
+
+// The key: two lines at most (the tile's name has it whole), broken anywhere
+// a long dotted key needs.
+.media-tile-key {
+  margin: 0 v.$space-xs;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.media-tile-uses {
+  margin: 0 v.$space-xs;
+  font-size: 0.8125rem;
+  color: v.role(text-muted);
+  overflow-wrap: anywhere;
+}
+
+.media-tile-uses.media-tile-unused {
+  color: v.role(danger);
+}
+
+#media-show-more {
+  margin-top: v.$space-md;
+}
+
+.media-image-layout {
+  display: grid;
+  gap: v.$space-md;
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .media-image-layout {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  }
+}
+
+.media-image-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 24rem;
+  object-fit: contain;
+  background: v.role(surface);
+  border-radius: 4px;
+}
+
+div.media-image-picture {
+  aspect-ratio: 4 / 3;
+}
+
+.media-image-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: v.$space-xs v.$space-sm;
+  margin: 0;
+}
+
+.media-image-facts dt {
+  font-weight: 600;
+}
+
+.media-image-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.media-image-uses-heading {
+  margin: v.$space-md 0 v.$space-xs;
+}
+
+.media-image-uses {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.media-image-uses li {
+  margin-bottom: v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.media-image-words {
+  color: v.role(text-muted);
+}
+
+.media-image-actions {
+  margin-top: v.$space-md;
+}
+
+.media-replace {
+  margin-top: v.$space-md;
+}
+
+.media-delete-places {
+  margin: v.$space-sm 0 0;
+  padding-left: 1.25rem;
+}

@@ -102,6 +102,8 @@ const LIGHT_PAIRS = [
   'ui-chart-bar-weekend',
   'ui-chart-grid',
   'ui-chart-axis',
+  // The album editor's drop bar against the page.
+  'ui-album-drop',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 
