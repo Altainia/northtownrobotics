@@ -5340,6 +5340,58 @@ const states: PageState[] = [
     present: ['dialog#staff-add-dialog[open] #staff-add-name', 'dialog#staff-add-dialog[open] #staff-add-save'],
   },
   {
+    // "+ Add alumnus" opens its popup: the year and note fields as well.
+    // Nothing is written.
+    name: 'person Add popup for an alumnus, open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await clickSettled(page, '#alumni-add');
+      await expect(page.locator('dialog#alumni-add-dialog[open]')).toBeVisible();
+      await expect(page.locator('#alumni-add-name')).toBeFocused();
+    },
+    present: [
+      'dialog#alumni-add-dialog[open] #alumni-add-name',
+      'dialog#alumni-add-dialog[open] #alumni-add-year',
+      'dialog#alumni-add-dialog[open] #alumni-add-save',
+    ],
+  },
+  {
+    // The popup refusing: a year that is not one, marked on its field and
+    // said in the popup's summary. Nothing is written.
+    name: 'person Add popup showing a refusal',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await clickSettled(page, '#alumni-add');
+      await expect(page.locator('#alumni-add-name')).toBeFocused();
+      await page.locator('#alumni-add-name').fill('A11y Refused Alumnus');
+      await page.locator('#alumni-add-year').fill('twenty');
+      await clickSettled(page, '#alumni-add-save');
+      await expect(page.locator('#alumni-add-summary')).toHaveText(
+        'Enter the graduation year as a number, like 2024.',
+      );
+    },
+    present: [
+      'dialog#alumni-add-dialog[open] #alumni-add-summary',
+      'dialog#alumni-add-dialog[open] #alumni-add-year-error',
+    ],
+  },
+  {
+    // The Add page without JavaScript after a refused post: the screen's
+    // summary and the Name field's error. Nothing is written.
+    name: '/admin/media/people/staff/new without JavaScript, a refused Add',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people/staff/new');
+      await clickSettled(page, '#staff-add-save');
+      await expect(page.locator('#people-editor-summary')).toHaveText('Not added: a name is required.');
+    },
+    present: ['#people-editor-summary', '#staff-add-name-error', '#staff-add-name'],
+  },
+  {
     // A person's photo is described on their own row (alt text per use): Alt
     // text with its hint, Credit and Decorative beside the photo. Fixture
     // Assistant again; nothing is written.
