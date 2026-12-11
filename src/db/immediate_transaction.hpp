@@ -84,8 +84,10 @@ namespace db
 		friend std::optional<immediate_transaction> begin_immediate(immediate_sqlite3&, Wt::Dbo::Session&);
 
 	public:
-		immediate_transaction(passkey, Wt::Dbo::Session& session): m_session{session}, m_transaction{session} {}
-
+		immediate_transaction(passkey, immediate_sqlite3& connection, Wt::Dbo::Session& session):
+		  m_connection{connection}, m_session{session}, m_transaction{std::in_place, session}
+		{
+		}
 		// Non-copyable and non-movable: it owns a Wt::Dbo::Transaction, whose
 		// lifetime IS the database transaction. Moving one would make it
 		// possible to end the transaction somewhere other than where it was
@@ -94,12 +96,26 @@ namespace db
 		immediate_transaction& operator=(const immediate_transaction&) = delete;
 		immediate_transaction(immediate_transaction&&)                 = delete;
 		immediate_transaction& operator=(immediate_transaction&&)      = delete;
-		~immediate_transaction()                                       = default;
+		// A guard that ended before its first statement never reached the
+		// database (Wt::Dbo begins lazily), so its request is still set: it
+		// goes with the guard, or the next transaction on this connection,
+		// another visitor's read on a shared connection, would take the write
+		// lock. Cleared only once the transaction has ended (its end may run
+		// the first statement, a flush, which must still BEGIN IMMEDIATE).
+		~immediate_transaction()
+		{
+			m_transaction.reset();
+			m_connection.clear_immediate_request();
+		}
 
 		// A bare Wt::Dbo::Transaction COMMITS on destruction when no exception
 		// is in flight, and so does this: a refusal that returns after writing
 		// must call rollback(), or what it wrote is kept.
-		void commit() { m_transaction.commit(); }
+		void commit()
+		{
+			m_transaction->commit();
+			m_connection.clear_immediate_request();
+		}
 
 		// Undoes every write made through the session since the transaction
 		// began, flushed or not, in the database AND in the session's cache:
@@ -117,14 +133,19 @@ namespace db
 		// nothing writes unless it is add()ed again. Either way the database
 		// holds none of it. References taken from a ptr dangle afterwards
 		// (rollback_and_forget says why). Never throws.
-		void rollback() { db::rollback_and_forget(m_transaction, m_session); }
+		void rollback()
+		{
+			db::rollback_and_forget(*m_transaction, m_session);
+			m_connection.clear_immediate_request();
+		}
 
 		// The session, for the (many) calls that still need to name it.
 		Wt::Dbo::Session& session() { return m_session; }
 
 	private:
-		Wt::Dbo::Session&    m_session;
-		Wt::Dbo::Transaction m_transaction;
+		immediate_sqlite3&                  m_connection;
+		Wt::Dbo::Session&                   m_session;
+		std::optional<Wt::Dbo::Transaction> m_transaction;
 	};
 
 	// Ask for the write lock, then open the transaction. Both, in that order,
@@ -138,7 +159,8 @@ namespace db
 		}
 		// in_place, because immediate_transaction is deliberately immovable:
 		// optional's converting constructor would need a move.
-		return std::optional<immediate_transaction>{std::in_place, immediate_transaction::passkey{}, session};
+		return std::optional<immediate_transaction>{std::in_place, immediate_transaction::passkey{}, connection,
+		                                            session};
 	}
 
 	// The transaction of a write that reads first and has no refusal of its
