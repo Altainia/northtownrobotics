@@ -233,6 +233,15 @@ $dark-chart-grid:        #6e6a7b;
 $album-drop:      #b85c00;
 $dark-album-drop: #f0953a;
 
+// The outline on the place a "Used in" link lands on (scroll_to_use.js),
+// fading after about 2 s; drawn on the page or on a surface fill. 3:1 on each
+// ("ui"). Starts from album-drop's hues.
+//
+//   role           light     on page / surface   dark      on page / surface
+//   use-highlight  #b85c00   4.6:1 / 4.2:1       #f0953a   7.8:1 / 7.1:1
+$use-highlight:      #b85c00;
+$dark-use-highlight: #f0953a;
+
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
 $font-body:    'Open Sans', system-ui, sans-serif;
@@ -360,6 +369,9 @@ $pair-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $chart-
 $pair-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $ink, $white);
 // The album editor's drop bar against the page (3:1, "ui").
 $pair-ui-album-drop:        contrast.ensure-contrast($size-large, false, $album-drop, $white);
+// A "Used in" landing's outline against the page and a surface fill (3:1, "ui").
+$pair-ui-use-highlight:         contrast.ensure-contrast($size-large, false, $use-highlight, $white);
+$pair-ui-use-highlight-surface: contrast.ensure-contrast($size-large, false, $use-highlight, $surface);
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -419,6 +431,8 @@ $pair-dark-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $d
 $pair-dark-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $dark-chart-grid, $dark-page);
 $pair-dark-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $dark-text, $dark-page);
 $pair-dark-ui-album-drop:        contrast.ensure-contrast($size-large, false, $dark-album-drop, $dark-page);
+$pair-dark-ui-use-highlight:         contrast.ensure-contrast($size-large, false, $dark-use-highlight, $dark-page);
+$pair-dark-ui-use-highlight-surface: contrast.ensure-contrast($size-large, false, $dark-use-highlight, $dark-surface);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -512,6 +526,7 @@ $roles-light: (
   'chart-grid':        list.nth($pair-ui-chart-grid, 1),           // the gridlines
   'chart-axis':        list.nth($pair-ui-chart-axis, 1),           // the axis line
   'album-drop':        list.nth($pair-ui-album-drop, 1),           // the album editor's drop bar
+  'use-highlight':     shared-fg('use-highlight', $pair-ui-use-highlight, $pair-ui-use-highlight-surface), // a Used in landing's outline
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -579,6 +594,7 @@ $roles-dark: (
   'chart-grid':        list.nth($pair-dark-ui-chart-grid, 1),
   'chart-axis':        list.nth($pair-dark-ui-chart-axis, 1),
   'album-drop':        list.nth($pair-dark-ui-album-drop, 1),
+  'use-highlight':     shared-fg('use-highlight', $pair-dark-ui-use-highlight, $pair-dark-ui-use-highlight-surface),
 );
 
 // Key parity, both directions.
@@ -684,6 +700,8 @@ $contrast-pairs: (
   'ui-chart-grid':     $pair-ui-chart-grid,
   'ui-chart-axis':     $pair-ui-chart-axis,
   'ui-album-drop':     $pair-ui-album-drop,
+  'ui-use-highlight':  $pair-ui-use-highlight,
+  'ui-use-highlight-surface': $pair-ui-use-highlight-surface,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -739,6 +757,8 @@ $contrast-pairs: (
   'dark-ui-chart-grid': $pair-dark-ui-chart-grid,
   'dark-ui-chart-axis': $pair-dark-ui-chart-axis,
   'dark-ui-album-drop': $pair-dark-ui-album-drop,
+  'dark-ui-use-highlight': $pair-dark-ui-use-highlight,
+  'dark-ui-use-highlight-surface': $pair-dark-ui-use-highlight-surface,
 );
 
 @mixin emit-contrast-pairs {

@@ -1329,3 +1329,25 @@ div.media-image-picture {
   margin: v.$space-sm 0 0;
   padding-left: 1.25rem;
 }
+
+// The place a "Used in" link lands on (scroll_to_use.js): an outline, so
+// nothing moves, held a second (a smooth scroll may still be arriving) and
+// then faded over 1.5 s. Under reduced motion
+// the script shows it for 2 s and removes it, with no fade. Its colour is
+// measured on the page and on a surface fill (ui-use-highlight,
+// ui-use-highlight-surface).
+.use-highlight {
+  outline: 3px solid v.role(use-highlight);
+  outline-offset: 4px;
+  scroll-margin-top: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .use-highlight {
+    transition: outline-color 1.5s ease-in 1s;
+  }
+}
+
+.use-highlight.use-highlight-fading {
+  outline-color: transparent;
+}

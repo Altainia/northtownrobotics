@@ -104,6 +104,9 @@ const LIGHT_PAIRS = [
   'ui-chart-axis',
   // The album editor's drop bar against the page.
   'ui-album-drop',
+  // A "Used in" landing's outline against the page and a surface fill.
+  'ui-use-highlight',
+  'ui-use-highlight-surface',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

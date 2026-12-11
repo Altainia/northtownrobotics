@@ -622,6 +622,12 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_album_drag.mjs
   )
 
+  # The fragment a "Used in" link lands on: which element it names, pure.
+  add_test(
+    NAME    js_scroll_to_use
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_scroll_to_use.mjs
+  )
+
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
   add_test(
     NAME    js_gallery_strip

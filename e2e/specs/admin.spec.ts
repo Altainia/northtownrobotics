@@ -6081,3 +6081,83 @@ test.describe('adding people', () => {
     }
   });
 });
+
+test.describe('Used in lands on the spot', () => {
+  test('a Used in link opens the editor scrolled to the section, highlighted, then not', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      // The FRC page's first section shows frc.about.photo, below the
+      // editor's page fields.
+      const key = 'frc.about.photo';
+      await gotoSettled(page, `/admin/media/find/${key}`);
+      await clickSettled(page, page.locator(`#media-tile-${assetIdPart(key)}`));
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      const link = page.locator('#media-image-uses > li a').filter({ hasText: 'Page: ' }).first();
+      const href = (await link.getAttribute('href')) ?? '';
+      const anchor = /#(section-\d+)$/.exec(href)?.[1];
+      expect(anchor, `the link names its section: ${href}`).toBeTruthy();
+
+      const [editor] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+      await editor.setViewportSize({ width: 1280, height: 600 });
+      const errors: string[] = [];
+      editor.on('pageerror', (e) => errors.push(e.message));
+      const target = editor.locator(`#${anchor}`);
+      await expect(target).toHaveClass(/use-highlight/, { timeout: 10_000 });
+      await editor.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect
+        .poll(async () => (await target.boundingBox())?.y ?? -1, { message: 'the section is at the top of the view' })
+        .toBeLessThan(100);
+      expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+      expect(await editor.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      // The focus is not moved.
+      expect(await editor.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await expect(target).not.toHaveClass(/use-highlight/, { timeout: 5_000 });
+      expect(errors).toEqual([]);
+      const address = editor.url();
+      await editor.close();
+
+      // The highlight in both palettes, wide and narrow, held still (reduced
+      // motion: shown for 2 s, no fade) so the picture shows it.
+      for (const colorScheme of ['light', 'dark'] as const) {
+        for (const width of [1280, 390]) {
+          const look = await coach.newPage();
+          await look.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+          await look.setViewportSize({ width, height: 700 });
+          await look.goto(address);
+          const spot = look.locator(`#${anchor}`);
+          await expect(spot).toHaveClass(/use-highlight/, { timeout: 10_000 });
+          const outline = await spot.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor };
+          });
+          expect(outline.style).toBe('solid');
+          expect(outline.width).toBe('3px');
+          await look.screenshot({ path: test.info().outputPath(`used-in-landing-${colorScheme}-${width}.png`) });
+          // Under reduced motion it goes after 2 s, unfaded.
+          await expect(spot).not.toHaveClass(/use-highlight/, { timeout: 5_000 });
+          await look.close();
+        }
+      }
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('an anchor naming nothing opens the editor at its top', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await gotoSettled(page, '/admin/pages/frc#section-999999');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.waitForTimeout(1_000);
+      await expect(page.locator('.use-highlight')).toHaveCount(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await coach.close();
+    }
+  });
+});
