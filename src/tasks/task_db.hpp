@@ -14,6 +14,7 @@
 
 #include "attachment_guard.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 #include "db/immediate_transaction.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
@@ -371,7 +372,7 @@ namespace tasks
 		// them -- this class holds no media_dir (task_db::
 		// purge_assignments_for_user's header comment records the same
 		// one-connection reasoning that keeps every other write in this
-		// class on m_dbo alone). What IS stored is the row: task_id,
+		// class on dbo() alone). What IS stored is the row: task_id,
 		// uploader_id, the derived stored_name, display_name (shown as
 		// text only, never trusted as a path), byte_size, kind, and
 		// alt_text -- which MAY be empty. That last point is deliberate and
@@ -658,14 +659,17 @@ namespace tasks
 		// and the whole correctness argument is that the purge runs on the
 		// caller's connection rather than opening a second one. Nothing in
 		// src/ calls this.
-		Wt::Dbo::Session& session_for_test() { return m_dbo; }
+		Wt::Dbo::Session& session_for_test() { return dbo(); }
 
 	private:
-		Wt::Dbo::Session m_dbo;
-		// Non-owning: m_dbo owns the connection via setConnection(). Lets the
-		// guarded writes request BEGIN IMMEDIATE for their own transaction
-		// without changing locking for every other (read-only) transaction.
-		db::immediate_sqlite3* m_conn{nullptr};
+		// This thread's connection for the tasks domain, shared with every other
+		// task_db on the same file (db/shared_connection.hpp); this object opens
+		// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+		// (db::read_then_write) before their transaction opens.
+		db::shared_domain m_shared;
+
+		Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 
 		// Assumes the caller holds a transaction.
 		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>& row);

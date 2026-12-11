@@ -39,123 +39,127 @@ namespace tasks
 		}
 	} // namespace
 
-	task_db::task_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-
-		// open_domain, not setConnection/mapClass/run by hand: it is what
-		// keeps createTables() from running ahead of the migrator and
-		// stranding this domain at version 0. See db/open.hpp.
-		db::open_domain(m_dbo, std::move(conn), "tasks", [](Wt::Dbo::Session& session) {
-			session.mapClass<task_record>("task");
-			session.mapClass<task_type_record>("task_type");
-			session.mapClass<task_assignee_record>("task_assignee");
-			session.mapClass<task_event_record>("task_event");
-			session.mapClass<task_field_change_record>("task_field_change");
-			session.mapClass<task_settings_record>("task_settings");
-			session.mapClass<task_settings_event_record>("task_settings_event");
-			session.mapClass<task_comment_record>("task_comment");
-			session.mapClass<task_comment_event_record>("task_comment_event");
-			session.mapClass<task_watch_record>("task_watch");
-			session.mapClass<task_mention_record>("task_mention");
-			session.mapClass<task_user_prefs_record>("task_user_prefs");
-			session.mapClass<task_attachment_record>("task_attachment");
-			session.mapClass<task_blocker_record>("task_blocker");
-			session.mapClass<task_notification_record>("task_notification");
-		});
-
-		// set_watching and set_prefs are both check-then-insert: read by
-		// composite key, insert if absent. Each session owns its own
-		// connection (northtown_app holds one task_db per session), so two
-		// sessions can both read "absent" and both insert, leaving a
-		// duplicate row. watch_for and prefs_for both use resultValue(),
-		// which THROWS NoUniqueResultException on more than one row — and
-		// prefs_for is read on every notification render, so one duplicate
-		// row breaks the whole site for that member. These mirror
-		// auth::user_db's idx_auth_user_username exactly: "The index is the
-		// real guarantee; the application-level check above it stays
-		// because it is what produces the typed error."
-		//
-		// Here rather than anywhere else because createTables() makes no
-		// index of its own.
-		//
-		// task_event(task_id) and task_comment(task_id) are not uniqueness
-		// guarantees: they are the lookups a task page's history and thread
-		// run, one full table scan of each without them.
-		// Guarded, not left to throw out of the constructor: on a database
-		// that already holds duplicate task_watch / task_user_prefs /
-		// task_blocker / task_notification rows (a file edited by hand, or
-		// one an earlier development build wrote), CREATE UNIQUE INDEX
-		// throws, and an exception out of this constructor fails every
-		// visitor forever: task_db is constructed once per
-		// session, so nobody could sign in until an operator intervened
-		// blind. Catching lets the application start; logging (not silently
-		// swallowing) is what lets that operator find and delete the
-		// duplicates instead of guessing.
-		try
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_tasks(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_watch_user_task ON task_watch (user_id, task_id)");
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_user_prefs_user ON task_user_prefs (user_id)");
-			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
-			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
-			// The uniqueness guarantee behind add_blocker's own duplicate
-			// check, exactly as idx_task_watch_user_task is: the application
-			// check produces the typed error, the index is what makes it
-			// true under two sessions racing.
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_blocker_pair ON task_blocker "
-			              "(blocked_task_id, blocker_task_id)");
-			// The lookup every move and every archive runs to find the tasks
-			// whose blocked-ness might have just changed. Not a uniqueness
-			// guarantee — a blocker legitimately blocks many tasks.
-			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
-			              "(blocker_task_id)");
-			// The guarantee behind notify_locked's insert-or-ignore: one
-			// row per recipient per source, however often the write is
-			// retried.
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_notification_source ON "
-			              "task_notification (user_id, event_id, comment_id, kind)");
-			// Viewing a task marks that viewer's rows on it read.
-			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_notification_user_task ON "
-			              "task_notification (user_id, task_id)");
-			t.commit();
+			// open_domain, not setConnection/mapClass/run by hand: it is what
+			// keeps createTables() from running ahead of the migrator and
+			// stranding this domain at version 0. See db/open.hpp.
+			db::open_domain(session, std::move(conn), "tasks", [](Wt::Dbo::Session& session) {
+				session.mapClass<task_record>("task");
+				session.mapClass<task_type_record>("task_type");
+				session.mapClass<task_assignee_record>("task_assignee");
+				session.mapClass<task_event_record>("task_event");
+				session.mapClass<task_field_change_record>("task_field_change");
+				session.mapClass<task_settings_record>("task_settings");
+				session.mapClass<task_settings_event_record>("task_settings_event");
+				session.mapClass<task_comment_record>("task_comment");
+				session.mapClass<task_comment_event_record>("task_comment_event");
+				session.mapClass<task_watch_record>("task_watch");
+				session.mapClass<task_mention_record>("task_mention");
+				session.mapClass<task_user_prefs_record>("task_user_prefs");
+				session.mapClass<task_attachment_record>("task_attachment");
+				session.mapClass<task_blocker_record>("task_blocker");
+				session.mapClass<task_notification_record>("task_notification");
+			});
+
+			// set_watching and set_prefs are both check-then-insert: read by
+			// composite key, insert if absent. Each session owns its own
+			// connection (northtown_app holds one task_db per session), so two
+			// sessions can both read "absent" and both insert, leaving a
+			// duplicate row. watch_for and prefs_for both use resultValue(),
+			// which THROWS NoUniqueResultException on more than one row — and
+			// prefs_for is read on every notification render, so one duplicate
+			// row breaks the whole site for that member. These mirror
+			// auth::user_db's idx_auth_user_username exactly: "The index is the
+			// real guarantee; the application-level check above it stays
+			// because it is what produces the typed error."
+			//
+			// Here rather than anywhere else because createTables() makes no
+			// index of its own.
+			//
+			// task_event(task_id) and task_comment(task_id) are not uniqueness
+			// guarantees: they are the lookups a task page's history and thread
+			// run, one full table scan of each without them.
+			// Guarded, not left to throw out of the constructor: on a database
+			// that already holds duplicate task_watch / task_user_prefs /
+			// task_blocker / task_notification rows (a file edited by hand, or
+			// one an earlier development build wrote), CREATE UNIQUE INDEX
+			// throws, and an exception out of this constructor fails every
+			// visitor forever: task_db is constructed once per
+			// session, so nobody could sign in until an operator intervened
+			// blind. Catching lets the application start; logging (not silently
+			// swallowing) is what lets that operator find and delete the
+			// duplicates instead of guessing.
+			try
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute(
+				  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_watch_user_task ON task_watch (user_id, task_id)");
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_user_prefs_user ON task_user_prefs (user_id)");
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
+				// The uniqueness guarantee behind add_blocker's own duplicate
+				// check, exactly as idx_task_watch_user_task is: the application
+				// check produces the typed error, the index is what makes it
+				// true under two sessions racing.
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_blocker_pair ON task_blocker "
+				                "(blocked_task_id, blocker_task_id)");
+				// The lookup every move and every archive runs to find the tasks
+				// whose blocked-ness might have just changed. Not a uniqueness
+				// guarantee — a blocker legitimately blocks many tasks.
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
+				                "(blocker_task_id)");
+				// The guarantee behind notify_locked's insert-or-ignore: one
+				// row per recipient per source, however often the write is
+				// retried.
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_notification_source ON "
+				                "task_notification (user_id, event_id, comment_id, kind)");
+				// Viewing a task marks that viewer's rows on it read.
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_notification_user_task ON "
+				                "task_notification (user_id, task_id)");
+				t.commit();
+			}
+			catch(const Wt::Dbo::Exception& e)
+			{
+				std::cerr << "tasks: could not create the task_watch/task_user_prefs/"
+				             "task_blocker/task_notification "
+				             "uniqueness indexes -- this database likely already holds duplicate "
+				             "(user_id, task_id), user_id, (blocked_task_id, blocker_task_id) or "
+				             "(user_id, event_id, comment_id, kind) rows "
+				             "in one of those tables; find and "
+				             "delete the duplicates, then restart so the index can be created. "
+				             "Original error: "
+				          << e.what() << "\n";
+			}
 		}
-		catch(const Wt::Dbo::Exception& e)
-		{
-			std::cerr << "tasks: could not create the task_watch/task_user_prefs/"
-			             "task_blocker/task_notification "
-			             "uniqueness indexes -- this database likely already holds duplicate "
-			             "(user_id, task_id), user_id, (blocked_task_id, blocker_task_id) or "
-			             "(user_id, event_id, comment_id, kind) rows "
-			             "in one of those tables; find and "
-			             "delete the duplicates, then restart so the index can be created. "
-			             "Original error: "
-			          << e.what() << "\n";
-		}
-	}
+	} // namespace
+
+	task_db::task_db(const std::string& db_path): m_shared{db_path, "tasks", open_tasks} {}
 
 	int task_db::schema_version()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           v = db::migrator::current_version(m_dbo, "tasks");
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           v = db::migrator::current_version(dbo(), "tasks");
 		t.commit();
 		return v;
 	}
 
 	bool task_db::in_transaction() const
 	{
-		return m_conn->in_transaction();
+		return conn().in_transaction();
 	}
 
 	bool task_db::last_transaction_was_immediate() const
 	{
-		return m_conn->last_transaction_was_immediate();
+		return conn().last_transaction_was_immediate();
 	}
 
 	long long task_db::transactions_opened() const
 	{
-		return m_conn->transactions_opened();
+		return conn().transactions_opened();
 	}
 
 	std::unique_ptr<Wt::Dbo::Transaction> task_db::transaction_scope::open_on(task_db& db)
@@ -172,7 +176,7 @@ namespace tasks
 			                       "transaction_scope does not nest"};
 		}
 
-		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.dbo());
 
 		// Forced open immediately, not left to Wt::Dbo's lazy first-statement
 		// open (Transaction::Impl::open()) — a freshly constructed Transaction
@@ -231,7 +235,7 @@ namespace tasks
 		e.is_archived = row->is_archived;
 		e.version     = row.version();
 
-		auto assignees = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(row.id()).resultList();
+		auto assignees = dbo().find<task_assignee_record>().where("task_id = ?").bind(row.id()).resultList();
 		for(const auto& a: assignees)
 		{
 			e.assignee_ids.push_back(a->user_id);
@@ -241,8 +245,8 @@ namespace tasks
 
 	std::optional<task_entry> task_db::find_task(long long id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		auto                 row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -254,12 +258,12 @@ namespace tasks
 
 	std::vector<task_entry> task_db::list_tasks(bool include_archived)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		// Ordered by sort_order then id. sort_order is advisory and ties are
 		// broken by id, so two cards that raced into the same position still
 		// render in a stable, reproducible order.
-		auto query = m_dbo.find<task_record>();
+		auto query = dbo().find<task_record>();
 		if(!include_archived)
 		{
 			query.where("is_archived = 0");
@@ -284,7 +288,7 @@ namespace tasks
 		event->actor_id        = actor_id;
 		event->event_type      = event_type;
 		event->occurred_at     = occurred_at;
-		const auto p           = m_dbo.add(std::move(event));
+		const auto p           = dbo().add(std::move(event));
 		// flush() runs the pending INSERT so the auto-generated id is
 		// populated on p before id() is read — see create_task's identical
 		// comment. Without it, callers that pass this id straight into
@@ -292,7 +296,7 @@ namespace tasks
 		// resulting task_field_change rows to the still-unset sentinel
 		// instead of the real event id, so events_for()'s join on
 		// event_id silently returns no changes for an event that has them.
-		m_dbo.flush();
+		dbo().flush();
 		const auto event_id = p.id();
 
 		// "created" notifies nobody: inside create_task's transaction no one
@@ -332,7 +336,7 @@ namespace tasks
 			{
 				continue;
 			}
-			m_dbo
+			dbo()
 			  .execute("insert or ignore into task_notification (version, user_id, task_id, actor_id, "
 			           "kind, event_id, comment_id, created_at, read_at) "
 			           "values (0, ?, ?, ?, ?, ?, ?, ?, NULL)")
@@ -348,7 +352,7 @@ namespace tasks
 
 	long long task_db::create_task(const create_fields& fields, long long actor_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		auto row         = std::make_unique<task_record>();
 		row->status_name = std::string{to_string(fields.status)};
@@ -359,13 +363,13 @@ namespace tasks
 		row->end_date    = fields.end_date;
 		row->created_at  = Wt::WDateTime::currentDateTime();
 
-		const auto p = m_dbo.add(std::move(row));
+		const auto p = dbo().add(std::move(row));
 		// Session::flush() runs the pending INSERT so the auto-generated id is
 		// populated on p; without it, id() reads the still-unset sentinel
 		// because a flush otherwise only happens before a query or a commit —
 		// see content_db::add_page, add_robot, add_sponsor and add_event,
 		// which all carry this same comment.
-		m_dbo.flush();
+		dbo().flush();
 		const auto id = p.id();
 
 		for(const auto user_id: fields.assignee_ids)
@@ -373,7 +377,7 @@ namespace tasks
 			auto link     = std::make_unique<task_assignee_record>();
 			link->task_id = id;
 			link->user_id = user_id;
-			m_dbo.add(std::move(link));
+			dbo().add(std::move(link));
 		}
 
 		const auto created_event = record_event_locked(id, actor_id, "created");
@@ -381,7 +385,7 @@ namespace tasks
 		// will watch it; notify_locked leaves out the creator assigning
 		// themselves.
 		notify_locked(id, actor_id, "assigned", created_event, 0,
-		              m_dbo.load<task_event_record>(created_event)->occurred_at, fields.assignee_ids);
+		              dbo().load<task_event_record>(created_event)->occurred_at, fields.assignee_ids);
 
 		t.commit();
 
@@ -420,13 +424,13 @@ namespace tasks
 		// read-compare-write needs BEGIN IMMEDIATE to be atomic, and a
 		// caller who already holds a transaction gets a refusal rather than
 		// an unprotected guard.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -456,7 +460,7 @@ namespace tasks
 		row.modify()->is_archived = archived;
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
-		m_dbo.flush();
+		dbo().flush();
 
 		// Archiving satisfies every link this task stands in; unarchiving
 		// reinstates them. After the flush, for the reason move_task's own
@@ -482,9 +486,9 @@ namespace tasks
 
 	std::vector<task_entry> task_db::list_archived_tasks()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		auto rows = m_dbo.find<task_record>().where("is_archived = 1").orderBy("sort_order, id").resultList();
+		auto rows = dbo().find<task_record>().where("is_archived = 1").orderBy("sort_order, id").resultList();
 
 		std::vector<task_entry> out;
 		for(const auto& row: rows)
@@ -497,8 +501,8 @@ namespace tasks
 
 	std::vector<task_type_entry> task_db::list_types()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<task_type_record>().orderBy("name").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		auto                 rows = dbo().find<task_type_record>().orderBy("name").resultList();
 
 		std::vector<task_type_entry> out;
 		for(const auto& row: rows)
@@ -523,13 +527,13 @@ namespace tasks
 			return std::unexpected{task_type_error::invalid_color};
 		}
 
-		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
+		check_then_write t{conn(), dbo()}; // the write lock first: see check_then_write
 
 		// Checked inside the transaction, which holds the write lock from its
 		// start (check_then_write): a deferred read here could not promote
 		// to the insert while another session wrote, and SQLite's immediate
 		// SQLITE_BUSY ended the session.
-		auto existing = m_dbo.find<task_type_record>().resultList();
+		auto existing = dbo().find<task_type_record>().resultList();
 		for(const auto& row: existing)
 		{
 			// Case-insensitive: "Mechanical" and "mechanical" are the same
@@ -549,11 +553,11 @@ namespace tasks
 		auto row     = std::make_unique<task_type_record>();
 		row->name    = name;
 		row->color   = color;
-		const auto p = m_dbo.add(std::move(row));
+		const auto p = dbo().add(std::move(row));
 		// flush() runs the pending INSERT so the auto-generated id is
 		// populated on p; without it, id() reads the still-unset sentinel —
 		// see create_task's identical comment.
-		m_dbo.flush();
+		dbo().flush();
 		const auto id = p.id();
 		t.commit();
 		return id;
@@ -571,14 +575,14 @@ namespace tasks
 			return std::unexpected{task_type_error::invalid_color};
 		}
 
-		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
-		auto             row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		check_then_write t{conn(), dbo()}; // the write lock first: see check_then_write
+		auto             row = dbo().find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_type_error::not_found};
 		}
 
-		auto existing = m_dbo.find<task_type_record>().where("id != ?").bind(id).resultList();
+		auto existing = dbo().find<task_type_record>().where("id != ?").bind(id).resultList();
 		for(const auto& other: existing)
 		{
 			if(text::iequals(other->name, name))
@@ -600,18 +604,18 @@ namespace tasks
 		// a task could pick up this type between the read and the commit and
 		// be left pointing at a row this call is about to remove — the same
 		// hazard update_task() and move_task() close the same way.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return false;
 		}
-		auto row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		auto row = dbo().find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return false;
 		}
 
-		auto tasks_of_type = m_dbo.find<task_record>().where("type_id = ?").bind(id).resultList();
+		auto tasks_of_type = dbo().find<task_record>().where("type_id = ?").bind(id).resultList();
 		for(auto task: tasks_of_type)
 		{
 			task.modify()->type_id = 0;
@@ -624,8 +628,8 @@ namespace tasks
 
 	std::size_t task_db::purge_assignments_for_user(long long user_id)
 	{
-		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
-		auto             rows    = m_dbo.find<task_assignee_record>().where("user_id = ?").bind(user_id).resultList();
+		check_then_write t{conn(), dbo()}; // the write lock first: see check_then_write
+		auto             rows    = dbo().find<task_assignee_record>().where("user_id = ?").bind(user_id).resultList();
 		std::size_t      removed = 0;
 		for(auto row: rows)
 		{
@@ -639,7 +643,7 @@ namespace tasks
 	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id)
 	{
 		// Raw SQL, not a mapped query: `session` is the CALLER's own session
-		// (auth::user_db's m_dbo, reached through the removal hook), which
+		// (auth::user_db's dbo(), reached through the removal hook), which
 		// has never called mapClass<task_assignee_record>() and has no idea
 		// the type exists. Session::execute() needs no mapping — it is SQL
 		// text against whatever tables the connection's file actually has.
@@ -742,13 +746,14 @@ namespace tasks
 			row->field_name = c.field_name;
 			row->old_value  = c.old_value;
 			row->new_value  = c.new_value;
-			m_dbo.add(std::move(row));
+			dbo().add(std::move(row));
 		}
 	}
 
 	void task_db::renumber_column_locked(status column, long long moved_id, int target_index)
 	{
-		auto rows = m_dbo.find<task_record>()
+		auto rows = dbo()
+		              .find<task_record>()
 		              .where("status = ?")
 		              .bind(std::string{to_string(column)})
 		              .orderBy("sort_order, id")
@@ -763,7 +768,7 @@ namespace tasks
 			}
 		}
 
-		auto moved = m_dbo.find<task_record>().where("id = ?").bind(moved_id).resultValue();
+		auto moved = dbo().find<task_record>().where("id = ?").bind(moved_id).resultValue();
 
 		// Clamp rather than reject. An out-of-range index means the caller's
 		// board was stale about the column's length, which is the ordinary
@@ -797,7 +802,7 @@ namespace tasks
 			{
 				continue;
 			}
-			m_dbo.execute("update \"task\" set \"sort_order\" = ? where \"id\" = ?").bind(place).bind(row.id());
+			dbo().execute("update \"task\" set \"sort_order\" = ? where \"id\" = ?").bind(place).bind(row.id());
 			row.reread();
 		}
 	}
@@ -808,13 +813,13 @@ namespace tasks
 		// The write lock must be taken before the version read, not after —
 		// see db::immediate_sqlite3. If a caller already holds a transaction
 		// we cannot take it first, so we do not act at all.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -902,7 +907,7 @@ namespace tasks
 
 		// Assignments are replaced wholesale rather than diffed: the set is
 		// small and a partial diff has more ways to be wrong than to be right.
-		auto existing = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(id).resultList();
+		auto existing = dbo().find<task_assignee_record>().where("task_id = ?").bind(id).resultList();
 		for(auto link: existing)
 		{
 			link.remove();
@@ -912,7 +917,7 @@ namespace tasks
 			auto link     = std::make_unique<task_assignee_record>();
 			link->task_id = id;
 			link->user_id = user_id;
-			m_dbo.add(std::move(link));
+			dbo().add(std::move(link));
 		}
 
 		// Only the ids that were NOT already assigned — re-saving a form
@@ -947,7 +952,7 @@ namespace tasks
 		record_changes_locked(event_id, changes);
 		// The event's own time, so every row this edit wrote carries one
 		// instant.
-		const auto occurred_at = m_dbo.load<task_event_record>(event_id)->occurred_at;
+		const auto occurred_at = dbo().load<task_event_record>(event_id)->occurred_at;
 		notify_locked(id, actor_id, "assigned", event_id, 0, occurred_at, newly_assigned);
 		notify_locked(id, actor_id, "unassigned", event_id, 0, occurred_at, removed);
 
@@ -955,7 +960,7 @@ namespace tasks
 		// query inside entry_from_locked) is still open. Its version field is
 		// NOT yet the post-write value — see below — so it gets patched once
 		// that is known.
-		m_dbo.flush();
+		dbo().flush();
 		auto after = entry_from_locked(row);
 
 		guard->commit();
@@ -980,13 +985,13 @@ namespace tasks
 	std::expected<task_entry, task_error> task_db::move_task(long long id, status new_status, int target_index,
 	                                                         int expected_version, long long actor_id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -1024,7 +1029,7 @@ namespace tasks
 			record_changes_locked(event_id, {field_change_entry{"status", old_status, new_name}});
 		}
 
-		m_dbo.flush();
+		dbo().flush();
 
 		// Moving into or out of Done is what changes a dependent's answer.
 		//
@@ -1052,7 +1057,7 @@ namespace tasks
 
 	std::vector<task_event_entry> task_db::events_for(long long task_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		// Ordered by insertion order (id), not by timestamp: id is monotonic
 		// by construction, but occurred_at is a wall-clock read and a wall
@@ -1062,7 +1067,7 @@ namespace tasks
 		// Matches the sibling precedent, auth::user_db::events_for
 		// (src/auth/user_db.cpp), which orders by id alone for the same
 		// reason.
-		auto rows = m_dbo.find<task_event_record>().where("task_id = ?").bind(task_id).orderBy("id").resultList();
+		auto rows = dbo().find<task_event_record>().where("task_id = ?").bind(task_id).orderBy("id").resultList();
 
 		std::vector<task_event_entry> out;
 		for(const auto& row: rows)
@@ -1075,7 +1080,7 @@ namespace tasks
 			e.occurred_at = row->occurred_at;
 
 			auto changes =
-			  m_dbo.find<task_field_change_record>().where("event_id = ?").bind(row.id()).orderBy("id").resultList();
+			  dbo().find<task_field_change_record>().where("event_id = ?").bind(row.id()).orderBy("id").resultList();
 			for(const auto& c: changes)
 			{
 				e.changes.push_back(field_change_entry{c->field_name, c->old_value, c->new_value});
@@ -1089,14 +1094,14 @@ namespace tasks
 
 	std::vector<blocker_entry> task_db::blockers_of(long long task_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		auto                 links =
-		  m_dbo.find<task_blocker_record>().where("blocked_task_id = ?").bind(task_id).orderBy("id").resultList();
+		  dbo().find<task_blocker_record>().where("blocked_task_id = ?").bind(task_id).orderBy("id").resultList();
 
 		std::vector<blocker_entry> out;
 		for(const auto& link: links)
 		{
-			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			auto row = dbo().find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
 			if(!row)
 			{
 				// Tasks are archived, never deleted, so this cannot happen
@@ -1122,18 +1127,18 @@ namespace tasks
 
 	std::map<long long, std::vector<long long>> task_db::live_blockers()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		// Every task's state first, in one query, so the link loop below asks
 		// no questions of the database at all.
 		std::map<long long, bool> satisfied;
-		for(const auto& row: m_dbo.find<task_record>().resultList())
+		for(const auto& row: dbo().find<task_record>().resultList())
 		{
 			satisfied[row.id()] = satisfies_blocker(*row);
 		}
 
 		std::map<long long, std::vector<long long>> out;
-		for(const auto& link: m_dbo.find<task_blocker_record>().orderBy("id").resultList())
+		for(const auto& link: dbo().find<task_blocker_record>().orderBy("id").resultList())
 		{
 			const auto state = satisfied.find(link->blocker_task_id);
 			if(state == satisfied.end() || state->second)
@@ -1148,18 +1153,18 @@ namespace tasks
 
 	std::map<long long, int> task_db::holding_up()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		std::map<long long, bool> satisfied;
 		std::map<long long, bool> archived;
-		for(const auto& row: m_dbo.find<task_record>().resultList())
+		for(const auto& row: dbo().find<task_record>().resultList())
 		{
 			satisfied[row.id()] = satisfies_blocker(*row);
 			archived[row.id()]  = row->is_archived;
 		}
 
 		std::map<long long, int> out;
-		for(const auto& link: m_dbo.find<task_blocker_record>().resultList())
+		for(const auto& link: dbo().find<task_blocker_record>().resultList())
 		{
 			const auto blocker   = satisfied.find(link->blocker_task_id);
 			const auto dependent = archived.find(link->blocked_task_id);
@@ -1176,11 +1181,11 @@ namespace tasks
 	std::map<long long, Wt::WDateTime> task_db::finished_at()
 	{
 		using row = std::tuple<long long, Wt::WDateTime>;
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		// Ordered by event id, so the last assignment per task is its LAST
 		// move into Done — insertion order, for events_for's reason: a wall
 		// clock can step backwards, ids cannot.
-		const auto rows = m_dbo
+		const auto rows = dbo()
 		                    .query<row>("select e.task_id, e.occurred_at from task_event e "
 		                                "join task_field_change c on c.event_id = e.id")
 		                    .where("c.field_name = 'status' and c.new_value = ?")
@@ -1198,10 +1203,10 @@ namespace tasks
 
 	bool task_db::is_blocked_locked(long long task_id)
 	{
-		auto links = m_dbo.find<task_blocker_record>().where("blocked_task_id = ?").bind(task_id).resultList();
+		auto links = dbo().find<task_blocker_record>().where("blocked_task_id = ?").bind(task_id).resultList();
 		for(const auto& link: links)
 		{
-			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			auto row = dbo().find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
 			if(!row)
 			{
 				continue;
@@ -1218,7 +1223,7 @@ namespace tasks
 	{
 		std::vector<long long> out;
 		auto                   links =
-		  m_dbo.find<task_blocker_record>().where("blocker_task_id = ?").bind(blocker_id).orderBy("id").resultList();
+		  dbo().find<task_blocker_record>().where("blocker_task_id = ?").bind(blocker_id).orderBy("id").resultList();
 		for(const auto& link: links)
 		{
 			out.push_back(link->blocked_task_id);
@@ -1306,14 +1311,14 @@ namespace tasks
 		// does: the check-then-insert below is only atomic under BEGIN
 		// IMMEDIATE, and a caller already holding a transaction gets a
 		// refusal rather than an unprotected guard.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto blocked = m_dbo.find<task_record>().where("id = ?").bind(blocked_id).resultValue();
-		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		auto blocked = dbo().find<task_record>().where("id = ?").bind(blocked_id).resultValue();
+		auto blocker = dbo().find<task_record>().where("id = ?").bind(blocker_id).resultValue();
 		if(!blocked || !blocker)
 		{
 			return std::unexpected{task_error::not_found};
@@ -1327,7 +1332,8 @@ namespace tasks
 			return std::unexpected{task_error::blocker_satisfied};
 		}
 
-		auto existing = m_dbo.find<task_blocker_record>()
+		auto existing = dbo()
+		                  .find<task_blocker_record>()
 		                  .where("blocked_task_id = ? and blocker_task_id = ?")
 		                  .bind(blocked_id)
 		                  .bind(blocker_id)
@@ -1347,8 +1353,8 @@ namespace tasks
 		auto link             = std::make_unique<task_blocker_record>();
 		link->blocked_task_id = blocked_id;
 		link->blocker_task_id = blocker_id;
-		m_dbo.add(std::move(link));
-		m_dbo.flush();
+		dbo().add(std::move(link));
+		dbo().flush();
 
 		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_added");
 		record_changes_locked(event_id, {field_change_entry{"blocker", "", blocker->title}});
@@ -1362,13 +1368,14 @@ namespace tasks
 	std::expected<void, task_error> task_db::remove_blocker(long long blocked_id, long long blocker_id,
 	                                                        long long actor_id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto link = m_dbo.find<task_blocker_record>()
+		auto link = dbo()
+		              .find<task_blocker_record>()
 		              .where("blocked_task_id = ? and blocker_task_id = ?")
 		              .bind(blocked_id)
 		              .bind(blocker_id)
@@ -1385,13 +1392,13 @@ namespace tasks
 		}
 
 		// Read before the delete: after it, there is nothing to name.
-		auto              blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		auto              blocker = dbo().find<task_record>().where("id = ?").bind(blocker_id).resultValue();
 		const std::string title   = blocker ? blocker->title : std::string{};
 
 		const auto before = sample_blocked_locked({blocked_id});
 
 		link.remove();
-		m_dbo.flush();
+		dbo().flush();
 
 		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_removed");
 		record_changes_locked(event_id, {field_change_entry{"blocker", title, ""}});
@@ -1430,7 +1437,7 @@ namespace tasks
 		// The brief this shipped from had this find-or-create like
 		// update_settings() below, but settings() runs on every board
 		// render, under a plain deferred transaction — the read
-		// (m_dbo.find<...>()) does not see the row, and would then insert
+		// (dbo().find<...>()) does not see the row, and would then insert
 		// one. Two connections calling this for the very first time can each
 		// see no row, each decide to insert, and both succeed under a
 		// deferred BEGIN, because a SHARED read lock does not block another
@@ -1441,9 +1448,9 @@ namespace tasks
 		// materialising the row to update_settings(), the one place that
 		// already has to pay for BEGIN IMMEDIATE because it is a genuine
 		// read-then-write.
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		auto row = dbo().find<task_settings_record>().orderBy("id").limit(1).resultValue();
 		if(!row)
 		{
 			t.commit();
@@ -1471,16 +1478,16 @@ namespace tasks
 		// — see the header comment on why 0 used to mean two different
 		// things and the settings screen is the first caller that must
 		// tell them apart.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
 
-		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		auto row = dbo().find<task_settings_record>().orderBy("id").limit(1).resultValue();
 		if(!row)
 		{
-			row = m_dbo.add(std::make_unique<task_settings_record>());
+			row = dbo().add(std::make_unique<task_settings_record>());
 		}
 
 		// What this save means: every field the caller's screen changed, and
@@ -1523,7 +1530,7 @@ namespace tasks
 			event->old_value   = std::move(was);
 			event->new_value   = std::move(wanted);
 			event->occurred_at = Wt::WDateTime::currentDateTime();
-			m_dbo.add(std::move(event));
+			dbo().add(std::move(event));
 			++changed;
 		};
 		const auto record = [&](const char* name, bool was, bool wanted) {
@@ -1568,8 +1575,8 @@ namespace tasks
 
 	std::vector<task_db::settings_event_entry> task_db::settings_events()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 rows = m_dbo.find<task_settings_event_record>().orderBy("id").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		auto                 rows = dbo().find<task_settings_event_record>().orderBy("id").resultList();
 
 		std::vector<settings_event_entry> out;
 		for(const auto& row: rows)
