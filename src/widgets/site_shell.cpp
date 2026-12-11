@@ -168,6 +168,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ui::in_session's click handler (page_link.hpp), with the page for the
 	// same reason.
 	app->require("/js/in_session.js?v=" BUILD_VERSION);
+	// Copy buttons (the claim link's), with the page for the same reason.
+	app->require("/js/copy_link.js?v=" BUILD_VERSION);
 	// An editor's "nothing unsaved" marking (the page editor's bar, and the
 	// Leave page? prompt), with the page for the same reason. After
 	// in_session.js, whose links it may stop first.
@@ -191,6 +193,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// A gallery strip's Previous and Next (widgets/gallery.hpp), with the
 	// page for the same reason: they arrive with the Ajax upgrade.
 	app->require("/js/gallery_strip.js?v=" BUILD_VERSION);
+	// The Documents form's Title from the chosen file and its Everyone box.
+	app->require("/js/document_form.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

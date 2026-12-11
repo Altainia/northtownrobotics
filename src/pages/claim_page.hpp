@@ -74,6 +74,8 @@ private:
 	void answer(const auth::claim_result& result, done_kind done);
 	// Forgets the form's parts before a rebuild destroys them.
 	void reset_form();
+	// Empties both password fields; a refused form never sends one back.
+	void clear_passwords();
 	// Says a refused claim in the summary (and on the fields at fault). The
 	// token is unspent, the typed name kept, the password cleared.
 	void show_refusal(const auth::claim_result& result);
@@ -90,6 +92,7 @@ private:
 	// The form's parts, while the form is shown; null otherwise.
 	Wt::WText*                m_summary{nullptr};
 	std::optional<form_field> m_password;
+	std::optional<form_field> m_again;
 	std::optional<form_field> m_name;
 	std::string               m_rendered_name;
 	// Google's answer to the last press, held until the next press or this

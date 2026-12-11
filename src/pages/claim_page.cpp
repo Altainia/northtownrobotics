@@ -13,6 +13,7 @@
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/change_password_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
@@ -136,6 +137,7 @@ void claim_page::build_form(long long user_id)
 		guidance->setStyleClass("field-help");
 
 		m_password = add_password_field(form, "claim-password", "New password", "new-password", true);
+		m_again    = add_password_field(form, "claim-password-again", "New password again", "new-password", true);
 
 		if(!offer_google)
 		{
@@ -146,6 +148,18 @@ void claim_page::build_form(long long user_id)
 		submit->addStyleClass("claim-submit");
 		submit->clicked().connect([this] {
 			clear_errors();
+			// The repeat is checked before anything else: a typo is no claim,
+			// spends no token and no rate-limit attempt, and leaves the name.
+			if(m_password->control->valueText() != m_again->control->valueText())
+			{
+				const std::string message{ui::change_password_form::mismatch_message};
+				set_field_error(*m_again, message);
+				clear_passwords();
+				ui::set_plain_text(m_summary, message);
+				m_summary->show();
+				m_summary->setFocus();
+				return;
+			}
 			const auto result =
 			  m_users.redeem_claim(m_raw_token, m_password->control->valueText().toUTF8(), typed_name());
 			answer(result, done_kind::password);
@@ -189,6 +203,10 @@ void claim_page::clear_errors()
 	if(m_password)
 	{
 		clear_field_error(*m_password);
+	}
+	if(m_again)
+	{
+		clear_field_error(*m_again);
 	}
 	if(m_name)
 	{
@@ -310,7 +328,22 @@ void claim_page::reset_form()
 {
 	m_summary = nullptr;
 	m_password.reset();
+	m_again.reset();
 	m_name.reset();
+}
+
+void claim_page::clear_passwords()
+{
+	for(const auto* const field: {&m_password, &m_again})
+	{
+		if(*field)
+		{
+			if(auto* const edit = dynamic_cast<Wt::WLineEdit*>((*field)->control))
+			{
+				edit->setValueText("");
+			}
+		}
+	}
 }
 
 void claim_page::show_refusal(const auth::claim_result& result)
@@ -337,13 +370,7 @@ void claim_page::show_refusal(const auth::claim_result& result)
 		}
 		all += (all.empty() ? "" : " ") + result.sentence;
 	}
-	if(m_password)
-	{
-		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_password->control))
-		{
-			edit->setValueText("");
-		}
-	}
+	clear_passwords();
 	// Format before text, as everywhere else in this file: setText()
 	// sanitises as XHTML while the format is still the default.
 	ui::set_plain_text(m_summary, all);

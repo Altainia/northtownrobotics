@@ -644,7 +644,7 @@ function noNameStudent(scheme: Scheme): string {
 }
 
 // The students the claim page's name states make, one per state and scheme.
-function claimNameStudent(what: 'field' | 'none', scheme: Scheme): string {
+function claimNameStudent(what: 'field' | 'none' | 'mismatch', scheme: Scheme): string {
   return `e2e-a11y-claimname-${what}-${scheme}`;
 }
 
@@ -1154,6 +1154,52 @@ const states: PageState[] = [
       `${ACCOUNT_DIALOG} #claim-qr svg[aria-label="QR code for this claim link"]`,
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('created', scheme)),
+  },
+  {
+    // The same popup after creating: the link with its Copy button.
+    name: 'Accounts: claim link with Copy',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('copied', scheme);
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`)).toBeVisible();
+    },
+    present: ['#claim-link-copy'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('copied', scheme)),
+  },
+  {
+    // After Create account: the result view in place of the form.
+    name: 'Accounts: created account result',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('result', scheme);
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator('#account-created')).toBeVisible();
+    },
+    present: ['#account-created', '#account-create-another', '#account-created-manage'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('result', scheme)),
   },
   {
     // The table narrowed by a role chip (its own address) and by typing.
@@ -2251,6 +2297,7 @@ const states: PageState[] = [
     },
     present: [
       '#claim-password',
+      '#claim-password-again',
       'label[for="claim-name-field"]',
       '#claim-name-hint',
       '#claim-name-field',
@@ -2289,9 +2336,34 @@ const states: PageState[] = [
       await gotoSettled(page, claim);
       await expect(page.locator('#claim-name-note')).toHaveText(`Your name on the site: ${username}.`);
     },
-    present: ['#claim-password', '#claim-name-note'],
+    present: ['#claim-password', '#claim-password-again', '#claim-name-note'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('none', scheme))),
+  },
+  {
+    // A repeated password that differs: refused on the repeat, the name kept.
+    name: 'the claim page, repeated password not matching',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = claimNameStudent('mismatch', scheme);
+      const claim = await asAdmin(page, async (admin) => {
+        await deleteAccountIfPresent(admin, username);
+        return createAccount(admin, username, username, 'Student');
+      });
+      await gotoSettled(page, claim);
+      await submitForm(
+        page,
+        [
+          ['#claim-password', A11Y_BELL_STUDENT_PASSWORD],
+          ['#claim-password-again', `${A11Y_BELL_STUDENT_PASSWORD}x`],
+        ],
+        '.claim-submit',
+      );
+      await expect(page.locator('#claim-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: ['#claim-summary', '#claim-password', '#claim-password-again'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, claimNameStudent('mismatch', scheme))),
   },
   {
     // Sign in with Google refused (spec 2026-12-08-google-sign-in): this
@@ -5892,9 +5964,9 @@ const states: PageState[] = [
     name: 'documents admin, add dialog open',
     session: 'coach',
     reach: async (page, scheme) => {
-      seedAdminDocument('add', scheme);
+      const doc = seedAdminDocument('add', scheme);
       await gotoSettled(page, '/admin/documents');
-      await clickSettled(page, '#documents-add');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
       await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
     },
     present: [
@@ -5915,9 +5987,9 @@ const states: PageState[] = [
     name: 'documents admin, add dialog open with a refusal',
     session: 'coach',
     reach: async (page, scheme) => {
-      seedAdminDocument('refusal', scheme);
+      const doc = seedAdminDocument('refusal', scheme);
       await gotoSettled(page, '/admin/documents');
-      await clickSettled(page, '#documents-add');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
       await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
       await submitForm(page, [['#documents-title', 'E2E a11y refused']], '#documents-save');
       await expect(page.locator('#documents-file-error')).toHaveText('Choose a file to upload.');
@@ -5954,8 +6026,8 @@ const states: PageState[] = [
     session: 'coach',
     scripted: false,
     reach: async (page, scheme) => {
-      seedAdminDocument('page', scheme);
-      await gotoSettled(page, '/admin/documents/new');
+      const doc = seedAdminDocument('page', scheme);
+      await gotoSettled(page, `/admin/documents/new/${doc.headingId}`);
       await expect(page.locator('#documents-file')).toBeVisible();
     },
     present: [

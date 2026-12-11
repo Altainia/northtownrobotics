@@ -580,6 +580,12 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_upload_shrink.mjs
   )
 
+  # document_form.js's Title from a file name, without a browser.
+  add_test(
+    NAME    js_document_form
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_document_form.mjs
+  )
+
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
   add_test(
     NAME    js_gallery_strip

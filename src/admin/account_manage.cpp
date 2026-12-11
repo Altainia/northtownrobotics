@@ -23,13 +23,17 @@
 #include "qr/qr.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -185,20 +189,53 @@ namespace admin
 
 	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url)
 	{
-		auto* const link = parent->addNew<Wt::WText>();
+		// The words, then the link on its own line in a box that scrolls
+		// sideways (a claim URL is 100 characters with no break) beside its
+		// Copy button. The box is named by the words.
+		auto* const intro = ui::add_paragraph(
+		  parent, "Give this link to the member — it works once and expires in 7 days:", "claim-link-intro");
+		intro->setId("claim-link-intro");
+
+		auto* const row = parent->addNew<Wt::WContainerWidget>();
+		row->setStyleClass("claim-link-row");
+		auto* const region = ui::add_scroll_region(row, "claim-link-intro", "claim-link-region");
+
+		auto* const link = region->addNew<Wt::WText>();
 		link->setId("claim-link");
 		link->setInline(false);
 		link->setStyleClass("claim-link");
 		// Neutral about which act produced the link: creation and re-issue
 		// both land here, and the status above says which happened and for
 		// whom.
-		ui::set_plain_text(link, "Give this link to the member — it works once and expires in 7 days: " + claim_url);
+		ui::set_plain_text(link, claim_url);
 		// Announced, because it appears without a page change and is the one
 		// piece of text here that cannot be recovered if missed; focusable,
 		// so focus can be put on it once the control that made it is gone.
 		link->setAttributeValue("role", "status");
 		link->setAttributeValue("aria-live", "polite");
 		link->setAttributeValue("tabindex", "-1");
+
+		// Copy: scripts only, and done in the browser (resources/js/copy_link.js)
+		// so the token makes no further round trip. Without scripts the link
+		// above stays selectable and nothing is drawn.
+		auto* const copy = row->addNew<ui::scripted_slot>(
+		  [claim_url](Wt::WContainerWidget* slot) {
+			  slot->setStyleClass("claim-link-copy");
+			  Wt::WApplication::instance()->require("/js/copy_link.js?v=" BUILD_VERSION);
+			  auto* const button = ui::add_icon_button(slot, ui::icon::clipboard, "Copy link");
+			  button->setId("claim-link-copy");
+			  button->setAttributeValue("data-copy-text", Wt::WString::fromUTF8(claim_url));
+			  button->setAttributeValue("data-copied-icon",
+			                            Wt::WString::fromUTF8(std::string{ui::icon_svg(ui::icon::clipboard_check)}));
+			  button->setAttributeValue("data-copy-status", "claim-link-copy-status");
+			  auto* const status = slot->addNew<Wt::WText>();
+			  status->setId("claim-link-copy-status");
+			  status->setStyleClass("claim-link-copy-status");
+			  status->setAttributeValue("role", "status");
+			  status->setAttributeValue("aria-live", "polite");
+		  },
+		  [](Wt::WContainerWidget*) {});
+		(void)copy;
 
 		// The QR goes AFTER the link text, never before it: the text is the
 		// accessible path, and an image announced ahead of the content it
@@ -607,6 +644,10 @@ namespace admin
 		// hiding it anywhere would hide legitimate moves to prevent nothing.
 		const auto  id  = std::to_string(user.id);
 		auto* const row = add_div(parent, "account-manage-row");
+		// The row is the form form_dirty.js tracks, as the attendance number's
+		// is: Change role is for a change.
+		const auto form_id = "role-form-" + id;
+		ui::track_dirty(row, form_id);
 
 		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Role");
@@ -625,6 +666,8 @@ namespace admin
 		auto* const apply = ui::add_button(add_div(row, "account-manage-action"), "Change role",
 		                                   ui::button_kind::secondary, "apply-role-" + id);
 		apply->addStyleClass("apply-role");
+		// A change rebuilds Manage, so the new build is clean and disabled.
+		ui::follow_dirty(apply, form_id, "Change role", "role-select-" + id);
 		apply->clicked().connect([this, picker] { change_role(picker->currentIndex()); });
 	}
 
@@ -642,7 +685,7 @@ namespace admin
 		case auth::admin_error::none:
 			m_status.announce("Changed the role for '" + m_label + "' to " + std::string{auth::role_label(chosen)} +
 			                  ".");
-			refresh("apply-role-" + std::to_string(m_user_id));
+			refresh("role-select-" + std::to_string(m_user_id));
 			return;
 		case auth::admin_error::not_found:
 			account_vanished();
@@ -1461,8 +1504,9 @@ namespace admin
 
 	// ── Create ────────────────────────────────────────────────────────────
 
-	account_create::account_create(account_deps deps, account_mode mode, std::function<void()> created):
-	  m_deps{std::move(deps)}, m_mode{mode}, m_created{std::move(created)}
+	account_create::account_create(account_deps deps, account_mode mode, std::function<void()> created,
+	                               std::function<void(long long)> manage):
+	  m_deps{std::move(deps)}, m_mode{mode}, m_created{std::move(created)}, m_manage{std::move(manage)}
 	{
 		setStyleClass("account-create");
 		if(m_mode == account_mode::page)
@@ -1479,6 +1523,68 @@ namespace admin
 	void account_create::build()
 	{
 		m_body->clear();
+		if(m_made.has_value())
+		{
+			build_result();
+		}
+		else
+		{
+			build_form();
+		}
+		if(m_mode == account_mode::page)
+		{
+			add_back_link(m_body, "account-create-back");
+		}
+	}
+
+	void account_create::build_result()
+	{
+		auto* const made = add_div(m_body, "account-created");
+		auto* const text = made->addNew<Wt::WText>();
+		ui::set_plain_text(text, "Created " + m_made->username + " (" + m_made->display_name + "), " +
+		                           std::string{auth::role_label(m_made->role)} + ".");
+		text->setId("account-created");
+
+		if(!m_last_claim_path.empty())
+		{
+			add_claim_link(m_body, m_deps.site_url + m_last_claim_path);
+		}
+
+		auto* const actions = add_div(m_body, "account-created-actions");
+		auto* const another =
+		  ui::add_button(actions, "Create another account", ui::button_kind::secondary, "account-create-another");
+		another->clicked().connect([this] {
+			// Nothing of the last account stays: its link is a token.
+			m_made.reset();
+			m_last_claim_path.clear();
+			m_status.clear();
+			build();
+			ui::focus_in_place({"new-user-username"});
+		});
+
+		const auto id = m_made->id;
+		if(m_mode == account_mode::page)
+		{
+			auto* const link = actions->addNew<Wt::WAnchor>(ui::page_link(account_path(id)));
+			ui::set_plain_text(link, "Manage this account");
+			link->setId("account-created-manage");
+			ui::style_as_button(link, ui::button_kind::secondary);
+		}
+		else
+		{
+			auto* const manage =
+			  ui::add_button(actions, "Manage this account", ui::button_kind::secondary, "account-created-manage");
+			manage->clicked().connect([this, id] {
+				if(m_manage)
+				{
+					m_manage(id);
+				}
+			});
+		}
+	}
+
+	void account_create::build_form()
+	{
 		auto* const form = add_div(m_body, "members-form create-user-form");
 
 		m_username = add_form_field(form, "new-user-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
@@ -1497,16 +1603,6 @@ namespace admin
 		auto* const submit = ui::add_button(form, "Create account", ui::button_kind::primary, "new-user-submit");
 		submit->addStyleClass("create-user-submit");
 		submit->clicked().connect(this, &account_create::submit);
-
-		if(!m_last_claim_path.empty())
-		{
-			add_claim_link(m_body, m_deps.site_url + m_last_claim_path);
-		}
-
-		if(m_mode == account_mode::page)
-		{
-			add_back_link(m_body, "account-create-back");
-		}
 	}
 
 	void account_create::submit()
@@ -1533,16 +1629,9 @@ namespace admin
 
 		if(!created.has_value())
 		{
-			// A failure leaves no earlier link beside it — removed, not
-			// hidden: a hidden link is still the token, in the page's markup.
+			// The form is only ever shown with no result, so no earlier link
+			// is on the page; only the remembered path needs forgetting.
 			m_last_claim_path.clear();
-			for(const char* const id: {"claim-link", "claim-qr"})
-			{
-				if(auto* const old = m_body->findById(id))
-				{
-					m_body->removeWidget(old);
-				}
-			}
 			switch(created.error())
 			{
 			case auth::create_error::username_taken:
@@ -1584,6 +1673,11 @@ namespace admin
 		// hash. Showing it is not a convenience — it is the only chance
 		// anyone has to read it.
 		m_last_claim_path = std::string{paths::claim_prefix} + created->claim_token;
+		{
+			// The name as stored (create_user normalized it), the role as chosen.
+			const auto stored = m_deps.users.find_user_by_id(created->user_id);
+			m_made            = made_account{created->user_id, typed, stored ? stored->display_name : name, chosen};
+		}
 		// announce() hides the summary, so a validation error from an earlier
 		// failed attempt never lingers beside a brand-new claim link.
 		m_status.announce("Account created for '" + typed + "'. Copy the claim link below — it is shown once.");

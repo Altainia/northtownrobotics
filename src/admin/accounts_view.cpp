@@ -22,6 +22,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -485,10 +486,19 @@ namespace admin
 				auto* const content = m_dialog->content();
 				content->clear();
 				auto* const holder = content->addNew<Wt::WContainerWidget>();
-				holder->addNew<account_create>(m_deps, account_mode::popup, [this] {
-					refresh_table();
-					m_dialog->mark_clean();
-				});
+				holder->addNew<account_create>(
+				  m_deps, account_mode::popup,
+				  [this] {
+					  refresh_table();
+					  m_dialog->mark_clean();
+				  },
+				  [this](long long id) {
+					  open_manage(id);
+					  // The popup is already open, so the pressed button went with the
+					  // result view and no showModal() puts the focus anywhere: Manage's
+					  // heading takes it, in this response.
+					  ui::focus_in_place({"account-dialog-title"});
+				  });
 				m_dialog->set_title("Create account");
 				m_dialog->open();
 				if(auto* const first = holder->findById("new-user-username"))

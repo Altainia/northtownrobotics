@@ -310,6 +310,149 @@ test.describe('accounts', () => {
     }
   });
 
+  test('after Create account the form gives way to what was created; Create another and Manage this account follow', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}made-view`;
+    try {
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', 'Sam Rivera'],
+          ['#new-user-role', { option: 'Student' }],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator('#account-created')).toHaveText(`Created ${username} (Sam Rivera), Student.`);
+      for (const gone of ['#new-user-username', '#new-user-display-name', '#new-user-role']) {
+        await expect(page.locator(gone)).toHaveCount(0);
+      }
+      await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toContainText(CLAIM_LINK);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+
+      await clickSettled(page, '#account-create-another');
+      await expect(page.locator('#new-user-username')).toHaveValue('');
+      await expect(page.locator('#new-user-username')).toBeFocused();
+      await expect(page.locator('#claim-link')).toHaveCount(0);
+      await expect(page.locator('#account-created')).toHaveCount(0);
+
+      await submitForm(page, [['#new-user-username', username + '-b']], '#new-user-submit');
+      await expect(page.locator('#account-created')).toBeVisible();
+      await clickSettled(page, '#account-created-manage');
+      await expect(page.locator('#account-dialog-title')).toHaveText(username + '-b');
+      await expect(page.locator('[id^="role-select-"]')).toBeVisible();
+      // The pressed button went with the result view: focus is inside Manage,
+      // never left on the body behind the modal.
+      await expect
+        .poll(() => page.evaluate(() => !!document.activeElement?.closest('#account-dialog')))
+        .toBe(true);
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await deleteAccountIfPresent(page, username + '-b');
+      await context.close();
+    }
+  });
+
+  test('Manage: Change role is for a change, and the value column holds still across roles', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}still`;
+    try {
+      await createAccount(page, username, 'Still Life', 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      const select = page.locator(`#role-select-${id}`);
+      const apply = page.locator(`#apply-role-${id}`);
+      await expect(apply).toBeDisabled();
+      // A person touches the field before changing it (the baseline is taken then).
+      await select.focus();
+      await setForm(page, [[`#role-select-${id}`, { option: 'Mentor' }]]);
+      await expect(apply).toBeEnabled();
+      await setForm(page, [[`#role-select-${id}`, { option: 'Student' }]]);
+      await expect(apply).toBeDisabled();
+
+      const before = (await select.boundingBox())!.x;
+      await setForm(page, [[`#role-select-${id}`, { option: 'Coach' }]]);
+      await clickSettled(page, `#apply-role-${id}`);
+      await expect(manageStatus(page)).toContainText('to Coach.');
+      await expect(page.locator(`#role-select-${id}`)).toBeVisible();
+      const after = (await page.locator(`#role-select-${id}`).boundingBox())!.x;
+      expect(after).toBeCloseTo(before, 0);
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
+  test('a claim link has a Copy button that copies it, says so, and fails kindly', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: accountsAdminStateFile,
+      permissions: ['clipboard-read', 'clipboard-write'],
+      viewport: { width: 390, height: 800 },
+    });
+    const page = await context.newPage();
+    const minted = `${PREFIX}copy-mint`;
+    try {
+      await createAccount(page, minted, minted, 'Student');
+      await openManagePopup(page, minted);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      const link = ((await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).match(CLAIM_LINK) ?? [''])[0];
+      expect(link).toMatch(CLAIM_LINK);
+      const full = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).trim();
+
+      // The text sits in a named scroll region and the page does not scroll sideways.
+      const region = page.locator(`${ACCOUNT_DIALOG} [role="region"]:has(#claim-link)`);
+      await expect(region).toHaveAttribute('tabindex', '0');
+      await expect(region).toHaveAccessibleName(/claim link|Give this link/i);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      const copy = page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`);
+      await expect(copy).toHaveAccessibleName('Copy link');
+      await copy.click();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('Copied.');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
+      const checked = copy.locator('svg path[d="m9 14 2 2 4-4"]');
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveCount(0, { timeout: 5000 });
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
+
+      // Two presses inside two seconds still end on the clipboard icon.
+      await copy.click();
+      await copy.click();
+      await expect(checked).toHaveCount(1);
+      await expect(checked).toHaveCount(0, { timeout: 6000 });
+      await expect(copy.locator('svg rect')).toHaveCount(1);
+
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+      });
+      await copy.click();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText(
+        "Couldn't copy. Select the link and copy it.",
+      );
+      // The long sentence neither widens the popup nor the page at 390 px.
+      expect(
+        await page.evaluate(() => {
+          const d = document.querySelector('#account-dialog') as HTMLElement;
+          return (
+            d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= window.innerWidth
+          );
+        }),
+      ).toBe(true);
+      const box = await page.locator(`${ACCOUNT_DIALOG} .claim-link-region`).boundingBox();
+      expect(box!.width).toBeGreaterThan(150);
+    } finally {
+      await deleteAccountIfPresent(page, minted);
+      await context.close();
+    }
+  });
+
   // A claim link is a full account-takeover secret, and this screen is used
   // on a shared shop laptop: once its popup is closed, by any route, the
   // token is in neither the closed <dialog> nor anywhere else in the page.
@@ -1360,6 +1503,7 @@ test.describe('accounts', () => {
       await expect(manageStatus(page)).toContainText(`New claim link for '${member}'`);
       await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
       await expect(page.locator('#claim-qr svg')).toBeVisible();
+      await expect(page.locator('#claim-link-copy')).toHaveCount(0);
 
       // Once the account is set up, a new link is a page that asks first.
       const firstLink = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';

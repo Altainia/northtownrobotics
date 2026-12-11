@@ -130,7 +130,9 @@ TEST_CASE("the tab lists headings and their documents in order, with their ids",
 		CHECK(has(html, "id=\"documents-" + std::string{suffix} + std::to_string(slip) + "\""));
 	}
 	CHECK(has(html, "id=\"documents-add-heading\""));
-	CHECK(has(html, "id=\"documents-add\""));
+	CHECK(has(html, "id=\"documents-add-" + t + "\""));
+	CHECK(has(html, "id=\"documents-add-" + o + "\""));
+	CHECK_FALSE(has(html, "id=\"documents-add\""));
 	// Each table is captioned, and the roles are drawn as labels.
 	CHECK(has(html, "<caption"));
 	CHECK(has(html, "Documents under Field trips"));
@@ -429,15 +431,16 @@ namespace
 	const std::string pdf = "%PDF-1.4 the permission slip";
 } // namespace
 
-TEST_CASE("+ Add document with no heading yet says so and opens nothing", "[documents_admin]")
+TEST_CASE("with no heading yet the page says to add one and offers no Add document", "[documents_admin]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	documents_admin_fixture    f;
 	auto                       screen = f.open();
 
-	click(*screen, "documents-add");
-	CHECK(summary(*screen) == "Add a heading first.");
+	const auto html = render(*screen);
+	CHECK(has(html, "Add a heading, then add documents under it."));
+	CHECK_FALSE(has(html, "id=\"documents-add\""));
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
 }
 
@@ -447,10 +450,10 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 	documents_admin_fixture    f;
-	f.heading("Field trips");
-	auto screen = f.open();
+	const auto                 trips  = f.heading("Field trips");
+	auto                       screen = f.open();
 
-	click(*screen, "documents-add");
+	click(*screen, "documents-add-" + std::to_string(trips));
 	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
 	const auto html = render(*screen);
 	for(const auto* id: {"documents-file", "documents-title", "documents-description", "documents-heading-select",
@@ -518,7 +521,7 @@ TEST_CASE("a heading deleted while the form was open is refused, and the Heading
 	f.heading("Robots");
 	auto screen = f.open();
 
-	click(*screen, "documents-add");
+	click(*screen, "documents-add-" + std::to_string(trips));
 	type_into(*screen, "documents-title", "Permission slip");
 	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
 	tick(*screen, "documents-role-parent");
@@ -553,7 +556,7 @@ TEST_CASE("a valid add creates the row and the file, byte for byte, and closes t
 	const auto trips  = f.heading("Field trips");
 	auto       screen = f.open();
 
-	click(*screen, "documents-add");
+	click(*screen, "documents-add-" + std::to_string(trips));
 	type_into(*screen, "documents-title", "  Permission slip ");
 	type_into(*screen, "documents-description", "Sign and return by Friday.");
 	find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->setCurrentIndex(1);
@@ -586,9 +589,9 @@ TEST_CASE("a file over the limit is refused with the limit, and one the server r
 	media::set_max_request_bytes(4LL * 1024 * 1024);
 
 	documents_admin_fixture f;
-	f.heading("Field trips");
-	auto screen = f.open();
-	click(*screen, "documents-add");
+	const auto              trips  = f.heading("Field trips");
+	auto                    screen = f.open();
+	click(*screen, "documents-add-" + std::to_string(trips));
 	type_into(*screen, "documents-title", "Plan");
 	tick(*screen, "documents-role-parent");
 
@@ -802,4 +805,38 @@ TEST_CASE("a document delete refused at commit says nothing changed, and keeps t
 	CHECK(std::filesystem::exists(file));
 	documents::document_db fresh{f.fixture.db_path.string()};
 	CHECK(fresh.find(slip).has_value());
+}
+
+TEST_CASE("each heading's Add document opens the popup with that heading chosen", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	documents_admin_fixture    f;
+	f.heading("Forms");
+	const auto trips = f.heading("Field trips");
+	f.heading("Robots");
+	auto screen = f.open();
+
+	click(*screen, "documents-add-" + std::to_string(trips));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(find_by_id<Wt::WComboBox>(*screen, "documents-heading-select")->currentText().toUTF8() == "Field trips");
+}
+
+TEST_CASE("/admin/documents/new/<heading id> shows the form with that heading chosen", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication        app{environment};
+	documents_admin_fixture f;
+	f.heading("Forms");
+	const auto trips = f.heading("Field trips");
+
+	auto page = f.open("/admin/documents/new/" + std::to_string(trips));
+	CHECK(has(render(*page), "id=\"documents-file\""));
+	CHECK(find_by_id<Wt::WComboBox>(*page, "documents-heading-select")->currentText().toUTF8() == "Field trips");
+
+	auto ctx      = f.fixture.context();
+	ctx.documents = &f.db;
+	CHECK(admin::make_documents_screen("/admin/documents/new/999999", ctx) == nullptr);
+	CHECK(admin::make_documents_screen("/admin/documents/new/x", ctx) == nullptr);
 }

@@ -120,9 +120,13 @@ export async function claimAccount(
     await submitForm(
       page,
       options.name === undefined
-        ? [['#claim-password', password]]
+        ? [
+            ['#claim-password', password],
+            ['#claim-password-again', password],
+          ]
         : [
             ['#claim-password', password],
+            ['#claim-password-again', password],
             ['#claim-name-field', options.name],
           ],
       '.claim-submit',

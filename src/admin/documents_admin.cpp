@@ -434,6 +434,8 @@ namespace admin
 			group->setStyleClass("field");
 			// Named first: the scripts below capture its id.
 			group->setId("documents-file-group");
+			// document_form.js fills the Title from the chosen file's name.
+			group->setAttributeValue("data-fills-title", "documents-title");
 			auto* const caption = group->addNew<Wt::WText>("File");
 			caption->setStyleClass("field-caption");
 			m_file = group->addNew<Wt::WFileUpload>();
@@ -486,7 +488,7 @@ namespace admin
 		auto        combo  = std::make_unique<Wt::WComboBox>();
 		auto* const select = combo.get();
 		m_heading          = add_form_field(this, "documents-heading-select", "Heading", std::move(combo), false);
-		fill_headings(select, headings, editing.has_value() ? std::optional{editing->heading_id} : std::nullopt);
+		fill_headings(select, headings, editing.has_value() ? std::optional{editing->heading_id} : m_options.heading);
 
 		m_roles = addNew<Wt::WContainerWidget>();
 		m_roles->setHtmlTagName("fieldset");
@@ -494,6 +496,21 @@ namespace admin
 		m_roles->setStyleClass("field documents-roles");
 		m_roles->setAttributeValue("aria-describedby", "documents-roles-error");
 		ui::add_tagged(m_roles, "legend", "Who can open it");
+		{
+			// Everyone: document_form.js ticks the five with it and follows
+			// them; without scripts the server reads it as all five.
+			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("documents-role-option");
+			m_everyone = row->addWidget(std::make_unique<ui::form_checkbox>());
+			m_everyone->setId("documents-role-everyone");
+			m_everyone->setAttributeValue("data-roles-everyone", "true");
+			// Never drawn ticked: a form posted without scripts would put
+			// every role back whatever the five say. document_form.js ticks
+			// it, on arrival, when all five are.
+			auto* const label = row->addNew<Wt::WLabel>();
+			ui::set_plain_text(label, "Everyone");
+			label->setBuddy(m_everyone);
+		}
 		for(const auto r: auth::all_roles)
 		{
 			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
@@ -662,10 +679,11 @@ namespace admin
 			set_field_error(m_title, sentence);
 			refusals.push_back(sentence);
 		}
-		documents::role_set roles = 0;
+		documents::role_set roles    = 0;
+		const bool          everyone = m_everyone != nullptr && m_everyone->isChecked();
 		for(const auto& [r, box]: m_role_boxes)
 		{
-			if(box->isChecked())
+			if(everyone || box->isChecked())
 			{
 				roles |= documents::role_bit(r);
 			}
@@ -777,12 +795,14 @@ namespace admin
 		class document_page: public Wt::WContainerWidget
 		{
 		public:
-			document_page(documents_admin_deps deps, std::optional<long long> id)
+			document_page(documents_admin_deps deps, std::optional<long long> id,
+			              std::optional<long long> heading = std::nullopt)
 			{
 				setStyleClass("documents-page-form");
 				auto* const form =
 				  addNew<document_form>(std::move(deps), document_form::options{
 				                                           .editing    = id,
+				                                           .heading    = heading,
 				                                           .popup      = false,
 				                                           .summary_id = "documents-admin-summary",
 				                                           .saved = [](const std::string&, long long) { go_to_list(); },
@@ -829,19 +849,6 @@ namespace admin
 			                  ui::button_kind::secondary, ui::button_size::normal, {});
 			  m_add_heading = slot->widget(0);
 		  });
-		// With JavaScript a popup, and without, /admin/documents/new.
-		actions->addNew<ui::scripted_slot>(
-		  [this](Wt::WContainerWidget* slot) {
-			  auto* const add = ui::add_button(slot, "+ Add document", ui::button_kind::primary, "documents-add");
-			  add->clicked().connect([this] { open_document_form(std::nullopt); });
-			  m_add_document = add;
-		  },
-		  [this](Wt::WContainerWidget* slot) {
-			  add_link_button(slot, "+ Add document", std::string{list_path} + "/new", "documents-add",
-			                  ui::button_kind::primary, ui::button_size::normal, {});
-			  m_add_document = slot->widget(0);
-		  });
-
 		// Built once with the screen: a <dialog> is not a tag Wt can create
 		// in an Ajax update.
 		m_dialog          = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
@@ -870,8 +877,7 @@ namespace admin
 
 		if(headings.empty())
 		{
-			ui::add_paragraph(m_list, "No headings yet. Add a heading, then add documents under it.")
-			  ->setId("documents-admin-empty");
+			ui::add_paragraph(m_list, "Add a heading, then add documents under it.")->setId("documents-admin-empty");
 			return;
 		}
 		for(std::size_t i = 0; i < headings.size(); ++i)
@@ -943,14 +949,31 @@ namespace admin
 		{
 			ui::add_paragraph(section, "No documents under this heading yet.", "documents-admin-none")
 			  ->setId("documents-heading-empty-" + key);
-			return;
 		}
-		auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title,
-		                                           {"Document", "Type and size", "Who can open it", "Actions"});
-		for(std::size_t i = 0; i < docs.size(); ++i)
+		else
 		{
-			add_document_row(rows, docs[i], i, docs.size());
+			auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title,
+			                                           {"Document", "Type and size", "Who can open it", "Actions"});
+			for(std::size_t i = 0; i < docs.size(); ++i)
+			{
+				add_document_row(rows, docs[i], i, docs.size());
+			}
 		}
+
+		// With JavaScript a popup, and without, /admin/documents/new/<id>.
+		auto* const add_row = section->addNew<Wt::WContainerWidget>();
+		add_row->setStyleClass("documents-admin-add");
+		add_row->addNew<ui::scripted_slot>(
+		  [this, id, key, title = heading.title](Wt::WContainerWidget* slot) {
+			  auto* const add = ui::add_button(slot, "+ Add document", ui::button_kind::secondary,
+			                                   "documents-add-" + key, ui::button_size::small);
+			  ui::set_button_label(add, "+ Add document", "under " + title);
+			  add->clicked().connect([this, id] { open_document_form(std::nullopt, id); });
+		  },
+		  [key, title = heading.title](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, "+ Add document", std::string{list_path} + "/new/" + key, "documents-add-" + key,
+			                  ui::button_kind::secondary, ui::button_size::small, "+ Add document under " + title);
+		  });
 	}
 
 	void documents_admin::add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d,
@@ -1314,7 +1337,7 @@ namespace admin
 		m_status.announce("Deleted " + title + ".");
 	}
 
-	void documents_admin::open_document_form(std::optional<long long> id)
+	void documents_admin::open_document_form(std::optional<long long> id, std::optional<long long> heading)
 	{
 		if(!may_act(id.has_value() ? "changed" : "added"))
 		{
@@ -1325,36 +1348,39 @@ namespace admin
 		// One new div, so everything below it is written as HTML.
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
 		auto* const form   = holder->addNew<document_form>(
-      m_deps, document_form::options{
-		              .editing    = id,
-		              .popup      = true,
-		              .summary_id = "documents-dialog-summary",
-		              .saved =
-                  [this, editing = id.has_value()](const std::string& sentence, long long saved) {
-                    reload();
-                    const auto* const edit = findById("documents-edit-" + std::to_string(saved));
-                    if(editing && edit != nullptr)
-                    {
-                      m_document_dialog->return_focus_to(*edit);
-                    }
-                    else if(m_add_document != nullptr)
-                    {
-                      m_document_dialog->return_focus_to(*m_add_document);
-                    }
-                    m_document_dialog->close();
-                    m_status.announce(sentence);
-                  },
-		              .gone =
-                  [this](const std::string& sentence) {
-                    reload();
-                    if(m_add_document != nullptr)
-                    {
-                      m_document_dialog->return_focus_to(*m_add_document);
-                    }
-                    m_document_dialog->close();
-                    m_status.report(sentence);
-                  },
-              });
+      m_deps,
+      document_form::options{
+		      .editing    = id,
+		      .heading    = heading,
+		      .popup      = true,
+		      .summary_id = "documents-dialog-summary",
+		      .saved =
+          [this, editing = id.has_value(), heading](const std::string& sentence, long long saved) {
+            reload();
+            const auto* const edit = findById("documents-edit-" + std::to_string(saved));
+            if(editing && edit != nullptr)
+            {
+              m_document_dialog->return_focus_to(*edit);
+            }
+            else if(const auto* const add = findById("documents-add-" + std::to_string(heading.value_or(0)));
+                    add != nullptr)
+            {
+              m_document_dialog->return_focus_to(*add);
+            }
+            m_document_dialog->close();
+            m_status.announce(sentence);
+          },
+		      .gone =
+          [this](const std::string& sentence) {
+            reload();
+            if(m_add_heading != nullptr)
+            {
+              m_document_dialog->return_focus_to(*m_add_heading);
+            }
+            m_document_dialog->close();
+            m_status.report(sentence);
+          },
+      });
 		if(!form->ready())
 		{
 			const auto sentence = form->sentence();
@@ -1421,6 +1447,23 @@ namespace admin
 		{
 			auto shell = frame("Add a document");
 			shell->body()->addNew<document_page>(deps_from(ctx), std::nullopt);
+			return shell;
+		}
+		constexpr std::string_view add_under = "new/";
+		if(rest.starts_with(add_under))
+		{
+			// Only a heading that exists: anything else is the ordinary 404.
+			const auto heading = parse_id(rest.substr(add_under.size()));
+			const auto known   = [&] {
+        const auto all = deps_from(ctx).db.headings();
+        return heading.has_value() && std::ranges::any_of(all, [&](const auto& h) { return h.id == *heading; });
+			};
+			if(!known())
+			{
+				return nullptr;
+			}
+			auto shell = frame("Add a document");
+			shell->body()->addNew<document_page>(deps_from(ctx), std::nullopt, heading);
 			return shell;
 		}
 		if(const auto id = parse_id(rest); id.has_value())

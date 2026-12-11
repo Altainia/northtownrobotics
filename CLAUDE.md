@@ -112,6 +112,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-08-test-drive-feedback-design.md` — the partner's test drive: form pages
   centered, the inbox subject as its link, "Decorative only" first, faster uploads and their true limit, the
   album's pending tag, and a gallery's Display (Automatic, Grid, Strip) with each photo's 800 px copy
+- `docs/superpowers/specs/2026-12-10-accounts-documents-followups-design.md` — the partner's 2026-12-10
+  findings: the claim password twice, Copy on a claim link, what Create account made, Manage's columns,
+  and the documents form (Add per heading, the title from the file name, "Everyone")
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -695,6 +698,24 @@ the address. My account shows a Student no email panel and no daily-summary time
 you need a new link to sign in." (`#signin-student-note`); the Forgot form says "Students: ask a coach for a
 new link." (`#reset-student-note`); Manage's line names no email state for a Student. A coach's new claim
 link is a Student's reset. An e2e or unit-test member that adds an address is a Mentor.
+
+The accounts and documents follow-ups (spec `2026-12-10-accounts-documents-followups-design.md`) are
+complete. **The claim page asks for the new password twice** (`#claim-password-again`; a mismatch, checked
+before the claim runs, says `change_password_form::mismatch_message` on that field, spends nothing and
+keeps the name), and every e2e claim fills both. **Every claim link has a Copy button**
+(`#claim-link-copy`, the `clipboard` / `clipboard_check` icons, a polite `#claim-link-copy-status`
+"Copied." or "Couldn't copy. Select the link and copy it."), copied in the browser by
+`resources/js/copy_link.js`, scripts only. **After Create account** the form is replaced by
+`#account-created` ("Created <username> (<display name>), <Role>."), the link, its QR and Copy, then
+`#account-create-another` and `#account-created-manage` (Manage's popup, focus on its heading, or
+`/admin/accounts/<id>`). Manage's grid columns are fixed, and Change role follows `ui::follow_dirty`.
+**Documents**: "+ Add document" under each heading (`#documents-add-<heading id>`,
+`/admin/documents/new/<heading id>` without JavaScript; with no heading, "Add a heading, then add documents
+under it."); choosing a file fills an empty Title with its name less the last extension; and
+`#documents-role-everyone` "Everyone" (a `ui::form_checkbox`) ticks the five with JavaScript
+(`resources/js/document_form.js`) and, without, a ticked Everyone saves all five. **The server never draws
+Everyone ticked**: on a page posted without scripts a ticked box would put back a role just unticked; the
+script ticks it on arrival when all five are.
 
 ## Project-specific hazards
 

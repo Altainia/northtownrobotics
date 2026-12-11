@@ -719,7 +719,8 @@ TEST_CASE("a QR code is rendered beside the claim link, inline and nowhere else"
 	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
 	const auto html = render(*f.widget);
 	CHECK(html.find("<svg") != std::string::npos);
-	CHECK(html.find("&lt;svg") == std::string::npos);
+	// (The Copy button's data-copied-icon attribute holds escaped markup; text escaped is the fault.)
+	CHECK(html.find(">&lt;svg") == std::string::npos);
 	// No data: URI and no download: the token reaches the page as inline SVG
 	// and in no other form.
 	CHECK(html.find("data:") == std::string::npos);
@@ -1553,6 +1554,54 @@ TEST_CASE("creating an account shows its claim link and QR once, and tells the s
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
 }
 
+TEST_CASE("after creating, the form gives way to what was created")
+{
+	create_fixture f;
+	f.submit("sam", "Sam Rivera", auth::role::student);
+	CHECK(text_of(*f.widget, "account-created") == "Created sam (Sam Rivera), Student.");
+	// No editable field is left behind.
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "new-user-username") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "new-user-display-name") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "new-user-role") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-create-another") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-created-manage") != nullptr);
+}
+
+TEST_CASE("Create another account brings back an empty form with no claim link")
+{
+	create_fixture f;
+	f.submit("sam", "Sam Rivera");
+	click(*f.widget, "account-create-another");
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-created") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	auto* const username = find_by_id<Wt::WLineEdit>(*f.widget, "new-user-username");
+	REQUIRE(username != nullptr);
+	CHECK(username->valueText().toUTF8().empty());
+}
+
+TEST_CASE("Manage this account hands the new account's id on (popup), or links to it (page)")
+{
+	{
+		create_fixture f;
+		long long      opened = 0;
+		f.widget              = std::make_unique<admin::account_create>(
+      deps_for(f.db, f.session), admin::account_mode::popup, [] {}, [&opened](long long id) { opened = id; });
+		f.submit("sam", "Sam");
+		click(*f.widget, "account-created-manage");
+		CHECK(opened == f.db.find_user("sam")->id);
+	}
+	{
+		create_fixture f;
+		f.open(admin::account_mode::page);
+		f.submit("sam", "Sam");
+		auto* const link = find_by_id<Wt::WAnchor>(*f.widget, "account-created-manage");
+		REQUIRE(link != nullptr);
+		CHECK(link->link().url().ends_with("admin/accounts/" + std::to_string(f.db.find_user("sam")->id)));
+	}
+}
+
 TEST_CASE("a rejected username reports the reason and creates nothing")
 {
 	create_fixture f;
@@ -1617,6 +1666,7 @@ TEST_CASE("a failed creation after a successful one removes the earlier link, no
 	f.submit("alice", "Alice");
 	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
 
+	click(*f.widget, "account-create-another");
 	f.submit("alice");
 	CHECK(create_failure(*f.widget) == "That username is already taken. Please choose another.");
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
