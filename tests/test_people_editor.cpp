@@ -165,12 +165,10 @@ namespace
 	// this document saves and scans cleanly on its own — the ambiguity is
 	// only a problem for alumni_matches() to catch, which is exactly what
 	// the tests below exercise. Modelled on the reproduction that found
-	// this: two people who share a name and a graduation year are not an
-	// edge case here, they are the natural result of the only way this
-	// screen lets a coach add an alumnus — there is no "Add alumni"
-	// control, so a new entry starts life as a hand-edited copy of an
-	// existing row in media/manifest.json, and a half-edited copy (name and
-	// year copied, note not yet changed) IS a duplicate identity.
+	// this: a hand-edited copy of an existing row in media/manifest.json
+	// (name and year copied, note not yet changed) IS a duplicate identity,
+	// and so is a row edited to match another's. "+ Add alumnus" refuses
+	// one, but cannot undo one already there.
 	media::manifest_document with_duplicate_alumni_identity()
 	{
 		media::manifest_document document;
@@ -3237,4 +3235,105 @@ TEST_CASE("people add: every alumnus field is kept", "[people_editor][add]")
 	CHECK(found->note == "Studying engineering");
 	CHECK(found->asset_key.empty());
 	CHECK_FALSE(found->published);
+}
+
+TEST_CASE("people add: without JavaScript the Add pages add the same way", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-add-page"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document   = with_three_staff();
+	document.alumni = with_three_alumni_newest_first().alumni;
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	std::string carried;
+	std::string carried_focus;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string focus) {
+		carried       = std::move(text);
+		carried_focus = std::move(focus);
+	};
+
+	{
+		auto widget = admin::make_people_editor(ctx, admin::people_view::add_staff);
+		REQUIRE(widget != nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "staff-form-0") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "people-add-back") != nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "staff-add-cancel") == nullptr);
+
+		click(*widget, "staff-add-save");
+		CHECK(text_of(*widget, "people-editor-summary") == "Not added: a name is required.");
+		CHECK(text_of(*widget, "staff-add-name-error") == "A name is required.");
+		CHECK(fixture.manifest.load().on_disk_text == before);
+		CHECK(carried.empty());
+
+		type_into(*widget, "staff-add-name", "Page Coach");
+		click(*widget, "staff-add-save");
+		const auto doc = fixture.manifest.load().document;
+		REQUIRE(doc.staff.size() == 4);
+		CHECK(doc.staff.back().name == "Page Coach");
+		CHECK_FALSE(doc.staff.back().published);
+		CHECK(doc.staff.back().ordinal == 4);
+		// The list says it once the page has gone back to it.
+		CHECK(carried == "Added Page Coach. They are not on the site until you publish them.");
+		CHECK(carried_focus == "staff-publish-3");
+	}
+	{
+		auto widget = admin::make_people_editor(ctx, admin::people_view::add_alumni);
+		REQUIRE(widget != nullptr);
+		type_into(*widget, "alumni-add-name", "Page Grad");
+		type_into(*widget, "alumni-add-year", "2019");
+		click(*widget, "alumni-add-save");
+		const auto doc = fixture.manifest.load().document;
+		CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Page Grad", "Grad One"});
+		CHECK(carried_focus == "alumni-publish-2");
+	}
+}
+
+TEST_CASE("people add: the list says what a page without JavaScript added", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-add-carried"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx           = fixture.context();
+	ctx.carried_notice = "Added Carol Mentor. They are not on the site until you publish them.";
+	ctx.carried_focus  = "staff-unpublish-2";
+	auto widget        = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "people-editor-live") == ctx.carried_notice);
+}
+
+TEST_CASE("people add: the Add control is a link to its page without JavaScript", "[people_editor][add]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-add-links"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto staff = html.find("id=\"staff-add\"");
+	REQUIRE(staff != std::string::npos);
+	const auto staff_tag = html.substr(html.rfind('<', staff), html.find('>', staff) - html.rfind('<', staff));
+	CHECK(staff_tag.starts_with("<a"));
+	CHECK(staff_tag.find("admin/media/people/staff/new\"") != std::string::npos);
+	const auto alumni = html.find("id=\"alumni-add\"");
+	REQUIRE(alumni != std::string::npos);
+	const auto alumni_tag = html.substr(html.rfind('<', alumni), html.find('>', alumni) - html.rfind('<', alumni));
+	CHECK(alumni_tag.find("admin/media/people/alumni/new\"") != std::string::npos);
 }

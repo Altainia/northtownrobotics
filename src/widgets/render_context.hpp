@@ -202,4 +202,13 @@ struct render_context
 	std::function<auth::tab_return()> google_return{};
 	// Said at the top of My account (northtown_app's m_account_notice).
 	std::string account_notice{};
+	// A sentence for the next admin screen this tab opens, and the id of the
+	// control it focuses: how an admin page without JavaScript says what it
+	// did once it has gone back to its list (the people editor's Add).
+	// carry_notice leaves them with northtown_app, which hands them to the
+	// next admin screen it builds as carried_notice / carried_focus and then
+	// forgets them. Last and defaulted, like `account_notice`.
+	std::function<void(std::string text, std::string focus_id)> carry_notice{};
+	std::string                                                 carried_notice{};
+	std::string                                                 carried_focus{};
 };

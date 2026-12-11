@@ -1058,7 +1058,14 @@ render_context northtown_app::make_render_context()
 		                        return auth::tab_return{std::exchange(m_return_path, std::string{}),
 		                                                std::exchange(m_return_user_id, 0)};
 	                        },
-	                      .account_notice = m_account_notice};
+	                      .account_notice = m_account_notice,
+	                      .carry_notice =
+	                        [this](std::string text, std::string focus_id) {
+		                        m_carried_notice = std::move(text);
+		                        m_carried_focus  = std::move(focus_id);
+	                        },
+	                      .carried_notice = m_carried_notice,
+	                      .carried_focus  = m_carried_focus};
 }
 
 void northtown_app::show_not_found()
@@ -1219,6 +1226,9 @@ bool northtown_app::try_admin_path(const std::string& path)
 	}
 
 	auto ctx = make_render_context();
+	// Said by this screen or by none: the next admin screen starts silent.
+	m_carried_notice.clear();
+	m_carried_focus.clear();
 	if(auto screen = admin::render_admin_screen(path, ctx); screen)
 	{
 		// The title is load-bearing: the refusal branch above runs in this same

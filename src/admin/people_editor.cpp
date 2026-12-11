@@ -69,12 +69,11 @@ namespace admin
 		// has no button to originate it from. It stays in the code as
 		// defence in depth against that rule ever being relaxed, verified
 		// by reading rather than by a test that cannot currently reach it.
-		// A duplicate identity is not exotic for ALUMNI, though: with
-		// no "Add alumni" control on this screen, alumni are added by
-		// hand-editing media/manifest.json, and copying an existing row before
-		// editing it is the natural way to do that — a half-edited copy IS a
-		// duplicate identity, if only for as long as it takes to fix the copied
-		// field. See people_editor.hpp for why this is one of the rules the
+		// A duplicate identity is not exotic for ALUMNI, though: Add
+		// refuses one, but a row edited to match another's makes one, and so
+		// does a hand edit of media/manifest.json that copies an existing row
+		// — a half-edited copy IS a duplicate identity, if only for as long as
+		// it takes to fix the copied field. See people_editor.hpp for why this is one of the rules the
 		// header lists. This screen also has a takedown that purges every
 		// manifest backup rather than saving one row, and no revision history
 		// recorded on any path.
@@ -282,7 +281,7 @@ namespace admin
 		class people_editor_screen: public admin_shell
 		{
 		public:
-			explicit people_editor_screen(const render_context& ctx);
+			people_editor_screen(const render_context& ctx, people_view view);
 
 		private:
 			void build();
@@ -553,6 +552,10 @@ namespace admin
 			ui::modal_dialog* m_staff_add_dialog{nullptr};
 			ui::modal_dialog* m_alumni_add_dialog{nullptr};
 			status_region     m_add_status;
+			// The list, or one of the Add pages without JavaScript.
+			people_view m_view{people_view::list};
+			// render_context::carry_notice, for an Add page's way back.
+			std::function<void(std::string, std::string)> m_carry_notice;
 			// An answered in-place question (no JavaScript), kept until the
 			// next one: its own button's click is what removed it.
 			std::unique_ptr<Wt::WWidget> m_retired_question;
@@ -686,10 +689,11 @@ namespace admin
 			return identity_check::ok;
 		}
 
-		// The remedy named here is the only one that exists: there is no "Add
-		// alumni"/merge control to resolve a collision through the UI, and no
-		// uniqueness rule in validate_manifest to have refused it at save time
-		// (staff has one; alumni does not — see the class-level comment above).
+		// The remedy named here is the only one that exists: there is no merge
+		// control to resolve a collision through the UI, and no uniqueness rule
+		// in validate_manifest to have refused it at save time (staff has one;
+		// alumni does not — see the class-level comment above). Add refuses a
+		// duplicate, but cannot undo one already there.
 		std::string staff_ambiguous_message()
 		{
 			return "Two staff entries share this name and role, so this screen cannot tell them apart, and "
@@ -719,8 +723,12 @@ namespace admin
 			       outcome + ".";
 		}
 
-		people_editor_screen::people_editor_screen(const render_context& ctx):
-		  admin_shell{screen::people, "Staff and alumni", access_of(ctx.session)},
+		people_editor_screen::people_editor_screen(const render_context& ctx, people_view view):
+		  admin_shell{screen::people,
+		              view == people_view::add_staff    ? "Add a coach"
+		              : view == people_view::add_alumni ? "Add an alumnus"
+		                                                : "Staff and alumni",
+		              access_of(ctx.session)},
 		  m_manifest{ctx.manifest},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
@@ -736,12 +744,26 @@ namespace admin
 			attach_status("people-editor-summary");
 			status().live()->setId("people-editor-live");
 
-			m_host    = body()->addNew<Wt::WContainerWidget>();
-			m_picker  = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
-			m_confirm = body()->addNew<ui::confirm_popup>("people-confirm");
+			m_host              = body()->addNew<Wt::WContainerWidget>();
+			m_picker            = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			m_confirm           = body()->addNew<ui::confirm_popup>("people-confirm");
 			m_staff_add_dialog  = body()->addNew<ui::modal_dialog>("staff-add-dialog", "Add a coach");
 			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
+			m_view              = view;
+			m_carry_notice      = ctx.carry_notice;
 			build();
+
+			// An Add page without JavaScript came back here: say what it
+			// added, and put the focus on the new row's Publish.
+			if(m_view == people_view::list && !ctx.carried_notice.empty())
+			{
+				announce(ctx.carried_notice);
+				if(auto* const target = m_host->findById(ctx.carried_focus);
+				   target != nullptr && !ctx.carried_focus.empty())
+				{
+					target->setFocus();
+				}
+			}
 		}
 
 		void people_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
@@ -769,6 +791,14 @@ namespace admin
 				auto* const message =
 				  add_paragraph(m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("people-load-error");
+				return;
+			}
+
+			if(m_view != people_view::list)
+			{
+				// An Add page: the form alone, its refusals in the screen's
+				// summary.
+				build_add_form(m_host, m_view == people_view::add_staff ? person_kind::staff : person_kind::alumni, false);
 				return;
 			}
 
@@ -1275,6 +1305,23 @@ namespace admin
 			}
 			if(!in_popup)
 			{
+				if(outcome.what != result::added)
+				{
+					// The screen's summary says why, over the form.
+					return;
+				}
+				// Back to the list, which says what was added and focuses the
+				// new row's Publish. As northtown_app::navigate_now: marked
+				// new but not rendered, so a post without JavaScript is
+				// answered with a 302 to the list, in this session.
+				if(m_carry_notice)
+				{
+					m_carry_notice(added_sentence(name),
+					               std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index));
+				}
+				auto* const app = Wt::WApplication::instance();
+				app->setInternalPath("/admin/media/people", false);
+				app->internalPathChanged().emit(app->internalPath());
 				return;
 			}
 			auto* const dialog = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
@@ -1292,7 +1339,6 @@ namespace admin
 				dialog->return_focus_to(*status().summary());
 			}
 			dialog->close();
-			(void)name;
 		}
 
 		staff_controls people_editor_screen::add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
@@ -2292,8 +2338,8 @@ namespace admin
 		}
 	} // namespace
 
-	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx, people_view view)
 	{
-		return std::make_unique<people_editor_screen>(ctx);
+		return std::make_unique<people_editor_screen>(ctx, view);
 	}
 } // namespace admin

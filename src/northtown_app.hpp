@@ -165,6 +165,11 @@ private:
 	// Said at the top of My account on this session's first page: the
 	// finish step of a claim set up with Google left a one-shot notice.
 	std::string m_account_notice;
+	// render_context::carried_notice / carried_focus: what an admin page
+	// without JavaScript left for the next admin screen to say, forgotten
+	// once that screen is built.
+	std::string m_carried_notice;
+	std::string m_carried_focus;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
