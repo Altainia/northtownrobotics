@@ -96,11 +96,15 @@ set(NTR_TASK_PAGE_SRC
 
 # The tier-2 media store: the manifest, its scanner, and the database it
 # writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
-# is the CMS write path and only the admin targets link it.
+# is the CMS write path and only the admin targets link it. image_source.cpp's
+# draft overlay merges album states, so album_state.cpp and draft_payload.cpp
+# come with it.
 set(NTR_MEDIA_SRC
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
 
@@ -203,7 +207,6 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
@@ -732,6 +735,8 @@ add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -748,6 +753,8 @@ add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -765,6 +772,8 @@ add_executable(test_robot_page test_robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_robot_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
@@ -1341,6 +1350,7 @@ add_executable(test_needs_input test_needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
@@ -2133,7 +2143,6 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   # revision_db.cpp calls entity_kind_from_string/to_string, which live in
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
@@ -2662,6 +2671,7 @@ catch_discover_tests(test_album_state)
 add_executable(test_draft_db test_draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)

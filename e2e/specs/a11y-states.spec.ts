@@ -5073,7 +5073,7 @@ const states: PageState[] = [
   {
     // Under a saved gallery section's Album field: the album's photos as a
     // list of thumbnails with their alt text, each with Remove from this
-    // album, Add image to this album and the link to Media. Rendered only for
+    // album and Add image to this album. Rendered only for
     // a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
@@ -5084,7 +5084,6 @@ const states: PageState[] = [
       '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
       '[id$="-album-photos"] li.worklist-row button[id*="-album-remove-"][aria-label^="Remove "]',
       '[id$="-album-add"][aria-haspopup="dialog"]',
-      'a[id$="-album-edit-link"][href$="/admin/media"]',
     ],
   },
   {

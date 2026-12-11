@@ -23,6 +23,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/album_state.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
@@ -340,14 +341,17 @@ namespace admin
 			// (draft_item_editor::build says why), then showing the copy.
 			void build();
 			// One build of the form from m_base, m_placements and
-			// m_album_changes.
+			// m_album_states.
 			void build_form();
 			// EVERY rebuild after a press goes through here: read_saved(), build()
 			// and working_copy.js's state reset.
 			void rebuilt();
 			// What the form holds now, as a working copy's payload.
 			draft_payload payload_now() const;
-			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements) const;
+			// `states`: the album states to carry, else the form's. Pruned
+			// (prune_album_states) to the albums the gallery sections name.
+			draft_payload payload_of(const page_snapshot& state, std::vector<placement> placements,
+			                         std::optional<std::vector<album_state>> states = std::nullopt) const;
 			// Stores the form first, as every press does: false when the press
 			// must stop (each reason already said).
 			bool stored_first(const std::string& verb);
@@ -462,7 +466,7 @@ namespace admin
 			// as stored, or, with no draft, the image places' live words.
 			std::vector<placement> m_saved_placements;
 			// The album changes the form holds: the copy's, else the draft's.
-			std::vector<album_change> m_album_changes;
+			std::vector<album_state> m_album_states;
 			// The tray photos the last valid_draft accepted image keys for
 			// (draft_refusal::tray_keys), re-checked by the save after it.
 			std::set<std::string> m_checked_tray_keys;
@@ -556,17 +560,14 @@ namespace admin
 			    .may_write  = [this](const std::string& verb) { return may_write_draft(verb); },
 			    .exists     = [this] { return m_live.has_value() && m_content.find_page_by_id(m_page_id).has_value(); },
 			    .placements = [this]() -> const std::vector<placement>& { return m_placements; },
-			    .saved_changes = [this] { return m_album_changes; },
+			    .states     = [this] { return m_album_states; },
 			    // A store like any other (working-copy spec): no Submit
 			    // checks, which Submit and Publish ask.
 			    .write =
-			      [this](const std::function<void(std::vector<placement>&)>& edit, std::vector<album_change> changes) {
-				      const auto state  = form_state();
-				      auto       placed = placements_for(state);
-				      edit(placed);
-				      auto payload          = payload_of(state, std::move(placed));
-				      payload.album_changes = std::move(changes);
-				      const auto outcome    = m_frame->store_now(std::move(payload));
+			      [this](std::vector<album_state> states) {
+				      const auto state   = form_state();
+				      const auto payload = payload_of(state, placements_for(state), std::move(states));
+				      const auto outcome = m_frame->store_now(payload);
 				      if(!outcome.has_value())
 				      {
 					      return album_write{.refusal = status().summary()->text().toUTF8()};
@@ -597,13 +598,30 @@ namespace admin
 			m_frame->mark_clean();
 		}
 
-		draft_payload page_editor_screen::payload_of(const page_snapshot&   state,
-		                                             std::vector<placement> placements) const
+		draft_payload page_editor_screen::payload_of(const page_snapshot& state, std::vector<placement> placements,
+		                                             std::optional<std::vector<album_state>> states) const
 		{
 			draft_payload payload;
 			payload.snapshot_json = to_json(state);
 			payload.placements    = std::move(placements);
-			payload.album_changes = m_album_changes;
+			payload.album_states  = states.has_value() ? std::move(*states) : m_album_states;
+			// A state follows the albums the page's gallery sections name, and
+			// one equal to the live album now is no change.
+			if(!payload.album_states.empty())
+			{
+				std::set<std::string> shown;
+				for(const auto& section: state.sections)
+				{
+					if(section.type == "gallery" && !section.asset_key.empty())
+					{
+						shown.insert(section.asset_key);
+					}
+				}
+				const auto loaded = m_ctx.manifest.load();
+				prune_album_states(payload.album_states, shown, [&loaded](const std::string& album) {
+					return album_photos_of(loaded.document.media_items, album);
+				});
+			}
 			return payload;
 		}
 
@@ -709,7 +727,7 @@ namespace admin
 			m_copy_at.reset();
 			m_copy_unreadable  = false;
 			m_draft_unreadable = false;
-			m_album_changes    = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+			m_album_states     = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 			if(!m_live.has_value())
 			{
 				return;
@@ -847,16 +865,16 @@ namespace admin
 				return;
 			}
 			// What is saved first: its payload is the copy's base.
-			m_base          = m_saved;
-			m_placements    = m_saved_placements;
-			m_album_changes = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+			m_base         = m_saved;
+			m_placements   = m_saved_placements;
+			m_album_states = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 			build_form();
 			auto base = payload_now();
 			if(m_copy.has_value() && m_typed.has_value())
 			{
-				m_base          = *m_typed;
-				m_placements    = with_live_words(m_ctx, m_copy->payload.placements, page_image_places(m_base));
-				m_album_changes = m_copy->payload.album_changes;
+				m_base         = *m_typed;
+				m_placements   = with_live_words(m_ctx, m_copy->payload.placements, page_image_places(m_base));
+				m_album_states = m_copy->payload.album_states;
 				build_form();
 			}
 			m_frame->loaded(std::move(base), m_copy_found);
@@ -1266,7 +1284,18 @@ namespace admin
 				report(refusal.led(refused));
 				return false;
 			}
-			return show_image_marks(state, refusal, refused);
+			if(!show_image_marks(state, refusal, refused))
+			{
+				return false;
+			}
+			// Then every album photo the copy added or re-described: the
+			// sentence names the photo, so no field is marked.
+			if(const auto albums = album_states_refusal(m_ctx, payload_of(state, {}).album_states); albums)
+			{
+				report(albums.led(refused));
+				return false;
+			}
+			return true;
 		}
 
 		bool page_editor_screen::show_image_marks(const page_snapshot& state, const draft_refusal& refusal,

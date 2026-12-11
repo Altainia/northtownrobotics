@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "admin/admin_routes.hpp"
+#include "admin/album_state.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_editor_frame.hpp"
@@ -109,14 +110,6 @@ namespace admin
 			  },
 			  [this, block, coach](Wt::WContainerWidget* const host) { build_form(host, block, coach); });
 		}
-
-		// /admin/media is a coach's screen, and its album editing is live.
-		if(may_edit_content(m_ctx.session))
-		{
-			auto* const edit = actions->addNew<Wt::WAnchor>(ui::page_link(std::string{path_for(screen::media)}));
-			edit->setId(block.prefix + "-album-edit-link");
-			ui::set_plain_text(edit, "Edit captions and order");
-		}
 	}
 
 	void album_draft_editor::render_photos(Wt::WContainerWidget* const list, const std::string& prefix,
@@ -140,58 +133,44 @@ namespace admin
 			return;
 		}
 
-		// The album as this draft has it: the live photos in album order,
-		// each this draft removes still listed and marked, then the ones it
-		// adds.
+		// The album as this copy has it: its state's photos in order, each
+		// new since its base marked, then each its base held and it removed,
+		// still listed and marked; with no state, the live album.
 		struct album_row
 		{
 			std::string key;
 			std::string caption;
 			bool        added{false};
 			bool        removed{false};
-			// A live photo's own words in this album.
+			// The photo's words in this album.
 			media::place_words words{};
 		};
-		const auto  changes    = m_host.saved_changes();
-		const auto& placements = m_host.placements();
-		const auto  pending    = [&changes, &names](const std::string& key, bool add) {
-      return std::ranges::any_of(
-        changes, [&](const album_change& c) { return c.album == names.draft && c.key == key && c.add == add; });
-		};
-
-		std::vector<media_item_entry> items;
-		for(const auto& item: loaded.document.media_items)
-		{
-			if(in_album(item, names))
-			{
-				items.push_back(item);
-			}
-		}
-		std::ranges::stable_sort(items, {}, &media_item_entry::ordinal);
+		const auto             states = m_host.states();
+		const auto             state  = std::ranges::find(states, names.draft, &album_state::album);
 		std::vector<album_row> rows;
-		for(const auto& item: items)
+		if(state == states.end())
 		{
-			rows.push_back({.key     = item.asset_key,
-			                .caption = item.caption,
-			                .removed = pending(item.asset_key, false),
-			                .words   = item.words});
+			for(const auto& photo: live_now(loaded.document, names))
+			{
+				rows.push_back({.key = photo.key, .caption = photo.caption, .words = photo.words});
+			}
 		}
-		const auto where = "album:" + names.draft;
-		for(const auto& change: changes)
+		else
 		{
-			if(change.album != names.draft || !change.add ||
-			   std::ranges::find(rows, change.key, &album_row::key) != rows.end())
+			for(const auto& photo: state->photos)
 			{
-				continue;
+				rows.push_back({.key     = photo.key,
+				                .caption = photo.caption,
+				                .added   = !std::ranges::contains(state->base, photo.key, &album_photo::key),
+				                .words   = photo.words});
 			}
-			auto caption = change.caption;
-			if(caption.empty())
+			for(const auto& photo: state->base)
 			{
-				const auto placed = std::ranges::find_if(
-				  placements, [&](const placement& p) { return p.where == where && p.key == change.key; });
-				caption = placed != placements.end() ? placed->caption : std::string{};
+				if(!std::ranges::contains(state->photos, photo.key, &album_photo::key))
+				{
+					rows.push_back({.key = photo.key, .caption = photo.caption, .removed = true, .words = photo.words});
+				}
 			}
-			rows.push_back({.key = change.key, .caption = caption, .added = true});
 		}
 		if(rows.empty())
 		{
@@ -226,16 +205,11 @@ namespace admin
 			li->setHtmlTagName("li");
 			li->setStyleClass("worklist-row album-row");
 
-			// The words this draft gives the photo in this album, else its
-			// live words here, else alt="" (an image has none of its own, and
-			// its key is the row's text).
-			const auto placed =
-			  std::ranges::find_if(placements, [&](const placement& p) { return p.where == where && p.key == row.key; });
+			// The photo's words in this album, else alt="" (an image has none
+			// of its own, and its key is the row's text).
 			const auto  asset = std::ranges::find(loaded.document.assets, row.key, &asset_entry::key);
 			std::string url;
-			std::string alt = placed != placements.end() ? placed->alt_text
-			                  : row.words.decorative     ? std::string{}
-			                                             : row.words.alt_text;
+			std::string alt = row.words.decorative ? std::string{} : row.words.alt_text;
 			if(asset != loaded.document.assets.end())
 			{
 				if(!media::is_pending_path(asset->path))
@@ -476,7 +450,24 @@ namespace admin
 		m_host.announce("Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.");
 	}
 
-	bool album_draft_editor::add_photo(const album_names& names, placement made,
+	std::vector<album_photo> album_draft_editor::live_now(const media::manifest_document& doc,
+	                                                      const album_names&              names) const
+	{
+		auto photos = album_photos_of(doc.media_items, names.live);
+		if(names.draft != names.live)
+		{
+			for(auto& photo: album_photos_of(doc.media_items, names.draft))
+			{
+				if(!std::ranges::contains(photos, photo.key, &album_photo::key))
+				{
+					photos.push_back(std::move(photo));
+				}
+			}
+		}
+		return photos;
+	}
+
+	bool album_draft_editor::add_photo(const album_names& names, const placement& made,
 	                                   const std::function<void(const std::string&)>& refuse,
 	                                   const std::function<void(const std::string&)>& refuse_typed)
 	{
@@ -507,27 +498,21 @@ namespace admin
 			refuse("The image list could not be read, so nothing was added.");
 			return false;
 		}
-		auto       changes    = m_host.saved_changes();
-		const auto change_for = [&](bool add) {
-			return std::ranges::find_if(changes, [&](const album_change& c) {
-				return c.album == names.draft && c.key == made.key && c.add == add;
-			});
-		};
-		const bool live         = std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item) {
-      return in_album(item, names) && item.asset_key == made.key;
-    });
-		bool       undo_removal = false;
-		if(const auto removal = change_for(false); removal != changes.end())
-		{
-			// Removed in these changes: adding it back undoes the removal, and
-			// the live photo keeps its own words here.
-			changes.erase(removal);
-			undo_removal = true;
-		}
-		else if(live || change_for(true) != changes.end())
+		auto       states  = m_host.states();
+		auto&      state   = state_for(states, names.draft, live_now(loaded.document, names));
+		const auto in_base = std::ranges::find(state.base, made.key, &album_photo::key);
+		if(std::ranges::contains(state.photos, made.key, &album_photo::key))
 		{
 			refuse("That image is already in this album.");
 			return false;
+		}
+		if(in_base != state.base.end())
+		{
+			// Removed in these changes: adding it back undoes the removal, the
+			// photo as it was, at its place in the album (clamped to the
+			// list's length).
+			const auto at = std::min(static_cast<std::size_t>(in_base - state.base.begin()), state.photos.size());
+			state.photos.insert(state.photos.begin() + static_cast<std::ptrdiff_t>(at), *in_base);
 		}
 		else if(!made.words().described())
 		{
@@ -538,22 +523,10 @@ namespace admin
 		}
 		else
 		{
-			changes.push_back({.album = names.draft, .key = made.key, .add = true, .caption = made.caption});
+			state.photos.push_back(album_photo{.key = made.key, .caption = made.caption, .words = made.words()});
 		}
 
-		// What is typed goes into the working copy with it, as Add section
-		// does, so the rebuild from the copy loses nothing. A removal undone keeps
-		// no placement: nothing would ever write it.
-		made.where      = "album:" + names.draft;
-		const auto edit = [&made, undo_removal](std::vector<placement>& placements) {
-			std::erase_if(placements,
-			              [&made](const placement& p) { return p.where == made.where && p.key == made.key; });
-			if(!undo_removal)
-			{
-				placements.push_back(made);
-			}
-		};
-		const auto written = m_host.write(edit, std::move(changes));
+		const auto written = m_host.write(std::move(states));
 		if(written.refusal.has_value())
 		{
 			refuse_typed(*written.refusal);
@@ -578,9 +551,10 @@ namespace admin
 
 	bool album_draft_editor::removed_in_draft(const album_names& names, const std::string& key) const
 	{
-		return std::ranges::any_of(m_host.saved_changes(), [&](const album_change& c) {
-			return c.album == names.draft && c.key == key && !c.add;
-		});
+		const auto states = m_host.states();
+		const auto state  = std::ranges::find(states, names.draft, &album_state::album);
+		return state != states.end() && std::ranges::contains(state->base, key, &album_photo::key) &&
+		       !std::ranges::contains(state->photos, key, &album_photo::key);
 	}
 
 	void album_draft_editor::remove_photo(const album_names& names, const std::string& key,
@@ -597,48 +571,29 @@ namespace admin
 			return;
 		}
 
-		auto        changes  = m_host.saved_changes();
-		bool        undo_add = false;
-		std::string message;
-		const auto  added = std::ranges::find_if(
-      changes, [&](const album_change& c) { return c.album == names.draft && c.key == key && c.add; });
-		if(added != changes.end())
+		const auto loaded = m_ctx.manifest.load();
+		auto       states = m_host.states();
+		const bool had    = std::ranges::contains(states, names.draft, &album_state::album);
+		auto&      state  = state_for(states, names.draft, live_now(loaded.document, names));
+		if(!had && loaded.parse_failed)
 		{
-			// Added in these changes: taking it out undoes the add, and the
-			// words written for it go too.
-			changes.erase(added);
-			undo_add = true;
-			message  = "Taken out of your changes.";
-		}
-		else if(std::ranges::any_of(
-		          changes, [&](const album_change& c) { return c.album == names.draft && c.key == key && !c.add; }))
-		{
-			m_host.report("That photo is already removed here.");
+			m_host.report("The image list could not be read, so nothing was removed.");
 			return;
 		}
-		else
+		const bool in_base = std::ranges::contains(state.base, key, &album_photo::key);
+		if(!std::ranges::contains(state.photos, key, &album_photo::key))
 		{
-			const auto loaded = m_ctx.manifest.load();
-			if(!std::ranges::any_of(loaded.document.media_items, [&](const media_item_entry& item) {
-				   return in_album(item, names) && item.asset_key == key;
-			   }))
-			{
-				m_host.report("That photo is no longer in this album.");
-				return;
-			}
-			changes.push_back({.album = names.draft, .key = key, .add = false});
-			message = "Removed from the album in your changes. It leaves the site when the " + m_host.kind_noun +
-			          " is published.";
+			m_host.report(in_base ? "That photo is already removed here." : "That photo is no longer in this album.");
+			return;
 		}
+		std::erase_if(state.photos, [&key](const album_photo& p) { return p.key == key; });
+		// Added in these changes: taking it out undoes the add, its words
+		// with it.
+		const std::string message = in_base ? "Removed from the album in your changes. It leaves the site when the " +
+		                                        m_host.kind_noun + " is published."
+		                                    : "Taken out of your changes.";
 
-		const auto where = "album:" + names.draft;
-		const auto edit  = [&](std::vector<placement>& placements) {
-      if(undo_add)
-      {
-        std::erase_if(placements, [&](const placement& p) { return p.where == where && p.key == key; });
-      }
-		};
-		const auto written = m_host.write(edit, std::move(changes));
+		const auto written = m_host.write(std::move(states));
 		if(written.refusal.has_value())
 		{
 			// The editor has said why, where the typing is.

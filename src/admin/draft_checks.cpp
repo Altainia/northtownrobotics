@@ -5,6 +5,7 @@
 #include <set>
 #include <type_traits>
 
+#include "admin/album_state.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/revocation.hpp"
 #include "admin/robot_album.hpp"
@@ -337,6 +338,42 @@ namespace admin
 			return !media::has_image_to_describe(loaded, place.key) && !ctx.tray.find_by_key(place.key).has_value();
 		});
 		return places;
+	}
+
+	draft_refusal album_states_refusal(const render_context& ctx, const std::vector<album_state>& states)
+	{
+		if(states.empty())
+		{
+			return {};
+		}
+		std::optional<media::loaded_manifest> loaded;
+		std::optional<key_rule>               rule;
+		for(const auto& state: states)
+		{
+			for(const auto& photo: state.photos)
+			{
+				if(photo.words.described() || !photo_needs_words(state, photo))
+				{
+					continue;
+				}
+				if(!loaded.has_value())
+				{
+					loaded = ctx.manifest.load();
+					rule.emplace(ctx);
+				}
+				// A missing image has nothing to describe (Publish leaves it
+				// out), and a drafter is not asked about a photo they may not
+				// see: Publish asks the coach.
+				if((!media::has_image_to_describe(*loaded, photo.key) && !ctx.tray.find_by_key(photo.key).has_value()) ||
+				   !rule->may_use(photo.key))
+				{
+					continue;
+				}
+				return draft_refusal{.sentence = "\u201c" + album_photo_name(photo) + "\u201d has no description. " +
+				                                 std::string{undescribed_photo}};
+			}
+		}
+		return {};
 	}
 
 	std::vector<placement> with_live_words(const render_context& ctx, std::vector<placement> placements,

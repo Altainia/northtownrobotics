@@ -1282,15 +1282,15 @@ namespace
 		return "section:" + std::to_string(section);
 	}
 
-	// A draft of the page as it stands, holding `placements` and `changes`.
+	// A draft of the page as it stands, holding `placements` and `states`.
 	void seed_draft(editor_fixture& fx, long long page_id, std::vector<admin::placement> placements,
-	                std::vector<admin::album_change> changes = {})
+	                std::vector<admin::album_state> states = {})
 	{
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(
 		  admin::page_snapshot{*fx.content.find_page_by_id(page_id), fx.content.load_sections(page_id)});
-		payload.placements    = std::move(placements);
-		payload.album_changes = std::move(changes);
+		payload.placements   = std::move(placements);
+		payload.album_states = std::move(states);
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload, std::nullopt, 1, 0) ==
 		        admin::draft_save::saved);
 	}
@@ -1313,9 +1313,18 @@ TEST_CASE("Save draft keeps the draft's placements and album changes")
 	const auto             page = fx.add_page("frc", true);
 	const auto             hero = add_image_section(fx, page, 1, "frc.hero");
 	const admin::placement section_placement{.where = where_of(hero), .key = "frc.hero", .alt_text = "Placed alt"};
-	const admin::placement album_placement{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
-	const admin::album_change change{.album = "2024", .key = "kickoff", .add = true, .caption = "Kickoff"};
-	seed_draft(fx, page, {section_placement, album_placement}, {change});
+	// A gallery section shows album 2024, so its state is kept.
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 2;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2024";
+	fx.content.add_section(gallery);
+	const admin::album_state album{
+	  .album  = "2024",
+	  .base   = {},
+	  .photos = {{.key = "kickoff", .caption = "Kickoff", .words = {.alt_text = "Kick"}}}};
+	seed_draft(fx, page, {section_placement}, {album});
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1326,13 +1335,15 @@ TEST_CASE("Save draft keeps the draft's placements and album changes")
 	const auto draft = fx.drafts.find(admin::entity_kind::page, page);
 	REQUIRE(draft.has_value());
 	CHECK(draft_of(fx, page).page.title == "A new title");
-	CHECK(draft->payload.placements == std::vector<admin::placement>{section_placement, album_placement});
-	CHECK(draft->payload.album_changes == std::vector<admin::album_change>{change});
+	CHECK(draft->payload.placements == std::vector<admin::placement>{section_placement});
+	CHECK(draft->payload.album_states == std::vector<admin::album_state>{album});
 
 	// And again, from the rebuilt form.
 	type_into(*ed, "page-title", "Another title");
 	click(*ed, "save-draft");
-	CHECK(placements_of(fx, page) == std::vector<admin::placement>{section_placement, album_placement});
+	CHECK(placements_of(fx, page) == std::vector<admin::placement>{section_placement});
+	CHECK(fx.drafts.find(admin::entity_kind::page, page)->payload.album_states ==
+	      std::vector<admin::album_state>{album});
 }
 
 TEST_CASE("a section's placement goes when its key is typed over, and stays while the key does")
@@ -1378,9 +1389,16 @@ TEST_CASE("Delete section erases that section's placements and keeps the others"
 	const auto             doomed = add_image_section(fx, page, 1, "doomed.key");
 	const auto             kept   = add_image_section(fx, page, 2, "kept.key");
 	const admin::placement keep{.where = where_of(kept), .key = "kept.key", .alt_text = "Kept alt"};
-	const admin::placement album{.where = "album:2024", .key = "kickoff", .caption = "Kickoff"};
-	seed_draft(fx, page, {{.where = where_of(doomed), .key = "doomed.key", .alt_text = "Doomed alt"}, keep, album},
-	           {{.album = "2024", .key = "kickoff"}});
+	section_entry          gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 3;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2024";
+	fx.content.add_section(gallery);
+	const admin::album_state album{
+	  .album = "2024", .base = {}, .photos = {{.key = "kickoff", .caption = "Kickoff"}}};
+	seed_draft(fx, page, {{.where = where_of(doomed), .key = "doomed.key", .alt_text = "Doomed alt"}, keep},
+	           {album});
 
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
@@ -1392,10 +1410,10 @@ TEST_CASE("Delete section erases that section's placements and keeps the others"
 	// In this person's copy, the draft as it was.
 	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
 	REQUIRE(copy.has_value());
-	CHECK(admin::page_from_json(copy->payload.snapshot_json)->sections.size() == 1);
-	CHECK(copy->payload.placements == std::vector<admin::placement>{keep, album});
-	CHECK(copy->payload.album_changes.size() == 1);
-	CHECK(draft_of(fx, page).sections.size() == 2);
+	CHECK(admin::page_from_json(copy->payload.snapshot_json)->sections.size() == 2);
+	CHECK(copy->payload.placements == std::vector<admin::placement>{keep});
+	CHECK(copy->payload.album_states == std::vector<admin::album_state>{album});
+	CHECK(draft_of(fx, page).sections.size() == 3);
 }
 
 TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a placement")

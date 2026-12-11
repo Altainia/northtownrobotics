@@ -121,10 +121,14 @@ namespace admin
 	inline constexpr std::string_view places_moved_sentence =
 	  "Its image descriptions could not be moved to the restored sections in the image list.";
 
-	// Step 3: every album change in one save, each photo added with the words
-	// its "album:<name>" placement holds. "" on success, else a clause ("the
-	// image list refused the change") for the caller's sentence.
-	std::string apply_album_changes(const render_context& ctx, const draft_payload& payload);
+	// Step 3: every album state in one save, under the writer's lock: each
+	// merged with the live album now (merge_album_state, over what the image
+	// list holds, so a photo deleted meanwhile is left out) and written
+	// whole, ordinals 1..n, an entry that stays keeping its id and year and a
+	// new one the current year, captions and words from the merge. "" on
+	// success, else a clause ("the image list refused the change") for the
+	// caller's sentence.
+	std::string apply_album_states(const render_context& ctx, const draft_payload& payload);
 
 	// Step 1 applied: the plan's tray photos listed. undo() puts each photo
 	// back in the tray, last listed first; commit() removes the listed

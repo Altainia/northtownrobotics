@@ -12,12 +12,13 @@ TEST_CASE("placements round-trip through JSON", "[draft_payload]")
 	CHECK(admin::placements_from_json(admin::placements_to_json({})).empty());
 }
 
-TEST_CASE("album changes round-trip through JSON", "[draft_payload]")
+TEST_CASE("old album changes read from their JSON", "[draft_payload]")
 {
-	std::vector<admin::album_change> v;
-	v.push_back({"frc-2026", "photo.2026-12-01-1", true, "A caption"});
-	v.push_back({"frc-2026", "robot.frc.2026.a", false, ""});
-	CHECK(admin::album_changes_from_json(admin::album_changes_to_json(v)) == v);
+	const auto v = admin::album_changes_from_json(
+	  R"([{"album":"frc-2026","key":"photo.2026-12-01-1","add":true,"caption":"A caption"},)"
+	  R"({"album":"frc-2026","key":"robot.frc.2026.a","add":false,"caption":""}])");
+	CHECK(v == std::vector<admin::album_change>{{"frc-2026", "photo.2026-12-01-1", true, "A caption"},
+	                                            {"frc-2026", "robot.frc.2026.a", false, ""}});
 }
 
 TEST_CASE("malformed payload JSON reads as empty and never throws", "[draft_payload]")

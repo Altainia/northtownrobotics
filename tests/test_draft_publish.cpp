@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "admin_test_fixture.hpp"
+#include "legacy_albums.hpp"
 #include "admin/admin_routes.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
@@ -76,8 +77,9 @@ namespace
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
 		payload.placements    = std::move(placements);
-		payload.album_changes = std::move(albums);
-		const auto existing   = fx.drafts.find(admin::entity_kind::page, page_id);
+		// The old form's changes, as an old draft reads.
+		payload.album_states = test_support::legacy_states(fx, albums, payload.placements);
+		const auto existing  = fx.drafts.find(admin::entity_kind::page, page_id);
 		REQUIRE(fx.drafts.save(admin::entity_kind::page, page_id, payload,
 		                       existing ? std::optional<int>{existing->version} : std::nullopt, by,
 		                       0) == admin::draft_save::saved);
@@ -302,8 +304,10 @@ TEST_CASE("an album step failure leaves the content live and the draft holding o
 		// The draft is kept, holding the live page and the album change only.
 		const auto draft = fx.drafts.find(admin::entity_kind::page, page);
 		REQUIRE(draft.has_value());
-		CHECK(draft->payload.album_changes == albums);
-		CHECK(draft->payload.placements == words);
+		REQUIRE(draft->payload.album_states.size() == 1);
+		CHECK(draft->payload.album_states.front().album == "2025");
+		REQUIRE(draft->payload.album_states.front().photos.size() == 1);
+		CHECK(draft->payload.album_states.front().photos.front().words.alt_text == "Rex at the regional");
 		const auto kept = admin::page_from_json(draft->payload.snapshot_json);
 		REQUIRE(kept.has_value());
 		CHECK(kept->page.title == "Media, drafted");
@@ -705,7 +709,7 @@ TEST_CASE("a draft saved again while a publish runs is kept, and the result says
 		const auto kept = fx.drafts.find(admin::entity_kind::page, page);
 		REQUIRE(kept.has_value());
 		CHECK(admin::page_from_json(kept->payload.snapshot_json)->page.title == "Newer title");
-		CHECK(kept->payload.album_changes.empty());
+		CHECK(kept->payload.album_states.empty());
 	}
 }
 
@@ -847,20 +851,22 @@ TEST_CASE("publish refuses a tray photo with no description, and an album add of
 	           {admin::album_change{.album = "2025", .key = "listed.photo", .add = true, .caption = {}}});
 	result = admin::publish_page_draft(ctx, page);
 	CHECK(result.outcome == admin::publish_outcome::refused);
-	CHECK(result.message == "Nothing was published: the photo listed.photo added to the album 2025 has no "
-	                        "description. Describe this photo, or tick Decorative.");
-
-	// An album gaining an image nothing lists.
-	save_draft(fx, page, live_of(fx, page), me,
-	           {admin::placement{.where = "album:2025", .key = "nowhere.image", .alt_text = "Nowhere"}},
-	           {admin::album_change{.album = "2025", .key = "nowhere.image", .add = true, .caption = {}}});
-	result = admin::publish_page_draft(ctx, page);
-	CHECK(result.outcome == admin::publish_outcome::refused);
-	CHECK(result.message.find("not in the image list") != std::string::npos);
+	CHECK(result.message == "Nothing was published: \u201clisted.photo\u201d has no description. Describe this "
+	                        "photo, or tick Decorative.");
 
 	CHECK(live_of(fx, page).sections.front().asset_key.empty());
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 	CHECK(std::filesystem::exists(fx.media_root / "tray" / photo.file));
+
+	// An album gaining an image nothing lists: left out of the album, never
+	// a refusal (an image deleted after the copy chose it).
+	save_draft(fx, page, live_of(fx, page), me,
+	           {admin::placement{.where = "album:2025", .key = "nowhere.image", .alt_text = "Nowhere"}},
+	           {admin::album_change{.album = "2025", .key = "nowhere.image", .add = true, .caption = {}}});
+	result = admin::publish_page_draft(ctx, page);
+	CHECK(result.outcome == admin::publish_outcome::published);
+	CHECK_FALSE(std::ranges::any_of(fx.manifest.load().document.media_items,
+	                                [](const media_item_entry& item) { return item.asset_key == "nowhere.image"; }));
 }
 
 TEST_CASE("describe_publish names an image key the draft brings in that the image list does not hold")
@@ -968,8 +974,9 @@ namespace
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(snap);
 		payload.placements    = std::move(placements);
-		payload.album_changes = std::move(albums);
-		const auto existing   = fx.drafts.find(admin::entity_kind::robot, snap.id);
+		// The old form's changes, as an old draft reads.
+		payload.album_states = test_support::legacy_states(fx, albums, payload.placements);
+		const auto existing  = fx.drafts.find(admin::entity_kind::robot, snap.id);
 		REQUIRE(fx.drafts.save(admin::entity_kind::robot, snap.id, payload,
 		                       existing ? std::optional<int>{existing->version} : std::nullopt, by,
 		                       0) == admin::draft_save::saved);
@@ -1098,19 +1105,22 @@ TEST_CASE("publish_robot_draft moves the album on a slug change, then applies th
 	sign_in(fx, coach);
 	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
 
-	// The draft renames the robot and adds a photo: its album changes name
-	// the draft's slug.
+	// The draft renames the robot and adds a photo: its album state names
+	// the draft's slug, over the live album the editor showed (the old
+	// slug's photos).
 	auto snap = *fx.content.find_robot_by_id(robot);
 	snap.slug = "rex-2025";
-	save_robot_draft(
-	  fx, snap, coach,
-	  {admin::placement{.where     = "album:rex-2025",
-	                    .key       = photo.key,
-	                    .alt_text  = "Rex on the field",
-	                    .credit    = {},
-	                    .caption   = "Week one",
-	                    .from_tray = true}},
-	  {admin::album_change{.album = "rex-2025", .key = photo.key, .add = true, .caption = "Week one"}});
+	{
+		const admin::album_photo live{.key = "robot.hero", .caption = "In rex", .words = {}};
+		admin::draft_payload     payload;
+		payload.snapshot_json = admin::to_json(snap);
+		payload.album_states  = {admin::album_state{
+		   .album  = "rex-2025",
+		   .base   = {live},
+		   .photos = {live, {.key = photo.key, .caption = "Week one", .words = {.alt_text = "Rex on the field"}}}}};
+		REQUIRE(fx.drafts.save(admin::entity_kind::robot, robot, payload, std::nullopt, coach, 0) ==
+		        admin::draft_save::saved);
+	}
 	auto ctx = fx.context();
 
 	const auto result = admin::publish_robot_draft(ctx, robot);

@@ -31,6 +31,7 @@
 #include "admin/sponsor_editor.hpp"
 #include "admin/upload_form.hpp"
 #include "admin_test_fixture.hpp"
+#include "legacy_albums.hpp"
 #include "auth/capability.hpp"
 #include "media/image_shrink.hpp"
 #include "paths.hpp"
@@ -1711,10 +1712,8 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 	// Only this album: robot.tim.hero once, not its 2024 entry as well.
 	CHECK(html.find("alt=\"Tim lifting a cone\"", first + 1) == std::string::npos);
 
-	auto* const link = find_by_id<Wt::WAnchor>(*ed.editor, ed.prefix + "-album-edit-link");
-	REQUIRE(link != nullptr);
-	CHECK(link->text().toUTF8() == "Edit captions and order");
-	CHECK(link->link().url() == Wt::WApplication::instance()->bookmarkUrl("/admin/media"));
+	// Captions and order are edited here, in the draft: no link to Media.
+	CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-edit-link") == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*ed.editor, ed.prefix + "-album-add") != nullptr);
 
 	SECTION("the list follows the album field's value")
@@ -1849,6 +1848,29 @@ namespace
 		return *stored;
 	}
 
+	// `key`'s entry in the state of `album`, or null.
+	const admin::album_photo* state_photo(const admin::draft_payload& payload, const std::string& album,
+	                                      const std::string& key)
+	{
+		const auto state = std::ranges::find(payload.album_states, album, &admin::album_state::album);
+		if(state == payload.album_states.end())
+		{
+			return nullptr;
+		}
+		const auto photo = std::ranges::find(state->photos, key, &admin::album_photo::key);
+		return photo == state->photos.end() ? nullptr : &*photo;
+	}
+
+	// Whether the state of `album` removes `key`: its base holds it and its
+	// photos do not.
+	bool state_removes(const admin::draft_payload& payload, const std::string& album, const std::string& key)
+	{
+		const auto state = std::ranges::find(payload.album_states, album, &admin::album_state::album);
+		return state != payload.album_states.end() &&
+		       std::ranges::contains(state->base, key, &admin::album_photo::key) &&
+		       !std::ranges::contains(state->photos, key, &admin::album_photo::key);
+	}
+
 	// The row of the album list whose key is `key`, rendered.
 	std::string album_row_html(Wt::WWidget& root, const std::string& prefix, const std::string& key)
 	{
@@ -1885,7 +1907,8 @@ namespace
 	constexpr const char* draft_added = "Added to your changes. It goes on the site when the page is published.";
 } // namespace
 
-TEST_CASE("Add image to this album records an album_change and does not write the manifest", "[picker][album]")
+TEST_CASE("Add image to this album records the photo in the album state and does not write the manifest",
+          "[picker][album]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1920,15 +1943,16 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		// Nothing on the site: the image list is as it was.
 		CHECK(fixture.manifest.load().on_disk_text == before);
 		const auto payload = album_draft(fixture);
-		CHECK(payload.album_changes ==
-		      std::vector<admin::album_change>{
-		        {.album = "Robot reveal", .key = "sponsor.atlas", .add = true, .caption = "Logo at the reveal"}});
-		REQUIRE(payload.placements.size() == 1);
-		CHECK(payload.placements.front().where == "album:Robot reveal");
-		CHECK(payload.placements.front().key == "sponsor.atlas");
-		CHECK(payload.placements.front().caption == "Logo at the reveal");
-		CHECK(payload.placements.front().alt_text == "The Atlas Tube logo");
-		CHECK_FALSE(payload.placements.front().from_tray);
+		// The photo's words go in its entry in the album's state, never a
+		// placement.
+		REQUIRE(payload.album_states.size() == 1);
+		CHECK(payload.album_states.front().album == "Robot reveal");
+		REQUIRE_FALSE(payload.album_states.front().photos.empty());
+		const auto& added = payload.album_states.front().photos.back();
+		CHECK(added.key == "sponsor.atlas");
+		CHECK(added.caption == "Logo at the reveal");
+		CHECK(added.words.alt_text == "The Atlas Tube logo");
+		CHECK(payload.placements.empty());
 
 		CHECK(text_of(root, "page-editor-live") == draft_added);
 		CHECK(text_of(root, "page-editor-live").find("on the site now") == std::string::npos);
@@ -1989,7 +2013,7 @@ TEST_CASE("Add image to this album records an album_change and does not write th
 		CHECK_FALSE(dialog->is_open());
 		media::manifest_document holder;
 		CHECK(item_in(fixture, "reveal.photo", "Robot reveal", holder) == nullptr);
-		CHECK(album_draft(fixture).album_changes.front().key == "reveal.photo");
+		CHECK(album_draft(fixture).album_states.front().photos.back().key == "reveal.photo");
 	}
 
 	SECTION("after an adopt, the lead names the adopted key")
@@ -2015,8 +2039,14 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 
 	click(root, remove_button_for(root, ed.prefix, "robot.tim.hero"));
 	CHECK(fixture.manifest.load().on_disk_text == before);
-	CHECK(album_draft(fixture).album_changes ==
-	      std::vector<admin::album_change>{{.album = "2025", .key = "robot.tim.hero", .add = false}});
+	{
+		const auto states = album_draft(fixture).album_states;
+		REQUIRE(states.size() == 1);
+		CHECK(states.front().album == "2025");
+		CHECK(std::ranges::contains(states.front().base, std::string{"robot.tim.hero"}, &admin::album_photo::key));
+		CHECK_FALSE(
+		  std::ranges::contains(states.front().photos, std::string{"robot.tim.hero"}, &admin::album_photo::key));
+	}
 	const auto row = album_row_html(root, ed.prefix, "robot.tim.hero");
 	CHECK(row.find("Removed, still on the site") != std::string::npos);
 	CHECK(text_of(root, "page-editor-live") ==
@@ -2032,7 +2062,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		CHECK_FALSE(find_by_id<ui::modal_dialog>(root, "picker-dialog")->is_open());
 		// The copy is what is saved again: it ends.
 		const auto stored = stored_payload(fixture, fixture.content.find_page("album-page")->id);
-		CHECK((!stored.has_value() || stored->album_changes.empty()));
+		CHECK((!stored.has_value() || stored->album_states.empty()));
 		CHECK((!stored.has_value() || stored->placements.empty()));
 		CHECK(album_row_html(root, ed.prefix, "robot.tim.hero").find("Added, not on the site yet") ==
 		      std::string::npos);
@@ -2048,13 +2078,16 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		press(root, tile_for(root, "sponsor.atlas"));
 		click(root, "picker-use");
 		describe_and_done(root);
-		REQUIRE(album_draft(fixture).album_changes.size() == 2);
-		REQUIRE(album_draft(fixture).placements.size() == 1);
+		// The section names 2024 now: 2025's state goes with the name, and
+		// 2024's holds the add.
+		REQUIRE(album_draft(fixture).album_states.size() == 1);
+		CHECK(album_draft(fixture).album_states.front().album == "2024");
+		CHECK(album_draft(fixture).placements.empty());
 
 		click(root, remove_button_for(root, ed.prefix, "sponsor.atlas"));
 		const auto payload = album_draft(fixture);
-		CHECK(payload.album_changes ==
-		      std::vector<admin::album_change>{{.album = "2025", .key = "robot.tim.hero", .add = false}});
+		// Back to the live album: no change.
+		CHECK(payload.album_states.empty());
 		CHECK(payload.placements.empty());
 		CHECK(text_of(root, "page-editor-live") == "Taken out of your changes.");
 		CHECK(album_list_html(root, ed.prefix).find("sponsor.atlas") == std::string::npos);
@@ -2084,13 +2117,17 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(admin::page_snapshot{*fixture.content.find_page("album-page"),
 	                                                            fixture.content.load_sections(section.page_id)});
-	payload.album_changes = {{.album = "2024", .key = "robot.tim.hero", .add = false},
-	                         {.album = "2024", .key = "sponsor.atlas", .add = true, .caption = "The new sponsor"},
-	                         {.album = "elsewhere", .key = "sponsor.atlas", .add = true}};
-	payload.placements    = {{.where    = "album:2024",
-	                          .key      = "sponsor.atlas",
-	                          .alt_text = "Atlas, as used here",
-	                          .caption  = "The new sponsor"}};
+	// The old form, read as draft_db reads it.
+	payload.placements   = {{.where    = "album:2024",
+	                         .key      = "sponsor.atlas",
+	                         .alt_text = "Atlas, as used here",
+	                         .caption  = "The new sponsor"}};
+	payload.album_states = test_support::legacy_states(
+	  fixture,
+	  {{.album = "2024", .key = "robot.tim.hero", .add = false},
+	   {.album = "2024", .key = "sponsor.atlas", .add = true, .caption = "The new sponsor"},
+	   {.album = "elsewhere", .key = "sponsor.atlas", .add = true}},
+	  payload.placements);
 	REQUIRE(fixture.drafts.save(admin::entity_kind::page, section.page_id, payload, std::nullopt, 1, 0) ==
 	        admin::draft_save::saved);
 
@@ -2729,7 +2766,7 @@ TEST_CASE("drafter_visible_keys is what published content shows and the tray, ne
 		payload.placements    = {
       {.where = "section:new-1", .key = "staff.rivera", .alt_text = "Coach Rivera smiling"},
       {.where = "album:2024", .key = "photo.listed-since", .alt_text = "A tray photo", .from_tray = true}};
-		payload.album_changes = {{.album = "2024", .key = "hidden.page", .add = true}};
+		payload.album_states = {{.album = "2024", .base = {}, .photos = {{.key = "hidden.page"}}}};
 		REQUIRE(fixture.drafts.save(admin::entity_kind::page, fixture.content.find_page("frc")->id, payload,
 		                            std::nullopt, 1, 0) == admin::draft_save::saved);
 	}
@@ -3347,21 +3384,20 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->album_changes == std::vector<admin::album_change>{
-	                                {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->placements.size() == 2);
-	const auto album_placed =
-	  std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
-	REQUIRE(album_placed != draft->placements.end());
-	CHECK(album_placed->from_tray);
-	CHECK(album_placed->alt_text == "Students at the library");
+	const auto* const added = state_photo(*draft, "2024", tray_key);
+	REQUIRE(added != nullptr);
+	CHECK(added->caption == "Reading week");
+	CHECK(added->words.alt_text == "Students at the library");
+	// The hero's placement alone: an album photo's words are its entry's.
+	CHECK(draft->placements.size() == 1);
 	const auto row = album_row_html(*editor, prefix, tray_key);
 	CHECK(row.find("Added, not on the site yet") != std::string::npos);
 	CHECK(row.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
 
 	// A drafter may remove a photo they can see.
 	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
-	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 2);
+	CHECK(state_removes(*stored_payload(fixture, w.home), "2024", "gallery.kickoff"));
+	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 }
 
@@ -3481,14 +3517,12 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	click(*editor, prefix + "-album-new-submit");
 	const auto draft = stored_payload(fixture, w.home);
 	REQUIRE(draft.has_value());
-	CHECK(draft->album_changes == std::vector<admin::album_change>{
-	                                {.album = "2024", .key = tray_key, .add = true, .caption = "Reading week"}});
-	REQUIRE(draft->placements.size() == 2);
-	const auto& placed = *std::ranges::find(draft->placements, std::string{"album:2024"}, &admin::placement::where);
-	CHECK(placed.where == "album:2024");
-	CHECK(placed.alt_text == "Students at the library");
-	CHECK(placed.credit == "Photo: Ava");
-	CHECK(placed.from_tray);
+	const auto* const placed = state_photo(*draft, "2024", tray_key);
+	REQUIRE(placed != nullptr);
+	CHECK(placed->caption == "Reading week");
+	CHECK(placed->words.alt_text == "Students at the library");
+	CHECK(placed->words.credit == "Photo: Ava");
+	CHECK(draft->placements.size() == 1);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	CHECK(text_of(*editor, "page-editor-live") ==
 	      "Added to your changes. It goes on the site when the page is published.");
@@ -3523,12 +3557,13 @@ TEST_CASE("a drafter's album add and remove are stored with a typed key they may
 	set(prefix + "-album-new-alt", "Students at the library");
 	click(*editor, prefix + "-album-new-submit");
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
-	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 1);
+	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, hero_key)->valueText().toUTF8() == "staff.rivera");
 
 	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
-	CHECK(stored_payload(fixture, w.home)->album_changes.size() == 2);
+	CHECK(state_removes(*stored_payload(fixture, w.home), "2024", "gallery.kickoff"));
+	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 
 	click(*editor, "save-draft");
 	CHECK(text_of(*editor, "page-editor-summary") == refusal);
@@ -3559,11 +3594,11 @@ TEST_CASE("without JavaScript a coach's album form takes a listed key with the w
 
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-alt")->setValueText("The logo at the reveal");
 	click(root, ed.prefix + "-album-new-submit");
-	const auto payload = album_draft(fixture);
-	CHECK(payload.album_changes ==
-	      std::vector<admin::album_change>{{.album = "Robot reveal", .key = "sponsor.atlas", .add = true}});
-	REQUIRE(payload.placements.size() == 1);
-	CHECK(payload.placements.front().alt_text == "The logo at the reveal");
+	const auto        payload = album_draft(fixture);
+	const auto* const added   = state_photo(payload, "Robot reveal", "sponsor.atlas");
+	REQUIRE(added != nullptr);
+	CHECK(added->words.alt_text == "The logo at the reveal");
+	CHECK(payload.placements.empty());
 }
 
 TEST_CASE("without JavaScript a removed photo typed back undoes the removal with no words asked",
@@ -3580,14 +3615,14 @@ TEST_CASE("without JavaScript a removed photo typed back undoes the removal with
 	auto&      root = *ed.editor;
 
 	click(root, remove_button_for(root, ed.prefix, "robot.tim.hero"));
-	REQUIRE(album_draft(fixture).album_changes.size() == 1);
+	REQUIRE(state_removes(album_draft(fixture), "2025", "robot.tim.hero"));
 
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("robot.tim.hero");
 	click(root, ed.prefix + "-album-new-submit");
 	CHECK(text_of(root, ed.prefix + "-album-new-alt-error").empty());
 	// What is saved again: the copy ends.
 	const auto payload = stored_payload(fixture, fixture.content.find_page("album-page")->id);
-	CHECK((!payload.has_value() || payload->album_changes.empty()));
+	CHECK((!payload.has_value() || payload->album_states.empty()));
 	CHECK((!payload.has_value() || payload->placements.empty()));
 }
 

@@ -12,6 +12,7 @@
 #include "admin/draft_db.hpp"
 #include "admin/draft_payload.hpp"
 #include "admin/placed_image_field.hpp"
+#include "media/manifest_document.hpp"
 #include "widgets/render_context.hpp"
 
 namespace ui
@@ -35,7 +36,7 @@ namespace ui
 namespace admin
 {
 	// Which album: the one whose live photos are shown, and the one the
-	// draft's album changes (and their "album:<name>" placements) name. The
+	// draft's album state names. The
 	// same for a page's gallery; for a robot whose draft changes its slug,
 	// the live album is the slug it has now and the draft's is the new one
 	// (the album moves on publish, before the changes are applied). The list
@@ -71,15 +72,14 @@ namespace admin
 		// The item is still there (an add refuses in the popup otherwise).
 		std::function<bool()> exists;
 		// The placements the editor holds now (the copy's or the draft's,
-		// and any made since), and the album changes the form holds.
+		// and any made since). An album photo's words are never a placement:
+		// they are its entry in the album's state.
 		std::function<const std::vector<placement>&()> placements;
-		std::function<std::vector<album_change>()>     saved_changes;
-		// Stores the working copy with what is typed: the placements the
-		// editor would store, passed through `edit`, and `changes`. A store
+		// The album states the form holds: the copy's, else the draft's.
+		std::function<std::vector<album_state>()> states;
+		// Stores the working copy with what is typed and `states`. A store
 		// like any other: no Submit checks, which Submit and Publish ask.
-		std::function<album_write(const std::function<void(std::vector<placement>&)>& edit,
-		                          std::vector<album_change>                           changes)>
-		  write;
+		std::function<album_write(std::vector<album_state> states)> write;
 		// After a store: the editor reloaded and rebuilt from the copy.
 		std::function<void()> rebuilt;
 		// A store refused because another tab holds the copy, from a press
@@ -94,7 +94,7 @@ namespace admin
 	{
 		// Every id starts with it: <prefix>-album-photos, -album-add,
 		// -album-remove-<n>, -album-new (the no-JavaScript fields),
-		// -album-hidden, -album-edit-link.
+		// -album-hidden.
 		std::string                  prefix;
 		std::function<album_names()> names;
 		// Re-draws the list on its changed() (a page's album name field).
@@ -127,14 +127,19 @@ namespace admin
 		void build_form(Wt::WContainerWidget* host, const album_block& block, bool coach);
 		void submit_form(const album_block& block, const form_field& key, const place_fields& words,
 		                 const form_field& caption);
-		// The add (or the undoing of a removal) and its placement, stored in
-		// the working copy with what is typed. False, said through `refuse`,
-		// when refused; through `refuse_typed`, as the editor's own
-		// sentence, when what is typed is what was refused. Undoing a
-		// removal asks for no words and keeps none: the live photo keeps its
-		// own in the album.
-		bool add_photo(const album_names& names, placement made, const std::function<void(const std::string&)>& refuse,
+		// The add (or the undoing of a removal), stored in the working copy
+		// with what is typed: `made` carries the photo's key, caption and
+		// words in this album. False, said through `refuse`, when refused;
+		// through `refuse_typed`, as the editor's own sentence, when what is
+		// typed is what was refused. Undoing a removal asks for no words: the
+		// photo comes back as it was in the album, at its place.
+		bool add_photo(const album_names& names, const placement& made,
+		               const std::function<void(const std::string&)>& refuse,
 		               const std::function<void(const std::string&)>& refuse_typed);
+		// The album as the editor shows it live: the live name's photos, then
+		// the draft name's when it differs (a robot whose draft changes its
+		// slug), each in album order.
+		std::vector<album_photo> live_now(const media::manifest_document& doc, const album_names& names) const;
 		void remove_photo(const album_names& names, const std::string& key, const std::string& prefix);
 		// Whether this draft removes `key` from the album: adding it back
 		// undoes that.

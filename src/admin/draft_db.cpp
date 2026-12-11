@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <tuple>
 
 #include <Wt/Dbo/backend/Sqlite3.h>
 
+#include "admin/album_state.hpp"
 #include "content/section_types.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
@@ -75,7 +78,67 @@ namespace admin
 {
 	namespace
 	{
-		std::optional<draft_entry> to_entry(const Wt::Dbo::ptr<draft_record>& row)
+		bool table_exists(Wt::Dbo::Session& session, const std::string& table);
+
+		// The live album `album`, read from the image list's mirror in the
+		// same database file, inside the caller's transaction: what an old
+		// draft's album changes are applied to. A database with no image
+		// list (no media_item table) has an empty album, and a read that
+		// fails is logged (never the album's name) and read as empty.
+		std::vector<album_photo> live_album(Wt::Dbo::Session& session, const std::string& album)
+		{
+			std::vector<album_photo> out;
+			try
+			{
+				if(!table_exists(session, "media_item"))
+				{
+					return out;
+				}
+				using row_type = std::tuple<std::string, std::string, std::string, std::string, int>;
+				const auto rows =
+				  session.query<row_type>("select asset_key, caption, alt_text, credit, decorative from media_item")
+				    .where("album = ?")
+				    .bind(album)
+				    .orderBy("ordinal, id")
+				    .resultList();
+				for(const auto& [key, caption, alt_text, credit, decorative]: rows)
+				{
+					out.push_back(album_photo{
+					  .key     = key,
+					  .caption = caption,
+					  .words   = media::place_words{.alt_text = alt_text, .credit = credit, .decorative = decorative != 0}});
+				}
+			}
+			catch(const Wt::Dbo::Exception& e)
+			{
+				static std::once_flag logged;
+				std::call_once(logged, [&e] {
+					std::cerr << "draft_db: an old draft's album could not be read, so it is read as empty: " << e.what()
+					          << "\n";
+				});
+				out.clear();
+			}
+			return out;
+		}
+
+		// The album column into `payload`: the new form as it is; the old
+		// form (an array of album changes) applied to the live album now,
+		// folding its album:<name> placements into the photos they describe.
+		// The next write stores the new form.
+		void read_albums(Wt::Dbo::Session& session, const std::string& text, draft_payload& payload)
+		{
+			auto read = read_album_json(text);
+			if(!read.is_legacy)
+			{
+				payload.album_states = std::move(read.states);
+				return;
+			}
+			payload.album_states =
+			  states_from_legacy(read.legacy, payload.placements,
+			                     [&session](const std::string& album) { return live_album(session, album); });
+		}
+
+		std::optional<draft_entry> to_entry(Wt::Dbo::Session& session, const Wt::Dbo::ptr<draft_record>& row)
 		{
 			const auto kind = entity_kind_from_string(row->entity_kind_name);
 			if(!kind)
@@ -91,17 +154,17 @@ namespace admin
 			e.entity_id             = row->entity_id;
 			e.payload.snapshot_json = row->snapshot_json;
 			e.payload.placements    = placements_from_json(row->placements_json);
-			e.payload.album_changes = album_changes_from_json(row->album_changes_json);
-			e.based_on_revision     = row->based_on_revision;
-			e.created_by            = row->created_by;
-			e.created_at            = row->created_at;
-			e.saved_by              = row->saved_by;
-			e.saved_at              = row->saved_at;
-			e.version               = row->version;
+			read_albums(session, row->album_changes_json, e.payload);
+			e.based_on_revision = row->based_on_revision;
+			e.created_by        = row->created_by;
+			e.created_at        = row->created_at;
+			e.saved_by          = row->saved_by;
+			e.saved_at          = row->saved_at;
+			e.version           = row->version;
 			return e;
 		}
 
-		std::optional<unsaved_copy> to_copy(const Wt::Dbo::ptr<unsaved_copy_record>& row)
+		std::optional<unsaved_copy> to_copy(Wt::Dbo::Session& session, const Wt::Dbo::ptr<unsaved_copy_record>& row)
 		{
 			const auto kind = entity_kind_from_string(row->entity_kind_name);
 			if(!kind)
@@ -116,12 +179,12 @@ namespace admin
 			c.entity_id             = row->entity_id;
 			c.payload.snapshot_json = row->snapshot_json;
 			c.payload.placements    = placements_from_json(row->placements_json);
-			c.payload.album_changes = album_changes_from_json(row->album_changes_json);
-			c.payload.raw_fields    = raw_fields_from_json(row->raw_fields_json);
-			c.saved_at              = row->saved_at;
-			c.photo_removed         = row->photo_removed;
-			c.copy_version          = row->copy_version;
-			c.base_item_revision    = row->base_item_revision;
+			read_albums(session, row->album_changes_json, c.payload);
+			c.payload.raw_fields = raw_fields_from_json(row->raw_fields_json);
+			c.saved_at           = row->saved_at;
+			c.photo_removed      = row->photo_removed;
+			c.copy_version       = row->copy_version;
+			c.base_item_revision = row->base_item_revision;
 			return c;
 		}
 
@@ -236,11 +299,16 @@ namespace admin
 					keys.insert(p.key);
 				}
 			}
-			for(const auto& c: payload.album_changes)
+			// Every photo an album state holds; one only in its base (removed)
+			// is not a use.
+			for(const auto& state: payload.album_states)
 			{
-				if(c.add && !c.key.empty())
+				for(const auto& photo: state.photos)
 				{
-					keys.insert(c.key);
+					if(!photo.key.empty())
+					{
+						keys.insert(photo.key);
+					}
 				}
 			}
 			return keys;
@@ -253,6 +321,19 @@ namespace admin
 				if(p.from_tray)
 				{
 					keys.insert(p.key);
+				}
+			}
+		}
+
+		// Every photo of every album state: an album photo carries no tray
+		// mark, so tray_keys_in_use keeps those the tray holds now.
+		void insert_album_keys(std::set<std::string>& keys, const draft_payload& payload)
+		{
+			for(const auto& state: payload.album_states)
+			{
+				for(const auto& photo: state.photos)
+				{
+					keys.insert(photo.key);
 				}
 			}
 		}
@@ -319,7 +400,7 @@ namespace admin
 		{
 			return std::nullopt;
 		}
-		return to_entry(row);
+		return to_entry(dbo(), row);
 	}
 
 	draft_save draft_db::save(entity_kind kind, long long entity_id, const draft_payload& payload,
@@ -367,7 +448,7 @@ namespace admin
 				fresh->entity_id          = entity_id;
 				fresh->snapshot_json      = payload.snapshot_json;
 				fresh->placements_json    = placements_to_json(payload.placements);
-				fresh->album_changes_json = album_changes_to_json(payload.album_changes);
+				fresh->album_changes_json = album_states_to_json(payload.album_states);
 				fresh->based_on_revision  = based_on_revision;
 				fresh->created_by         = actor;
 				fresh->created_at         = now;
@@ -386,7 +467,7 @@ namespace admin
 				auto m                = row.modify();
 				m->snapshot_json      = payload.snapshot_json;
 				m->placements_json    = placements_to_json(payload.placements);
-				m->album_changes_json = album_changes_to_json(payload.album_changes);
+				m->album_changes_json = album_states_to_json(payload.album_states);
 				m->based_on_revision  = based_on_revision;
 				m->saved_by           = actor;
 				m->saved_at           = now;
@@ -541,7 +622,7 @@ namespace admin
 					// is told that, not that another tab is editing.
 					return {row->photo_removed ? store_outcome::photo_removed : store_outcome::other_tab, row->copy_version};
 				}
-				const auto stored = to_copy(row);
+				const auto stored = to_copy(dbo(), row);
 				if(stored.has_value() && stored->payload == payload)
 				{
 					return {store_outcome::unchanged, row->copy_version};
@@ -568,7 +649,7 @@ namespace admin
 			const auto fill    = [&](unsaved_copy_record& r) {
         r.snapshot_json      = payload.snapshot_json;
         r.placements_json    = placements_to_json(payload.placements);
-        r.album_changes_json = album_changes_to_json(payload.album_changes);
+        r.album_changes_json = album_states_to_json(payload.album_states);
         r.raw_fields_json    = raw_fields_to_json(payload.raw_fields);
         r.saved_at           = stamp;
         r.photo_removed      = false;
@@ -613,7 +694,7 @@ namespace admin
 		std::vector<draft_entry> out;
 		for(const auto& row: rows)
 		{
-			if(auto entry = to_entry(row))
+			if(auto entry = to_entry(dbo(), row))
 			{
 				out.push_back(std::move(*entry));
 			}
@@ -624,13 +705,34 @@ namespace admin
 	std::set<std::string> draft_db::tray_keys_in_use()
 	{
 		std::set<std::string> keys;
+		std::set<std::string> album_keys;
 		for(const auto& d: all())
 		{
 			insert_tray_keys(keys, d.payload);
+			insert_album_keys(album_keys, d.payload);
 		}
 		for(const auto& c: all_unsaved())
 		{
 			insert_tray_keys(keys, c.payload);
+			insert_album_keys(album_keys, c.payload);
+		}
+		// Only an album photo the tray holds now: drafter_visible_keys merges
+		// this set, and a coach's album photo (a staff photo, say) is not a
+		// drafter's to see.
+		std::erase_if(album_keys, [&keys](const std::string& key) { return keys.contains(key); });
+		if(!album_keys.empty())
+		{
+			Wt::Dbo::Transaction t{dbo()};
+			if(table_exists(dbo(), "photo_tray"))
+			{
+				for(const auto& key: album_keys)
+				{
+					if(dbo().query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(key) > 0)
+					{
+						keys.insert(key);
+					}
+				}
+			}
 		}
 		return keys;
 	}
@@ -665,7 +767,7 @@ namespace admin
 		{
 			return std::nullopt;
 		}
-		return to_copy(row);
+		return to_copy(dbo(), row);
 	}
 
 	bool draft_db::discard_unsaved(long long owner, entity_kind kind, long long entity_id)
@@ -741,7 +843,7 @@ namespace admin
 		{
 			for(auto row: dbo().find<unsaved_copy_record>().resultList())
 			{
-				const auto copy = to_copy(row);
+				const auto copy = to_copy(dbo(), row);
 				if(!copy.has_value() || !image_keys_of(*copy).contains(key))
 				{
 					continue;
@@ -751,7 +853,7 @@ namespace admin
 				auto m                = row.modify();
 				m->snapshot_json      = payload.snapshot_json;
 				m->placements_json    = placements_to_json(payload.placements);
-				m->album_changes_json = album_changes_to_json(payload.album_changes);
+				m->album_changes_json = album_states_to_json(payload.album_states);
 				m->photo_removed      = true;
 				// Moved on, so an open tab's next store, still holding the
 				// key, is refused (store_outcome::photo_removed) rather than
@@ -781,7 +883,7 @@ namespace admin
 		std::vector<unsaved_copy> out;
 		for(const auto& row: rows)
 		{
-			if(auto copy = to_copy(row))
+			if(auto copy = to_copy(dbo(), row))
 			{
 				out.push_back(std::move(*copy));
 			}
@@ -834,7 +936,10 @@ namespace admin
 			break;
 		}
 		std::erase_if(payload.placements, [&key](const placement& p) { return p.key == key; });
-		std::erase_if(payload.album_changes, [&key](const album_change& c) { return c.add && c.key == key; });
+		for(auto& state: payload.album_states)
+		{
+			std::erase_if(state.photos, [&key](const album_photo& p) { return p.key == key; });
+		}
 		return payload;
 	}
 

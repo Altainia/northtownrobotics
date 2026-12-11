@@ -19,6 +19,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
+#include "admin/album_state.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_item_editor.hpp"
@@ -236,7 +237,7 @@ namespace admin
 				m_hero.mark(state.hero_asset_key, mark);
 			}
 			draft_payload payload_for(const robot_entry& state, std::vector<placement> placements,
-			                          std::optional<std::vector<album_change>> album_changes) override;
+			                          std::optional<std::vector<album_state>> album_states) override;
 
 			void build_gallery(Wt::WContainerWidget* parent);
 
@@ -260,17 +261,16 @@ namespace admin
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker,
 			  album_draft_host{
-			    .kind_noun     = "robot",
-			    .may_write     = [this](const std::string& verb) { return may_write_draft(verb); },
-			    .exists        = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
-			    .placements    = [this]() -> const std::vector<placement>& { return m_placements; },
-			    .saved_changes = [this] { return m_album_changes; },
-			    .write         = [this](const std::function<void(std::vector<placement>&)>& edit,
-                          std::vector<album_change> changes) { return write_typed(edit, std::move(changes)); },
-			    .rebuilt       = [this] { rebuilt(); },
-			    .report_stale  = [this] { report(std::string{other_tab_words}); },
-			    .report        = [this](const std::string& message) { report(message); },
-			    .announce      = [this](const std::string& message) { announce(message); }});
+			    .kind_noun    = "robot",
+			    .may_write    = [this](const std::string& verb) { return may_write_draft(verb); },
+			    .exists       = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },
+			    .placements   = [this]() -> const std::vector<placement>& { return m_placements; },
+			    .states       = [this] { return m_album_states; },
+			    .write        = [this](std::vector<album_state> states) { return write_typed(std::move(states)); },
+			    .rebuilt      = [this] { rebuilt(); },
+			    .report_stale = [this] { report(std::string{other_tab_words}); },
+			    .report       = [this](const std::string& message) { report(message); },
+			    .announce     = [this](const std::string& message) { announce(message); }});
 			read_saved();
 			build();
 		}
@@ -411,6 +411,14 @@ namespace admin
 			}
 			if(!refusal)
 			{
+				// Then every gallery photo the copy added or re-described: the
+				// sentence names the photo, so no field is marked.
+				if(const auto albums = album_states_refusal(m_ctx, payload_for(state, {}, std::nullopt).album_states);
+				   albums)
+				{
+					report(albums.led(refused));
+					return false;
+				}
 				return true;
 			}
 			if(mark != nullptr)
@@ -435,23 +443,41 @@ namespace admin
 		}
 
 		draft_payload robot_editor_screen::payload_for(const robot_entry& state, std::vector<placement> placements,
-		                                               std::optional<std::vector<album_change>> album_changes)
+		                                               std::optional<std::vector<album_state>> album_states)
 		{
-			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_changes));
-			// The robot has one album, the one its slug names: every change
-			// (and the words written for its photos) names the slug this write
-			// saves, so a slug changed in the draft takes them along. Publish
-			// moves the live album there before applying them.
-			for(auto& change: payload.album_changes)
+			auto payload = draft_item_editor::payload_for(state, std::move(placements), std::move(album_states));
+			// The robot has one album, the one its slug names: its state names
+			// the slug this write saves, so a slug changed in the draft takes it
+			// along, keeping its base (the live album under the old slug,
+			// which Publish moves there before the album step).
+			for(auto& album: payload.album_states)
 			{
-				change.album = state.slug;
+				album.album = state.slug;
 			}
-			for(auto& p: payload.placements)
+			if(payload.album_states.size() > 1)
 			{
-				if(p.where.starts_with("album:"))
-				{
-					p.where = "album:" + state.slug;
-				}
+				payload.album_states.resize(1);
+			}
+			if(!payload.album_states.empty())
+			{
+				// Equal to the album as the editor shows it live (the live
+				// slug's photos, then the new slug's) is no change.
+				const auto loaded = m_ctx.manifest.load();
+				const auto live   = m_live.has_value() ? m_live->slug : state.slug;
+				prune_album_states(payload.album_states, {state.slug}, [&](const std::string& album) {
+					auto photos = album_photos_of(loaded.document.media_items, live);
+					if(album != live)
+					{
+						for(auto& photo: album_photos_of(loaded.document.media_items, album))
+						{
+							if(!std::ranges::contains(photos, photo.key, &album_photo::key))
+							{
+								photos.push_back(std::move(photo));
+							}
+						}
+					}
+					return photos;
+				});
 			}
 			return payload;
 		}

@@ -4004,7 +4004,7 @@ test.describe('the editing cycle', () => {
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       const photos = page.locator(`#${prefix}-album-photos`);
       await expect(photos).toHaveText('No photos in this album yet.');
-      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveAttribute('href', /\/admin\/media$/);
+      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveCount(0);
 
       const addToAlbum = async () => {
         await clickSettled(page, `#${prefix}-album-add`);

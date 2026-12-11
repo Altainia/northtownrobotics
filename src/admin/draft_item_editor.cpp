@@ -77,12 +77,12 @@ namespace admin
 
 	template<typename Entry>
 	draft_payload draft_item_editor<Entry>::payload_for(const Entry& state, std::vector<placement> placements,
-	                                                    std::optional<std::vector<album_change>> album_changes)
+	                                                    std::optional<std::vector<album_state>> album_states)
 	{
 		draft_payload payload;
 		payload.snapshot_json = to_json(state);
 		payload.placements    = std::move(placements);
-		payload.album_changes = album_changes.has_value() ? std::move(*album_changes) : m_album_changes;
+		payload.album_states  = album_states.has_value() ? std::move(*album_states) : m_album_states;
 		return payload;
 	}
 
@@ -101,7 +101,7 @@ namespace admin
 	draft_payload draft_item_editor<Entry>::payload_now()
 	{
 		const auto state   = form_state();
-		auto       payload = payload_for(state, form_placements(state), m_album_changes);
+		auto       payload = payload_for(state, form_placements(state), m_album_states);
 		payload.raw_fields = raw_fields_now();
 		return payload;
 	}
@@ -117,7 +117,7 @@ namespace admin
 		m_copy_at          = std::nullopt;
 		m_copy_unreadable  = false;
 		m_draft_unreadable = false;
-		m_album_changes    = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+		m_album_states     = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 		if(!m_live.has_value())
 		{
 			return;
@@ -203,7 +203,7 @@ namespace admin
 			return std::nullopt;
 		}
 		// The draft never holds raw fields: the payload is the entry's.
-		const auto payload  = payload_for(*state, form_placements(*state), m_album_changes);
+		const auto payload  = payload_for(*state, form_placements(*state), m_album_states);
 		const auto based_on = m_draft.has_value() ? m_draft->based_on_revision
 		                                          : m_revisions.latest_revision_id(traits::kind, m_id).value_or(0);
 		// Version-checked against the draft this editor loaded: two Submit
@@ -261,15 +261,12 @@ namespace admin
 	}
 
 	template<typename Entry>
-	album_write draft_item_editor<Entry>::write_typed(const std::function<void(std::vector<placement>&)>& edit,
-	                                                  std::vector<album_change>                           changes)
+	album_write draft_item_editor<Entry>::write_typed(std::vector<album_state> states)
 	{
 		// A store like any other (working-copy spec): it runs no Submit
 		// checks, which Submit and Publish ask.
-		const auto state  = form_state();
-		auto       placed = form_placements(state);
-		edit(placed);
-		auto payload       = payload_for(state, std::move(placed), std::move(changes));
+		const auto state   = form_state();
+		auto       payload = payload_for(state, form_placements(state), std::move(states));
 		payload.raw_fields = raw_fields_now();
 		const auto outcome = m_frame->store_now(std::move(payload));
 		if(!outcome.has_value())
@@ -297,16 +294,16 @@ namespace admin
 			return;
 		}
 		// What is saved first: its payload is the copy's base.
-		m_base          = m_saved;
-		m_placements    = m_saved_placements;
-		m_album_changes = m_draft.has_value() ? m_draft->payload.album_changes : std::vector<album_change>{};
+		m_base         = m_saved;
+		m_placements   = m_saved_placements;
+		m_album_states = m_draft.has_value() ? m_draft->payload.album_states : std::vector<album_state>{};
 		build_form();
 		auto base = payload_now();
 		if(m_copy.has_value() && m_typed.has_value())
 		{
-			m_base          = *m_typed;
-			m_placements    = with_live_words(m_ctx, m_copy->payload.placements, item_image_places(m_base));
-			m_album_changes = m_copy->payload.album_changes;
+			m_base         = *m_typed;
+			m_placements   = with_live_words(m_ctx, m_copy->payload.placements, item_image_places(m_base));
+			m_album_states = m_copy->payload.album_states;
 			build_form();
 			restore_raw_fields(m_copy->payload.raw_fields);
 		}
@@ -578,7 +575,7 @@ namespace admin
 		std::optional<draft_payload> pending;
 		if(checked.has_value())
 		{
-			pending = payload_for(*checked, form_placements(*checked), m_album_changes);
+			pending = payload_for(*checked, form_placements(*checked), m_album_states);
 		}
 		const auto preview = m_words.describe(m_ctx, m_id, pending.has_value() ? &*pending : nullptr);
 		// What the question describes is what may be published: a draft

@@ -969,7 +969,7 @@ TEST_CASE("a key only a draft uses is not Unused", "[worklist][drafts]")
 
 	// An album photo a draft adds counts as well.
 	REQUIRE(fx.drafts.discard(admin::entity_kind::page, page));
-	save_page_draft(fx, page, {}, {}, {{.album = "2025", .key = "robot.idle", .add = true, .caption = ""}});
+	save_page_draft(fx, page, {}, {}, {{.album = "2025", .base = {}, .photos = {{.key = "robot.idle"}}}});
 	const auto after = admin::find_unused_images(admin::collect_image_references(ctx, doc), doc);
 	REQUIRE(after.size() == 1);
 	CHECK(after[0].key == "robot.drafted");
@@ -1278,7 +1278,7 @@ TEST_CASE("a drafter's copy naming an image they may not see is no use of it and
 	admin::draft_payload payload;
 	payload.snapshot_json = admin::to_json(robot);
 	payload.placements    = {{.where = "robot-hero", .key = "robot.secret", .alt_text = "Guess"}};
-	payload.album_changes = {{.album = "tim", .key = "robot.shown", .add = true}};
+	payload.album_states  = {{.album = "tim", .base = {}, .photos = {{.key = "robot.shown"}}}};
 	REQUIRE(fx.drafts.store_working(dana->user_id, admin::entity_kind::robot, robot.id, payload, {}, 0).outcome ==
 	        admin::store_outcome::stored);
 

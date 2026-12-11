@@ -225,7 +225,9 @@ namespace admin
 		// Newest saved first.
 		std::vector<draft_entry> all();
 
-		// Keys of from_tray placements over every draft and working copy.
+		// Keys of from_tray placements over every draft and working copy, and
+		// every album state photo a photo_tray row names now (an album photo
+		// carries no tray mark).
 		std::set<std::string> tray_keys_in_use();
 		// image_keys_of over every draft and working copy.
 		std::set<std::string> keys_in_use();

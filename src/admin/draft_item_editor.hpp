@@ -110,10 +110,10 @@ namespace admin
 		// true.
 		virtual bool previewable(const Entry& state, const std::string& refused = "Nothing was previewed");
 		// The draft a write saves. The default: the snapshot, the
-		// placements, and the album changes given (or the form's: the copy's,
+		// placements, and the album states given (or the form's: the copy's,
 		// else the saved draft's).
 		virtual draft_payload payload_for(const Entry& state, std::vector<placement> placements,
-		                                  std::optional<std::vector<album_change>> album_changes);
+		                                  std::optional<std::vector<album_state>> album_states);
 		// The fields' typing the entry cannot hold, by field id (an event's
 		// picker that does not read): kept in the working copy's raw fields,
 		// and put back by restore_raw_fields after the copy's form is built.
@@ -157,8 +157,7 @@ namespace admin
 		// valid()'s sentences), the typing kept.
 		std::optional<Entry> submittable(const std::string& refused);
 		// An album change from the album editor: a store like any other.
-		album_write write_typed(const std::function<void(std::vector<placement>&)>& edit,
-		                        std::vector<album_change>                           changes);
+		album_write write_typed(std::vector<album_state> states);
 
 		// The re-checks a press runs before it writes: the sign-in, then the
 		// grant (drafting / publishing), then that the item is still there.
@@ -234,8 +233,8 @@ namespace admin
 		// The form's placements when it shows what is saved: the draft's as
 		// stored, or, with no draft, the image place's live words.
 		std::vector<placement> m_saved_placements;
-		// The album changes the form holds: the copy's, else the draft's.
-		std::vector<album_change> m_album_changes;
+		// The album states the form holds: the copy's, else the draft's.
+		std::vector<album_state> m_album_states;
 		// The tray photos the last draft_check accepted the image key for
 		// (draft_refusal::tray_keys), re-checked by the save that follows it.
 		mutable std::set<std::string> m_checked_tray_keys;
@@ -256,7 +255,7 @@ namespace admin
 	private:
 		frame_state frame_now() const;
 		void        build_title();
-		// One build of the form from m_base, m_placements and m_album_changes.
+		// One build of the form from m_base, m_placements and m_album_states.
 		void build_form();
 	};
 

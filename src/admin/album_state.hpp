@@ -21,24 +21,6 @@
 // the read (states_from_legacy). Pure: no database, no Wt widgets.
 namespace admin
 {
-	struct album_photo
-	{
-		std::string        key;
-		std::string        caption;
-		media::place_words words;
-
-		bool operator==(const album_photo&) const = default;
-	};
-
-	struct album_state
-	{
-		std::string              album;
-		std::vector<album_photo> base;
-		std::vector<album_photo> photos;
-
-		bool operator==(const album_state&) const = default;
-	};
-
 	// The live album's photos, in order; empty for an album with none.
 	using live_album_reader = std::function<std::vector<album_photo>(const std::string& album)>;
 

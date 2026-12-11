@@ -162,7 +162,7 @@ namespace admin
 		                                  const std::function<std::string(const std::vector<std::string>&)>& describe)
 		{
 			const auto also =
-			  draft.payload.album_changes.empty() ? std::vector<std::string>{} : std::vector<std::string>{"gallery"};
+			  draft.payload.album_states.empty() ? std::vector<std::string>{} : std::vector<std::string>{"gallery"};
 			const auto changed = describe(also);
 			const bool none    = changed == describe_changes({});
 			const auto by      = draft.saved_by != ctx.session.user_id
@@ -915,9 +915,9 @@ namespace admin
 
 		// Albums are shared: a change shows on every live gallery naming it.
 		std::set<std::string> albums;
-		for(const auto& change: pd->draft.payload.album_changes)
+		for(const auto& state: pd->draft.payload.album_states)
 		{
-			albums.insert(change.album);
+			albums.insert(state.album);
 		}
 		if(!albums.empty())
 		{
@@ -1017,7 +1017,7 @@ namespace admin
 			  }
 
 			  // The robot's album is its slug's; a page's gallery may show it too.
-			  if(!read.draft.payload.album_changes.empty() || read.live.slug != after.slug)
+			  if(!read.draft.payload.album_states.empty() || read.live.slug != after.slug)
 			  {
 				  for(const auto& page: ctx.content.load_pages(true))
 				  {

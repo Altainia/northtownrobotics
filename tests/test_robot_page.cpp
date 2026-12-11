@@ -71,13 +71,11 @@ TEST_CASE("robot_page renders the hero through the image_source", "[robot_page]"
 	hero.alt_text  = "Dennis on the field";
 	hero.from_tray = true;
 	payload.placements.push_back(hero);
-	payload.album_changes.push_back(
-	  {.album = "dennis-copperbottom-2017", .key = "robot.gallery", .add = true, .caption = "In the pits"});
-	admin::placement gallery;
-	gallery.where    = "album:dennis-copperbottom-2017";
-	gallery.key      = "robot.gallery";
-	gallery.alt_text = "The pit crew at work";
-	payload.placements.push_back(gallery);
+	payload.album_states = {
+	  {.album  = "dennis-copperbottom-2017",
+	   .base   = {},
+	   .photos = {
+	     {.key = "robot.gallery", .caption = "In the pits", .words = {.alt_text = "The pit crew at work"}}}}};
 	draft_images draft{live, tray, payload, media::place_key{.kind = media::place_kind::robot, .id = 3}};
 
 	robot_page page{dennis(), draft, "https://northtownrobotics.com"};
