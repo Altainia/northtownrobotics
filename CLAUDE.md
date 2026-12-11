@@ -338,7 +338,7 @@ keeps), served to tray users at `/unlisted/tray/<file>`. **A page's edits are th
 below); **a submitted draft** is one
 `content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
 format with section ids, its placements (the alt text, credit, Decorative tick and caption written
-for the place a photo is used, `admin::placement`) and its album changes; version-checked, so a second save over a newer one is refused and keeps
+for the place a photo is used, `admin::placement`) and its album states; version-checked, so a second save over a newer one is refused and keeps
 the typing, and a drafter's save re-checks, under its lock, that each tray photo Submit's checks accepted
 is still in the tray (`draft_db::save`'s `tray_keys`, refusing `draft_save::photo_gone`: "That photo is no longer
 in the tray. Choose it again."; an album add from the tray is not re-checked). Public renderers read only the live tables. **The editor saves as you go** (spec
@@ -359,7 +359,7 @@ alt text (`withholding_images`). **Publish** (`admin::publish_page_draft`, `draf
 `administer_site` only) refuses a draft with an image place neither a placement nor the place's live words
 describe, lists the draft's
 tray photos in the image list (media, with no words of their own), records History, writes the content,
-then writes the draft's places' words (each to its own place only) and applies album changes, undoing
+then writes the draft's places' words (each to its own place only) and applies album states, undoing
 the media step if History or the content step fails; the nav of
 this tab is rebuilt at once. A new page starts Not on site with a draft. The drafters' picker shows
 the tray ("Not yet on the site") and asks for the place's words (Alt text, Credit, Decorative); album
@@ -395,8 +395,7 @@ Events until it has ended); a logo another sponsor also shows keeps that sponsor
 preview, because the draft's words are only for the drafted sponsor's place. **A robot's gallery is the album its slug names,
 edited in the draft (`album_draft_editor`, shared with a page's gallery) under the draft's slug**: a
 publish that changes the slug moves the live album (`move_robot_album`, `after_content`) before the
-album step applies the draft's changes, and the preview shows the live album's photos plus the draft's
-changes. A sponsor's Submit for review and Publish accept a website unchanged from live even when it is not a
+album step applies the draft's album state, and the preview shows that state merged with the live album as Publish would. A sponsor's Submit for review and Publish accept a website unchanged from live even when it is not a
 URL (a seeded NEEDS-INPUT one), so one bad seeded field does not block every other edit.
 
 Admin polish (spec `2026-12-02-admin-polish-design.md`) is complete. **The inbox**: a handled row is
@@ -739,6 +738,31 @@ to the list, which says the same and autofocuses Publish, carried by `admin::not
 (`src/admin/notice_carrier.hpp`), which `northtown_app` takes at the top of every `handle_path` and clears
 in `forget_session`, so it never outlives its one navigation.
 
+**The album editor and the library are complete** (spec `2026-12-11-media-library-album-editor-design.md`).
+A page's gallery section and a robot's gallery are a grid of tiles (`album_draft_editor`), each "<caption or
+key>, photo N of M", a photo dragged to a new place (`resources/js/album_drag.js`, `window.ntrAlbumDrop`
+through `album_drop_bridge`'s `albumDrop` `JSignal`; mouse or pen after 6px, a touch long press after 450 ms,
+an orange `album-drop` bar, Escape cancels) or moved with First / Move earlier / Move later / Last in
+`#album-photo-dialog`, whose position sentence and strip follow each move and whose caption and place fields
+store as typed (`album-photo-form`, `track_working`; Done only closes). A removed photo leaves the grid for
+"N photos removed, still on the site until published" with Undo. Without JavaScript a tile is a link to the
+photo's page, `/admin/pages/<slug>/album/<section id|new-n>/<n>` or `/admin/robots/<id>/album/<n>` (the
+same moves as posts, Save, Remove asked in place; anything else under them the 404). **A draft holds each
+touched album's whole state** (`admin::album_state`: `base`, the live album when the copy began, and
+`photos`, in `album_changes_json` as `{"albums": …}`; a state equal to live is dropped, and a store drops the
+state of an album no section or slug still names); an old array is read against the live album at each read,
+its `album:<name>` placements folded in. Publish's album step is `apply_album_states` over
+`merge_album_state` (a deleted key left out, a live add appended, a live removal kept unless the copy changed
+that photo's words or caption), and the preview draws the same merge. Submit and Publish ask every photo whose
+words the copy added or changed for a description (`album_states_refusal`). **`/admin/media` is the library**
+(`media_library_view.cpp` over `media_library.hpp`): a labelled search (key, file name, any place's words or
+caption), chips (All, In albums, On pages, Robots & sponsors, Not used) and a sort, all in the address
+(`/admin/media[/in/<albums|pages|items|unused>][/sort/<oldest|key>][/find/<q>]`, `/page/<n>`), 60 tiles a
+page with Show more, and `#media-image-dialog` (`/admin/media/image/<key>` without JavaScript): facts, Used in
+(each place, its words and its editor in a new tab), Replace file… (the key fixed) and Delete… (naming the
+places it leaves). **Album words, captions and order change only through a draft and Publish**; the library
+edits no words, and an album no page or robot shows has no editor.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -756,8 +780,7 @@ are still as drawn, refused with "Describe this image, or tick Decorative." and 
 words typed again or Decorative ticked again is accepted, the row's own key typed back brings its own
 words back, the fields are hidden while the row has no photo, and a photo whose key the image list lacks
 is asked nothing),
-as each gallery entry on `/admin/media` is described in its album on its row. An image row on
-`/admin/media` has no words and no Save, only its file and Delete…. The startup gate refuses only a malformed place (see the
+as each album photo is described in its album's editor (the page or robot showing the album: its photo popup, or its photo page without JavaScript). `/admin/media`'s library edits no words: an image's popup has its file, Used in, Replace file… and Delete…. The startup gate refuses only a malformed place (see the
 descriptions paragraph below), dropping it with an error line; an image needs no alt text. A key that names nothing renders **nothing** on a public page (no
 frame, no announcement), and so does a place with no words (no log line for that: an undescribed place
 is not a missing image): `make_asset_image` returns null and logs `media: unresolved asset key
@@ -1200,7 +1223,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-four headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1250,7 +1273,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1823,7 +1846,7 @@ follows the labels and disabled state but gets no history guard (see the `form_d
 
 **`src/media/image_source.hpp` — where a renderer's images come from.** Every section renderer takes
 an `image_source`: `live_images` (the image list, for visitors), `draft_images` (a draft's overlay:
-its tray photos at `/unlisted/tray/`, the words written for each placement, its album changes) and
+its tray photos at `/unlisted/tray/`, the words written for each placement, its album states) and
 `withholding_images` (a drafter's preview: a key outside `drafter_visible_keys` drawn as words with
 no picture and no alt text, its album rows without captions or words). That is why a preview is the
 public page's own code. **A renderer never reads `media_db` directly**, or the preview stops being what
@@ -1843,8 +1866,8 @@ and `withholding_images` forwards. **Words are only for the image they were writ
 whose stored `image_key`, or a placement whose key, differs from `image_key` has none (nullopt, drawn
 as nothing, no log line), so a History revert, a re-point or a draft that changes the image with no
 placement never draws the old image's words. An album
-photo, a coach and an alumnus pass their entry's own `words`, and `draft_images::load_album` gives an
-album add its `album:<name>` placement's words. `words_for` is pure virtual, so a new decorator cannot
+photo, a coach and an alumnus pass their entry's own `words`, and `draft_images::load_album` draws the
+draft's album state merged with the live album, each photo with its state's words. `words_for` is pure virtual, so a new decorator cannot
 forget to forward it.
 
 **`src/admin/draft_publish.hpp` — publishing a draft.** `publish_page_draft`, `publish_robot_draft`,
@@ -1862,8 +1885,7 @@ undoes the media step and leaves the History entry), the kind's `after_content` 
 **write the draft's places' words** (`write_place_words`, one image-list save: a page's image sections
 under the ids the content write gave them, so `section:new-<n>` becomes `section:<id>`, and a section
 the publish deleted or left without an image losing its place; a robot's or sponsor's own
-`robot:<id>` / `sponsor:<id>`, never another item's showing the same image), apply album changes (each
-added photo with its `album:<name>` placement's words), then delete the draft at the version published.
+`robot:<id>` / `sponsor:<id>`, never another item's showing the same image), apply album states (`apply_album_states`, each photo with the caption and words its state holds), then delete the draft at the version published.
 **One place, one set of words: nothing rewrites an image's words, or another place's.** An image key is
 listed before any content naming it is live. A place-step failure is `places_failed` (content and
 History kept, the draft rewritten to hold its placements under the live ids). With no draft, an item
@@ -1877,7 +1899,7 @@ its own through `publish_kind_ops` (`read`, `field_refusal`, `used_keys`, `histo
 `live_json`, optional `image_places`, `places` and `after_content`, and `publish_words`) and
 `unpublish_kind_ops`. The media step (`plan_media`, `media_step`), the place step (`place_write`,
 `write_place_words`: only the places given, an empty `image_key` removing one) and the
-album step (`apply_album_changes`) live here and depend on no kind. `after_content` runs once the content is live and **before** the album step,
+album step (`apply_album_states`) live here and depend on no kind. `after_content` runs once the content is live and **before** the album step,
 and never throws past: a failure is a sentence in the message. A new kind is a new set of ops, never
 a second copy of the sequence.
 
@@ -1910,7 +1932,7 @@ shows an image, find / update / erase / parse, its name, `describe_change`, its 
 review version-checked, Discard my changes, Discard draft, Publish…, Unpublish…, Delete, and an event's
 raw fields), and a kind supplies only its fields
 (`reset_fields`, `build_fields`, `form_state`, `form_placements`, `valid`, and `payload_for` when its
-draft carries more, a robot's album changes). Its ids are spelled from the noun
+draft carries more, a robot's album states). Its ids are spelled from the noun
 (`<noun>-editor-form`, `<noun>-editor-live`, …). **A fourth kind is one more specialisation**, never a
 copy of an editor. **`placed_image_field`** (`placed_image_field.hpp`) is an item's single image, placed:
 Choose image… (the picker with the tray), and the place's fields under it for every image the viewer
@@ -1929,18 +1951,24 @@ uses its `add_decorative_box`. **An editor starts each image place from its own 
 image the place shows), never another place's; with no draft those are also in the base a store
 compares with, so an untouched form is no change.
 
-**`src/admin/album_draft_editor.hpp` — an album edited inside a working copy.** Its photos as the
-person's copy (else the draft) has them (from a fresh read of the image list, each pending add or
-remove marked "Added, not on the site yet" / "Removed, still on the site", a `.album-change-tag` after
-its key that never wraps and drops whole under a long key on a phone), "Add image to this album" and each
-photo's Remove (visible "Remove", named "Remove <key> from this album" through `ui::set_button_label`, at
-the row's end, on its own line below 48rem; `e2e/album-tag.ts` measures it), every change a store of the working copy ("Added to your
-changes. It goes on the site when the <kind> is published."). A page's gallery section and a robot's
-gallery are its two callers, so the two ask the same questions and refuse the same things; for a robot
-whose copy changes its slug it shows the live album's photos and the copy's (the album moves on
-publish). An add needs the photo's words in this album, or Decorative ("Describe this photo, or tick
-Decorative."). **Its host's `write` is a store like any other and runs no Submit checks**: Submit and
-Publish ask them, so an album change cannot get round them.
+**`src/admin/album_draft_editor.hpp` — an album edited inside a working copy.** The album as the person's copy
+(else the draft, else live) has it, from a fresh read of the image list: a grid of tiles (one
+`ui::scripted_slot`, always rebuilt inside a new container: Wt cannot create a `button` in an Ajax update), each
+with its number, caption (else key), "Added, not on the site yet" or "This image was deleted" as its
+`aria-describedby`, a drafter's withheld key a blank "Photo not shown to you"; the drag (`album_drag.js`, the
+grid's `data-album-editor` and `data-drag="on"|"off"`); the photo popup (`#album-photo-dialog`, built by the
+host screen, refilled per photo: picture, key, the position sentence and strip, the four moves keeping the
+focus, Caption and `place_fields`, Remove asked through the host's `confirm_popup`, Done); the photo page
+without JavaScript (`fields_only()` on the robot editor); the removed line with Undo; and "Add image to this
+album". Every change is a store of the working copy and announces itself. A page's gallery section and a
+robot's gallery are its two callers. **Its host's `write` is a store like any other and runs no Submit
+checks**: Submit and Publish ask them (`album_states_refusal`), so an album change cannot get round them.
+
+**`src/admin/album_state.hpp` — an album as a draft holds it.** `album_state` (`album`, `base`, `photos`, each
+`album_photo` a key, caption and words), its JSON (`{"albums": …}`) and the old array form
+(`read_album_json`, `states_from_legacy`), `merge_album_state` (Publish's `apply_album_states` and the
+preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…”, before “…”") and
+`prune_album_states`. A second reading of an album's draft is the copy that disagrees with Publish.
 
 **`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
 names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled
@@ -1952,7 +1980,7 @@ and the Photos tab's "Used in a draft" all ask it, and a list that names a draft
 **`admin::image_keys_of` (`src/admin/draft_db.hpp`) — the image keys a draft uses.** A page draft's
 image sections (`content::section_asset_key_is_image`: never a gallery's album name), a robot draft's
 hero and a sponsor draft's logo (as the snapshot names them, placed or typed), every placement's key,
-and every photo an album change adds; a removal is not a use. Its `unsaved_copy` overload is the
+and every photo in an album state's `photos`; a photo only in its `base` is not a use. Its `unsaved_copy` overload is the
 same rule over a person's working copy. The worklists (`collect_draft_references`, which adds one
 reference per item and key for every copy, marked `unsaved_copy` and labelled without its owner), the
 Photos tab's "Used in a draft" and the tray's key uniqueness (`draft_db::keys_in_use`) read it, over
