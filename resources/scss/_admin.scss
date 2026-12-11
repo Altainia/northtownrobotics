@@ -183,6 +183,12 @@
   margin-bottom: v.$space-lg;
 }
 
+// "+ Add coach" / "+ Add alumnus" at the end of their section
+// (people_editor.cpp): clear of the next section's heading.
+.people-add {
+  margin-bottom: v.$space-lg;
+}
+
 // The event editor's optional parts (event_editor.cpp). With JavaScript, a
 // part whose box turns it off is hidden here and its fields cleared by
 // part_toggle.js; without it every field shows and the server ignores an

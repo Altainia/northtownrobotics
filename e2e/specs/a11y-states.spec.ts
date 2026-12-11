@@ -5327,6 +5327,19 @@ const states: PageState[] = [
     present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],
   },
   {
+    // "+ Add coach" opens its popup: the Add form's fields and buttons.
+    // Nothing is written.
+    name: 'person Add popup, open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await clickSettled(page, '#staff-add');
+      await expect(page.locator('dialog#staff-add-dialog[open]')).toBeVisible();
+      await expect(page.locator('#staff-add-name')).toBeFocused();
+    },
+    present: ['dialog#staff-add-dialog[open] #staff-add-name', 'dialog#staff-add-dialog[open] #staff-add-save'],
+  },
+  {
     // A person's photo is described on their own row (alt text per use): Alt
     // text with its hint, Credit and Decorative beside the photo. Fixture
     // Assistant again; nothing is written.
