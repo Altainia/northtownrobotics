@@ -704,6 +704,23 @@ row look like when this screen last rendered it, not what does the whole file lo
 now — which is a real design change, not a one-line fix, so it is recorded here rather than
 patched.
 
+**A person's page, and a drag, refuse once the list has changed under them.** Without JavaScript
+a person is addressed by their index in the manifest (`/admin/media/people/staff/<n>`), and every
+post from that page checks that the index still holds the identity the page was drawn with; if a
+person was added, removed or regrouped before them since, the post changes nothing and the page
+says "This list changed since the page was opened." with only the way back. A drag's drop is
+checked the same way, and more strictly: the whole grid must still hold the same rows, by index and
+name, in the same order, or "This list changed since it was shown. Nothing was moved." (A coach's
+role edited meanwhile does not count, so two admins working on different coaches do not refuse
+each other's drags.) Both are deliberate: a reload shows the list as it is, and the move is made
+again from there.
+
+**A "Used in" landing is not run again.** `scroll_to_use.js` scrolls to the place a Used in link
+names and outlines it once, after the editor is drawn. It stops re-scrolling as soon as the person
+scrolls, presses or types, and the outline fades after about two seconds and is not shown again:
+scrolling away and back, or the editor rebuilding the section, does not bring it back. Reload the
+address to see it again. An anchor naming a section deleted since does nothing.
+
 **A duplicate alumni identity is uneditable and undeletable through `/admin/media/people` until
 corrected by hand.** `validate_manifest` has no uniqueness rule for alumni the way it does for
 staff, so two rows sharing `(name, grad_year)` save and scan cleanly. `people_editor` refuses to act
@@ -1486,15 +1503,21 @@ the write's own `BEGIN IMMEDIATE`, a field whose box was not changed keeps what 
 a save the boxes redraw to what is stored, the other manager's changes included. Two managers
 changing the **same** box still end with the later one's choice, which is what each asked for.
 
-**Every domain is at its baseline, because the site has never been deployed.** A fresh database
-gets its whole schema from `createTables()` and is stamped at `db::migrator::baseline_version`; a
-database from an older development build is recreated, not upgraded. `db::migrator` is kept, with
-every domain passing an empty list, for the first change after the site goes live. That first
-migration will meet a populated `northtown.db` holding every account, task, comment, notification,
-attachment row and contact submission, none of it reproducible from `content/*.json`, so **back up
-`northtown.db` before the first deploy that carries a migration**, start the new binary once by
-itself, confirm `schema_version` moved, then bring it back up for traffic (two first requests at
-the same instant could otherwise both read the old version).
+**The first migration has happened: `media` is at version 2; every other domain is at its
+baseline.** A fresh database gets its whole schema from `createTables()` and is stamped at
+`db::migrator::baseline_version`, and a database from an older development build is recreated, not
+upgraded. The people-cards release gave `media` its first delta (`media::media_migrations()`,
+`media_db.cpp`): `alter table alumni add column ordinal`, guarded by a
+`pragma_table_info('alumni')` count so a database that already has the column (a fresh one, made
+with it by `createTables()`, or a stamp rewound by hand) is only stamped. The startup scan fills the
+column with each alumnus's index in the manifest's array, and `load_alumni` orders by
+`grad_year desc, ordinal, name`. **Rolling that release back means restoring the backup**: the
+previous image's migrator refuses a `media` domain stamped at 2, above anything it knows, so the
+site would not start against the migrated file. The README's Deploying section says to copy
+`northtown.db` and `media/` aside first. The same procedure holds for every later migration: back
+up `northtown.db`, start the new binary once by itself, confirm `schema_version` moved, then bring
+it up for traffic (two first requests at the same instant could otherwise both read the old
+version). A new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one.
 
 **`db::migrator::run` stamps a migration's version inside the migration's own transaction**
 (`migrator.cpp`): `stamp`'s `Wt::Dbo::Transaction` nests into a no-op scope, so the delta's DDL and
