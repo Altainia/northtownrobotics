@@ -98,6 +98,10 @@ struct alumni_entry
 	bool        published{false};
 	// The words for this alumnus's photo.
 	media::place_words words;
+	// The alumnus's index in the manifest's alumni array, which is their
+	// order within their graduation year: set by the scan, and never read
+	// from or written to the manifest.
+	int ordinal{0};
 };
 
 struct alumni_record
@@ -111,6 +115,9 @@ struct alumni_record
 	std::string alt_text;
 	std::string credit;
 	bool        decorative{false};
+	// alumni_entry::ordinal. Added by the media domain's migration 2 to a
+	// database made before it (media_db.cpp).
+	int ordinal{0};
 
 	template<class Action>
 	void persist(Action& a)
@@ -122,6 +129,7 @@ struct alumni_record
 		Wt::Dbo::field(a, asset_key, "asset_key");
 		Wt::Dbo::field(a, published, "published");
 		persist_words(a, alt_text, credit, decorative);
+		Wt::Dbo::field(a, ordinal, "ordinal");
 	}
 };
 
