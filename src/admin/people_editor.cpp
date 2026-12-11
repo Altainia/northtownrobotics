@@ -22,10 +22,13 @@
 #include "admin/draft_checks.hpp"
 #include "admin/draft_worklists.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/people_cards.hpp"
 #include "admin/people_order.hpp"
+#include "admin/picture_url.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
@@ -315,6 +318,8 @@ namespace admin
 		}
 
 		constexpr std::string_view page_stale_sentence = "This list changed since the page was opened.";
+		constexpr std::string_view popup_stale_move_sentence =
+		  "This list changed since it was shown. Nothing was moved.";
 
 		// A new coach goes at the end of Staff: one above the highest order,
 		// or 1 for an empty list.
@@ -387,10 +392,45 @@ namespace admin
 			// A Position block's press: one manifest save, the identity
 			// checked on a fresh read first.
 			void move_person(move_to move, const std::string& pressed_id);
+			// A card's press: the person popup, filled for the person at
+			// `index` as the grid was drawn.
+			void open_person(person_kind kind, std::size_t index);
+			// The popup's content afresh for m_open: title, summary and
+			// live region, the person.
+			void fill_person_popup();
+			// The cards: one per person, named and pictured.
+			person_card card_for(person_kind kind, std::size_t index, const std::string& accessible_name) const;
+			// While the person popup is open on the list, what a press
+			// says is said there: the screen's summary is behind it.
+			bool popup_active() const
+			{
+				return m_person_dialog != nullptr && m_person_dialog->is_open() && m_view == people_view::list;
+			}
+			void report(std::string_view message)
+			{
+				if(popup_active())
+				{
+					m_person_status.report(message);
+					return;
+				}
+				admin_shell::report(message);
+			}
+			void announce(std::string_view message)
+			{
+				if(popup_active())
+				{
+					m_person_status.announce(message);
+					return;
+				}
+				admin_shell::announce(message);
+			}
 			// After a write from a person's page: to their new address
 			// when their index changed, saying `notice` and focusing
 			// `focus` there; else the focus put back on `focus` here.
-			void after_person_write(const std::string& notice, const std::string& focus);
+			// In the popup: a move refreshes the Position block only (the
+			// typing kept), a save or publish refills it for the person
+			// where the write left them.
+			void after_person_write(const std::string& notice, const std::string& focus, bool move = false);
 			// To another address in this session, carrying a notice and the
 			// focus (after_add's pattern). This screen is retired by it.
 			void go_to(const std::string& path, const std::string& notice, const std::string& focus);
@@ -400,7 +440,7 @@ namespace admin
 			void refocus(const std::string& id);
 			// The refusal for a row no longer where the screen showed it:
 			// the page's own sentence, else the screen's.
-			std::string mismatch_message(const std::string& outcome) const;
+			std::string mismatch_message(const std::string& outcome, bool move = false) const;
 			bool        person_page() const
 			{
 				return m_view == people_view::staff_person || m_view == people_view::alumni_person;
@@ -690,6 +730,12 @@ namespace admin
 			// Set by go_to: this screen is retired, so nothing more of it
 			// may touch the response.
 			bool m_navigated{false};
+			// The person popup, outside m_host (built once, refilled per
+			// person), its own summary and live region, and the Position
+			// block's holder, refreshed alone after a move.
+			ui::modal_dialog*     m_person_dialog{nullptr};
+			status_region         m_person_status;
+			Wt::WContainerWidget* m_position_holder{nullptr};
 			// Counts the saves apply() made, so a press can tell whether
 			// it wrote anything.
 			unsigned m_writes{0};
@@ -698,6 +744,8 @@ namespace admin
 			// An answered in-place question (no JavaScript), kept until the
 			// next one: its own button's click is what removed it.
 			std::unique_ptr<Wt::WWidget> m_retired_question;
+			// The closed person popup's contents, released at the next fill.
+			std::unique_ptr<Wt::WWidget> m_retired_person;
 			// The two section headings, rebuilt with m_host: where focus goes
 			// once a deleted person's row has gone with its opener.
 			Wt::WWidget* m_staff_heading{nullptr};
@@ -888,9 +936,25 @@ namespace admin
 			m_confirm           = body()->addNew<ui::confirm_popup>("people-confirm");
 			m_staff_add_dialog  = body()->addNew<ui::modal_dialog>("staff-add-dialog", "Add a coach");
 			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
-			m_view              = view;
-			m_carry_notice      = ctx.carry_notice;
-			m_page_index        = index;
+			m_person_dialog     = body()->addNew<ui::modal_dialog>("person-dialog", "Person");
+			// A closed popup is for nobody: what a press says goes back to
+			// the screen, and it holds no one's details. Retired, never
+			// destroyed: a close can come from a button inside it (Delete).
+			m_person_dialog->closed().connect(this, [this] {
+				if(m_view != people_view::list)
+				{
+					return;
+				}
+				m_open.reset();
+				m_position_holder = nullptr;
+				if(auto* const content = m_person_dialog->content(); content->count() > 0)
+				{
+					m_retired_person = content->removeWidget(content->widget(0));
+				}
+			});
+			m_view         = view;
+			m_carry_notice = ctx.carry_notice;
+			m_page_index   = index;
 			if(person_page() && m_load_errors.empty())
 			{
 				// make_people_editor has checked the index is in range.
@@ -1008,6 +1072,18 @@ namespace admin
 
 			build_staff();
 			build_alumni();
+
+			// The popup's way back is the card of whoever it is for, as
+			// this build drew it.
+			if(popup_active() && m_open.has_value())
+			{
+				if(auto* const card =
+				     m_host->findById(person_card_anchor(m_open->kind == person_kind::staff, m_open->index));
+				   card != nullptr)
+				{
+					m_person_dialog->return_focus_to(*card);
+				}
+			}
 		}
 
 		void people_editor_screen::build_staff()
@@ -1016,87 +1092,24 @@ namespace admin
 			m_staff_heading->setId("people-staff-heading");
 
 			// Drawn by ordinal, then name, as the public Staff section is
-			// (people_order.hpp); each row keeps its stored index.
-			for(const auto i: staff_order(m_document.staff))
+			// (people_order.hpp); each card keeps its stored index.
+			const auto order = staff_order(m_document.staff);
+			if(order.empty())
 			{
-				const auto& person     = m_document.staff[i];
-				const auto  index_text = std::to_string(i);
-				const auto  row_label  = "staff row " + std::to_string(i + 1);
-				// Captured now, as this row is rendered, and carried into every
-				// control below: the identity a mutation must still find at
-				// this index when its click lands, not merely an index that
-				// happened to be free.
-				const auto identity_name = person.name;
-				const auto identity_role = person.role;
-
-				auto* const row = m_host->addNew<Wt::WContainerWidget>();
-				row->setStyleClass("admin-form people-row");
-				const auto form_id = "staff-form-" + index_text;
-				ui::track_dirty(row, form_id);
-
-				add_heading(row, "h3", "Staff row " + std::to_string(i + 1));
-
-				const auto controls =
-				  add_staff_fields(row, person_naming{"staff", index_text, row_label}, person, form_id);
-				const auto& name_field  = controls.name;
-				const auto& asset_field = controls.asset;
-				const auto& place       = controls.place;
-
-				// Both photo boxes delete an image, so they are offered only
-				// where Delete is (see below).
-				const bool may_delete = may_edit_content(m_session);
-				const auto choice =
-				  may_delete ? add_photo_choice(row, "staff", index_text, row_label, person.asset_key) : photo_choice{};
-				auto* const photo_box           = choice.delete_box;
-				auto* const replace_box         = choice.replace_box;
-				const auto  offered_replace_key = replace_box != nullptr ? person.asset_key : std::string{};
-
-				auto* const actions = row->addNew<Wt::WContainerWidget>();
-				actions->setStyleClass("admin-actions");
-
-				auto* const save_button =
-				  ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
-				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				auto* const role_control  = controls.role;
-				auto* const email_control = controls.email;
-				auto* const asset_control = asset_field.control;
-				save_button->clicked().connect([this, index = i, identity_name, identity_role, name_field, role_control,
-				                                email_control, asset_control, place, replace_box, offered_replace_key] {
-					save_staff(index, identity_name, identity_role, name_field, role_control, email_control, asset_control,
-					           place, replace_box, offered_replace_key);
-				});
-
-				// Published toggles both ways through the one button: its id
-				// and label follow the row's current state, so "Unpublish"
-				// only ever appears on a published row and vice versa.
-				const auto  next_published = !person.published;
-				auto* const publish_button =
-				  ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
-				                 (person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
-				publish_button->clicked().connect([this, index = i, identity_name, identity_role, next_published] {
-					set_staff_published(index, identity_name, identity_role, next_published);
-				});
-
-				// Not offered at all to a session that may no longer edit this
-				// site's content. Only the DELETE: Publish/Unpublish beside it
-				// is reversible from this same screen with one more press, and
-				// this site gates the writes that cannot be taken back. See
-				// delete_staff() for the write-time half.
-				if(!may_delete)
+				add_paragraph(m_host, "No coaches yet.")->setId("people-staff-empty");
+			}
+			else
+			{
+				std::vector<person_card> cards;
+				for(std::size_t position = 0; position < order.size(); ++position)
 				{
-					continue;
+					const auto i = order[position];
+					cards.push_back(card_for(person_kind::staff, i,
+					                         m_document.staff[i].name + ", position " + std::to_string(position + 1) +
+					                           " of " + std::to_string(order.size())));
 				}
-
-				auto* const delete_button =
-				  ui::add_button(actions, "Delete", ui::button_kind::destructive, "staff-delete-" + index_text);
-				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
-				delete_button->clicked().connect([this, row, actions, delete_button, index = i, index_text, identity_name,
-				                                  identity_role, photo_box, offered_key] {
-					ask_delete(row, actions, delete_button, "staff-delete-confirm-" + index_text, identity_name, photo_box,
-					           true, [this, index, identity_name, identity_role, offered_key](bool with_photo) {
-						           delete_staff(index, identity_name, identity_role, with_photo, offered_key);
-					           });
-				});
+				add_people_grid(m_host, "people-staff-grid", cards,
+				                [this](std::size_t index) { open_person(person_kind::staff, index); });
 			}
 
 			add_add_control(person_kind::staff);
@@ -1107,87 +1120,29 @@ namespace admin
 			m_alumni_heading = add_heading(m_host, "h2", "Alumni");
 			m_alumni_heading->setId("people-alumni-heading");
 
-			// Grouped by year, newest first, as the public Alumni section is
-			// (people_order.hpp); each row keeps its stored index.
-			std::vector<std::size_t> drawn;
-			for(const auto& group: alumni_groups(m_document.alumni))
+			// A heading and a grid per graduation year, newest first, no
+			// year last, as the public Alumni section draws them
+			// (people_order.hpp); each card keeps its stored index.
+			const auto groups = alumni_groups(m_document.alumni);
+			if(groups.empty())
 			{
-				drawn.insert(drawn.end(), group.indices.begin(), group.indices.end());
+				add_paragraph(m_host, "No alumni yet.")->setId("people-alumni-empty");
 			}
-			for(const auto i: drawn)
+			for(const auto& group: groups)
 			{
-				const auto& person     = m_document.alumni[i];
-				const auto  index_text = std::to_string(i);
-				const auto  row_label  = "alumni row " + std::to_string(i + 1);
-				// Same reasoning as build_staff's identity_name/identity_role.
-				const auto identity_name      = person.name;
-				const auto identity_grad_year = person.grad_year;
-
-				auto* const row = m_host->addNew<Wt::WContainerWidget>();
-				row->setStyleClass("admin-form people-row");
-				const auto form_id = "alumni-form-" + index_text;
-				ui::track_dirty(row, form_id);
-
-				add_heading(row, "h3", "Alumni row " + std::to_string(i + 1));
-
-				const auto controls =
-				  add_alumni_fields(row, person_naming{"alumni", index_text, row_label}, person, form_id);
-				const auto& name_field  = controls.name;
-				const auto& asset_field = controls.asset;
-				const auto& place       = controls.place;
-
-				const bool may_delete = may_edit_content(m_session);
-				const auto choice =
-				  may_delete ? add_photo_choice(row, "alumni", index_text, row_label, person.asset_key) : photo_choice{};
-				auto* const photo_box           = choice.delete_box;
-				auto* const replace_box         = choice.replace_box;
-				const auto  offered_replace_key = replace_box != nullptr ? person.asset_key : std::string{};
-
-				auto* const actions = row->addNew<Wt::WContainerWidget>();
-				actions->setStyleClass("admin-actions");
-
-				auto* const save_button =
-				  ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
-				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				const auto& year_field    = controls.year;
-				auto* const role_control  = controls.role;
-				auto* const note_control  = controls.note;
-				auto* const asset_control = asset_field.control;
-				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field, year_field,
-				                                role_control, note_control, asset_control, place, replace_box,
-				                                offered_replace_key] {
-					save_alumni(index, identity_name, identity_grad_year, name_field, year_field, role_control, note_control,
-					            asset_control, place, replace_box, offered_replace_key);
-				});
-
-				const auto  next_published = !person.published;
-				auto* const publish_button =
-				  ui::add_button(actions, person.published ? "Unpublish" : "Publish", ui::button_kind::secondary,
-				                 (person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
-				publish_button->clicked().connect([this, index = i, identity_name, identity_grad_year, next_published] {
-					set_alumni_published(index, identity_name, identity_grad_year, next_published);
-				});
-
-				// Not offered at all to a session that may no longer edit this
-				// site's content. Only the DELETE: Publish/Unpublish beside it
-				// is reversible from this same screen with one more press, and
-				// this site gates the writes that cannot be taken back. See
-				// delete_alumni() for the write-time half.
-				if(!may_delete)
+				const auto year_id = group.grad_year == 0 ? std::string{"none"} : std::to_string(group.grad_year);
+				add_heading(m_host, "h3", alumni_group_label(group.grad_year))->setId("people-alumni-year-" + year_id);
+				std::vector<person_card> cards;
+				for(const auto i: group.indices)
 				{
-					continue;
+					const auto& person = m_document.alumni[i];
+					cards.push_back(
+					  card_for(person_kind::alumni, i,
+					           person.name + (person.grad_year == 0 ? std::string{", no year"}
+					                                                : ", Class of " + std::to_string(person.grad_year))));
 				}
-
-				auto* const delete_button =
-				  ui::add_button(actions, "Delete", ui::button_kind::destructive, "alumni-delete-" + index_text);
-				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
-				delete_button->clicked().connect([this, row, actions, delete_button, index = i, index_text, identity_name,
-				                                  identity_grad_year, photo_box, offered_key] {
-					ask_delete(row, actions, delete_button, "alumni-delete-confirm-" + index_text, identity_name, photo_box,
-					           false, [this, index, identity_name, identity_grad_year, offered_key](bool with_photo) {
-						           delete_alumni(index, identity_name, identity_grad_year, with_photo, offered_key);
-					           });
-				});
+				add_people_grid(m_host, "people-alumni-grid-" + year_id, cards,
+				                [this](std::size_t index) { open_person(person_kind::alumni, index); });
 			}
 
 			add_add_control(person_kind::alumni);
@@ -1487,8 +1442,7 @@ namespace admin
 				// answered with a 302 to the list, in this session.
 				if(m_carry_notice)
 				{
-					m_carry_notice(added_sentence(name),
-					               std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index));
+					m_carry_notice(added_sentence(name), person_card_anchor(kind == person_kind::staff, outcome.index));
 				}
 				auto* const app = Wt::WApplication::instance();
 				app->setInternalPath("/admin/media/people", false);
@@ -1498,10 +1452,10 @@ namespace admin
 			auto* const dialog = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
 			if(outcome.what == result::added)
 			{
-				const auto publish_id = std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index);
-				if(auto* const publish = m_host->findById(publish_id); publish != nullptr)
+				if(auto* const card = m_host->findById(person_card_anchor(kind == person_kind::staff, outcome.index));
+				   card != nullptr)
 				{
-					dialog->return_focus_to(*publish);
+					dialog->return_focus_to(*card);
 				}
 			}
 			else if(status().summary() != nullptr)
@@ -2436,9 +2390,13 @@ namespace admin
 		}
 
 
-		std::string people_editor_screen::mismatch_message(const std::string& outcome) const
+		std::string people_editor_screen::mismatch_message(const std::string& outcome, bool move) const
 		{
-			return person_page() ? std::string{page_stale_sentence} : identity_mismatch_message(outcome);
+			if(person_page())
+			{
+				return std::string{page_stale_sentence};
+			}
+			return move ? std::string{popup_stale_move_sentence} : identity_mismatch_message(outcome);
 		}
 
 		void people_editor_screen::go_to(const std::string& path, const std::string& notice, const std::string& focus)
@@ -2457,7 +2415,7 @@ namespace admin
 
 		void people_editor_screen::refocus(const std::string& id)
 		{
-			auto* target = m_host->findById(id);
+			auto* target = findById(id);
 			if(auto* const control = dynamic_cast<Wt::WFormWidget*>(target); control != nullptr && !control->isEnabled())
 			{
 				target = nullptr;
@@ -2465,7 +2423,7 @@ namespace admin
 			const std::string chosen = target != nullptr ? id : std::string{"person-position"};
 			if(target == nullptr)
 			{
-				target = m_host->findById(chosen);
+				target = findById(chosen);
 			}
 			if(target == nullptr)
 			{
@@ -2481,9 +2439,45 @@ namespace admin
 			target->setAttributeValue("autofocus", "autofocus");
 		}
 
-		void people_editor_screen::after_person_write(const std::string& notice, const std::string& focus)
+		void people_editor_screen::after_person_write(const std::string& notice, const std::string& focus, bool move)
 		{
-			if(!person_page() || !m_open.has_value() || m_navigated)
+			if(m_navigated || !m_open.has_value())
+			{
+				return;
+			}
+			if(popup_active())
+			{
+				if(move)
+				{
+					// The typing stays: only where they stand is redrawn.
+					m_position_holder->clear();
+					draw_position(m_position_holder);
+				}
+				else
+				{
+					// What the write said in the summary (a caveat after a save
+					// whose rescan was incomplete) survives the refill.
+					auto* const summary = m_person_status.summary();
+					const auto  said = summary != nullptr && !summary->isHidden() ? summary->text().toUTF8() : std::string{};
+					m_saved_form     = std::string{kind_text(m_open->kind)} + "-form-" + std::to_string(m_open->index);
+					fill_person_popup();
+					m_saved_form.clear();
+					// Refilled: the popup's live region is new, so the
+					// notice is said in it again.
+					if(!said.empty())
+					{
+						m_person_status.report(said);
+						return;
+					}
+					if(!notice.empty())
+					{
+						m_person_status.announce(notice);
+					}
+				}
+				refocus(focus);
+				return;
+			}
+			if(!person_page())
 			{
 				return;
 			}
@@ -2519,6 +2513,8 @@ namespace admin
 			const auto  where = position_of(m_document, *m_open);
 			auto* const block = body->addNew<Wt::WContainerWidget>();
 			block->setStyleClass("person-position-block");
+			block->setAttributeValue("role", "group");
+			block->setAttributeValue("aria-labelledby", "person-position");
 			auto* const sentence = add_paragraph(block, where.sentence);
 			sentence->setId("person-position");
 			sentence->setStyleClass("person-position");
@@ -2568,42 +2564,119 @@ namespace admin
 			}
 			const auto  ref = *m_open;
 			std::string sentence;
-			const auto  outcome = apply(
-        [this, &ref, move, &sentence](media::manifest_document& document) -> bool {
-          const auto check = ref.kind == person_kind::staff
-				                        ? staff_identity_check(m_document, document, ref.index, ref.name, ref.role)
-				                        : alumni_identity_check(m_document, document, ref.index, ref.name, ref.grad_year);
-          switch(check)
-          {
-          case identity_check::ambiguous:
-            report(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
-            return false;
-          case identity_check::mismatch:
-            report(mismatch_message("nothing was moved"));
-            return false;
-          case identity_check::ok:
-            break;
-          }
-          const auto where = position_of(document, ref);
-          const auto to    = target_of(move, where.position, where.count);
-          sentence         = position_announcement(to, where.count);
-          if(ref.kind == person_kind::staff)
-          {
-            move_staff(document.staff, ref.index, to);
-            m_next_open = ref;
-          }
-          else
-          {
-            const auto now_at = move_alumnus(document.alumni, ref.index, to);
-            m_next_open       = ref_of(document, person_kind::alumni, now_at);
-          }
-          return true;
-        },
-        [&sentence] { return sentence; });
+
+			const auto mutate = [this, &ref, move, &sentence](media::manifest_document& document) -> bool {
+				const auto check = ref.kind == person_kind::staff
+				                     ? staff_identity_check(m_document, document, ref.index, ref.name, ref.role)
+				                     : alumni_identity_check(m_document, document, ref.index, ref.name, ref.grad_year);
+				switch(check)
+				{
+				case identity_check::ambiguous:
+					report(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
+					return false;
+				case identity_check::mismatch:
+					report(mismatch_message("nothing was moved", true));
+					return false;
+				case identity_check::ok:
+					break;
+				}
+				const auto where = position_of(document, ref);
+				const auto to    = target_of(move, where.position, where.count);
+				sentence         = position_announcement(to, where.count);
+				if(ref.kind == person_kind::staff)
+				{
+					move_staff(document.staff, ref.index, to);
+					m_next_open = ref;
+				}
+				else
+				{
+					const auto now_at = move_alumnus(document.alumni, ref.index, to);
+					m_next_open       = ref_of(document, person_kind::alumni, now_at);
+				}
+				return true;
+			};
+			const auto outcome = apply(mutate, [&sentence] { return sentence; });
 			if(outcome.saved)
 			{
-				after_person_write(sentence, pressed_id);
+				after_person_write(sentence, pressed_id, true);
 			}
+		}
+
+
+		person_card people_editor_screen::card_for(person_kind kind, std::size_t index,
+		                                           const std::string& accessible_name) const
+		{
+			const bool  staff = kind == person_kind::staff;
+			const auto& name  = staff ? m_document.staff[index].name : m_document.alumni[index].name;
+			const auto& key   = staff ? m_document.staff[index].asset_key : m_document.alumni[index].asset_key;
+			person_card card{.id              = person_card_anchor(staff, index),
+			                 .name            = name,
+			                 .accessible_name = accessible_name,
+			                 .picture         = {},
+			                 .on_site   = staff ? m_document.staff[index].published : m_document.alumni[index].published,
+			                 .index     = index,
+			                 .page_path = person_path(kind, index)};
+			// A listed image only; the 800 px copy where the scan found one.
+			if(!key.empty())
+			{
+				if(const auto listed = std::ranges::find(m_document.assets, key, &asset_entry::key);
+				   listed != m_document.assets.end())
+				{
+					const auto record = m_ctx.media.find_asset(key);
+					card.picture      = picture_url(record.has_value() ? *record : *listed, true);
+				}
+			}
+			return card;
+		}
+
+		void people_editor_screen::open_person(person_kind kind, std::size_t index)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(const auto refusal = content_write_refusal(m_session, "opened"); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+			const auto count = kind == person_kind::staff ? m_document.staff.size() : m_document.alumni.size();
+			if(index >= count)
+			{
+				return;
+			}
+			m_open = ref_of(m_document, kind, index);
+			fill_person_popup();
+			if(auto* const card = m_host->findById(person_card_anchor(kind == person_kind::staff, index));
+			   card != nullptr)
+			{
+				m_person_dialog->return_focus_to(*card);
+			}
+			m_person_dialog->open();
+			if(auto* const name = findById(std::string{kind_text(kind)} + "-name-" + std::to_string(index));
+			   name != nullptr)
+			{
+				name->setFocus();
+			}
+		}
+
+		void people_editor_screen::fill_person_popup()
+		{
+			m_person_dialog->set_title(m_open->name);
+			auto* const content = m_person_dialog->content();
+			content->clear();
+			m_retired_person.reset();
+			// One new div, so everything below it is written as HTML.
+			auto* const holder = content->addNew<Wt::WContainerWidget>();
+			m_person_status.attach(holder, "person-summary");
+			m_person_status.live()->setId("person-status");
+			// The screen's built references, for the photo choice.
+			if(m_built_refs.empty())
+			{
+				m_built_refs = collect_image_references(m_ctx, m_document);
+			}
+			draw_person(holder);
 		}
 
 		void people_editor_screen::draw_person(Wt::WContainerWidget* body)
@@ -2615,7 +2688,8 @@ namespace admin
 			const auto          form_id    = kind + "-form-" + index_text;
 			const person_naming naming{kind, index_text, ""};
 
-			draw_position(body);
+			m_position_holder = body->addNew<Wt::WContainerWidget>();
+			draw_position(m_position_holder);
 
 			auto* const form = body->addNew<Wt::WContainerWidget>();
 			form->setStyleClass("admin-form person-form");
@@ -2702,6 +2776,12 @@ namespace admin
 				  ask_delete(form, actions, delete_button, kind + "-delete-confirm-" + index_text, r.name, photo_box,
 				             staff, [this, staff, offered_key](bool with_photo) {
 					             const auto who = *m_open;
+					             if(popup_active())
+					             {
+						             // Closed first, so what the takedown says is
+						             // said on the screen, where the person was.
+						             m_person_dialog->close();
+					             }
 					             const bool clean =
 					               staff ? delete_staff(who.index, who.name, who.role, with_photo, offered_key)
 					                     : delete_alumni(who.index, who.name, who.grad_year, with_photo, offered_key);

@@ -184,6 +184,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_library_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_order.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_cards.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   # The attachments page opens a live task in the quick look.
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp

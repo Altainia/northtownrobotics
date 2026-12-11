@@ -1253,6 +1253,115 @@ a.media-tile:hover {
   color: v.role(danger);
 }
 
+// /admin/media/people's cards (src/admin/people_cards.cpp): a grid per
+// section or graduation year, each card a picture (or the person
+// placeholder) and the name on one line, its whole self in a tooltip beside
+// the card (_icons.scss).
+.people-grid {
+  list-style: none;
+  margin: v.$space-sm 0 v.$space-md;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.people-grid > li {
+  position: relative;
+  min-width: 0;
+}
+
+// The card's layout: the button (with JavaScript) or the link (without).
+.people-grid > li > button,
+.person-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  text-align: center;
+}
+
+// Without JavaScript: the card's look on the link.
+.person-card {
+  padding: 0 0 v.$space-xs;
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  overflow: hidden;
+  background: v.role(raised);
+  color: v.role(text);
+  text-decoration: none;
+}
+
+a.person-card:hover {
+  border-color: v.role(brand);
+}
+
+.person-card-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+.person-card-placeholder {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: v.role(text-muted);
+}
+
+.person-card-placeholder .icon,
+.person-card-placeholder .icon svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+// One line, cut with an ellipsis: the card keeps its size whatever the name.
+.person-card-name {
+  display: block;
+  margin: 0 v.$space-xs;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+// Over the picture's corner, so a card off the site is the same size as one
+// on it.
+.person-card-off {
+  position: absolute;
+  top: v.$space-xs;
+  left: v.$space-xs;
+  padding: 0 v.$space-xs;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  background: v.role(raised);
+  color: v.role(text-muted);
+}
+
+// The person popup (people_editor.cpp's #person-dialog) and page: where they
+// stand, then their form.
+.person-position {
+  margin: 0 0 v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.person-position-block {
+  margin-bottom: v.$space-md;
+}
+
+.person-back {
+  display: inline-block;
+  margin-top: v.$space-md;
+}
+
 #media-show-more {
   margin-top: v.$space-md;
 }

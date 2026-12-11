@@ -23,6 +23,7 @@
 #include "admin/media_editor.hpp"
 #include "admin/media_library.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/picture_url.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "attendance/team_clock.hpp"
@@ -81,26 +82,6 @@ namespace admin
 				return;
 			}
 			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
-		}
-
-		// An image's public address, at full size or as its tile draws it (the
-		// 800 px copy when the scan found one); empty for an unfinished upload,
-		// which has none yet.
-		std::string picture_url(const asset_entry& asset, bool small)
-		{
-			if(media::is_pending_path(asset.path))
-			{
-				return {};
-			}
-			auto path = asset.path;
-			if(small && asset.small_copy)
-			{
-				if(const auto copy = media::small_copy_path(path); copy.has_value())
-				{
-					path = *copy;
-				}
-			}
-			return std::string{paths::media_prefix} + path;
 		}
 
 		// "JPEG", "PNG", "WebP", "SVG", from the file's extension: the bytes

@@ -6,13 +6,28 @@ import { gotoSettled } from './wt-helpers';
 
 export type PersonKind = 'staff' | 'alumni';
 
-// The index the list gives the person named `name`, read off the screen now
-// loaded.
+// The person's card on the screen now loaded: named "<name>, position N of M"
+// or "<name>, Class of Y" (or ", no year").
+export function personCard(page: Page, kind: PersonKind, name: string) {
+  return page.locator(`[id^="${kind}-card-"][aria-label^="${name}, "]`);
+}
+
+// The index the list gives the person named `name`, read off its card.
 export async function personIndex(page: Page, kind: PersonKind, name: string): Promise<number> {
-  const input = page.locator(`input[id^="${kind}-name-"][value="${name}"]`);
-  await expect(input).toHaveCount(1);
-  const id = await input.getAttribute('id');
-  return Number(id!.slice(`${kind}-name-`.length));
+  const card = personCard(page, kind, name);
+  await expect(card).toHaveCount(1);
+  const id = await card.getAttribute('id');
+  return Number(id!.slice(`${kind}-card-`.length));
+}
+
+// Opens the person's popup from their card on the people screen now loaded;
+// answers their index. The popup's first field takes the focus.
+export async function openPerson(page: Page, kind: PersonKind, name: string): Promise<number> {
+  const i = await personIndex(page, kind, name);
+  await personCard(page, kind, name).click();
+  await expect(page.locator('dialog#person-dialog[open]')).toBeVisible();
+  await expect(page.locator(`#${kind}-name-${i}`)).toBeFocused();
+  return i;
 }
 
 // The person's own page (/admin/media/people/<kind>/<n>), found from the
