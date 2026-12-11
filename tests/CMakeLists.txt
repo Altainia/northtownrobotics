@@ -2649,6 +2649,15 @@ target_include_directories(test_draft_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_payload PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_draft_payload)
 
+# test_album_state — an album's intended state: its JSON, the old array form,
+# the Publish merge, moves and the position sentence. No database.
+add_executable(test_album_state test_album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp)
+target_include_directories(test_album_state PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_album_state PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_album_state)
+
 # test_draft_db — the drafts table: versioned saves, discard, keys in use.
 add_executable(test_draft_db test_draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
