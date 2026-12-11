@@ -126,8 +126,17 @@ namespace db
 		// stamped above this build) still fails where the store is made:
 		// startup's `fatal:`, not a visitor's session.
 		shared_domain(std::string path, const std::string& key, domain_opener open):
-		  m_path{std::move(path)}, m_open{std::move(open)}, m_slot{detail::slot_for(m_path, key)}
+		  m_path{std::move(path)}, m_open{std::move(open)}
 		{
+			// ":memory:" is a new database per connection, which every test
+			// that made a store on it relied on: such a store keeps its own,
+			// as every store once did, and shares nothing.
+			if(m_path == ":memory:")
+			{
+				m_own = make_connection();
+				return;
+			}
+			m_slot      = detail::slot_for(m_path, key);
 			auto& slots = detail::thread_slots();
 			if(m_slot < slots.size() && slots[m_slot] && !slots[m_slot]->conn->in_transaction() &&
 			   !detail::same_file(*slots[m_slot], m_path))
@@ -139,6 +148,10 @@ namespace db
 
 		domain_connection& get() const
 		{
+			if(m_own)
+			{
+				return *m_own;
+			}
 			auto& slots = detail::thread_slots();
 			if(m_slot < slots.size() && slots[m_slot])
 			{
@@ -151,12 +164,18 @@ namespace db
 		immediate_sqlite3& conn() const { return *get().conn; }
 
 	private:
-		domain_connection& open_here(std::vector<std::unique_ptr<domain_connection>>& slots) const
+		std::unique_ptr<domain_connection> make_connection() const
 		{
 			auto made       = std::make_unique<domain_connection>();
 			auto connection = std::make_unique<immediate_sqlite3>(m_path);
 			made->conn      = connection.get();
 			m_open(made->session, std::move(connection));
+			return made;
+		}
+
+		domain_connection& open_here(std::vector<std::unique_ptr<domain_connection>>& slots) const
+		{
+			auto        made = make_connection();
 			struct stat file{};
 			if(::stat(m_path.c_str(), &file) == 0)
 			{
@@ -172,8 +191,9 @@ namespace db
 			return *slots[m_slot];
 		}
 
-		std::string   m_path;
-		domain_opener m_open;
-		std::size_t   m_slot;
+		std::string                        m_path;
+		domain_opener                      m_open;
+		std::size_t                        m_slot{0};
+		std::unique_ptr<domain_connection> m_own;
 	};
 } // namespace db

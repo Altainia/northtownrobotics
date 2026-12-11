@@ -153,3 +153,21 @@ TEST_CASE("many objects open nothing more", "[shared_connection]")
 	CHECK(db::shared_connections_on_this_thread() == on_thread);
 	CHECK(db::shared_connections_opened() == opened);
 }
+
+TEST_CASE("an in-memory database is each object's own", "[shared_connection]")
+{
+	// As before: every store a test makes on ":memory:" is a database of its
+	// own, never one shared with the next object, and no shared slot is used.
+	const auto        on_thread = db::shared_connections_on_this_thread();
+	db::shared_domain a{":memory:", "probe", probe_opener()};
+	{
+		Wt::Dbo::Transaction t{a.dbo()};
+		a.dbo().add(std::make_unique<probe>());
+	}
+	db::shared_domain b{":memory:", "probe", probe_opener()};
+
+	CHECK(&a.conn() != &b.conn());
+	CHECK(count_probes(a) == 1);
+	CHECK(count_probes(b) == 0);
+	CHECK(db::shared_connections_on_this_thread() == on_thread);
+}
