@@ -36,40 +36,44 @@ namespace
 	                                          "where r.submission_id = contact_submission.id and r.user_id = ?)";
 } // namespace
 
-contact_db::contact_db(const std::string& db_path)
+namespace
 {
-	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-	m_conn    = conn.get();
-	db::open_domain(m_dbo, std::move(conn), "contact", [](Wt::Dbo::Session& session) {
-		session.mapClass<contact_submission_record>("contact_submission");
-		session.mapClass<contact_read_record>("contact_read");
-	});
+	// Once per thread for each database (db/shared_connection.hpp).
+	void open_contact(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+	{
+		db::open_domain(session, std::move(conn), "contact", [](Wt::Dbo::Session& session) {
+			session.mapClass<contact_submission_record>("contact_submission");
+			session.mapClass<contact_read_record>("contact_read");
+		});
 
-	// createTables() makes no index of its own. This one is what makes mark_read's
-	// INSERT OR IGNORE idempotent, so it is not optional; but it is guarded
-	// rather than left to throw because contact_db is constructed once per
-	// session, and an exception here would fail every visitor. The only way
-	// it can fail is duplicate rows already present, which the log says how
-	// to clear.
-	try
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_read_user_submission ON contact_read "
-		              "(user_id, submission_id)");
-		t.commit();
+		// createTables() makes no index of its own. This one is what makes mark_read's
+		// INSERT OR IGNORE idempotent, so it is not optional; but it is guarded
+		// rather than left to throw because contact_db is constructed once per
+		// session, and an exception here would fail every visitor. The only way
+		// it can fail is duplicate rows already present, which the log says how
+		// to clear.
+		try
+		{
+			Wt::Dbo::Transaction t{session};
+			session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_read_user_submission ON contact_read "
+			                "(user_id, submission_id)");
+			t.commit();
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			std::cerr << "contact: could not create the contact_read uniqueness index -- this database "
+			             "likely already holds duplicate (user_id, submission_id) rows; delete the "
+			             "duplicates, then restart so the index can be created. Original error: "
+			          << e.what() << "\n";
+		}
 	}
-	catch(const Wt::Dbo::Exception& e)
-	{
-		std::cerr << "contact: could not create the contact_read uniqueness index -- this database "
-		             "likely already holds duplicate (user_id, submission_id) rows; delete the "
-		             "duplicates, then restart so the index can be created. Original error: "
-		          << e.what() << "\n";
-	}
-}
+} // namespace
+
+contact_db::contact_db(const std::string& db_path): m_shared{db_path, "contact", open_contact} {}
 
 long long contact_db::record(const contact_submission_entry& entry)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<contact_submission_record>();
 	r->name                = entry.name;
 	r->email               = entry.email;
@@ -78,19 +82,19 @@ long long contact_db::record(const contact_submission_entry& entry)
 	r->received_at         = entry.received_at;
 	r->source_ip           = entry.source_ip;
 	r->handled             = false;
-	const auto p           = m_dbo.add(std::move(r));
+	const auto p           = dbo().add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
 	// flushes automatically before a query or a commit, and neither has
 	// happened yet inside this transaction.
-	m_dbo.flush();
+	dbo().flush();
 	return p.id();
 }
 
 std::optional<contact_submission_entry> contact_db::find(long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<contact_submission_record>().where("id = ?").bind(id).resultValue();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           r = dbo().find<contact_submission_record>().where("id = ?").bind(id).resultValue();
 	if(!r)
 	{
 		return std::nullopt;
@@ -101,17 +105,17 @@ std::optional<contact_submission_entry> contact_db::find(long long id)
 
 std::size_t contact_db::submission_count()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           n = m_dbo.query<long long>("select count(*) from contact_submission").resultValue();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           n = dbo().query<long long>("select count(*) from contact_submission").resultValue();
 	t.commit();
 	return static_cast<std::size_t>(n);
 }
 
 std::vector<contact_submission_entry> contact_db::list_submissions(bool unhandled_only)
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
+	Wt::Dbo::Transaction transaction{dbo()};
 
-	auto query = m_dbo.find<contact_submission_record>();
+	auto query = dbo().find<contact_submission_record>();
 	if(unhandled_only)
 	{
 		query.where("handled = ?").bind(false);
@@ -127,16 +131,16 @@ std::vector<contact_submission_entry> contact_db::list_submissions(bool unhandle
 
 std::size_t contact_db::unhandled_count()
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
+	Wt::Dbo::Transaction transaction{dbo()};
 	return static_cast<std::size_t>(
-	  m_dbo.find<contact_submission_record>().where("handled = ?").bind(false).resultList().size());
+	  dbo().find<contact_submission_record>().where("handled = ?").bind(false).resultList().size());
 }
 
 bool contact_db::set_handled(long long id, bool handled)
 {
-	db::read_then_write transaction{*m_conn, m_dbo}; // find, then write: the write lock first
+	db::read_then_write transaction{conn(), dbo()}; // find, then write: the write lock first
 
-	Wt::Dbo::ptr<contact_submission_record> row = m_dbo.find<contact_submission_record>().where("id = ?").bind(id);
+	Wt::Dbo::ptr<contact_submission_record> row = dbo().find<contact_submission_record>().where("id = ?").bind(id);
 	if(!row)
 	{
 		return false;
@@ -147,9 +151,9 @@ bool contact_db::set_handled(long long id, bool handled)
 
 bool contact_db::remove_submission(long long id)
 {
-	db::read_then_write transaction{*m_conn, m_dbo}; // find, then write: the write lock first
+	db::read_then_write transaction{conn(), dbo()}; // find, then write: the write lock first
 
-	Wt::Dbo::ptr<contact_submission_record> row = m_dbo.find<contact_submission_record>().where("id = ?").bind(id);
+	Wt::Dbo::ptr<contact_submission_record> row = dbo().find<contact_submission_record>().where("id = ?").bind(id);
 	if(!row)
 	{
 		return false;
@@ -158,15 +162,15 @@ bool contact_db::remove_submission(long long id)
 	// of request as every other person-identifying record on the site. Its
 	// read marks go in the same transaction, so a takedown leaves no row that
 	// names the message, and a crash cannot strand marks pointing at nothing.
-	m_dbo.execute("delete from contact_read where submission_id = ?").bind(id);
+	dbo().execute("delete from contact_read where submission_id = ?").bind(id);
 	row.remove();
 	return true;
 }
 
 void contact_db::mark_read(long long submission_id, long long user_id)
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
-	m_dbo
+	Wt::Dbo::Transaction transaction{dbo()};
+	dbo()
 	  .execute("insert or ignore into contact_read (version, user_id, submission_id, read_at) "
 	           "values (0, ?, ?, ?)")
 	  .bind(user_id)
@@ -177,9 +181,10 @@ void contact_db::mark_read(long long submission_id, long long user_id)
 
 std::size_t contact_db::new_count_for(long long user_id)
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
+	Wt::Dbo::Transaction transaction{dbo()};
 	const auto           n =
-	  m_dbo.query<long long>(std::string{"select count(*) from contact_submission where "} + new_for_condition)
+	  dbo()
+	    .query<long long>(std::string{"select count(*) from contact_submission where "} + new_for_condition)
 	    .bind(false)
 	    .bind(user_id)
 	    .resultValue();
@@ -190,8 +195,9 @@ std::size_t contact_db::new_count_for(long long user_id)
 std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::size_t limit)
 {
 	using row = std::tuple<long long, std::string, std::string, Wt::WDateTime>;
-	Wt::Dbo::Transaction transaction{m_dbo};
-	auto                 query = m_dbo.query<row>("select id, name, subject, received_at from contact_submission")
+	Wt::Dbo::Transaction transaction{dbo()};
+	auto                 query = dbo()
+	               .query<row>("select id, name, subject, received_at from contact_submission")
 	               .where(new_for_condition)
 	               .bind(false)
 	               .bind(user_id)
@@ -206,8 +212,9 @@ std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::s
 bool contact_db::is_read_by(long long submission_id, long long user_id)
 {
 	++m_read_mark_reads;
-	Wt::Dbo::Transaction transaction{m_dbo};
-	const auto n = m_dbo.query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
+	Wt::Dbo::Transaction transaction{dbo()};
+	const auto           n = dbo()
+	                 .query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
 	                 .bind(submission_id)
 	                 .bind(user_id)
 	                 .resultValue();
@@ -224,9 +231,9 @@ std::unordered_set<long long> contact_db::read_among(long long user_id, std::spa
 	}
 	++m_read_mark_reads;
 	const std::unordered_set<long long>  listed{submission_ids.begin(), submission_ids.end()};
-	Wt::Dbo::Transaction                 transaction{m_dbo};
+	Wt::Dbo::Transaction                 transaction{dbo()};
 	const Wt::Dbo::collection<long long> rows =
-	  m_dbo.query<long long>("select submission_id from contact_read where user_id = ?").bind(user_id);
+	  dbo().query<long long>("select submission_id from contact_read where user_id = ?").bind(user_id);
 	for(const long long id: rows)
 	{
 		if(listed.contains(id))

@@ -11,6 +11,7 @@
 
 #include "contact.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 
 // Submissions are stored here and read by the admin inbox
 // (src/admin/inbox_view.cpp). No outbound email: a form that silently fails to
@@ -85,10 +86,13 @@ public:
 	static void purge_reads_of(long long user_id, Wt::Dbo::Session& session);
 
 private:
-	Wt::Dbo::Session m_dbo;
-	// Non-owning: m_dbo owns it. set_handled and remove_submission find a
-	// row and then write it, so each takes the write lock first
-	// (db::read_then_write).
-	db::immediate_sqlite3* m_conn{nullptr};
+	// This thread's connection for the contact domain, shared with every other
+	// contact_db on the same file (db/shared_connection.hpp); this object opens
+	// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+	// (db::read_then_write) before their transaction opens.
+	db::shared_domain m_shared;
+
+	Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 	std::size_t            m_read_mark_reads{0};
 };
