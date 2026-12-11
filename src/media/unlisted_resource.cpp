@@ -16,6 +16,7 @@
 #include "media/resolve_within.hpp"
 #include "media/upload_guard.hpp"
 #include "text.hpp"
+#include "db/shared_connection.hpp"
 
 namespace
 {
@@ -236,6 +237,9 @@ std::optional<unlisted_resource::preview> unlisted_resource::serve(const auth::s
 
 void unlisted_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
+	// This thread's database sessions, put back to rest after whatever
+	// ran on it last (db/shared_connection.hpp).
+	db::settle_this_thread();
 	// Before any branch, so every refusal carries them too.
 	for(const auto& [name, value]: hardened_headers())
 	{

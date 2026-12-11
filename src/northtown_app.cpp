@@ -44,6 +44,7 @@
 #include "tasks/tasks_shell.hpp"
 #include "widgets/members_section.hpp"
 #include "widgets/nav_model.hpp"
+#include "db/shared_connection.hpp"
 
 namespace
 {
@@ -139,7 +140,8 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                              media::manifest_writer& manifest, std::filesystem::path media_dir,
                              mail::service& mail_service, std::string site_url):
   Wt::WApplication{env},
-  m_content{std::make_unique<content_db>(db_path)},
+  // Settled before the first store is made: see notify.
+  m_content{(db::settle_this_thread(), std::make_unique<content_db>(db_path))},
   m_media{std::make_unique<media_db>(db_path)},
   m_contact{std::make_unique<contact_db>(db_path)},
   m_users{std::make_unique<auth::user_db>(db_path)},
@@ -358,6 +360,11 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// screens retired during it can go.
 	m_retired.clear();
 	m_member_area_freshness.event_started();
+	// This thread's database sessions, shared with every session whose
+	// events run on it, put back to rest after whatever ran here last: a
+	// failed write's queued objects and an unused immediate request belong
+	// to the event that left them (db/shared_connection.hpp).
+	db::settle_this_thread();
 	Wt::WApplication::notify(event);
 }
 

@@ -4,6 +4,8 @@
 
 #include <sys/stat.h>
 
+#include <cerrno>
+
 #include <atomic>
 #include <cstddef>
 #include <functional>
@@ -93,10 +95,19 @@ namespace db
 			return slots;
 		}
 
-		inline bool same_file(const domain_connection& c, const std::string& path)
+		// Whether the file `c` opened is no longer the one at `path`: another
+		// file is there now, or none is (a test deleting its database between
+		// Catch2 sections; a connection kept on the unlinked file can only
+		// answer "attempt to write a readonly database"). A stat that fails
+		// any other way (EACCES, EIO) is no evidence, and keeps the connection.
+		inline bool replaced(const domain_connection& c, const std::string& path)
 		{
 			struct stat now{};
-			return ::stat(path.c_str(), &now) == 0 && now.st_dev == c.device && now.st_ino == c.inode;
+			if(::stat(path.c_str(), &now) != 0)
+			{
+				return errno == ENOENT;
+			}
+			return now.st_dev != c.device || now.st_ino != c.inode;
 		}
 	} // namespace detail
 
@@ -115,6 +126,41 @@ namespace db
 	inline long long shared_connections_opened()
 	{
 		return detail::opened_total().load();
+	}
+
+	// Puts this thread's sessions back to rest between events: called at the
+	// start of every Wt event (northtown_app::notify), every mounted
+	// resource's request and every pass of the mail thread, before any store
+	// is used.
+	//
+	// A write whose commit throws leaves its modified objects queued in the
+	// session (Wt's rollback keeps them dirty), and an immediate request whose
+	// transaction never reached the database leaves the flag set. Both belong
+	// to the event that failed; with one session per thread the next event,
+	// often another visitor's, would flush the failed write (and fail again,
+	// for good, on a constraint) or take the write lock for a read. Each slot
+	// with no transaction open forgets both; a slot that cannot is closed, and
+	// reopens at its next use. Never from get(): a Dbo transaction reaches the
+	// connection only at its first statement, so in_transaction() is false
+	// inside a live Transaction that has not yet run one.
+	inline void settle_this_thread() noexcept
+	{
+		for(auto& slot: detail::thread_slots())
+		{
+			if(!slot || slot->conn->in_transaction())
+			{
+				continue;
+			}
+			try
+			{
+				slot->conn->clear_immediate_request();
+				slot->session.discardUnflushed();
+			}
+			catch(...)
+			{
+				slot.reset();
+			}
+		}
 	}
 
 	// A store's handle on its domain's connection: per store object, holding
@@ -139,7 +185,7 @@ namespace db
 			m_slot      = detail::slot_for(m_path, key);
 			auto& slots = detail::thread_slots();
 			if(m_slot < slots.size() && slots[m_slot] && !slots[m_slot]->conn->in_transaction() &&
-			   !detail::same_file(*slots[m_slot], m_path))
+			   detail::replaced(*slots[m_slot], m_path))
 			{
 				slots[m_slot].reset();
 			}
