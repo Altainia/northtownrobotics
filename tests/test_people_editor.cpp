@@ -3310,6 +3310,12 @@ TEST_CASE("people add: the list says what a page without JavaScript added", "[pe
 	auto widget        = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	CHECK(text_of(*widget, "people-editor-live") == ctx.carried_notice);
+	// Plain HTML: the browser focuses the new row's Publish on load.
+	const auto html = render(*widget);
+	const auto at   = html.find("id=\"staff-unpublish-2\"");
+	REQUIRE(at != std::string::npos);
+	const auto tag = html.substr(html.rfind('<', at), html.find('>', at) - html.rfind('<', at));
+	CHECK(tag.find("autofocus") != std::string::npos);
 }
 
 TEST_CASE("people add: the Add control is a link to its page without JavaScript", "[people_editor][add]")

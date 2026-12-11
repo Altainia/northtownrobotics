@@ -761,6 +761,9 @@ namespace admin
 				if(auto* const target = m_host->findById(ctx.carried_focus);
 				   target != nullptr && !ctx.carried_focus.empty())
 				{
+					// The page is plain HTML here, where setFocus writes
+					// nothing: autofocus is what the browser reads on load.
+					target->setAttributeValue("autofocus", "autofocus");
 					target->setFocus();
 				}
 			}
