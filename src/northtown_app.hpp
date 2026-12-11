@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
 #include "attendance/attendance_db.hpp"
 #include "auth/user_db.hpp"
@@ -165,11 +166,11 @@ private:
 	// Said at the top of My account on this session's first page: the
 	// finish step of a claim set up with Google left a one-shot notice.
 	std::string m_account_notice;
-	// render_context::carried_notice / carried_focus: what an admin page
-	// without JavaScript left for the next admin screen to say, forgotten
-	// once that screen is built.
-	std::string m_carried_notice;
-	std::string m_carried_focus;
+	// render_context::carry_notice: what an admin page without JavaScript
+	// left for the screen it goes back to. Taken at the top of every
+	// handle_path, whatever that renders, and forgotten when a sign-in ends,
+	// so it never outlives the navigation it was left for.
+	admin::notice_carrier m_carried;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
@@ -305,7 +306,8 @@ private:
 	bool try_robot_path(const std::string& path);
 	bool try_claim_path(const std::string& path);
 	bool try_verify_path(const std::string& path);
-	bool try_admin_path(const std::string& path);
+	// `carried`: what handle_path took from m_carried for this navigation.
+	bool try_admin_path(const std::string& path, const std::optional<admin::carried_notice>& carried);
 	bool try_tasks_path(const std::string& path);
 	// /notifications and its older pages, for use_task_board; anyone else
 	// gets the ordinary 404.

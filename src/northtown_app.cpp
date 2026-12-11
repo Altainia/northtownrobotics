@@ -487,6 +487,11 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 
 void northtown_app::handle_path(const std::string& path)
 {
+	// Taken now, whatever this navigation renders: only the admin screen an
+	// admin page without JavaScript went back to may say it (a refusal, a
+	// 404 or a sign-out in between drops it with this local).
+	const auto carried = m_carried.take();
+
 	// Once, for the first request only: every later navigation is this
 	// session's own and renders as usual.
 	if(!m_same_site_reload_path.empty())
@@ -619,7 +624,7 @@ void northtown_app::handle_path(const std::string& path)
 		return;
 	}
 
-	if(try_admin_path(path))
+	if(try_admin_path(path, carried))
 	{
 		return;
 	}
@@ -750,6 +755,9 @@ void northtown_app::forget_session(ending how)
 		m_users->delete_session_token(m_session_token);
 	}
 	m_session_token.clear();
+	// Nothing an admin page left for its list outlives the sign-in it was
+	// left in.
+	m_carried.forget();
 	if(how != ending::sign_in_ended)
 	{
 		removeCookie(auth::make_removal_cookie(m_secure_connection));
@@ -951,121 +959,116 @@ void northtown_app::set_google(const auth::google_sign_in* google)
 
 render_context northtown_app::make_render_context()
 {
-	return render_context{.content                = *m_content,
-	                      .media                  = *m_media,
-	                      .contact_store          = *m_contact,
-	                      .contact_limiter        = shared_limiter(),
-	                      .users                  = *m_users,
-	                      .session                = m_session,
-	                      .revisions              = *m_revisions,
-	                      .tray                   = *m_tray,
-	                      .drafts                 = *m_drafts,
-	                      .login_ip_limiter       = shared_login_ip_limiter(),
-	                      .login_username_limiter = shared_login_username_limiter(),
-	                      .source_ip              = m_source_ip,
-	                      .on_signed_in =
-	                        [this](const std::string& raw_session_token) {
-		                        // A new Wt session id the moment this session gains an
-		                        // identity. Without it, a session id an attacker obtained
-		                        // or planted BEFORE sign-in (a ?wtd= link, a shared
-		                        // machine, a leaked log line) is still valid after it, and
-		                        // now carries the member's capabilities: session fixation.
-		                        // Wt's own changeSessionId() documentation recommends
-		                        // exactly this call after authentication. Wt 4.15 (#14703)
-		                        // also refreshes links to private resources on rotation,
-		                        // which is what used to make the call awkward to adopt.
-		                        // It is a no-op until the page has rendered, which a
-		                        // sign-in always follows.
-		                        changeSessionId();
-		                        m_session_token = raw_session_token;
-		                        setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
-		                        // members_section has already set m_session to the new
-		                        // member (it holds it by reference) before calling this,
-		                        // so the rebuild below is for them — the bell and their
-		                        // links appear now, not after a reload. Their Dates and
-		                        // times setting came with the session, so the format
-		                        // follows it before anything is drawn.
-		                        recompute_formats();
-		                        populate_member_area();
-		                        // Back to the page this tab was on when its last sign-in
-		                        // ended, now, in this response, when it is the same
-		                        // account signing in again: someone else signing in on
-		                        // this tab lands on My account, as a plain sign-in does.
-		                        // Navigating retires the members section whose handler
-		                        // is running, which then stops (it is off the page).
-		                        m_sign_in_notice.clear();
-		                        const auto target    = std::exchange(m_return_path, std::string{});
-		                        const auto target_id = std::exchange(m_return_user_id, 0);
-		                        if(!target.empty() && target_id == m_session.user_id)
-		                        {
-			                        navigate_now(target);
-		                        }
-	                        },
-	                      .on_signed_out = [this] { end_sign_in(); },
-	                      .sign_out      = [this] { forget_session(ending::sign_out); },
-	                      .manifest      = m_manifest,
-	                      .media_dir     = m_media_dir,
-	                      .tasks_store   = *m_tasks,
-	                      .mail          = m_mail,
-	                      .site_url      = m_site_url,
-	                      .email_limiter = shared_email_limiter(),
-	                      .reset_limiter = shared_reset_limiter(),
-	                      // The badge's own per-request refresh ran in handle_path
-	                      // before this screen was dispatched; a screen that has
-	                      // since changed what the badge counts (the inbox detail,
-	                      // marking its message read) asks for one more. A member
-	                      // with no badge has nothing to refresh.
-	                      .refresh_notifications = [this] { refresh_badge(); },
-	                      .formats               = m_formats,
-	                      // The Dates and times save. members_section has already
-	                      // put the new choice in m_session.prefs. The bell is
-	                      // redrawn here; the screen is not re-dispatched, because
-	                      // the only screen a save comes from is /members, whose
-	                      // section is the one running this handler — tearing it
-	                      // down mid-click would destroy the widget whose handler
-	                      // is still running, and its own controls already show
-	                      // the new choice. A later screen reads m_formats when it
-	                      // is drawn.
-	                      .on_display_prefs_saved =
-	                        [this] {
-		                        recompute_formats();
-		                        refresh_badge();
-	                        },
-	                      .sign_in_notice = m_sign_in_notice,
-	                      .attendance     = m_attendance.get(),
-	                      // A page published, unpublished or deleted: this
-	                      // tab's public nav follows at once (drafts spec §8);
-	                      // other sessions on their next page load.
-	                      // The mail icon follows too: a contact page published
-	                      // or unpublished can turn contact on or off.
-	                      .on_nav_changed =
-	                        [this] {
-		                        m_shell->set_items(nav::build(m_content->load_pages(false)));
-		                        if(m_mail_badge)
-		                        {
-			                        m_mail_badge->refresh();
-		                        }
-	                        },
-	                      .documents = m_documents.get(),
-	                      .google    = shared_google().load(),
-	                      // The page this tab was on when its last sign-in ended, and
-	                      // whose: a Google sign-in lands there in the new Wt session
-	                      // the finish step opens, for the same account (as
-	                      // on_signed_in's rule, auth::landing_for), and a refused
-	                      // finish hands it on to that session's /members.
-	                      .google_return =
-	                        [this] {
-		                        return auth::tab_return{std::exchange(m_return_path, std::string{}),
-		                                                std::exchange(m_return_user_id, 0)};
-	                        },
-	                      .account_notice = m_account_notice,
-	                      .carry_notice =
-	                        [this](std::string text, std::string focus_id) {
-		                        m_carried_notice = std::move(text);
-		                        m_carried_focus  = std::move(focus_id);
-	                        },
-	                      .carried_notice = m_carried_notice,
-	                      .carried_focus  = m_carried_focus};
+	return render_context{
+	  .content                = *m_content,
+	  .media                  = *m_media,
+	  .contact_store          = *m_contact,
+	  .contact_limiter        = shared_limiter(),
+	  .users                  = *m_users,
+	  .session                = m_session,
+	  .revisions              = *m_revisions,
+	  .tray                   = *m_tray,
+	  .drafts                 = *m_drafts,
+	  .login_ip_limiter       = shared_login_ip_limiter(),
+	  .login_username_limiter = shared_login_username_limiter(),
+	  .source_ip              = m_source_ip,
+	  .on_signed_in =
+	    [this](const std::string& raw_session_token) {
+		    // A new Wt session id the moment this session gains an
+		    // identity. Without it, a session id an attacker obtained
+		    // or planted BEFORE sign-in (a ?wtd= link, a shared
+		    // machine, a leaked log line) is still valid after it, and
+		    // now carries the member's capabilities: session fixation.
+		    // Wt's own changeSessionId() documentation recommends
+		    // exactly this call after authentication. Wt 4.15 (#14703)
+		    // also refreshes links to private resources on rotation,
+		    // which is what used to make the call awkward to adopt.
+		    // It is a no-op until the page has rendered, which a
+		    // sign-in always follows.
+		    changeSessionId();
+		    m_session_token = raw_session_token;
+		    setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
+		    // members_section has already set m_session to the new
+		    // member (it holds it by reference) before calling this,
+		    // so the rebuild below is for them — the bell and their
+		    // links appear now, not after a reload. Their Dates and
+		    // times setting came with the session, so the format
+		    // follows it before anything is drawn.
+		    recompute_formats();
+		    populate_member_area();
+		    // Back to the page this tab was on when its last sign-in
+		    // ended, now, in this response, when it is the same
+		    // account signing in again: someone else signing in on
+		    // this tab lands on My account, as a plain sign-in does.
+		    // Navigating retires the members section whose handler
+		    // is running, which then stops (it is off the page).
+		    m_sign_in_notice.clear();
+		    const auto target    = std::exchange(m_return_path, std::string{});
+		    const auto target_id = std::exchange(m_return_user_id, 0);
+		    if(!target.empty() && target_id == m_session.user_id)
+		    {
+			    navigate_now(target);
+		    }
+	    },
+	  .on_signed_out = [this] { end_sign_in(); },
+	  .sign_out      = [this] { forget_session(ending::sign_out); },
+	  .manifest      = m_manifest,
+	  .media_dir     = m_media_dir,
+	  .tasks_store   = *m_tasks,
+	  .mail          = m_mail,
+	  .site_url      = m_site_url,
+	  .email_limiter = shared_email_limiter(),
+	  .reset_limiter = shared_reset_limiter(),
+	  // The badge's own per-request refresh ran in handle_path
+	  // before this screen was dispatched; a screen that has
+	  // since changed what the badge counts (the inbox detail,
+	  // marking its message read) asks for one more. A member
+	  // with no badge has nothing to refresh.
+	  .refresh_notifications = [this] { refresh_badge(); },
+	  .formats               = m_formats,
+	  // The Dates and times save. members_section has already
+	  // put the new choice in m_session.prefs. The bell is
+	  // redrawn here; the screen is not re-dispatched, because
+	  // the only screen a save comes from is /members, whose
+	  // section is the one running this handler — tearing it
+	  // down mid-click would destroy the widget whose handler
+	  // is still running, and its own controls already show
+	  // the new choice. A later screen reads m_formats when it
+	  // is drawn.
+	  .on_display_prefs_saved =
+	    [this] {
+		    recompute_formats();
+		    refresh_badge();
+	    },
+	  .sign_in_notice = m_sign_in_notice,
+	  .attendance     = m_attendance.get(),
+	  // A page published, unpublished or deleted: this
+	  // tab's public nav follows at once (drafts spec §8);
+	  // other sessions on their next page load.
+	  // The mail icon follows too: a contact page published
+	  // or unpublished can turn contact on or off.
+	  .on_nav_changed =
+	    [this] {
+		    m_shell->set_items(nav::build(m_content->load_pages(false)));
+		    if(m_mail_badge)
+		    {
+			    m_mail_badge->refresh();
+		    }
+	    },
+	  .documents = m_documents.get(),
+	  .google    = shared_google().load(),
+	  // The page this tab was on when its last sign-in ended, and
+	  // whose: a Google sign-in lands there in the new Wt session
+	  // the finish step opens, for the same account (as
+	  // on_signed_in's rule, auth::landing_for), and a refused
+	  // finish hands it on to that session's /members.
+	  .google_return =
+	    [this] {
+		    return auth::tab_return{std::exchange(m_return_path, std::string{}), std::exchange(m_return_user_id, 0)};
+	    },
+	  .account_notice = m_account_notice,
+	  .carry_notice   = [this](std::string text,
+                           std::string focus_id) { m_carried.leave(std::move(text), std::move(focus_id)); }};
 }
 
 void northtown_app::show_not_found()
@@ -1169,7 +1172,7 @@ bool northtown_app::try_verify_path(const std::string& path)
 	return true;
 }
 
-bool northtown_app::try_admin_path(const std::string& path)
+bool northtown_app::try_admin_path(const std::string& path, const std::optional<admin::carried_notice>& carried)
 {
 	if(path != paths::admin_path && !path.starts_with(paths::admin_prefix))
 	{
@@ -1226,9 +1229,11 @@ bool northtown_app::try_admin_path(const std::string& path)
 	}
 
 	auto ctx = make_render_context();
-	// Said by this screen or by none: the next admin screen starts silent.
-	m_carried_notice.clear();
-	m_carried_focus.clear();
+	if(carried.has_value())
+	{
+		ctx.carried_notice = carried->text;
+		ctx.carried_focus  = carried->focus_id;
+	}
 	if(auto screen = admin::render_admin_screen(path, ctx); screen)
 	{
 		// The title is load-bearing: the refusal branch above runs in this same
