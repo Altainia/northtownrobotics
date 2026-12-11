@@ -85,6 +85,9 @@
 	# /fonts/… and /wt-resources/… are untouched, their dots being deeper.
 	# scripts/verify-deployment.sh checks that one such path is a 404 that
 	# never reaches the app.
+	# For good: /.well-known/* and /robots.txt are Caddy's 404 too (ACME's
+	# challenge is Caddy's own and comes first); serving either means a block
+	# of its own above this one. The seed loader refuses a page slug with a dot.
 	@dotted path_regexp dotted ^/[^/]*\.
 	handle @dotted {
 		header Content-Type "text/plain; charset=utf-8"

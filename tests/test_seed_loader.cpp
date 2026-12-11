@@ -283,6 +283,29 @@ TEST_CASE("a page slug reserved for static/media routing is rejected")
 	REQUIRE(db.page_count() == 0);
 }
 
+TEST_CASE("a page slug with a dot is rejected")
+{
+	// The Caddyfile answers any path whose first segment holds a dot with its
+	// own 404 (no Wt session for /wp-login.php and the like), so a page
+	// slugged "about.html" would be unreachable in production.
+	const auto dir = make_content_dir("dottedslug");
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"about.html","title":"About","nav_label":"About","nav_order":1,"published":true},
+	    {"slug":"media","title":"Media","nav_label":"Media","nav_order":2,"published":true}
+	  ]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE(result.errors.size() == 1);
+	CHECK(result.errors[0].find("about.html") != std::string::npos);
+	CHECK(result.errors[0].find("dot") != std::string::npos);
+	CHECK(result.pages == 0);
+	CHECK(db.page_count() == 0);
+}
+
 TEST_CASE("a section with no type is rejected")
 {
 	// render_section returns nullptr for an unknown type, so an untyped section
