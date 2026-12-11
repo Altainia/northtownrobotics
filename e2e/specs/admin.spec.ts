@@ -4109,6 +4109,97 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  // The partner's report of 2026-12-10: a photo added to an album, then the
+  // editor left and reopened (Preview, or Edit captions and order and Back),
+  // was dropped by the next add. The editor's own load() overrode Wt's, so Wt
+  // re-read the saved state after the form was built and the next add started
+  // from no album changes.
+  test('photos uploaded from Add image to this album reach the public gallery at Publish', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-album-upload-${stamp}`;
+    const title = `E2E Album Upload ${stamp}`;
+    const album = `E2E album upload ${stamp}`;
+    const keys = [`e2e-album-upload-${stamp}-a`, `e2e-album-upload-${stamp}-b`];
+    let pageMade = false;
+    try {
+      const live = await createPage(page, { slug, title });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, live, title);
+      const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await saveForm(
+        page,
+        [
+          [`#${draftPrefix}-type`, { option: 'Gallery' }],
+          [`#${draftPrefix}-asset-key`, album],
+        ],
+        '#save-draft',
+      );
+      await publishDraft(page, live);
+      pageMade = true;
+      await openPageEditor(page, slug, title);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const photos = page.locator(`#${prefix}-album-photos`);
+
+      for (const [i, key] of keys.entries()) {
+        await clickSettled(page, `#${prefix}-album-add`);
+        const dialog = page.locator('dialog#picker-dialog[open]');
+        await expect(dialog).toBeVisible();
+        await clickSettled(page, '#picker-tab-add');
+        await page.locator('#picker-upload-key').fill(key);
+        await dialog.locator('input[type="file"]').setInputFiles({
+          name: `album-${i}.png`,
+          mimeType: 'image/png',
+          buffer: UPLOAD_FIXTURE_PNG,
+        });
+        await clickSettled(page, '#picker-upload-submit');
+        await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
+        await page.locator('#placement-alt').fill(`Album upload photo ${i}`);
+        await clickSettled(page, '#placement-done');
+        await expect(dialog).toHaveCount(0);
+        await expect(photos).toContainText(key);
+        if (i === 0) {
+          // Away and back in this session: the reopened editor must still
+          // hold the first add, so the second does not replace it.
+          await clickSettled(page, '#preview-draft');
+          await clickSettled(page, '#preview-back');
+          await expect(photos).toContainText(key);
+        }
+      }
+      await expect(photos.getByText('Added, not on the site yet')).toHaveCount(2);
+
+      await clickSettled(page, '#publish-page');
+      await expect(page.locator('#publish-confirm')).toBeVisible();
+      await clickSettled(page, '#publish-confirm');
+      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expect(photos.getByText('Added, not on the site yet')).toHaveCount(0);
+      for (const key of keys) {
+        await expect(photos).toContainText(key);
+      }
+
+      const anonymous = await browser.newContext();
+      try {
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, `/${slug}`);
+        for (const i of [0, 1]) {
+          await expect(visitor.locator(`.section-gallery img[alt="Album upload photo ${i}"]`)).toHaveCount(1);
+        }
+      } finally {
+        await anonymous.close();
+      }
+    } finally {
+      try {
+        if (pageMade) {
+          await deletePage(page, slug, title);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
