@@ -105,6 +105,9 @@ namespace admin
 		// The list's heading level ("Photos in this album"); the
 		// no-JavaScript form's is one lower.
 		int heading_level{5};
+		// Said when Add is pressed with no album name, where the name is
+		// typed (a page's Album field); empty: said in the screen's summary.
+		std::function<void(const std::string&)> name_missing;
 	};
 
 	class album_draft_editor
@@ -120,6 +123,7 @@ namespace admin
 	private:
 		void render_photos(Wt::WContainerWidget* list, const std::string& prefix, const album_names& names);
 		void open_picker(const album_block& block);
+		void say_name_missing(const album_block& block);
 		void build_form(Wt::WContainerWidget* host, const album_block& block, bool coach);
 		void submit_form(const album_block& block, const form_field& key, const place_fields& words,
 		                 const form_field& caption);

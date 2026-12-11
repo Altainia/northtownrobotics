@@ -64,9 +64,14 @@ namespace admin
 	// file — or nothing, which submit_upload refuses — and `refused` with a
 	// whole sentence when the request was larger than the server accepts at
 	// all, so that is never a button that silently does nothing.
+	//
+	// `check_key`, when given, is asked at Upload's press with the key as
+	// typed, before anything is sent: a refusal is said on the Key field and
+	// nothing is uploaded (upload_key_refusal, media_editor.hpp).
 	upload_form add_upload_form(Wt::WContainerWidget* parent, const std::string& id_prefix,
-	                            std::function<void(const upload_form&)>         received,
-	                            std::function<void(const std::string& message)> refused);
+	                            std::function<void(const upload_form&)>            received,
+	                            std::function<void(const std::string& message)>    refused,
+	                            std::function<std::string(const std::string& key)> check_key = {});
 
 	// The bytes the browser delivered, or nullopt when it delivered no file.
 	// An unreadable spool file reads as empty bytes, which accept_upload

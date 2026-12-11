@@ -727,6 +727,38 @@ TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picke
 	CHECK(std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}} == "a real file");
 }
 
+// The key is checked at Upload's press, before anything is sent: a taken or
+// blank key is refused on the Key field, and nothing says "Sending…".
+TEST_CASE("the picker's Add tab checks the key at the press, before the file is sent", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
+	                         [](const std::string&) {});
+
+	SECTION("a key that is already an image")
+	{
+		type_into(host.root, "picker-upload-key", "robot.tim.hero");
+		click(host.root, "picker-upload-submit");
+		CHECK(text_of(host.root, "picker-upload-key-error") ==
+		      "That key is already an image — choose it on the Choose tab, or use a different key.");
+	}
+	SECTION("no key")
+	{
+		click(host.root, "picker-upload-submit");
+		CHECK(text_of(host.root, "picker-upload-key-error") ==
+		      "Give the image a key — a short name like robot.tim.hero that the page content refers to.");
+	}
+	CHECK(find_by_id<Wt::WFormWidget>(host.root, "picker-upload-key")->attributeValue("aria-invalid") == "true");
+	CHECK(text_of(host.root, "picker-upload-progress-status").empty());
+}
+
 // R12 end to end: what the picker fills in is what the editor's own Save
 // stores.
 TEST_CASE("a key chosen in the robot editor's picker is what Save draft stores, with its placement", "[picker]")
@@ -1766,7 +1798,7 @@ TEST_CASE("a session that may not edit content gets the photo list but no Add im
 	CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-add") == nullptr);
 }
 
-TEST_CASE("Add image to this album with a blank album field reports 'Name the album first' and opens no picker",
+TEST_CASE("Add image to this album with a blank album field says so on the Album field and opens no picker",
           "[picker][album]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1780,7 +1812,12 @@ TEST_CASE("Add image to this album with a blank album field reports 'Name the al
 
 	type_into(*ed.editor, ed.prefix + "-asset-key", "   ");
 	click(*ed.editor, ed.prefix + "-album-add");
-	CHECK(text_of(*ed.editor, "page-editor-summary") == "Name the album first");
+	// On the field the name is typed in, never the summary at the top.
+	CHECK(text_of(*ed.editor, ed.prefix + "-asset-key-error") == "Name the album first, then add images to it.");
+	CHECK(text_of(*ed.editor, "page-editor-summary").empty());
+	auto* const field = find_by_id<Wt::WFormWidget>(*ed.editor, ed.prefix + "-asset-key");
+	REQUIRE(field != nullptr);
+	CHECK(field->attributeValue("aria-invalid") == "true");
 	auto* const dialog = find_by_id<ui::modal_dialog>(*ed.editor, "picker-dialog");
 	REQUIRE(dialog != nullptr);
 	CHECK_FALSE(dialog->is_open());

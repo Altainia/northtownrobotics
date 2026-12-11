@@ -420,7 +420,8 @@ namespace admin
 		                         "though you had picked it.");
 		m_upload = add_upload_form(
 		  panel, "picker-upload", [this](const upload_form& form) { receive_upload(received_bytes(*form.file)); },
-		  [this](const std::string& message) { m_status.report(message); });
+		  [this](const std::string& message) { m_status.report(message); },
+		  [this](const std::string& key) { return upload_key_refusal(m_ctx, key, existing_key::refuse); });
 		m_upload.key.control->setValueText(Wt::WString::fromUTF8(prefill_key));
 	}
 

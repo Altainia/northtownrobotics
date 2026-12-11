@@ -373,7 +373,7 @@ namespace admin
 	void draft_item_editor<Entry>::build_title()
 	{
 		ui::set_plain_text(m_title_text, traits::name(m_typed.value_or(m_saved)));
-		add_state_pill(m_title_pills, m_live->published);
+		add_state_pill(m_title_pills, m_live->published, noun() + "-state-text");
 		if(m_draft.has_value())
 		{
 			add_pill(m_title_pills, "Draft", "draft");

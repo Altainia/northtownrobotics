@@ -201,7 +201,7 @@ test.describe('Sponsor drafts', () => {
     try {
       path = await newSponsor(page, name);
       await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
-      await expect(page.locator('#sponsor-state-text')).toHaveText('This sponsor is not on the site.');
+      await expect(page.locator('#sponsor-state-text')).toHaveText('Not on site');
       await page.locator('#sponsor-tier').selectOption('Education');
       await clickSettled(page, '#save-draft');
       await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');

@@ -613,14 +613,14 @@ TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections,
 		CHECK(unpublish < remove);
 		CHECK(html.find("Unpublish…") != std::string::npos);
 		CHECK(html.find("Delete page…") != std::string::npos);
-		CHECK(text_of(*ed, "page-state-text") == "This page is live on the site.");
+		CHECK(text_of(*ed, "page-state-text") == "Live");
 	}
 	{
 		// Nothing to take off the site.
 		auto ed = admin::make_page_editor("draft-only", ctx);
 		CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*ed, "delete-page") != nullptr);
-		CHECK(text_of(*ed, "page-state-text") == "This page is not on the site.");
+		CHECK(text_of(*ed, "page-state-text") == "Not on site");
 	}
 
 	editor_fixture other;
@@ -629,7 +629,10 @@ TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections,
 	auto ctx2 = other.context();
 	auto ed   = admin::make_page_editor("frc", ctx2);
 	REQUIRE(ed != nullptr);
-	CHECK(render(*ed).find(">This page<") != std::string::npos);
+	// Nothing in it a drafter may do, so no block; the title row still says
+	// whether the page is live.
+	CHECK(render(*ed).find(">This page<") == std::string::npos);
+	CHECK(text_of(*ed, "page-state-text") == "Live");
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*ed, "delete-page") == nullptr);
 }
@@ -1184,7 +1187,7 @@ TEST_CASE("Unpublish… asks, then takes the page off the site and keeps its dra
 	CHECK_FALSE(fx.content.find_page_by_id(page)->published);
 	CHECK(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(nav_rebuilds == 1);
-	CHECK(text_of(*ed, "page-state-text") == "This page is not on the site.");
+	CHECK(text_of(*ed, "page-state-text") == "Not on site");
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
 	CHECK(text_of(*ed, "page-editor-live").find("off the site") != std::string::npos);
 }

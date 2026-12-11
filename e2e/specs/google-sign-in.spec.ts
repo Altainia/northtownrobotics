@@ -662,7 +662,7 @@ test.describe('Google', () => {
         await expect(page.locator('#signin-username')).toBeVisible();
         await expect(page.locator('.account-panel')).toHaveCount(0);
         // Set up all the same: Google signs it in from here, nonce and all.
-        await context.unrouteAll();
+        await context.unrouteAll({ behavior: 'wait' });
         await clickSettled(page, '#signin-google');
         await expect(page.locator('.account-panel')).toBeVisible();
       } finally {

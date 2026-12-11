@@ -165,7 +165,7 @@ test.describe('Event drafts', () => {
     try {
       path = await newEvent(page);
       await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
-      await expect(page.locator('#event-state-text')).toHaveText('This event is not on the site.');
+      await expect(page.locator('#event-state-text')).toHaveText('Not on site');
       // No image, so no picker.
       await expect(page.locator('#picker-dialog')).toHaveCount(0);
       await setForm(page, [

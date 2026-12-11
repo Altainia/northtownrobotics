@@ -3470,7 +3470,7 @@ test.describe('the editing cycle', () => {
       expect((await anonymous.request.get(`/${slug}`)).status()).toBe(200);
 
       await clickSettled(page, '#unpublish-confirm');
-      await expect(page.locator('#page-state-text')).toHaveText('This page is not on the site.');
+      await expect(page.locator('#page-state-text')).toHaveText('Not on site');
       expect((await anonymous.request.get(`/${slug}`)).status()).toBe(404);
       // Kept here: the editor still opens it.
       await openPageEditor(page, slug, title);
@@ -4193,6 +4193,74 @@ test.describe('the editing cycle', () => {
       try {
         if (pageMade) {
           await deletePage(page, slug, title);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  // The partner's findings of 2026-12-10, in one gallery section.
+  test('a gallery with no album name says so on its field; the picker checks the key and survives a cancelled chooser', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    const stamp = Date.now().toString(36);
+    const slug = `e2e-album-name-${stamp}`;
+    const title = `E2E Album Name ${stamp}`;
+    let live = '';
+    try {
+      live = await createPage(page, { slug, title });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, live, title);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await page.locator(`#${prefix}-type`).selectOption({ label: 'Gallery' });
+      await clickSettled(page, '#save-draft');
+      await expect(page.locator(`#${prefix}-album-add`)).toBeVisible();
+
+      // No album name: said on the Album field, which takes the focus.
+      await clickSettled(page, `#${prefix}-album-add`);
+      const album = page.locator(`#${prefix}-asset-key`);
+      await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('Name the album first, then add images to it.');
+      await expect(album).toHaveAttribute('aria-invalid', 'true');
+      await expect(album).toBeFocused();
+      await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+
+      await album.fill(`E2E album name ${stamp}`);
+      await album.blur();
+      await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('');
+      await clickSettled(page, `#${prefix}-album-add`);
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-add');
+
+      // Upload with no key: refused on the Key field before anything is sent.
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: 'unsent.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(page.locator('#picker-upload-key-error')).toHaveText(
+        'Give the image a key — a short name like robot.tim.hero that the page content refers to.',
+      );
+      await expect(page.locator('#picker-upload-progress-status')).toHaveText('');
+      await expect(page.locator('#placement-alt')).toHaveCount(0);
+
+      // A file chooser dismissed fires a bubbling cancel at its input: no
+      // close request, so neither the popup nor its question answers it.
+      await page.locator('#picker-upload-key').fill('typed.but.unsent');
+      await dialog
+        .locator('input[type="file"]')
+        .evaluate((input) => input.dispatchEvent(new Event('cancel', { bubbles: true })));
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('dialog#picker-dialog-confirm[open]')).toHaveCount(0);
+    } finally {
+      try {
+        if (live) {
+          await deletePage(page, live, title);
         }
       } finally {
         await coach.close();
