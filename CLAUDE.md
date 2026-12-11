@@ -752,8 +752,7 @@ touched album's whole state** (`admin::album_state`: `base`, the live album when
 `photos`, in `album_changes_json` as `{"albums": …}`; a state equal to live is dropped, and a store drops the
 state of an album no section or slug still names); an old array is read against the live album at each read,
 its `album:<name>` placements folded in. Publish's album step is `apply_album_states` over
-`merge_album_state` (a deleted key left out, a live add appended, a live removal kept unless the copy changed
-that photo's words or caption), and the preview draws the same merge. Submit and Publish ask every photo whose
+`merge_album_state` (a deleted key left out, a live add appended, a live removal kept unless the copy changed that photo's words or caption, and a caption or words the copy left as its base held them taken from live), and the editor draws and edits the state rebased on the live album (`admin::rebased`), so its grid, the preview and Publish agree. Submit and Publish ask every photo whose
 words the copy added or changed for a description (`album_states_refusal`). **`/admin/media` is the library**
 (`media_library_view.cpp` over `media_library.hpp`): a labelled search (key, file name, any place's words or
 caption), chips (All, In albums, On pages, Robots & sponsors, Not used) and a sort, all in the address
@@ -1123,7 +1122,7 @@ editing. Discard your changes to start again from the current version."), keepin
 copy carries a `copy_version`, issued by `copy_counter` so it never repeats after a copy ends; a tab
 whose store finds another version stops storing and says "You're editing this in another tab or window.
 Reload this page to continue here." (`other_tab_words`). **A person-photo takedown overrides copies**:
-the key is stripped from every copy (`strip_key_from_unsaved`, which issues a new version), the rest
+the key is stripped from every copy (`strip_key_from_unsaved`, which issues a new version) and from every draft's album base (`strip_key_from_drafts`), through `admin::strip_deleted_key`, which a delete on Media runs too, the rest
 stays, and the owner's open editor is told at its next store (`store_outcome::photo_removed`: the key is
 taken out of the typing, stored again and the form rebuilt with a note) or by the note on reopening. A
 store that fails says "Your last changes couldn't be saved. They're still on this page; we'll try
@@ -1983,7 +1982,7 @@ hero and a sponsor draft's logo (as the snapshot names them, placed or typed), e
 and every photo in an album state's `photos`; a photo only in its `base` is not a use. Its `unsaved_copy` overload is the
 same rule over a person's working copy. The worklists (`collect_draft_references`, which adds one
 reference per item and key for every copy, marked `unsaved_copy` and labelled without its owner), the
-Photos tab's "Used in a draft" and the tray's key uniqueness (`draft_db::keys_in_use`) read it, over
+Photos tab's "Used in a draft" and the tray's key uniqueness reads `draft_db::keys_in_use`, which is `keys_named_by` (the same, plus every key an album state's base holds), over
 every draft and every copy. `tray_keys_in_use` is a different question (tray placements only, drafts
 and copies both) and stays separate. Name a draft by `admin::subject_of` (`draft_subject.hpp`, above): the
 title the draft holds, so a renamed or new item is called what its editor shows.
