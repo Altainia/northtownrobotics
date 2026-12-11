@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "admin/media_library.hpp"
+#include "text.hpp"
 #include "admin/media_worklist.hpp"
 #include "temp_path.hpp"
 
@@ -275,4 +276,25 @@ TEST_CASE("an image's uses and captions are its own", "[media_library]")
 	const auto banner = std::ranges::find(images, "old.banner", [](const library_image& i) { return i.asset.key; });
 	REQUIRE(banner != images.end());
 	CHECK(banner->unused);
+}
+
+TEST_CASE("the searchable text is lower-cased once, when the library is read", "[media_library]")
+{
+	const fixture f;
+	const auto    images = f.images();
+	const auto banner = std::ranges::find(images, "old.banner", [](const library_image& i) { return i.asset.key; });
+	REQUIRE(banner != images.end());
+	CHECK(std::ranges::contains(banner->searchable, "old.banner"));
+	for(const auto& image: images)
+	{
+		for(const auto& text: image.searchable)
+		{
+			CHECK(text == text::to_lower(text));
+		}
+	}
+	// A keystroke reads only that: an image with none matches no word.
+	library_image bare;
+	bare.asset.key = "Banner";
+	CHECK_FALSE(admin::library_matches(bare, library_chip::all, "banner"));
+	CHECK(admin::library_matches(bare, library_chip::all, ""));
 }

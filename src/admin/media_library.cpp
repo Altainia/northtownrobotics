@@ -246,7 +246,8 @@ namespace admin
 					image.captions.push_back(item.caption);
 				}
 			}
-			image.unused = image.uses.empty();
+			image.unused     = image.uses.empty();
+			image.searchable = haystacks(image);
 			out.push_back(std::move(image));
 		}
 		return out;
@@ -289,7 +290,7 @@ namespace admin
 		{
 			return true;
 		}
-		const auto texts = haystacks(image);
+		const auto& texts = image.searchable;
 		return std::ranges::all_of(words, [&texts](const std::string& word) {
 			return std::ranges::any_of(
 			  texts, [&word](const std::string& text) { return text.find(word) != std::string::npos; });

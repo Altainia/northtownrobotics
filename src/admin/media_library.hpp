@@ -79,6 +79,10 @@ namespace admin
 		std::vector<std::string> captions;
 		// Nothing names it: what the Unused worklist counts.
 		bool unused{false};
+		// What a search looks in, lower-cased once when the library is read
+		// (library_images): its key, its file name, the words of each place
+		// using it and its album captions. A keystroke reads only this.
+		std::vector<std::string> searchable;
 	};
 
 	// Every image-list entry, with its uses (from `refs`, which
@@ -89,9 +93,9 @@ namespace admin
 	                                          const std::filesystem::path&        media_dir);
 
 	// Whether `image` is under `chip` and every word of `query` (any case)
-	// is found in its key, its file name (the path's last segment), the
-	// live words (alt text, credit) of any place using it or any of its
-	// album captions. A blank query matches every image.
+	// is found in its `searchable` text: its key, its file name (the path's
+	// last segment), the live words (alt text, credit) of any place using it
+	// or any of its album captions. A blank query matches every image.
 	bool library_matches(const library_image& image, library_chip chip, const std::string& query);
 
 	// Newest first, oldest first or by key; ties by key.
