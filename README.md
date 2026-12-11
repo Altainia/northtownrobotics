@@ -537,7 +537,7 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier, saved as a draft; Preview, Publish and Unpublish |
 | Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
-| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
+| Media | `/admin/media` | The image library: search, filters, sort, each image's popup with where it is used, **Replace file…** and **Delete…**, and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | People | `/admin/media/people` | Staff and alumni, and a coach's photo |
 | Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the display name (**Change…**, never on your own) and its **Name history**, the role, attendance number, the attendance editing grant, the two drafting grants, "Changing their own name" and, for a student or mentor, "Creating, assigning and archiving tasks", a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
@@ -590,11 +590,13 @@ that reconciliation, not `/admin/history`, is what makes an edit or a takedown d
 
 ### Uploading an image
 
-`/admin/media` lists every asset the site can show, with its file and **Delete** on each row (an
-image has no words of its own: each place that shows it is described there, and each gallery entry
-below the images is described on its own row, with **Alt text**, **Credit** and **Decorative**).
-There is one upload control on the whole screen, at the top, for adding an image — not a per-row
-Upload button:
+`/admin/media` is a library of every image the site can show: thumbnails, newest first, with a
+search (by key, file name, or the words of any place that uses the image), filters (In albums, On
+pages, Robots & sponsors, Not used) and a sort. Each opens to its details, where it is used (each place
+with its words and a link to its editor), **Replace file…** and **Delete…**. It edits files, not words:
+an image has no words of its own, each place that shows it is described there, and an album photo's
+caption, words and order are changed in the album editor of the page or robot that shows the album,
+then published. **+ Add an image** opens the upload form:
 
 - **The key** identifies the asset — the same key `content/*.json` or `media/manifest.json`
   references it by. Uploading against an existing key replaces that asset's file; the key is

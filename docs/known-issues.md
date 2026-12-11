@@ -278,7 +278,8 @@ album with the slug (`admin::move_robot_album`, after the robot is written), and
 first when the new slug's album already holds photos (`robot_album_move_refusal`), since moving in
 would merge two galleries. The robot (`content_db`) and the album (the manifest) are two stores and
 two writes: if the manifest cannot be saved after the robot was, the screen says the photos stayed
-in the old album and need moving on Media.
+in the old album, and its page shows no gallery until its slug is changed back. (Media no longer
+moves a photo between albums: the album editor removes it from one and adds it to another.)
 
 **Upcoming Events compares wall time with wall time.** An event's `starts_at` is the wall time its
 editor typed, with no zone, and the "upcoming" list used to compare it with UTC's clock: in Chicago
@@ -661,6 +662,8 @@ What no automated test can show, checked by a person before a release.
   which deliberately does not submit on Enter. The test proves Enter produces what the button
   produces; whether the flow feels right to real keyboard users is a person's check.
 - **A real phone's long press on the task board.** See "Board drag and drop", below.
+- **A real phone's long press on an album photo.** See "The album editor and the media library",
+  below.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 
@@ -694,9 +697,9 @@ for the exact case a coach would expect it to catch. Concretely: another admin c
 member's email; this coach, with that person's row already open, edits only the role and saves.
 The mutate lambda writes every field of that row back from this coach's own (now-stale) form
 controls, including the email field neither this coach nor this click ever touched, silently
-reverting the other admin's correction — and reports "Saved.", as if nothing were lost. The same
-shape exists on `media_editor`'s gallery entry rows (caption, album, year, order and the photo's
-words in that album are all written back unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
+reverting the other admin's correction — and reports "Saved.", as if nothing were lost. (The same
+shape once existed on `/admin/media`'s gallery entry rows; those rows are gone, and an album photo's
+words now change only through a draft, whose Publish merges with the live album.) Catching this needs a PER-ROW baseline — what did this specific
 row look like when this screen last rendered it, not what does the whole file look like right
 now — which is a real design change, not a one-line fix, so it is recorded here rather than
 patched.
@@ -3452,8 +3455,9 @@ editable. The row leaves the list only when nothing still refers to the key.
 - **Alumni photos** are one `manifest_writer` save, with no revision (tier 2 has none; the
   backups are the record). An alumni reference carries no id, so every alumni entry still naming
   the missing key is changed, matched to the summary's lines by count.
-- **Gallery entries are not re-pointed.** The summary counts them and says they are changed on
-  `/admin/media`; until they are, the key stays missing and its row stays.
+- **Album photos are not re-pointed.** The summary counts them and says they are changed in the
+  album's editor (the page or robot showing the album: remove the photo, add another, publish);
+  until they are, the key stays missing and its row stays.
 - **Uploading from the Add tab is not reviewed**: it adds an image under the key typed and
   changes no content, so there is nothing to confirm.
 
@@ -3490,18 +3494,9 @@ with "> […]". A message in a non-ASCII script encodes to three or more bytes a
 can still run to several thousand characters, which some mail apps refuse to open. The reply then
 starts empty or not at all; the message itself is on screen to copy from.
 
-### A gallery entry saved into another album shows no "Saved ✓"
+### On People, one row's Save drops the other rows' typing
 
-On `/admin/media`, each gallery entry's row is its own form, `item-form-<suffix>`, where the suffix is
-made from the entry's key and its album (`media_editor.cpp`'s `build_items`). A row Save that changes
-the **Album** saves the entry under a new suffix, so the rebuilt row's form id no longer matches the one
-that was saved and its Save reads "Save" (disabled), not "Saved ✓". The status region still announces
-the save; it is only the button's confirmation that is missing. A Save that keeps the album shows
-"Saved ✓" as usual.
-
-### On People and Media, one row's Save drops the other rows' typing
-
-`/admin/media/people` and `/admin/media` rebuild the whole screen after any row's save (the
+`/admin/media/people` rebuilds the whole screen after any row's save (the
 report-rebuild shape every admin editor uses), so typing in another row that was not saved is lost,
 and with it that row's dirty mark and the leave-page guard: nothing asks before it goes, and the
 other row's Save is disabled again. This is older behaviour; the guard makes it more surprising,
@@ -4156,6 +4151,40 @@ frame, and a document load reads as `Infinity`.
 
 ---
 
+## The album editor and the media library
+
+Spec `2026-12-11-media-library-album-editor-design.md`. A gallery is edited where it is shown (the
+page editor's gallery section, a robot's gallery), and `/admin/media` is a library that edits files,
+not words.
+
+- **A real phone's long press on an album photo is a hand check before release**, as the task
+  board's is (Board drag and drop, below): `album-drag.spec.ts` runs in Chromium and, as
+  `webkit-iphone`, in WebKit with the same synthesised `finger`, which reaches `album_drag.js`'s
+  touch logic but not iOS's own gestures. On a real iPhone and an Android phone: a 450 ms hold on a
+  tile lifts it with no text selection or callout, the orange bar shows where it lands, a quick
+  swipe still scrolls the page, and a tap still opens the photo's popup.
+- **An urgent fix to an album photo's words waits for Publish.** The old `/admin/media` rows wrote a
+  photo's caption, alt text and order to the live site at once; now they are draft edits like every
+  other, so alt text that names a student is taken down by changing it in the album editor and
+  publishing the page (or robot), which publishes the rest of that draft too. Deleting the image from
+  the library is the immediate takedown, and takes every album entry with it.
+- **A page and a robot naming the same album are separate drafts.** Each holds the album's whole
+  intended state and the live album it began from (`admin::album_state`'s `base`); Publish merges
+  (`merge_album_state`): a photo deleted meanwhile is left out, one added elsewhere since is appended,
+  and one removed elsewhere stays removed unless this draft changed its caption or words. The second
+  publish therefore keeps the first's additions, but its order wins for the photos both hold.
+- **An old-form draft is converted at every read until it is stored again.** A draft or working copy
+  saved before this change holds a list of album changes (a JSON array); it is read by applying those
+  changes to the live album as it is at that read, its `album:<name>` placements folded in, so what it
+  shows follows the live album until the next store writes the whole state (`{"albums": …}`). Nothing
+  migrates it in place. `admin.spec.ts`'s "a draft in the old form" plants one and publishes it.
+- **An album nobody shows has no editor.** Its photos are in the library ("Album <name> (not on any
+  page)"), and deleting one there removes its entry, but its words cannot be changed until a gallery
+  section shows the album.
+- **The library's "date added" is the image file's modification time** under `media/img/`: no manifest
+  field records it. A Replace file, or a restore that copies files back without their times, moves
+  an image to the top of "Newest first".
+
 ## Board drag and drop
 
 **No test runs iOS, so a real phone's long press is checked by hand before release.**
@@ -4442,11 +4471,11 @@ appear only after a plain form post, and every no-JavaScript response after the 
 the change-password states and the drafted editors' no-JS Discard my changes, above): for a `posted` state, and only for it, the
 scan's script-free snapshot leaves out that one tag, exactly as Wt writes it (the scan fails if it is
 not there), so the questions are scanned and the keep-alive stays a known issue rather than a passing
-scan. The rest (a gallery entry's Delete…, the Photos tab, a comment's Delete, the attachments page's
+scan. The rest (the Photos tab, a comment's Delete, the attachments page's
 Remove, My account's Remove my email, Terminals' Revoke) have no entry: their markup is the same
 `add_inline_confirmation` with the same ids, which the three scanned and the popup states cover, and
-each is pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test (the gallery
-entry's removal by the unit test only). The pages of their own (`/admin/accounts/<id>/claim-link`,
+each is pressed by a unit test and, for most, a `javaScriptEnabled: false` e2e test. (An album
+photo's Remove asked in place, on its photo page, has its own `posted` state.) The pages of their own (`/admin/accounts/<id>/claim-link`,
 `/delete`) are reached by a load, not a post, and are scanned.
 
 ### A change undone is no change, with two exceptions
