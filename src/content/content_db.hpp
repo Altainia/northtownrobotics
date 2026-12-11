@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 #include "event.hpp"
 #include "page.hpp"
 #include "robot.hpp"
@@ -199,17 +200,23 @@ public:
 	// Whether a transaction_scope is currently open on this content_db.
 	bool in_transaction() const;
 
+	// The session this content_db borrows: its thread's, shared with every
+	// other content_db on the same file (db/shared_connection.hpp). For
+	// tests; nothing in src/ calls it.
+	Wt::Dbo::Session& session_for_test() { return dbo(); }
+
 private:
-	Wt::Dbo::Session m_dbo;
-	// Tracked here rather than asked of the connection, because this is a
-	// plain Sqlite3 with no in_transaction() of its own — and because the
-	// question transaction_scope actually needs answered is "is another SCOPE
-	// open", not "is any transaction open". Every method above opens and
-	// closes its own transaction within the call, so those must not read as
-	// nesting.
-	bool m_scope_open{false};
-	// Non-owning: m_dbo owns it. Lets a transaction_scope take the write lock
-	// at its start (BEGIN IMMEDIATE) while every other call keeps the cheaper
-	// deferred BEGIN.
-	db::immediate_sqlite3* m_conn{nullptr};
+	// This thread's connection for the content domain, shared with every
+	// other content_db on the same file (db/shared_connection.hpp). It also
+	// holds whether a transaction_scope is open, which belongs to the
+	// connection a scope holds and not to this object: tracked rather than
+	// asked of the connection because the question is "is another SCOPE
+	// open", not "is any transaction open", and every method above opens and
+	// closes its own transaction within the call. The connection lets a
+	// transaction_scope take the write lock at its start (BEGIN IMMEDIATE)
+	// while every other call keeps the cheaper deferred BEGIN.
+	db::shared_domain m_shared;
+
+	Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 };

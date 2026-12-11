@@ -18,6 +18,7 @@
 #include "media/download_headers.hpp"
 #include "media/file_types.hpp"
 #include "media/resolve_within.hpp"
+#include "db/shared_connection.hpp"
 
 namespace
 {
@@ -139,6 +140,9 @@ document_resource::reply document_resource::answer(const auth::session_data&    
 
 void document_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
+	// This thread's database sessions, put back to rest after whatever
+	// ran on it last (db/shared_connection.hpp).
+	db::settle_this_thread();
 	// The session, as attachment_resource reads it: a fresh read-only
 	// user_db per request (Wt's httpd calls this from several threads; a
 	// Dbo session is not shared across them), verifying the cookie's token

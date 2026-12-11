@@ -13,6 +13,7 @@
 #include "admin/draft_payload.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 #include "db/migrator.hpp"
 
 namespace admin
@@ -318,7 +319,13 @@ namespace admin
 		                                  const draft_payload& payload, const draft_payload& base,
 		                                  int loaded_copy_version);
 
-		Wt::Dbo::Session       m_dbo;
-		db::immediate_sqlite3* m_conn{nullptr};
+		// This thread's connection for the draft domain, shared with every other
+		// draft_db on the same file (db/shared_connection.hpp); this object opens
+		// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+		// (db::read_then_write) before their transaction opens.
+		db::shared_domain m_shared;
+
+		Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 	};
 } // namespace admin

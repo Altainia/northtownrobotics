@@ -9,6 +9,7 @@
 #include "contact/contact_db.hpp"
 #include "mail/contact_digest.hpp"
 #include "mail/scheduler.hpp"
+#include "db/shared_connection.hpp"
 
 namespace mail
 {
@@ -112,6 +113,10 @@ namespace mail
 		while(m_running)
 		{
 			m_wake_requested = false;
+			// The stores a tick makes (the contact and task digests') borrow
+			// this thread's sessions: put back to rest after the last tick
+			// (db/shared_connection.hpp).
+			db::settle_this_thread();
 			tick_now();
 
 			std::unique_lock<std::mutex> lock{m_wake_mutex};

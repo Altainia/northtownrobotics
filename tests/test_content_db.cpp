@@ -531,3 +531,27 @@ TEST_CASE("content_db: a section's gallery display is stored and read back", "[c
 	db.add_section(plain);
 	CHECK(db.load_sections(page_id)[1].gallery_display == "automatic");
 }
+
+TEST_CASE("two content_db objects on one file share one connection", "[shared_connection]")
+{
+	const auto path = test_support::unique_temp_path("content-shared").string() + ".sqlite3";
+	content_db a{path};
+	content_db b{path};
+	const auto id = a.add_page(make_page("frc", 1, true));
+	REQUIRE(b.find_page("frc").has_value());
+	CHECK(b.find_page("frc")->id == id);
+	CHECK(&a.session_for_test() == &b.session_for_test());
+}
+
+TEST_CASE("a content_db scope is refused through a second object", "[shared_connection]")
+{
+	// The scope belongs to the connection the two objects share: a second
+	// scope through the other object would nest in the first, and its
+	// rollback would take the first scope's work with it.
+	const auto                    path = test_support::unique_temp_path("content-scope").string() + ".sqlite3";
+	content_db                    a{path};
+	content_db                    b{path};
+	content_db::transaction_scope scope{a};
+	CHECK(b.in_transaction());
+	CHECK_THROWS_AS(content_db::transaction_scope{b}, std::logic_error);
+}

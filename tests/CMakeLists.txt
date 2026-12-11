@@ -396,6 +396,22 @@ target_include_directories(test_immediate_transaction PRIVATE ${CMAKE_SOURCE_DIR
 target_link_libraries(test_immediate_transaction PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_immediate_transaction)
 
+# test_shared_connection — db::shared_domain, one connection per database,
+# domain and thread. Header-only under test.
+add_executable(test_shared_connection test_shared_connection.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_shared_connection PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_shared_connection PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_shared_connection)
+
+# test_shared_connection_sessions — the ten stores northtown_app makes per
+# session, a thousand times over, open no more connections than one set.
+add_executable(test_shared_connection_sessions test_shared_connection_sessions.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_shared_connection_sessions PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_shared_connection_sessions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_shared_connection_sessions)
+
 # test_content_db — tier 1 entities and queries
 add_executable(test_content_db test_content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp

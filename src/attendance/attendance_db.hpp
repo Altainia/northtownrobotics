@@ -13,6 +13,7 @@
 #include "attendance/visits.hpp"
 #include "auth/role.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 
 namespace auth
 {
@@ -461,7 +462,7 @@ namespace attendance
 	private:
 		std::chrono::sys_seconds now() const;
 
-		// add_entry's body, on m_dbo inside a transaction the caller already
+		// add_entry's body, on dbo() inside a transaction the caller already
 		// holds (record() holds one across the holder lookup too).
 		added_entry add_entry_locked(const new_entry& entry);
 		// Whether `actor` may correct attendance, asked through m_editors
@@ -480,8 +481,14 @@ namespace attendance
 		                                           const std::string& number, std::optional<sys_seconds> occurred_at,
 		                                           refusal_reason reason, sys_seconds received_at);
 
-		Wt::Dbo::Session       m_dbo;
-		db::immediate_sqlite3* m_conn{nullptr};
+		// This thread's connection for the attendance domain, shared with every other
+		// attendance_db on the same file (db/shared_connection.hpp); this object opens
+		// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+		// (db::read_then_write) before their transaction opens.
+		db::shared_domain m_shared;
+
+		Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 		person_lookup          m_people;
 		editor_lookup          m_editors;
 		clock_fn               m_clock;

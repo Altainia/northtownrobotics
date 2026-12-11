@@ -53,12 +53,12 @@
 	# open database files and a few MB until it times out. Browsers that
 	# visited the GoDaddy site keep its service worker registered and ask for
 	# /sw.js again and again (about once a second, seen on 2026-12-10), and
-	# every browser asks for /favicon.ico: those sessions alone took the live
-	# site past the container's open-file limit ("unable to open database
-	# file" on every request). The worker served here replaces GoDaddy's,
-	# deletes its caches and unregisters itself, so those browsers stop
-	# asking; it never reloads a page. scripts/verify-deployment.sh checks
-	# that neither path reaches the app.
+	# every browser asks for /favicon.ico (answered by @dotted below): those
+	# sessions alone took the live site past the container's open-file limit
+	# ("unable to open database file" on every request). The worker served
+	# here replaces GoDaddy's, deletes its caches and unregisters itself, so
+	# those browsers stop asking; it never reloads a page.
+	# scripts/verify-deployment.sh checks that neither path reaches the app.
 	handle /sw.js {
 		header Content-Type "text/javascript; charset=utf-8"
 		header Cache-Control "no-cache"
@@ -73,8 +73,25 @@
 			});
 			JS 200
 	}
-	handle /favicon.ico {
-		respond 404
+
+	# Nothing that can be a page has a dot in its first segment: page slugs
+	# are lowercase letters, digits and hyphens (the editors refuse anything
+	# else), and neither paths::claimed_prefixes nor the retired robot paths
+	# hold one. What does is a scanner's /wp-login.php, /xmlrpc.php or /.env,
+	# a browser's /favicon.ico, or an old site's file: each answered here, so
+	# it starts no Wt session (spec 2026-12-11-shared-connections-design.md).
+	# /sw.js keeps its own block above, which Caddy tries first (a path
+	# matcher sorts before a named one); /asset/img/x.png, /js/…, /css/…,
+	# /fonts/… and /wt-resources/… are untouched, their dots being deeper.
+	# scripts/verify-deployment.sh checks that one such path is a 404 that
+	# never reaches the app.
+	# For good: /.well-known/* and /robots.txt are Caddy's 404 too (ACME's
+	# challenge is Caddy's own and comes first); serving either means a block
+	# of its own above this one. The seed loader refuses a page slug with a dot.
+	@dotted path_regexp dotted ^/[^/]*\.
+	handle @dotted {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "Not found." 404
 	}
 
 	# The door terminal's endpoint takes at most 500 entries in at most

@@ -18,6 +18,7 @@
 
 #include "attendance/attendance_db.hpp"
 #include "text.hpp"
+#include "db/shared_connection.hpp"
 
 namespace attendance
 {
@@ -353,6 +354,9 @@ terminal_resource::~terminal_resource()
 
 void terminal_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
+	// This thread's database sessions, put back to rest after whatever
+	// ran on it last (db/shared_connection.hpp).
+	db::settle_this_thread();
 	attendance::terminal_reply reply;
 	try
 	{

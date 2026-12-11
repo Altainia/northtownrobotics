@@ -39,16 +39,20 @@ namespace admin
 		}
 	} // namespace
 
-	revision_db::revision_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		// open_domain, not setConnection/mapClass/run by hand: it is what
-		// keeps createTables() from running ahead of the migrator and
-		// stranding this domain at version 0. See db/open.hpp.
-		db::open_domain(m_dbo, std::move(conn), "revision",
-		                [](Wt::Dbo::Session& session) { session.mapClass<revision_record>("content_revision"); });
-	}
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_revision(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			// open_domain, not setConnection/mapClass/run by hand: it is what
+			// keeps createTables() from running ahead of the migrator and
+			// stranding this domain at version 0. See db/open.hpp.
+			db::open_domain(session, std::move(conn), "revision",
+			                [](Wt::Dbo::Session& session) { session.mapClass<revision_record>("content_revision"); });
+		}
+	} // namespace
+
+	revision_db::revision_db(const std::string& db_path): m_shared{db_path, "revision", open_revision} {}
 
 	long long revision_db::record(entity_kind kind, long long entity_id, const std::string& snapshot_json,
 	                              long long actor_id, const std::string& summary)
@@ -70,14 +74,15 @@ namespace admin
 		// falling back to a deferred (and therefore racy) transaction is the
 		// same choice user_db's change_role() makes for the identical
 		// reason.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"revision_db::record called from inside an existing transaction on this connection"};
 		}
 
 		const std::string kind_name{to_string(kind)};
-		const int         previous = m_dbo.query<int>("select coalesce(max(revision_no), 0) from content_revision")
+		const int         previous = dbo()
+		                       .query<int>("select coalesce(max(revision_no), 0) from content_revision")
 		                       .where("entity_kind = ?")
 		                       .bind(kind_name)
 		                       .where("entity_id = ?")
@@ -93,11 +98,11 @@ namespace admin
 		row->created_at       = Wt::WDateTime::currentDateTime();
 		row->summary          = summary;
 
-		auto ptr = m_dbo.add(std::move(row));
+		auto ptr = dbo().add(std::move(row));
 		// Session::flush() runs the pending INSERT so the auto-generated id
 		// is populated on ptr: Dbo only flushes automatically before a query
 		// or a commit, and neither has happened yet inside this transaction.
-		m_dbo.flush();
+		dbo().flush();
 		const long long id = ptr.id();
 
 		guard->commit();
@@ -106,10 +111,11 @@ namespace admin
 
 	std::vector<revision_entry> revision_db::history_for(entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		const std::string kind_name{to_string(kind)};
-		const auto        rows = m_dbo.find<revision_record>()
+		const auto        rows = dbo()
+		                    .find<revision_record>()
 		                    .where("entity_kind = ?")
 		                    .bind(kind_name)
 		                    .where("entity_id = ?")
@@ -130,9 +136,9 @@ namespace admin
 
 	std::vector<revision_entry> revision_db::recent(int limit)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		const auto rows = m_dbo.find<revision_record>().orderBy("created_at desc, id desc").limit(limit).resultList();
+		const auto rows = dbo().find<revision_record>().orderBy("created_at desc, id desc").limit(limit).resultList();
 
 		std::vector<revision_entry> entries;
 		for(const auto& row: rows)
@@ -147,9 +153,9 @@ namespace admin
 
 	std::optional<revision_entry> revision_db::find_revision(long long revision_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		const auto row = m_dbo.find<revision_record>().where("id = ?").bind(revision_id).resultValue();
+		const auto row = dbo().find<revision_record>().where("id = ?").bind(revision_id).resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -159,10 +165,11 @@ namespace admin
 
 	std::optional<long long> revision_db::latest_revision_id(entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		const std::string kind_name{to_string(kind)};
-		const long long   id = m_dbo.query<long long>("select coalesce(max(id), 0) from content_revision")
+		const long long   id = dbo()
+		                       .query<long long>("select coalesce(max(id), 0) from content_revision")
 		                       .where("entity_kind = ?")
 		                       .bind(kind_name)
 		                       .where("entity_id = ?")
@@ -177,6 +184,6 @@ namespace admin
 
 	int revision_db::schema_version()
 	{
-		return db::migrator::current_version(m_dbo, "revision");
+		return db::migrator::current_version(dbo(), "revision");
 	}
 } // namespace admin

@@ -126,6 +126,10 @@ namespace db
 			return true;
 		}
 
+		// Withdraws a request no transaction took up (db::settle_this_thread,
+		// between events).
+		void clear_immediate_request() { m_next_is_immediate = false; }
+
 		bool in_transaction() const { return m_in_transaction; }
 		bool pending_immediate_request() const { return m_next_is_immediate; }
 		bool last_transaction_was_immediate() const { return m_last_was_immediate; }

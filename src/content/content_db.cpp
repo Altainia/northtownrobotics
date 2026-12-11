@@ -116,22 +116,26 @@ namespace
 	}
 } // namespace
 
-content_db::content_db(const std::string& db_path)
+namespace
 {
-	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-	m_conn    = conn.get();
-	db::open_domain(m_dbo, std::move(conn), "content", [](Wt::Dbo::Session& session) {
-		session.mapClass<page_record>("page");
-		session.mapClass<section_record>("section");
-		session.mapClass<robot_record>("robot");
-		session.mapClass<sponsor_record>("sponsor");
-		session.mapClass<event_record>("event");
-	});
-}
+	// Once per thread for each database (db/shared_connection.hpp).
+	void open_content(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+	{
+		db::open_domain(session, std::move(conn), "content", [](Wt::Dbo::Session& s) {
+			s.mapClass<page_record>("page");
+			s.mapClass<section_record>("section");
+			s.mapClass<robot_record>("robot");
+			s.mapClass<sponsor_record>("sponsor");
+			s.mapClass<event_record>("event");
+		});
+	}
+} // namespace
+
+content_db::content_db(const std::string& db_path): m_shared{db_path, "content", open_content} {}
 
 long long content_db::add_page(const page_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<page_record>();
 	r->slug                = e.slug;
 	r->title               = e.title;
@@ -139,17 +143,17 @@ long long content_db::add_page(const page_entry& e)
 	r->meta_description    = e.meta_description;
 	r->nav_order           = e.nav_order;
 	r->published           = e.published;
-	auto p                 = m_dbo.add(std::move(r));
+	auto p                 = dbo().add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p; without it, id() reads the still-unset sentinel
 	// because a flush otherwise only happens before a query or a commit.
-	m_dbo.flush();
+	dbo().flush();
 	return p.id();
 }
 
 long long content_db::add_section(const section_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<section_record>();
 	r->page_id             = e.page_id;
 	r->ordinal             = e.ordinal;
@@ -158,15 +162,15 @@ long long content_db::add_section(const section_entry& e)
 	r->body                = e.body;
 	r->asset_key           = e.asset_key;
 	r->gallery_display     = content::normalize_gallery_display(e.gallery_display);
-	auto p                 = m_dbo.add(std::move(r));
-	m_dbo.flush();
+	auto p                 = dbo().add(std::move(r));
+	dbo().flush();
 	return p.id();
 }
 
 std::vector<page_entry> content_db::load_pages(bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<page_record>();
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<page_record>();
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
@@ -178,8 +182,8 @@ std::vector<page_entry> content_db::load_pages(bool published_only)
 
 std::optional<page_entry> content_db::find_page(const std::string& slug)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<page_record>().where("slug = ?").bind(slug).resultValue();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           r = dbo().find<page_record>().where("slug = ?").bind(slug).resultValue();
 	if(!r)
 	{
 		return std::nullopt;
@@ -189,25 +193,25 @@ std::optional<page_entry> content_db::find_page(const std::string& slug)
 
 std::vector<section_entry> content_db::load_sections(long long page_id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	const auto           results =
-	  m_dbo.find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal").resultList();
+	  dbo().find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::size_t content_db::page_count()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	return static_cast<std::size_t>(m_dbo.find<page_record>().resultList().size());
+	Wt::Dbo::Transaction t{dbo()};
+	return static_cast<std::size_t>(dbo().find<page_record>().resultList().size());
 }
 
 std::vector<page_entry> content_db::published_pages_with_section(const std::string& type)
 {
 	using row = std::tuple<long long, std::string, std::string, std::string>;
-	Wt::Dbo::Transaction           t{m_dbo};
+	Wt::Dbo::Transaction           t{dbo()};
 	const Wt::Dbo::collection<row> rows =
-	  m_dbo
+	  dbo()
 	    .query<row>("select p.id, p.slug, p.title, p.nav_label from page p "
 	                "where p.published = 1 and exists "
 	                "(select 1 from section s where s.page_id = p.id and s.type = ?)")
@@ -229,7 +233,7 @@ std::vector<page_entry> content_db::published_pages_with_section(const std::stri
 
 long long content_db::add_robot(const robot_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<robot_record>();
 	r->year                = e.year;
 	r->name                = e.name;
@@ -240,18 +244,18 @@ long long content_db::add_robot(const robot_entry& e)
 	r->awards              = e.awards;
 	r->hero_asset_key      = e.hero_asset_key;
 	r->published           = e.published;
-	const auto p           = m_dbo.add(std::move(r));
+	const auto p           = dbo().add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
 	// flushes automatically before a query or a commit, and neither has
 	// happened yet inside this transaction.
-	m_dbo.flush();
+	dbo().flush();
 	return p.id();
 }
 
 long long content_db::add_sponsor(const sponsor_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<sponsor_record>();
 	r->name                = e.name;
 	r->tier                = e.tier;
@@ -259,18 +263,18 @@ long long content_db::add_sponsor(const sponsor_entry& e)
 	r->logo_asset_key      = e.logo_asset_key;
 	r->sort_order          = e.sort_order;
 	r->published           = e.published;
-	const auto p           = m_dbo.add(std::move(r));
+	const auto p           = dbo().add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
 	// flushes automatically before a query or a commit, and neither has
 	// happened yet inside this transaction.
-	m_dbo.flush();
+	dbo().flush();
 	return p.id();
 }
 
 long long content_db::add_event(const event_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 	auto                 r = std::make_unique<event_record>();
 	r->title               = e.title;
 	r->starts_at           = e.starts_at;
@@ -283,27 +287,27 @@ long long content_db::add_event(const event_entry& e)
 	r->all_day             = e.all_day;
 	r->has_end_time        = e.has_end_time;
 	r->has_end_date        = e.has_end_date;
-	const auto p           = m_dbo.add(std::move(r));
+	const auto p           = dbo().add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p. Without it, id() returns the unset sentinel: Dbo only
 	// flushes automatically before a query or a commit, and neither has
 	// happened yet inside this transaction.
-	m_dbo.flush();
+	dbo().flush();
 	return p.id();
 }
 
 std::vector<robot_entry> content_db::load_robots()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<robot_record>().orderBy("year desc").resultList();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           results = dbo().find<robot_record>().orderBy("year desc").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::optional<robot_entry> content_db::find_robot(const std::string& slug, bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<robot_record>().where("slug = ?").bind(slug);
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<robot_record>().where("slug = ?").bind(slug);
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
@@ -318,8 +322,8 @@ std::optional<robot_entry> content_db::find_robot(const std::string& slug, bool 
 
 std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& tier, bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<sponsor_record>().where("tier = ?").bind(tier);
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<sponsor_record>().where("tier = ?").bind(tier);
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
@@ -338,8 +342,8 @@ std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& n
 	const Wt::WDateTime      today{now.date(), Wt::WTime{0, 0}};
 	std::vector<event_entry> out;
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto query = m_dbo.find<event_record>().where("(starts_at >= ? or ends_at >= ?)").bind(today).bind(today);
+		Wt::Dbo::Transaction t{dbo()};
+		auto query = dbo().find<event_record>().where("(starts_at >= ? or ends_at >= ?)").bind(today).bind(today);
 		if(published_only)
 		{
 			query.where("published = ?").bind(true);
@@ -354,8 +358,8 @@ std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& n
 
 std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season(bool published_only)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	auto                 query = m_dbo.find<event_record>();
+	Wt::Dbo::Transaction t{dbo()};
+	auto                 query = dbo().find<event_record>();
 	if(published_only)
 	{
 		query.where("published = ?").bind(true);
@@ -377,9 +381,9 @@ std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by
 
 bool content_db::update_page(const page_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<page_record>().where("id = ?").bind(e.id).resultValue();
+	auto row = dbo().find<page_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -398,9 +402,9 @@ bool content_db::update_page(const page_entry& e)
 
 bool content_db::update_section(const section_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<section_record>().where("id = ?").bind(e.id).resultValue();
+	auto row = dbo().find<section_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -420,9 +424,9 @@ bool content_db::update_section(const section_entry& e)
 
 bool content_db::update_robot(const robot_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<robot_record>().where("id = ?").bind(e.id).resultValue();
+	auto row = dbo().find<robot_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -444,9 +448,9 @@ bool content_db::update_robot(const robot_entry& e)
 
 bool content_db::update_sponsor(const sponsor_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(e.id).resultValue();
+	auto row = dbo().find<sponsor_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -465,9 +469,9 @@ bool content_db::update_sponsor(const sponsor_entry& e)
 
 bool content_db::update_event(const event_entry& e)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<event_record>().where("id = ?").bind(e.id).resultValue();
+	auto row = dbo().find<event_record>().where("id = ?").bind(e.id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -491,9 +495,9 @@ bool content_db::update_event(const event_entry& e)
 
 bool content_db::delete_page(long long page_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<page_record>().where("id = ?").bind(page_id).resultValue();
+	auto row = dbo().find<page_record>().where("id = ?").bind(page_id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -502,7 +506,7 @@ bool content_db::delete_page(long long page_id)
 	// One transaction, sections first: a page removed while its sections
 	// survive leaves rows nothing can reach, and they reappear under
 	// whatever page next takes that id.
-	for(auto section: m_dbo.find<section_record>().where("page_id = ?").bind(page_id).resultList())
+	for(auto section: dbo().find<section_record>().where("page_id = ?").bind(page_id).resultList())
 	{
 		section.remove();
 	}
@@ -514,9 +518,9 @@ bool content_db::delete_page(long long page_id)
 
 bool content_db::delete_section(long long section_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<section_record>().where("id = ?").bind(section_id).resultValue();
+	auto row = dbo().find<section_record>().where("id = ?").bind(section_id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -530,9 +534,9 @@ bool content_db::delete_section(long long section_id)
 
 bool content_db::delete_robot(long long robot_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<robot_record>().where("id = ?").bind(robot_id).resultValue();
+	auto row = dbo().find<robot_record>().where("id = ?").bind(robot_id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -546,9 +550,9 @@ bool content_db::delete_robot(long long robot_id)
 
 bool content_db::delete_sponsor(long long sponsor_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(sponsor_id).resultValue();
+	auto row = dbo().find<sponsor_record>().where("id = ?").bind(sponsor_id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -562,9 +566,9 @@ bool content_db::delete_sponsor(long long sponsor_id)
 
 bool content_db::delete_event(long long event_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
-	auto row = m_dbo.find<event_record>().where("id = ?").bind(event_id).resultValue();
+	auto row = dbo().find<event_record>().where("id = ?").bind(event_id).resultValue();
 	if(!row)
 	{
 		return false;
@@ -578,11 +582,11 @@ bool content_db::delete_event(long long event_id)
 
 void content_db::renumber_sections(long long page_id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
+	db::read_then_write t{conn(), dbo()};
 
 	int next = 1;
 	for(auto section:
-	    m_dbo.find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal, id").resultList())
+	    dbo().find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal, id").resultList())
 	{
 		section.modify()->ordinal = next++;
 	}
@@ -592,46 +596,46 @@ void content_db::renumber_sections(long long page_id)
 
 std::optional<page_entry> content_db::find_page_by_id(long long id)
 {
-	return find_by_id<page_record>(m_dbo, id);
+	return find_by_id<page_record>(dbo(), id);
 }
 
 std::optional<robot_entry> content_db::find_robot_by_id(long long id)
 {
-	return find_by_id<robot_record>(m_dbo, id);
+	return find_by_id<robot_record>(dbo(), id);
 }
 
 std::optional<sponsor_entry> content_db::find_sponsor_by_id(long long id)
 {
-	return find_by_id<sponsor_record>(m_dbo, id);
+	return find_by_id<sponsor_record>(dbo(), id);
 }
 
 std::optional<event_entry> content_db::find_event_by_id(long long id)
 {
-	return find_by_id<event_record>(m_dbo, id);
+	return find_by_id<event_record>(dbo(), id);
 }
 
 std::vector<sponsor_entry> content_db::load_sponsors_all()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<sponsor_record>().orderBy("tier, sort_order, name").resultList();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           results = dbo().find<sponsor_record>().orderBy("tier, sort_order, name").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<event_entry> content_db::load_events_all()
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           results = m_dbo.find<event_record>().orderBy("starts_at desc").resultList();
+	Wt::Dbo::Transaction t{dbo()};
+	const auto           results = dbo().find<event_record>().orderBy("starts_at desc").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<std::string> content_db::referenced_asset_keys()
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	Wt::Dbo::Transaction t{dbo()};
 
 	std::vector<std::string> keys;
-	for(const auto& r: m_dbo.find<section_record>().resultList())
+	for(const auto& r: dbo().find<section_record>().resultList())
 	{
 		// Never a gallery section's album name: see
 		// content::section_asset_key_is_image.
@@ -640,14 +644,14 @@ std::vector<std::string> content_db::referenced_asset_keys()
 			keys.push_back(r->asset_key);
 		}
 	}
-	for(const auto& r: m_dbo.find<robot_record>().resultList())
+	for(const auto& r: dbo().find<robot_record>().resultList())
 	{
 		if(!r->hero_asset_key.empty())
 		{
 			keys.push_back(r->hero_asset_key);
 		}
 	}
-	for(const auto& r: m_dbo.find<sponsor_record>().resultList())
+	for(const auto& r: dbo().find<sponsor_record>().resultList())
 	{
 		if(!r->logo_asset_key.empty())
 		{
@@ -664,7 +668,7 @@ std::vector<std::string> content_db::referenced_asset_keys()
 
 bool content_db::in_transaction() const
 {
-	return m_scope_open;
+	return m_shared.get().scope_open;
 }
 
 std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(content_db& db)
@@ -676,7 +680,7 @@ std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(con
 	// class's destructor would then roll back, taking the OUTER scope's entire
 	// transaction with it, silently. Same refusal, and the same reasoning, as
 	// auth::user_db::transaction_scope.
-	if(db.m_scope_open)
+	if(db.m_shared.get().scope_open)
 	{
 		throw std::logic_error{"content: a transaction_scope is already open on this content_db; "
 		                       "transaction_scope does not nest"};
@@ -692,8 +696,8 @@ std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(con
 	// db::busy_timeout_ms (5 s), after which it too throws.
 	// Refused only inside a transaction some other call left open, which no
 	// caller does; the scope then runs deferred as it always did.
-	db.m_conn->request_immediate_next_transaction();
-	auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+	db.conn().request_immediate_next_transaction();
+	auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.dbo());
 	// Forced open immediately. Wt::Dbo opens the backend transaction lazily,
 	// on the first statement, so a freshly constructed Transaction has not
 	// reached the connection yet — and a scope that was opened but never used
@@ -701,7 +705,7 @@ std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(con
 	// mean something different depending on whether any query ran.
 	transaction->connection();
 
-	db.m_scope_open = true;
+	db.m_shared.get().scope_open = true;
 	return transaction;
 }
 
@@ -730,9 +734,9 @@ content_db::transaction_scope::~transaction_scope()
 	// that deleted a section, an INDEPENDENT connection saw the section (the
 	// rollback worked) while this one saw none. Without this call the scope
 	// would look like it had committed, from the only connection that matters.
-	m_db.m_dbo.rereadAll();
+	m_db.dbo().rereadAll();
 
-	m_db.m_scope_open = false;
+	m_db.m_shared.get().scope_open = false;
 }
 
 void content_db::transaction_scope::commit()
@@ -765,13 +769,13 @@ void content_db::transaction_scope::commit()
 
 bool content_db::restore_page(const page_entry& e, long long id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
-	if(m_dbo.find<page_record>().where("id = ?").bind(id).resultValue())
+	db::read_then_write t{conn(), dbo()};
+	if(dbo().find<page_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
 	}
 
-	m_dbo
+	dbo()
 	  .execute("insert into page (id, version, slug, title, nav_label, meta_description, nav_order, "
 	           "published) values (?, 0, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
@@ -788,13 +792,13 @@ bool content_db::restore_page(const page_entry& e, long long id)
 
 bool content_db::restore_robot(const robot_entry& e, long long id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
-	if(m_dbo.find<robot_record>().where("id = ?").bind(id).resultValue())
+	db::read_then_write t{conn(), dbo()};
+	if(dbo().find<robot_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
 	}
 
-	m_dbo
+	dbo()
 	  .execute("insert into robot (id, version, year, name, slug, season, description, specs, "
 	           "awards, hero_asset_key, published) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
@@ -814,13 +818,13 @@ bool content_db::restore_robot(const robot_entry& e, long long id)
 
 bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
-	if(m_dbo.find<sponsor_record>().where("id = ?").bind(id).resultValue())
+	db::read_then_write t{conn(), dbo()};
+	if(dbo().find<sponsor_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
 	}
 
-	m_dbo
+	dbo()
 	  .execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order, published) "
 	           "values (?, 0, ?, ?, ?, ?, ?, ?)")
 	  .bind(id)
@@ -837,13 +841,13 @@ bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
 
 bool content_db::restore_event(const event_entry& e, long long id)
 {
-	db::read_then_write t{*m_conn, m_dbo};
-	if(m_dbo.find<event_record>().where("id = ?").bind(id).resultValue())
+	db::read_then_write t{conn(), dbo()};
+	if(dbo().find<event_record>().where("id = ?").bind(id).resultValue())
 	{
 		return false;
 	}
 
-	m_dbo
+	dbo()
 	  .execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
 	           "season, kind, published, all_day, has_end_time, has_end_date) "
 	           "values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")

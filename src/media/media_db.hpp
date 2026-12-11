@@ -10,6 +10,7 @@
 
 #include "asset.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 
 class media_db
 {
@@ -81,8 +82,12 @@ public:
 	std::vector<staff_entry>  load_staff(bool published_only); // ordered by ordinal, name
 
 private:
-	Wt::Dbo::Session m_dbo;
-	// Non-owning: m_dbo owns it. Every upsert and prune reads before it
-	// writes, so each takes the write lock first (db::read_then_write).
-	db::immediate_sqlite3* m_conn{nullptr};
+	// This thread's connection for the media domain, shared with every other
+	// media_db on the same file (db/shared_connection.hpp); this object opens
+	// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+	// (db::read_then_write) before their transaction opens.
+	db::shared_domain m_shared;
+
+	Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 };

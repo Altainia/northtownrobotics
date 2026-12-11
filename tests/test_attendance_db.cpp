@@ -1066,3 +1066,14 @@ TEST_CASE("a correction supplying the departure clears it, and so does setting t
 	        other);
 	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()).empty());
 }
+
+TEST_CASE("each attendance_db keeps its own person lookup on a shared connection", "[shared_connection]")
+{
+	// Two stores on one file and one thread borrow one connection
+	// (db/shared_connection.hpp), but what a store was given is its own.
+	fixture                   f{"ntr-test-attendance-own-lookup"};
+	attendance::attendance_db bare{f.file.path()};
+	CHECK(bare.assign_number(f.sam, "1234") == "Only a student can have an attendance number.");
+	CHECK_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	CHECK(bare.number_of(f.sam) == "1234");
+}

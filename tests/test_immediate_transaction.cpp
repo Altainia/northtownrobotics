@@ -106,3 +106,37 @@ TEST_CASE("immediate_transaction::rollback undoes a modify, for the next transac
 	}
 	CHECK(f.stored() == std::pair{1, 1});
 }
+
+TEST_CASE("a guard that runs no statement leaves no immediate request behind", "[immediate_transaction]")
+{
+	// The write lock is taken at the guard, not at its first statement: a
+	// guard that commits or rolls back before any statement (a refusal found
+	// in memory) must not leave the next transaction on this connection, a
+	// read, taking the write lock.
+	fixture f;
+	{
+		auto guard = db::begin_immediate(*f.conn, f.session);
+		REQUIRE(guard.has_value());
+		guard->commit();
+	}
+	CHECK_FALSE(f.conn->pending_immediate_request());
+	{
+		db::read_then_write t{*f.conn, f.session};
+		t.rollback();
+	}
+	CHECK_FALSE(f.conn->pending_immediate_request());
+	{
+		// Nor one simply dropped.
+		auto guard = db::begin_immediate(*f.conn, f.session);
+		REQUIRE(guard.has_value());
+	}
+	CHECK_FALSE(f.conn->pending_immediate_request());
+	// A guard that does run a statement still takes the write lock first.
+	{
+		auto guard = db::begin_immediate(*f.conn, f.session);
+		REQUIRE(guard.has_value());
+		(void)f.session.query<int>("select count(*) from probe").resultValue();
+		guard->commit();
+	}
+	CHECK(f.conn->last_transaction_was_immediate());
+}

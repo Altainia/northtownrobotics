@@ -18,6 +18,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "theme.hpp"
+#include "db/shared_connection.hpp"
 
 namespace auth
 {
@@ -686,6 +687,9 @@ namespace auth
 
 	void google_callback_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 	{
+		// This thread's database sessions, put back to rest after whatever
+		// ran on it last (db/shared_connection.hpp).
+		db::settle_this_thread();
 		// Only the path itself: anything beneath it (Wt's moved /wt among
 		// them, its own entry point removed) answers nothing usable.
 		if(!request.pathInfo().empty())
@@ -708,6 +712,9 @@ namespace auth
 
 	void google_finish_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 	{
+		// This thread's database sessions, put back to rest after whatever
+		// ran on it last (db/shared_connection.hpp).
+		db::settle_this_thread();
 		const bool secure = request.urlScheme() == "https";
 		try
 		{

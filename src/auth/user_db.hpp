@@ -17,6 +17,7 @@
 #include "actor.hpp"
 #include "claim_token.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 #include "display_name.hpp"
 #include "password_rules.hpp"
 #include "role.hpp"
@@ -957,6 +958,11 @@ namespace auth
 			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
 		};
 
+		// The session this user_db borrows: its thread's, shared with every
+		// other user_db on the same file (db/shared_connection.hpp). For tests;
+		// nothing in src/ calls it.
+		Wt::Dbo::Session& session_for_test() { return dbo(); }
+
 		// Oldest first.
 		std::vector<auth_event_entry> events_for(long long subject_id);
 
@@ -1114,12 +1120,15 @@ namespace auth
 		// holds a transaction.
 		std::optional<capability_set> actor_capabilities_locked(long long actor_id);
 
-		Wt::Dbo::Session m_dbo;
-		// Non-owning: m_dbo owns the real connection via setConnection(). Lets
-		// change_role() and remove_user() request BEGIN IMMEDIATE for just
-		// their own transaction, without changing locking behaviour for
-		// every other (read-only) transaction on this connection.
-		db::immediate_sqlite3*                                                     m_conn{nullptr};
+		// This thread's connection for the auth domain, shared with every other
+		// user_db on the same file (db/shared_connection.hpp); this object opens
+		// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+		// (db::read_then_write) before their transaction opens.
+		db::shared_domain m_shared;
+
+		Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
+
 		std::vector<std::function<void(long long, Wt::Dbo::Session&)>>             m_removal_hooks;
 		std::vector<std::function<void(long long, role, role, Wt::Dbo::Session&)>> m_role_change_hooks;
 		sign_in_notice_writer                                                      m_notice_writer;

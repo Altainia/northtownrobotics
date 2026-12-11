@@ -5577,13 +5577,18 @@ test.describe('checkboxes beside their labels', () => {
       test("the event editor's boxes sit beside their labels", async ({ browser }) => {
         const { context, page } = await coachBrowser(browser);
         try {
+          // Its own event: the first one listed may be another worker's,
+          // deleted between reading the list and opening it.
           await gotoSettled(page, '/admin/events');
-          const href = await page.locator('main a[href*="/admin/events/"]').first().getAttribute('href');
-          expect(href).toBeTruthy();
-          await gotoSettled(page, new URL(href!, page.url()).pathname);
+          await clickSettled(page, '#new-event');
+          await page.waitForURL(/\/admin\/events\/[^/?]+/);
+          await gotoSettled(page, new URL(page.url()).pathname);
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
           await expect(page.locator('#event-editor-form')).toBeVisible();
           await expectBesideLabels(page.locator('#event-editor-form'), 2);
+          await clickSettled(page, '#delete-event');
+          await clickSettled(page, '#delete-event-confirm');
+          await page.waitForURL(/\/admin\/events(\?|$)/);
         } finally {
           await context.close();
         }

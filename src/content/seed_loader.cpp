@@ -153,6 +153,15 @@ namespace content
 						                        "unreachable by URL");
 						continue;
 					}
+					// The Caddyfile answers a first segment holding a dot itself
+					// (@dotted), so such a page could never be reached.
+					if(entry.page.slug.find('.') != std::string::npos)
+					{
+						result.errors.push_back("content: page '" + entry.page.slug +
+						                        "' has a dot in its slug, and the reverse proxy answers such "
+						                        "paths with its own 404: it would be unreachable by URL");
+						continue;
+					}
 					// The title becomes the page's only <h1>. An empty one is an
 					// axe-core empty-heading violation, so it is rejected here
 					// rather than shipped to a page nobody looks at.

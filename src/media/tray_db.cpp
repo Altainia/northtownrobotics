@@ -28,24 +28,28 @@ namespace media
 		}
 	} // namespace
 
-	tray_db::tray_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		db::open_domain(m_dbo, std::move(conn), "tray",
-		                [](Wt::Dbo::Session& session) { session.mapClass<tray_record>("photo_tray"); });
-	}
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_tray(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			db::open_domain(session, std::move(conn), "tray",
+			                [](Wt::Dbo::Session& session) { session.mapClass<tray_record>("photo_tray"); });
+		}
+	} // namespace
+
+	tray_db::tray_db(const std::string& db_path): m_shared{db_path, "tray", open_tray} {}
 
 	long long tray_db::add(const tray_photo& p)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			throw std::logic_error{"tray_db::add called from inside an existing transaction on this connection"};
 		}
 
 		const int taken =
-		  m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(p.key).resultValue();
+		  dbo().query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(p.key).resultValue();
 		if(taken > 0)
 		{
 			return 0;
@@ -60,8 +64,8 @@ namespace media
 		row->width         = p.width;
 		row->height        = p.height;
 
-		auto ptr = m_dbo.add(std::move(row));
-		m_dbo.flush();
+		auto ptr = dbo().add(std::move(row));
+		dbo().flush();
 		const long long id = ptr.id();
 		guard->commit();
 		return id;
@@ -69,8 +73,8 @@ namespace media
 
 	std::vector<tray_photo> tray_db::list()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           rows = m_dbo.find<tray_record>().orderBy("uploaded_at desc, id desc").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo().find<tray_record>().orderBy("uploaded_at desc, id desc").resultList();
 
 		std::vector<tray_photo> out;
 		for(const auto& row: rows)
@@ -82,8 +86,8 @@ namespace media
 
 	std::optional<tray_photo> tray_db::find_by_key(const std::string& key)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           row = m_dbo.find<tray_record>().where("photo_key = ?").bind(key).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo().find<tray_record>().where("photo_key = ?").bind(key).resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -93,8 +97,8 @@ namespace media
 
 	std::optional<tray_photo> tray_db::find(long long id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo().find<tray_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -107,8 +111,8 @@ namespace media
 		// Reads, then deletes: the write lock first (BEGIN IMMEDIATE), so the
 		// delete waits for another writer rather than failing at once with
 		// "database is locked" on promoting a deferred read lock.
-		db::read_then_write t{*m_conn, m_dbo};
-		auto                row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+		db::read_then_write t{conn(), dbo()};
+		auto                row = dbo().find<tray_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return false;
@@ -121,10 +125,10 @@ namespace media
 	std::optional<std::string> tray_db::remove_after(long long                                            id,
 	                                                 const std::function<std::string(const tray_photo&)>& before)
 	{
-		db::read_then_write t{*m_conn, m_dbo};
+		db::read_then_write t{conn(), dbo()};
 		try
 		{
-			auto row = m_dbo.find<tray_record>().where("id = ?").bind(id).resultValue();
+			auto row = dbo().find<tray_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::nullopt;

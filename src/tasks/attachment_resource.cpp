@@ -15,6 +15,7 @@
 #include "media/download_headers.hpp"
 #include "media/resolve_within.hpp"
 #include "tasks/task.hpp"
+#include "db/shared_connection.hpp"
 
 attachment_resource::attachment_resource(std::filesystem::path media_dir, std::string db_path):
   m_media_dir{std::move(media_dir)}, m_db_path{std::move(db_path)}
@@ -152,6 +153,9 @@ void attachment_resource::refuse(Wt::Http::Response& response)
 
 void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
+	// This thread's database sessions, put back to rest after whatever
+	// ran on it last (db/shared_connection.hpp).
+	db::settle_this_thread();
 	// Set before any branch below -- including every refusal -- so that "on
 	// every attachment response" stays true for paths that never resolve to
 	// a file and for requests that are not authorized, not only for the

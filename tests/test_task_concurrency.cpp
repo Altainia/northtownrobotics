@@ -1170,19 +1170,23 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		std::atomic<bool> started{false};
 		bool              threw     = false;
 		bool              succeeded = false;
-		std::string       what;
-		std::thread       writer{[&] {
-      started.store(true, std::memory_order_release);
-      try
-      {
-        succeeded = c.write(db, id, seeded);
-      }
-      catch(const std::exception& e)
-      {
-        threw = true;
-        what  = e.what();
-      }
-    }};
+		// Read on the thread that wrote: a connection is per thread
+		// (db/shared_connection.hpp), and the flag is the connection's.
+		bool        immediate = false;
+		std::string what;
+		std::thread writer{[&] {
+			started.store(true, std::memory_order_release);
+			try
+			{
+				succeeded = c.write(db, id, seeded);
+				immediate = db.last_transaction_was_immediate();
+			}
+			catch(const std::exception& e)
+			{
+				threw = true;
+				what  = e.what();
+			}
+		}};
 		while(!started.load(std::memory_order_acquire))
 		{
 			std::this_thread::yield();
@@ -1196,7 +1200,7 @@ TEST_CASE("every read-then-write waits for another session's held write lock ins
 		INFO("threw=" << threw << " what=\"" << what << "\"");
 		CHECK_FALSE(threw);
 		CHECK(succeeded);
-		CHECK(db.last_transaction_was_immediate());
+		CHECK(immediate);
 		CHECK(c.landed(db, id, seeded, db_path.string()));
 		std::filesystem::remove(db_path);
 	}

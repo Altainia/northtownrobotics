@@ -26,6 +26,7 @@
 #include "auth/user_db.hpp"
 #include "admin/revocation.hpp"
 #include "sign_in_fixture.hpp"
+#include "temp_path.hpp"
 #include "contact/contact_db.hpp"
 #include "display/date_format.hpp"
 
@@ -3969,4 +3970,34 @@ TEST_CASE("redeem_claim with a weak password still says what is wrong with the n
 	CHECK(f.db.claim_token_user(f.token) == f.zoe);
 	CHECK(f.name_of(f.zoe) == "Zoe Grant");
 	CHECK(f.db.name_history(f.zoe).empty());
+}
+
+TEST_CASE("each user_db keeps its own removal hooks on a shared connection", "[shared_connection]")
+{
+	// Two user_dbs on one file and one thread borrow one connection
+	// (db/shared_connection.hpp), but the hooks a session installed are its
+	// own: a removal through b never runs a's.
+	const auto    path = test_support::unique_temp_path("user-db-own-hooks").string() + ".sqlite3";
+	auth::user_db a{path};
+	auth::user_db b{path};
+	int           a_heard{0};
+	a.add_removal_hook([&](long long, Wt::Dbo::Session&) { ++a_heard; });
+
+	const auto admin  = b.create_user("root", "Root", auth::role::admin, auth::actor::system());
+	const auto leaver = b.create_user("leaver", "Leaver", auth::role::mentor, auth::actor::system());
+	REQUIRE(admin.has_value());
+	REQUIRE(leaver.has_value());
+	REQUIRE(b.remove_user(leaver->user_id, auth::actor::user(admin->user_id)) == auth::admin_error::none);
+	CHECK(a_heard == 0);
+	CHECK(&a.session_for_test() == &b.session_for_test());
+}
+
+TEST_CASE("a read-only user_db and a full one do not share a session", "[shared_connection]")
+{
+	const auto    path = test_support::unique_temp_path("user-db-read-only-own").string() + ".sqlite3";
+	auth::user_db full{path};
+	auth::user_db reader{path, auth::read_only_session_lookup};
+	CHECK(&full.session_for_test() != &reader.session_for_test());
+	auth::user_db second{path};
+	CHECK(&full.session_for_test() == &second.session_for_test());
 }
