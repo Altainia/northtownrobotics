@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "db/immediate_sqlite3.hpp"
+#include "db/shared_connection.hpp"
 #include "documents/document.hpp"
 
 namespace documents
@@ -133,7 +134,13 @@ namespace documents
 		std::expected<document_entry, document_error> remove_row(long long id);
 
 	private:
-		Wt::Dbo::Session       m_dbo;
-		db::immediate_sqlite3* m_conn{nullptr};
+		// This thread's connection for the documents domain, shared with every other
+		// document_db on the same file (db/shared_connection.hpp); this object opens
+		// nothing of its own. Guarded writes ask it for BEGIN IMMEDIATE
+		// (db::read_then_write) before their transaction opens.
+		db::shared_domain m_shared;
+
+		Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 	};
 } // namespace documents

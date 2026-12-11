@@ -98,41 +98,52 @@ namespace documents
 		}
 	} // namespace
 
-	document_db::document_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		db::open_domain(m_dbo, std::move(conn), "documents", [](Wt::Dbo::Session& session) {
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_documents(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			db::open_domain(session, std::move(conn), "documents", [](Wt::Dbo::Session& session) {
+				session.mapClass<heading_record>("document_heading");
+				session.mapClass<document_record>("document");
+			});
+		}
+	} // namespace
+
+	document_db::document_db(const std::string& db_path): m_shared{db_path, "documents", open_documents} {}
+
+	namespace
+	{
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_documents_read_only(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			// NOT db::open_domain: this overload never migrates (see the header).
+			session.setConnection(std::move(conn));
 			session.mapClass<heading_record>("document_heading");
 			session.mapClass<document_record>("document");
-		});
-	}
+		}
+	} // namespace
 
-	document_db::document_db(const std::string& db_path, read_only_lookup_t)
+	document_db::document_db(const std::string& db_path, read_only_lookup_t):
+	  m_shared{db_path, "documents:read-only", open_documents_read_only}
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		// NOT db::open_domain: this overload never migrates (see the header).
-		m_dbo.setConnection(std::move(conn));
-		m_dbo.mapClass<heading_record>("document_heading");
-		m_dbo.mapClass<document_record>("document");
 	}
 
 	std::vector<heading_entry> document_db::headings()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return db::collect(m_dbo.find<heading_record>().orderBy("position, id").resultList(), to_heading);
+		Wt::Dbo::Transaction t{dbo()};
+		return db::collect(dbo().find<heading_record>().orderBy("position, id").resultList(), to_heading);
 	}
 
 	std::vector<document_entry> document_db::documents()
 	{
-		Wt::Dbo::Transaction     t{m_dbo};
+		Wt::Dbo::Transaction     t{dbo()};
 		std::map<long long, int> heading_position;
-		for(const auto& h: m_dbo.find<heading_record>().resultList())
+		for(const auto& h: dbo().find<heading_record>().resultList())
 		{
 			heading_position[h.id()] = h->position;
 		}
-		auto out = db::collect(m_dbo.find<document_record>().resultList(), to_document);
+		auto out = db::collect(dbo().find<document_record>().resultList(), to_document);
 		// A document under no heading cannot exist (delete_heading refuses a
 		// heading with any); were one there, it would sort last.
 		const auto key = [&](const document_entry& d) {
@@ -146,8 +157,8 @@ namespace documents
 
 	std::optional<document_entry> document_db::find(long long id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::nullopt;
@@ -162,13 +173,13 @@ namespace documents
 		{
 			return std::unexpected{document_error::empty_title};
 		}
-		return write_under_lock(*m_conn, m_dbo, "adding a heading", [&]() -> std::expected<long long, document_error> {
-			const int last = m_dbo.query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
+		return write_under_lock(conn(), dbo(), "adding a heading", [&]() -> std::expected<long long, document_error> {
+			const int last = dbo().query<int>("select coalesce(max(position), 0) from document_heading").resultValue();
 			auto      row  = std::make_unique<heading_record>();
 			row->title     = std::move(trimmed);
 			row->position  = last + 1;
-			auto ptr       = m_dbo.add(std::move(row));
-			m_dbo.flush();
+			auto ptr       = dbo().add(std::move(row));
+			dbo().flush();
 			return ptr.id();
 		});
 	}
@@ -180,8 +191,8 @@ namespace documents
 		{
 			return std::unexpected{document_error::empty_title};
 		}
-		return write_under_lock(*m_conn, m_dbo, "renaming a heading", [&]() -> std::expected<void, document_error> {
-			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "renaming a heading", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<heading_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::heading_not_found};
@@ -193,14 +204,15 @@ namespace documents
 
 	std::expected<void, document_error> document_db::move_heading(long long id, move m)
 	{
-		return write_under_lock(*m_conn, m_dbo, "moving a heading", [&]() -> std::expected<void, document_error> {
-			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "moving a heading", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<heading_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
 			const bool up        = m == move::up;
-			auto       neighbour = m_dbo.find<heading_record>()
+			auto       neighbour = dbo()
+			                   .find<heading_record>()
 			                   .where(up ? "position < ?" : "position > ?")
 			                   .bind(row->position)
 			                   .orderBy(up ? "position desc" : "position asc")
@@ -218,14 +230,14 @@ namespace documents
 
 	std::expected<void, document_error> document_db::delete_heading(long long id)
 	{
-		return write_under_lock(*m_conn, m_dbo, "deleting a heading", [&]() -> std::expected<void, document_error> {
-			auto row = m_dbo.find<heading_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "deleting a heading", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<heading_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
 			const int held =
-			  m_dbo.query<int>("select count(*) from \"document\"").where("heading_id = ?").bind(id).resultValue();
+			  dbo().query<int>("select count(*) from \"document\"").where("heading_id = ?").bind(id).resultValue();
 			if(held > 0)
 			{
 				return std::unexpected{document_error::heading_not_empty};
@@ -238,8 +250,8 @@ namespace documents
 	std::expected<void, document_error> document_db::update_document(long long id, const document_fields& f)
 	{
 		auto title = text::trim_copy(f.title);
-		return write_under_lock(*m_conn, m_dbo, "saving a document", [&]() -> std::expected<void, document_error> {
-			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "saving a document", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::not_found};
@@ -249,7 +261,7 @@ namespace documents
 				return std::unexpected{*refused};
 			}
 			const int heading_exists =
-			  m_dbo.query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
+			  dbo().query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
 			if(heading_exists == 0)
 			{
 				return std::unexpected{document_error::heading_not_found};
@@ -257,7 +269,8 @@ namespace documents
 			int position = row->position;
 			if(row->heading_id != f.heading_id)
 			{
-				position = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
+				position = dbo()
+				             .query<int>("select coalesce(max(position), 0) from \"document\"")
 				             .where("heading_id = ?")
 				             .bind(f.heading_id)
 				             .resultValue() +
@@ -281,14 +294,15 @@ namespace documents
 
 	std::expected<void, document_error> document_db::move_document(long long id, move m)
 	{
-		return write_under_lock(*m_conn, m_dbo, "moving a document", [&]() -> std::expected<void, document_error> {
-			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "moving a document", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::not_found};
 			}
 			const bool up        = m == move::up;
-			auto       neighbour = m_dbo.find<document_record>()
+			auto       neighbour = dbo()
+			                   .find<document_record>()
 			                   .where("heading_id = ?")
 			                   .bind(row->heading_id)
 			                   .where(up ? "position < ?" : "position > ?")
@@ -315,49 +329,47 @@ namespace documents
 		{
 			return std::unexpected{*refused};
 		}
-		return write_under_lock(
-		  *m_conn, m_dbo, "adding a document", [&]() -> std::expected<long long, document_error> {
-			  const int heading_exists = m_dbo.query<int>("select count(*) from document_heading")
-			                               .where("id = ?")
-			                               .bind(f.heading_id)
-			                               .resultValue();
-			  if(heading_exists == 0)
-			  {
-				  return std::unexpected{document_error::heading_not_found};
-			  }
-			  const int last = m_dbo.query<int>("select coalesce(max(position), 0) from \"document\"")
-			                     .where("heading_id = ?")
-			                     .bind(f.heading_id)
-			                     .resultValue();
+		return write_under_lock(conn(), dbo(), "adding a document", [&]() -> std::expected<long long, document_error> {
+			const int heading_exists =
+			  dbo().query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
+			if(heading_exists == 0)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			const int last = dbo()
+			                   .query<int>("select coalesce(max(position), 0) from \"document\"")
+			                   .where("heading_id = ?")
+			                   .bind(f.heading_id)
+			                   .resultValue();
 
-			  auto row          = std::make_unique<document_record>();
-			  row->heading_id   = f.heading_id;
-			  row->title        = std::move(title);
-			  row->description  = f.description;
-			  row->display_name = std::string{display_name};
-			  row->kind         = std::string{kind};
-			  row->size_bytes   = size_bytes;
-			  row->roles        = f.roles & all_roles_mask;
-			  row->position     = last + 1;
-			  row->uploaded_at  = Wt::WDateTime::currentDateTime();
-			  row->uploaded_by  = uploaded_by;
-			  auto ptr          = m_dbo.add(std::move(row));
-			  m_dbo.flush();
-			  const long long id = ptr.id();
-			  if(place_file && !place_file(id))
-			  {
-				  // write_under_lock rolls a refusal back, row included.
-				  return std::unexpected{document_error::file_failed};
-			  }
-			  return id;
-		  });
+			auto row          = std::make_unique<document_record>();
+			row->heading_id   = f.heading_id;
+			row->title        = std::move(title);
+			row->description  = f.description;
+			row->display_name = std::string{display_name};
+			row->kind         = std::string{kind};
+			row->size_bytes   = size_bytes;
+			row->roles        = f.roles & all_roles_mask;
+			row->position     = last + 1;
+			row->uploaded_at  = Wt::WDateTime::currentDateTime();
+			row->uploaded_by  = uploaded_by;
+			auto ptr          = dbo().add(std::move(row));
+			dbo().flush();
+			const long long id = ptr.id();
+			if(place_file && !place_file(id))
+			{
+				// write_under_lock rolls a refusal back, row included.
+				return std::unexpected{document_error::file_failed};
+			}
+			return id;
+		});
 	}
 
 	std::expected<document_entry, document_error> document_db::remove_row(long long id)
 	{
 		using answer = std::expected<document_entry, document_error>;
-		return write_under_lock(*m_conn, m_dbo, "removing a document", [&]() -> answer {
-			auto row = m_dbo.find<document_record>().where("id = ?").bind(id).resultValue();
+		return write_under_lock(conn(), dbo(), "removing a document", [&]() -> answer {
+			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
 			if(!row)
 			{
 				return std::unexpected{document_error::not_found};
