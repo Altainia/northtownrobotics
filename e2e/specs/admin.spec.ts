@@ -43,7 +43,6 @@ import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
   ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
   MISSING_ALUMNI_PHOTO,
-  STAFF_PHOTO_KEY,
   STAFF_KEEPS_PHOTO_SCRIPTED,
   STAFF_KEEPS_PHOTO_UNSCRIPTED,
   UNLISTED_NOT_IMAGE,
@@ -5981,6 +5980,7 @@ test.describe('adding people', () => {
 
   test('a coach added through the popup is on the Staff page once published', async ({ browser }) => {
     const name = 'E2E Added Coach';
+    const photoKey = 'e2e-added-coach-photo';
     const { context: coach, page } = await coachBrowser(browser);
     const anonymous = await browser.newContext();
     try {
@@ -5994,18 +5994,23 @@ test.describe('adding people', () => {
       await page.locator('#staff-add-role').fill('E2E role');
 
       // The picker opens over the popup, fills the field and closes alone.
+      // Its own photo, uploaded here: borrowing a fixture's would make that
+      // photo shared while this runs, which another test reads.
       await clickSettled(page, '#staff-add-asset-choose');
       const picker = page.locator('dialog#picker-dialog[open]');
       await expect(picker).toBeVisible();
-      await page.locator('#picker-search').fill(STAFF_PHOTO_KEY);
-      await waitForDomQuiet(page);
-      const tile = picker.locator('.picker-grid > li > button', { hasText: STAFF_PHOTO_KEY });
-      await clickSettled(page, tile);
-      await clickSettled(page, picker.getByRole('button', { name: `Use ${STAFF_PHOTO_KEY}` }));
-      await expect(picker).toHaveCount(0);
+      await clickSettled(page, '#picker-tab-add');
+      await page.locator('#picker-upload-key').fill(photoKey);
+      await picker.locator('input[type="file"]').setInputFiles({
+        name: 'added-coach.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(picker).toHaveCount(0, { timeout: 20_000 });
       await expect(dialog).toBeVisible();
       await expect(page.locator('#staff-add-name')).toHaveValue(name);
-      await expect(page.locator('#staff-add-asset')).toHaveValue(STAFF_PHOTO_KEY);
+      await expect(page.locator('#staff-add-asset')).toHaveValue(photoKey);
 
       // A listed photo is described, or the Add is refused in the popup.
       await clickSettled(page, '#staff-add-save');
@@ -6034,6 +6039,7 @@ test.describe('adding people', () => {
     } finally {
       try {
         await deletePerson(page, 'staff', name);
+        await deleteListedImage(page, photoKey);
       } finally {
         await anonymous.close();
         await coach.close();
