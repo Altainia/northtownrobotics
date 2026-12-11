@@ -5626,6 +5626,27 @@ const states: PageState[] = [
     ],
   },
   {
+    // An editor opened at a "Used in" address (the library's popup links to
+    // <editor>#section-<id>): scrolled to the section and outlined by
+    // scroll_to_use.js's .use-highlight, which fades after a moment, so only
+    // a page loaded at that address ever shows it. Nothing is written.
+    name: 'an editor scrolled to a highlighted use',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/frc');
+      const anchor = await page.evaluate(() => {
+        const block = Array.from(document.querySelectorAll('[id^="section-"]')).find((el) => /^section-\d+$/.test(el.id));
+        return block ? block.id : null;
+      });
+      expect(anchor, 'the FRC page editor has a section').toBeTruthy();
+      // Away and back: a hash-only change on the same page is no page load.
+      await gotoSettled(page, '/admin');
+      await gotoSettled(page, `/admin/pages/frc#${anchor}`);
+      await expect(page.locator(`#${anchor}`)).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    },
+    present: ['.use-highlight'],
+  },
+  {
     // A card's name cut short shows the whole name in its tooltip on focus
     // (tooltip.js, `.person-card-slot`); only a focus or a hover draws it.
     name: "a person card's tooltip, shown on focus",
