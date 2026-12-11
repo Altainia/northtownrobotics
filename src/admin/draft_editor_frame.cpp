@@ -31,9 +31,14 @@ namespace admin
 		ui::add_text(parent, words, "state-pill state-pill-" + std::string{modifier});
 	}
 
-	void add_state_pill(Wt::WContainerWidget* parent, bool live)
+	void add_state_pill(Wt::WContainerWidget* parent, bool live, const std::string& id)
 	{
-		add_pill(parent, live ? "Live" : "Not on site", live ? "live" : "off");
+		auto* const pill = ui::add_text(parent, live ? "Live" : "Not on site",
+		                                std::string{"state-pill state-pill-"} + (live ? "live" : "off"));
+		if(!id.empty())
+		{
+			pill->setId(id);
+		}
 	}
 
 	std::string working_note_words(const std::string& when)
@@ -295,23 +300,17 @@ namespace admin
 	{
 		const auto& kind = m_words.kind_noun;
 
+		// Only its actions: whether it is live is the title row's pill. With
+		// none to offer, no block at all.
+		if(!state.publisher || (!state.live && !state.may_delete))
+		{
+			return;
+		}
 		auto* const group = parent->addNew<Wt::WContainerWidget>();
 		group->setStyleClass("editor-group editor-group-this-page");
 		group->setId(m_words.this_id);
 		ui::add_heading(group, "h3", m_words.this_heading);
 
-		auto* const line = group->addNew<Wt::WContainerWidget>();
-		line->setHtmlTagName("p");
-		line->setStyleClass("editor-page-state");
-		add_state_pill(line, state.live);
-		ui::add_text(line,
-		             state.live ? "This " + kind + " is live on the site." : "This " + kind + " is not on the site.")
-		  ->setId(kind + "-state-text");
-
-		if(!state.publisher)
-		{
-			return;
-		}
 		auto* const actions = group->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("admin-actions");
 		if(state.live)

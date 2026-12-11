@@ -170,13 +170,6 @@ html:has(.editor-bar) {
   border-top: 0;
 }
 
-.editor-page-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm;
-}
-
 // Fixed to the bottom of the viewport while the form is on screen; the task
 // page's save bar is the precedent. Status on the left, actions on the right.
 .editor-bar {

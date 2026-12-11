@@ -40,7 +40,9 @@ namespace admin
 	// the fill only repeats what the text says.
 	void add_pill(Wt::WContainerWidget* parent, std::string_view words, std::string_view modifier);
 	// The Live / Not on site pill.
-	void add_state_pill(Wt::WContainerWidget* parent, bool live);
+	// `id`, when given, names the pill: the editor's title row carries
+	// <kind>-state-text, the one place an editor says whether it is live.
+	void add_state_pill(Wt::WContainerWidget* parent, bool live, const std::string& id = {});
 
 	// The working copy's words (working-copy spec): the bar's save status,
 	// which resources/js/working_copy.js shows from the status element's

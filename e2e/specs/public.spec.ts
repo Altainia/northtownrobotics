@@ -258,6 +258,24 @@ async function layoutOf(page: Page, heading: string) {
 test.describe('galleries at 1280px', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
+  // The partner's report of 2026-12-10: two photos sat at the left of an
+  // empty row. A grid of few photos is centered in its section.
+  test('a grid of few photos is centered', async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const list = gallery(page, GALLERY_SECTIONS.three).locator('.gallery-items');
+    expect(await layoutOf(page, GALLERY_SECTIONS.three)).toBe('grid');
+    const { left, right } = await list.evaluate((ul) => {
+      const box = ul.getBoundingClientRect();
+      const items = [...ul.children].map((li) => li.getBoundingClientRect());
+      return {
+        left: Math.min(...items.map((r) => r.left)) - box.left,
+        right: box.right - Math.max(...items.map((r) => r.right)),
+      };
+    });
+    expect(left).toBeGreaterThan(16);
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
+  });
+
   test('a grid frames every photo alike, and shows a panorama and a tall screenshot whole', async ({ page }) => {
     await gotoSettled(page, GALLERY_PAGE);
     const grid = gallery(page, GALLERY_SECTIONS.grid);

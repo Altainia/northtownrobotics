@@ -924,7 +924,7 @@ namespace admin
 		void page_editor_screen::build_title()
 		{
 			set_plain_text(m_title_text, m_typed.has_value() ? m_typed->page.title : m_saved.page.title);
-			add_state_pill(m_title_pills, m_live->published);
+			add_state_pill(m_title_pills, m_live->published, "page-state-text");
 			if(m_draft.has_value())
 			{
 				add_pill(m_title_pills, "Draft", "draft");
@@ -1165,6 +1165,9 @@ namespace admin
 						                                          display_id + "-help " + display_id + "-error");
 
 						auto* const field = fields.asset_key.control;
+						// A refusal for a missing name stays on the Album field
+						// until something is typed there.
+						field->changed().connect([album = fields.asset_key] { clear_field_error(album); });
 						m_album->build(block, album_block{.prefix = prefix,
 						                                  .names =
 						                                    [field] {
@@ -1174,7 +1177,12 @@ namespace admin
 						                                  .follow    = field,
 						                                  .add_label = "Add image to this album: section " +
 						                                               std::to_string(section.ordinal),
-						                                  .heading_level = 5});
+						                                  .heading_level = 5,
+						                                  .name_missing =
+						                                    [album = fields.asset_key](const std::string& message) {
+							                                    set_field_error(album, message);
+							                                    album.control->setFocus();
+						                                    }});
 					}
 				}
 

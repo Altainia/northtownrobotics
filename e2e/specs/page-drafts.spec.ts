@@ -478,7 +478,10 @@ test.describe('Page drafts', () => {
       await expect(page.locator('#publish-page')).toHaveCount(0);
       await expect(page.locator('#unpublish-page')).toHaveCount(0);
       await expect(page.locator('#delete-page')).toHaveCount(0);
-      await expect(page.locator('#this-page')).toContainText('This page is live on the site.');
+      // "This page" holds only what a drafter may not do; the title row says
+      // whether the page is live.
+      await expect(page.locator('#this-page')).toHaveCount(0);
+      await expect(page.locator('#page-state-text')).toHaveText('Live');
     } finally {
       await context.close();
     }
@@ -749,7 +752,7 @@ test.describe('Page drafts', () => {
       published = true;
       await expect(dialog).toHaveCount(0);
       await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
-      await expect(coachPage.locator('#this-page')).toContainText('This page is live on the site.');
+      await expect(coachPage.locator('#page-state-text')).toHaveText('Live');
       // This tab's nav, without a reload.
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
 

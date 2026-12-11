@@ -161,8 +161,10 @@
     // anyway, refuse that one. Any other cancel (one that no keydown above
     // prevented) is still a close request; a cancel that cannot be
     // cancelled closes regardless, and the `close` below reports it.
+    // Only the dialog's own cancel: a file input fires a `cancel` that
+    // bubbles when its chooser is dismissed, which is no close request.
     dialog.addEventListener('cancel', function (event) {
-      if (!mine(event)) return;
+      if (event.target !== dialog) return;
       if (dialog.ntrNativeEscape) {
         dialog.ntrNativeEscape = false;
         event.preventDefault();

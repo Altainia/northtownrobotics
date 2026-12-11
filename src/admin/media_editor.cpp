@@ -49,6 +49,14 @@ namespace admin
 {
 	namespace
 	{
+		// What upload_key_refusal and accept_upload say about a key.
+		constexpr std::string_view blank_key_message =
+		  "Give the image a key — a short name like robot.tim.hero that the page content refers to.";
+		constexpr std::string_view unusable_key_message =
+		  "That key does not produce a usable filename — it needs at least one letter or digit in it.";
+		constexpr std::string_view key_refused_message =
+		  "That key is already an image — choose it on the Choose tab, or use a different key.";
+
 		// An asset's key as an element id (letters, digits, '_' and '-'). Keys
 		// may hold '.', and the one-to-one rule keeps two keys from sharing an
 		// id: every other character, and '_' itself, becomes '_' and its two
@@ -242,7 +250,7 @@ namespace admin
 			out.key = trim(asset_key);
 			if(out.key.empty())
 			{
-				out.error = "Give the image a key — a short name like robot.tim.hero that the page content refers to.";
+				out.error = std::string{blank_key_message};
 				return out;
 			}
 
@@ -503,7 +511,8 @@ namespace admin
 			m_upload_box    = parent->addNew<Wt::WContainerWidget>();
 			add_upload_form(
 			  m_upload_box, "upload", [this](const upload_form& form) { handle_uploaded(form); },
-			  [this](const std::string& message) { report(message); });
+			  [this](const std::string& message) { report(message); },
+			  [this](const std::string& key) { return upload_key_refusal(m_ctx, key, existing_key::replace); });
 		}
 
 		void media_editor_screen::handle_uploaded(const upload_form& form)
@@ -1058,6 +1067,35 @@ namespace admin
 		constexpr std::string_view tray_key_message = "That key belongs to a photo in the tray. Choose another key.";
 	} // namespace
 
+	std::string upload_key_refusal(const render_context& ctx, const std::string& asset_key,
+	                               const existing_key on_existing)
+	{
+		const std::string key{trim(asset_key)};
+		if(key.empty())
+		{
+			return std::string{blank_key_message};
+		}
+		if(ctx.tray.find_by_key(key).has_value())
+		{
+			return std::string{tray_key_message};
+		}
+		// The type is not known yet; the slug, which is what can be empty,
+		// is the same for every type.
+		if(!media::filename_for(key, media::image_kind::png).has_value())
+		{
+			return std::string{unusable_key_message};
+		}
+		if(on_existing == existing_key::refuse)
+		{
+			const auto loaded = ctx.manifest.load();
+			if(std::ranges::any_of(loaded.document.assets, [&key](const asset_entry& a) { return a.key == key; }))
+			{
+				return std::string{key_refused_message};
+			}
+		}
+		return {};
+	}
+
 	// accept_upload, with the strip's notes handed back through `notes`
 	// whatever the outcome; accept_upload passes them on only on success.
 	static std::string store_upload(const render_context& ctx, const std::string& asset_key,
@@ -1083,7 +1121,7 @@ namespace admin
 			// The key slugifies to nothing — empty or entirely punctuation.
 			// filename_for refuses rather than hand back a bare ".png", which
 			// would be a hidden file with no name on disk.
-			return "That key does not produce a usable filename — it needs at least one letter or digit in it.";
+			return std::string{unusable_key_message};
 		}
 		// Where the file waits until its entry exists, and where it ends up.
 		// Both are checked for a collision: a different key's unfinished
@@ -1135,8 +1173,6 @@ namespace admin
 			return on_existing == existing_key::refuse &&
 			       std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
 		};
-		constexpr std::string_view key_refused_message =
-		  "That key is already an image — choose it on the Choose tab, or use a different key.";
 
 		{
 			// A collision check against a FRESH load, before anything is

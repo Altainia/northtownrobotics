@@ -137,8 +137,9 @@ namespace admin
 	}
 
 	upload_form add_upload_form(Wt::WContainerWidget* const parent, const std::string& id_prefix,
-	                            std::function<void(const upload_form&)>         received,
-	                            std::function<void(const std::string& message)> refused)
+	                            std::function<void(const upload_form&)>            received,
+	                            std::function<void(const std::string& message)>    refused,
+	                            std::function<std::string(const std::string& key)> check_key)
 	{
 		upload_form out;
 		auto* const form_host = parent->addNew<Wt::WContainerWidget>();
@@ -212,7 +213,19 @@ namespace admin
 		auto* const progress = form_host->addNew<ui::upload_progress>(id_prefix);
 		progress->follow(file_upload);
 		ui::shrink_before_upload(file_group, submit, progress);
-		submit->clicked().connect([file_upload, progress] {
+		submit->clicked().connect([file_upload, progress, key = out.key, check_key = std::move(check_key)] {
+			// The key first: a file sent under a key that will be refused is
+			// a wait for nothing.
+			if(check_key)
+			{
+				if(const auto refusal = check_key(key.control->valueText().toUTF8()); !refusal.empty())
+				{
+					set_field_error(key, refusal);
+					key.control->setFocus();
+					return;
+				}
+				clear_field_error(key);
+			}
 			progress->start();
 			file_upload->upload();
 		});

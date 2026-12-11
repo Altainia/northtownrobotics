@@ -216,7 +216,9 @@ TEST_CASE("a popup closed without its confirm forgets the question, so a late co
 	CHECK(confirmed == 0);
 }
 
-TEST_CASE("this block for a drafter has no Unpublish or Delete")
+// The block is only its actions (whether the item is live is the title
+// row's pill), so a drafter, who has none, gets no block.
+TEST_CASE("this block for a drafter is not drawn")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -224,8 +226,8 @@ TEST_CASE("this block for a drafter has no Unpublish or Delete")
 
 	f.frame->add_this_block(f.form, f.state(false, true), [] {}, [] {}, "Unpublish?", "Delete?");
 
-	REQUIRE(find_by_id<Wt::WContainerWidget>(*f.form, "this-page") != nullptr);
-	CHECK(text_of(*f.form, "page-state-text") == "This page is live on the site.");
+	CHECK(find_by_id<Wt::WContainerWidget>(*f.form, "this-page") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.form, "page-state-text") == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*f.form, "unpublish-page") == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*f.form, "delete-page") == nullptr);
 }

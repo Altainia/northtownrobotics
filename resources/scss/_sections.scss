@@ -275,11 +275,15 @@ $strip-widest: 2.5;
 
 // Every photo in one 4:3 frame: cropped to fill, or, for a shape far from it
 // (is-contain: wider than 2:1 or taller than 1:2, decided on the server from
-// its recorded size), whole on the surface fill, never a sliver.
+// its recorded size), whole on the surface fill, never a sliver. Columns are
+// at most 18rem (three across the content column) and only as many as there
+// are photos (auto-fit), centered, so two photos sit in the middle rather
+// than at the left of an empty row. One column on a phone, full width.
 @mixin gallery-grid {
   .gallery-items {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 18rem));
+    justify-content: center;
     gap: v.$space-lg;
   }
 
@@ -316,9 +320,12 @@ $strip-widest: 2.5;
     padding-bottom: v.$space-sm;
   }
 
+  // Centered while the photos fit; `safe` starts them at the left once
+  // they overflow, so the first is never cut off out of scrolling reach.
   .gallery-items {
     display: flex;
     gap: v.$space-md;
+    justify-content: safe center;
   }
 
   .gallery-items > li {
@@ -350,6 +357,10 @@ $strip-widest: 2.5;
 }
 
 @media (max-width: v.$bp-mobile) {
+  .gallery:is([data-display="grid"], [data-display="automatic"]) .gallery-items {
+    grid-template-columns: 1fr;
+  }
+
   .gallery[data-display="strip"],
   .gallery.gallery-many,
   .gallery.gallery-some {

@@ -64,6 +64,13 @@ namespace admin
 	                          existing_key              on_existing = existing_key::replace,
 	                          std::vector<std::string>* notes_out   = nullptr);
 
+	// What is wrong with `asset_key` as an upload's key, before any file is
+	// read: blank, a photo tray key, one that makes no file name, or (for
+	// existing_key::refuse) one already in the image list; empty when none
+	// is. accept_upload asks the same again when the file arrives.
+	std::string upload_key_refusal(const render_context& ctx, const std::string& asset_key,
+	                               existing_key on_existing);
+
 	// media::notes_sentence (upload_guard.hpp), which a task attachment's
 	// announcement uses too.
 	using media::notes_sentence;

@@ -302,6 +302,19 @@ namespace admin
 		}
 	}
 
+	// A press with no album name: said where the name is typed when the
+	// host can, else in the screen's summary.
+	void album_draft_editor::say_name_missing(const album_block& block)
+	{
+		const std::string missing = "Name the album first, then add images to it.";
+		if(block.name_missing)
+		{
+			block.name_missing(missing);
+			return;
+		}
+		m_host.report(missing);
+	}
+
 	void album_draft_editor::open_picker(const album_block& block)
 	{
 		// The sign-in first, as every press that sends server data: signed
@@ -313,7 +326,7 @@ namespace admin
 		const auto names = block.names();
 		if(names.draft.empty())
 		{
-			m_host.report("Name the album first");
+			say_name_missing(block);
 			return;
 		}
 
@@ -412,7 +425,7 @@ namespace admin
 		const auto names = block.names();
 		if(names.draft.empty())
 		{
-			m_host.report("Name the album first");
+			say_name_missing(block);
 			return;
 		}
 		const auto key = value(key_ff);

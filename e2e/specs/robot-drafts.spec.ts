@@ -204,7 +204,7 @@ test.describe('Robot drafts', () => {
     try {
       path = await newRobot(page, { name, slug });
       await expect(page.locator('.editor-title-pills')).toContainText('Not on site');
-      await expect(page.locator('#robot-state-text')).toHaveText('This robot is not on the site.');
+      await expect(page.locator('#robot-state-text')).toHaveText('Not on site');
       await clickSettled(page, '#save-draft');
       await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
       await expect(page.locator('#draft-banner-text')).toContainText('This robot is not on the site yet.');
