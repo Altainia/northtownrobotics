@@ -259,7 +259,7 @@ namespace admin
 		  draft_item_editor{sponsor.id, ctx, item_words<sponsor_entry>()},
 		  m_logo{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
-			load();
+			read_saved();
 			build();
 		}
 

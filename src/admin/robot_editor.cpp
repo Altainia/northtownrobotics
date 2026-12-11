@@ -271,7 +271,7 @@ namespace admin
 			    .report_stale  = [this] { report(std::string{other_tab_words}); },
 			    .report        = [this](const std::string& message) { report(message); },
 			    .announce      = [this](const std::string& message) { announce(message); }});
-			load();
+			read_saved();
 			build();
 		}
 

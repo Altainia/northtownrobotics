@@ -2690,3 +2690,23 @@ TEST_CASE("a change summary names a gallery's display")
 	after.sections[0].gallery_display = "grid";
 	CHECK(admin::describe_page_change(before, after) == "Changed section content");
 }
+
+// Wt calls a widget's virtual load() when the widget joins a loaded tree; an
+// editor declaring its own load() silently overrides it and never loads (Wt
+// logs "improper load() implementation").
+TEST_CASE("the page editor loads as a Wt widget once it joins the page")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page = fx.add_page("frc", true);
+	fx.add_section(page, 1, "text");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	auto* const editor = ed.get();
+	app.root()->addWidget(std::move(ed));
+	CHECK(editor->loaded());
+}

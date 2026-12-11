@@ -78,7 +78,7 @@ namespace admin
 	// A kind supplies its fields: reset_fields, build_fields, form_state,
 	// form_placements and valid, and payload_for when its draft carries more
 	// than the snapshot and its placements (a robot's album changes). The
-	// derived constructor calls load() and build() last.
+	// derived constructor calls read_saved() and build() last.
 	template<typename Entry>
 	class draft_item_editor: public admin_shell
 	{
@@ -125,13 +125,15 @@ namespace admin
 		// nothing.
 		virtual void mark_image(const Entry& state, const draft_field_mark& mark);
 
-		void load();
+		// Reads the live item, its draft and this person's working copy. Never
+		// named load(): that is Wt's virtual, which marks the widget loaded.
+		void read_saved();
 		// The form, built twice when a copy is loaded: first showing what is
 		// saved, whose payload is what the copy is measured against (so an
 		// untouched form is no change, and typing back to it ends the copy),
 		// then showing the copy.
 		void build();
-		// EVERY rebuild after a press goes through here: load(), build(),
+		// EVERY rebuild after a press goes through here: read_saved(), build(),
 		// and working_copy.js's state reset, because what the form shows is
 		// then what is stored.
 		void rebuilt();
@@ -208,7 +210,7 @@ namespace admin
 		long long         m_id{0};
 		item_editor_words m_words;
 
-		// What load() read: the live item, its draft, this person's working
+		// What read_saved() read: the live item, its draft, this person's working
 		// copy of it (only when its snapshot reads; m_copy_found whether it
 		// reads or not), what is saved (the draft's item, or the live one)
 		// and what the form starts from (the copy's item, or what is saved).

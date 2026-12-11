@@ -313,7 +313,7 @@ namespace admin
 		event_editor_screen::event_editor_screen(const event_entry& event, const render_context& ctx):
 		  draft_item_editor{event.id, ctx, item_words<event_entry>()}
 		{
-			load();
+			read_saved();
 			build();
 		}
 
