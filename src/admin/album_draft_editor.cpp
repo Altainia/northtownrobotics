@@ -44,6 +44,9 @@ namespace admin
 {
 	namespace
 	{
+		constexpr std::string_view deleted_photo_words =
+		  "That image was deleted from the site, so it cannot be put back in the album.";
+
 		bool may_draft(const auth::session_data& session)
 		{
 			return draft_write_refusal(session, {}).empty();
@@ -246,15 +249,21 @@ namespace admin
 		return {};
 	}
 
-	std::vector<album_photo> album_draft_editor::current_photos(const media::manifest_document& doc,
-	                                                            const album_names&              names) const
+	std::vector<album_photo> album_draft_editor::current_photos(const media::loaded_manifest& loaded,
+	                                                            const album_names&            names) const
 	{
+		const auto& doc = loaded.document;
+		// Rebased on the live album now: the grid holds what Publish would
+		// (a photo added live since appears, one removed live goes, an
+		// untouched photo shows live's caption and words), and every edit
+		// rebases the same way (state_for) before counting positions.
 		const auto states = m_host.states();
+		auto       live   = live_now(doc, names);
 		if(const auto state = std::ranges::find(states, names.draft, &album_state::album); state != states.end())
 		{
-			return state->photos;
+			return loaded.parse_failed ? state->photos : rebased(*state, live).photos;
 		}
-		return live_now(doc, names);
+		return live;
 	}
 
 	void album_draft_editor::render_photos(Wt::WContainerWidget* const list, const std::string& prefix,
@@ -288,9 +297,14 @@ namespace admin
 		// The album as this copy has it: its state's photos in order, each
 		// new since its base marked; what its base held and it removed is
 		// listed under the grid. With no state, the live album.
-		const auto               states = m_host.states();
-		const auto               state  = std::ranges::find(states, names.draft, &album_state::album);
-		const bool               has    = state != states.end();
+		// Rebased on the live album now, as current_photos is.
+		auto       states = m_host.states();
+		const auto state  = std::ranges::find(states, names.draft, &album_state::album);
+		const bool has    = state != states.end();
+		if(has)
+		{
+			*state = rebased(*state, live_now(doc, names));
+		}
 		std::vector<album_photo> photos = has ? state->photos : live_now(doc, names);
 		std::vector<album_photo> removed;
 		if(has)
@@ -499,7 +513,7 @@ namespace admin
 		m_first = m_earlier = m_later = m_last = nullptr;
 
 		const auto loaded = m_ctx.manifest.load();
-		const auto photos = current_photos(loaded.document, m_open->names);
+		const auto photos = current_photos(loaded, m_open->names);
 		const auto at     = std::ranges::find(photos, m_open->key, &album_photo::key);
 		if(at == photos.end() || withheld(visible_keys(), m_open->key))
 		{
@@ -830,7 +844,7 @@ namespace admin
 		}
 		m_host.rebuilt();
 		return_to_tile();
-		const auto photos = current_photos(m_ctx.manifest.load().document, names);
+		const auto photos = current_photos(m_ctx.manifest.load(), names);
 		refresh_position(photos);
 		popup_says("Position " + std::to_string(to + 1) + " of " + std::to_string(photos.size()) + ".", false);
 
@@ -916,14 +930,11 @@ namespace admin
 			return;
 		}
 		const auto loaded = m_ctx.manifest.load();
-		const auto photos = current_photos(loaded.document, m_open->names);
+		const auto photos = current_photos(loaded, m_open->names);
 		const auto at     = std::ranges::find(photos, m_open->key, &album_photo::key);
 		const auto name   = at == photos.end() ? m_open->key : album_photo_name(*at);
-		const auto states = m_host.states();
-		const auto state  = std::ranges::find(states, m_open->names.draft, &album_state::album);
 		// A photo these changes added is not on the site: it only leaves them.
-		const bool on_site =
-		  state == states.end() || std::ranges::contains(state->base, m_open->key, &album_photo::key);
+		const bool on_site = photo_on_site(loaded, m_open->names, m_open->key);
 		m_popups.confirm.ask(ui::confirmation{.question     = "Remove " + name + " from this album?",
 		                                      .explanation  = on_site ? "It stays on the site until the " +
                                                                      m_host.kind_noun + " is published."
@@ -990,14 +1001,29 @@ namespace admin
 		{
 			return;
 		}
-		auto       states = m_host.states();
-		const auto state  = std::ranges::find(states, names.draft, &album_state::album);
-		if(state == states.end())
+		const auto loaded = m_ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			m_host.report("The image list could not be read, so nothing was put back.");
+			return;
+		}
+		auto states = m_host.states();
+		if(!std::ranges::contains(states, names.draft, &album_state::album))
 		{
 			m_host.report("That photo is no longer removed here.");
 			return;
 		}
-		const auto in_base = std::ranges::find(state->base, key, &album_photo::key);
+		// Deleted since the grid was drawn: its words (kept for this Undo)
+		// describe a photo that is gone.
+		if(!still_an_image(loaded, key))
+		{
+			m_host.report(std::string{deleted_photo_words});
+			return;
+		}
+		// Rebased, as the grid drew it: positions count in what it showed.
+		auto&      rebased_state = state_for(states, names.draft, live_now(loaded.document, names));
+		const auto state         = &rebased_state;
+		const auto in_base       = std::ranges::find(state->base, key, &album_photo::key);
 		if(in_base == state->base.end() || std::ranges::contains(state->photos, key, &album_photo::key))
 		{
 			m_host.report("That photo is no longer removed here.");
@@ -1251,6 +1277,11 @@ namespace admin
 			refuse("That image is already in this album.");
 			return false;
 		}
+		if(in_base != state.base.end() && !still_an_image(loaded, made.key))
+		{
+			refuse(std::string{deleted_photo_words});
+			return false;
+		}
 		if(in_base != state.base.end())
 		{
 			// Removed in these changes: adding it back undoes the removal, the
@@ -1294,6 +1325,25 @@ namespace admin
 		return true;
 	}
 
+	bool album_draft_editor::photo_on_site(const media::loaded_manifest& loaded, const album_names& names,
+	                                       const std::string& key) const
+	{
+		if(!loaded.parse_failed)
+		{
+			return std::ranges::contains(live_now(loaded.document, names), key, &album_photo::key);
+		}
+		// Unread: the copy's base, as it last saw the live album.
+		const auto states = m_host.states();
+		const auto state  = std::ranges::find(states, names.draft, &album_state::album);
+		return state == states.end() || std::ranges::contains(state->base, key, &album_photo::key);
+	}
+
+	bool album_draft_editor::still_an_image(const media::loaded_manifest& loaded, const std::string& key) const
+	{
+		return std::ranges::contains(loaded.document.assets, key, &asset_entry::key) ||
+		       m_ctx.tray.find_by_key(key).has_value();
+	}
+
 	bool album_draft_editor::removed_in_draft(const album_names& names, const std::string& key) const
 	{
 		const auto states = m_host.states();
@@ -1307,8 +1357,9 @@ namespace admin
 	{
 		const auto loaded = m_ctx.manifest.load();
 		auto       states = m_host.states();
-		const bool had    = std::ranges::contains(states, names.draft, &album_state::album);
-		if(!had && loaded.parse_failed)
+		// Unread, the live album would read as empty, and finding the state
+		// rebases it on that (state_for).
+		if(loaded.parse_failed)
 		{
 			return std::string{"The image list could not be read, so nothing was removed."};
 		}
@@ -1346,7 +1397,7 @@ namespace admin
 			                  "The image list (media/manifest.json) could not be read, so this photo cannot be shown.");
 			return true;
 		}
-		const auto photos = current_photos(loaded.document, names);
+		const auto photos = current_photos(loaded, names);
 		// Past the end, or a photo the viewer may not see: no such page.
 		if(page.n > photos.size() || withheld(visible_keys(), photos[page.n - 1].key))
 		{
@@ -1419,14 +1470,11 @@ namespace admin
 		{
 			return;
 		}
-		const auto loaded = m_ctx.manifest.load();
-		const auto photos = current_photos(loaded.document, m_open->names);
-		const auto at     = std::ranges::find(photos, m_open->key, &album_photo::key);
-		const auto name   = at == photos.end() ? m_open->key : album_photo_name(*at);
-		const auto states = m_host.states();
-		const auto state  = std::ranges::find(states, m_open->names.draft, &album_state::album);
-		const bool on_site =
-		  state == states.end() || std::ranges::contains(state->base, m_open->key, &album_photo::key);
+		const auto loaded  = m_ctx.manifest.load();
+		const auto photos  = current_photos(loaded, m_open->names);
+		const auto at      = std::ranges::find(photos, m_open->key, &album_photo::key);
+		const auto name    = at == photos.end() ? m_open->key : album_photo_name(*at);
+		const bool on_site = photo_on_site(loaded, m_open->names, m_open->key);
 		m_question->clear();
 		auto* const question = m_question;
 		ui::add_inline_confirmation(question,

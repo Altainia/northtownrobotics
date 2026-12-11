@@ -10,6 +10,7 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <iostream>
 #include <iterator>
 #include <ranges>
 #include <filesystem>
@@ -95,6 +96,18 @@ namespace admin
 
 	} // namespace
 
+	void strip_deleted_key(const render_context& ctx, const std::string& key)
+	{
+		if(!ctx.drafts.strip_key_from_unsaved(key))
+		{
+			std::cerr << "media: a deleted image's key could not be taken out of unsaved copies\n";
+		}
+		if(!ctx.drafts.strip_key_from_drafts(key))
+		{
+			std::cerr << "media: a deleted image's key could not be taken out of drafts\n";
+		}
+	}
+
 	asset_deletion delete_asset_entry(const render_context& ctx, const std::string& key)
 	{
 		asset_deletion outcome;
@@ -149,6 +162,11 @@ namespace admin
 		{
 			outcome.error = std::string{rescan_incomplete_message};
 		}
+		// Nothing uses it (refused above), but a draft or copy that removed it
+		// from an album keeps its words in that album's base for an Undo:
+		// they go with the image, so they never come back, nor reach a new
+		// photo later given its key.
+		strip_deleted_key(ctx, key);
 
 		if(!named_path.has_value())
 		{

@@ -21,6 +21,7 @@
 #include "admin/draft_payload.hpp"
 #include "admin/placed_image_field.hpp"
 #include "media/manifest_document.hpp"
+#include "media/manifest_writer.hpp"
 #include "widgets/render_context.hpp"
 
 namespace ui
@@ -236,8 +237,10 @@ namespace admin
 		};
 
 		void render_photos(Wt::WContainerWidget* list, const std::string& prefix, const album_names& names);
-		// The album as the copy has it (else live): every photo in order.
-		std::vector<album_photo> current_photos(const media::manifest_document& doc, const album_names& names) const;
+		// The album as the copy has it (else live), rebased on the live album
+		// now: every photo in order. A manifest that did not parse rebases
+		// nothing (its album would read as empty).
+		std::vector<album_photo> current_photos(const media::loaded_manifest& loaded, const album_names& names) const;
 		// The keys a drafter may see; empty for a coach, who sees all.
 		std::set<std::string> visible_keys() const;
 		bool                  withheld(const std::set<std::string>& visible, const std::string& key) const;
@@ -300,6 +303,14 @@ namespace admin
 		// Whether this draft removes `key` from the album: adding it back
 		// undoes that.
 		bool removed_in_draft(const album_names& names, const std::string& key) const;
+		// Whether the image list or the tray still holds `key`: a removed
+		// photo is put back only then, so a deleted image's old words never
+		// return (nor reach a new photo later given its neutral key).
+		bool still_an_image(const media::loaded_manifest& loaded, const std::string& key) const;
+		// Whether the live album shows `key` now (Remove's question says
+		// whether it stays on the site until published).
+		bool photo_on_site(const media::loaded_manifest& loaded, const album_names& names,
+		                   const std::string& key) const;
 
 		// A COPY: the handlers fire long after the render that built it.
 		render_context    m_ctx;

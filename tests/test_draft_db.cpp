@@ -168,7 +168,7 @@ TEST_CASE("image_keys_of: a page snapshot's image sections, every placement, alb
 	CHECK(admin::image_keys_of(broken) == std::set<std::string>{"photo.4"});
 }
 
-TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
+TEST_CASE("keys_in_use is keys_named_by over every draft, an album base's removed photo included", "[draft_db]")
 {
 	auto                 db = make_db();
 	admin::page_snapshot snap;
@@ -182,7 +182,9 @@ TEST_CASE("keys_in_use is image_keys_of over every draft", "[draft_db]")
 	admin::draft_payload a = payload(admin::to_json(snap), {{"section:1", "photo.1", "x", "", "", true}});
 	a.album_states         = {admin::album_state{.album = "frc", .base = {{.key = "site.gone"}}, .photos = {}}};
 	db.save(admin::entity_kind::page, 1, a, std::nullopt, 7, 0);
-	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.hero"});
+	// A removed photo's key waits in the base with its words: never a new
+	// tray photo's.
+	CHECK(db.keys_in_use() == std::set<std::string>{"photo.1", "site.gone", "site.hero"});
 }
 
 TEST_CASE("image_keys_of counts a robot draft's hero and a sponsor draft's logo", "[draft_db]")
@@ -443,11 +445,11 @@ TEST_CASE("strip_key_from_unsaved clears the key from every copy and leaves draf
 	CHECK(admin::image_keys_of(*r).empty());
 	CHECK(admin::robot_from_json(r->payload.snapshot_json)->name == "Typed name");
 	CHECK(r->payload.placements.empty());
-	// The photo leaves the album's photos; its base, which is not a use,
-	// stays.
+	// The photo leaves the album's photos and its base, where its words
+	// would wait for an Undo.
 	REQUIRE(r->payload.album_states.size() == 1);
 	CHECK(r->payload.album_states[0].photos.empty());
-	CHECK(r->payload.album_states[0].base.size() == 2);
+	CHECK(r->payload.album_states[0].base == std::vector<admin::album_photo>{{.key = "kept"}});
 	CHECK(admin::sponsor_from_json(db.find_unsaved(8, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
 	        ->logo_asset_key.empty());
 	CHECK(admin::sponsor_from_json(db.find_unsaved(9, admin::entity_kind::sponsor, 2)->payload.snapshot_json)
@@ -929,5 +931,37 @@ TEST_CASE("album states: keys in use, tray keys and a stripped key", "[draft_db]
 	const auto stripped = admin::strip_key_from_payload(admin::entity_kind::robot, p, "both");
 	REQUIRE(stripped.album_states.size() == 1);
 	CHECK(stripped.album_states.front().photos == std::vector{photo("photo.9")});
-	CHECK(stripped.album_states.front().base == p.album_states.front().base);
+	CHECK(stripped.album_states.front().base == std::vector{photo("only.base")});
+	// A key only a base holds (a photo the draft removed) is named, so a
+	// new tray photo is never given it while its words wait there.
+	CHECK(db.keys_in_use().contains("only.base"));
+	CHECK(admin::keys_named_by(draft) == std::set<std::string>{"both", "only.base", "photo.9"});
+}
+
+TEST_CASE("a key only a base holds leaves every copy and draft", "[draft_db][album]")
+{
+	auto                 db = make_db();
+	admin::draft_payload p  = payload("robot");
+	p.album_states          = {admin::album_state{
+	           .album = "tim", .base = {photo("gone", "", "Names a student"), photo("kept")}, .photos = {photo("kept")}}};
+	REQUIRE(db.save(admin::entity_kind::robot, 1, p, std::nullopt, 7, 0) == admin::draft_save::saved);
+	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::robot, 1, p));
+	admin::draft_payload other = payload("other robot");
+	other.album_states         = {admin::album_state{.album = "x", .base = {photo("x1")}, .photos = {}}};
+	REQUIRE(db.save(admin::entity_kind::robot, 2, other, std::nullopt, 7, 0) == admin::draft_save::saved);
+	const auto version = db.find(admin::entity_kind::robot, 1)->version;
+
+	REQUIRE(db.strip_key_from_unsaved("gone"));
+	REQUIRE(db.strip_key_from_drafts("gone"));
+
+	const auto copy = db.find_unsaved(7, admin::entity_kind::robot, 1);
+	REQUIRE(copy.has_value());
+	CHECK(copy->photo_removed);
+	CHECK(copy->payload.album_states.front().base == std::vector{photo("kept")});
+	const auto draft = db.find(admin::entity_kind::robot, 1);
+	REQUIRE(draft.has_value());
+	CHECK(draft->payload.album_states.front().base == std::vector{photo("kept")});
+	CHECK(draft->version == version);
+	CHECK(db.find(admin::entity_kind::robot, 2)->payload == other);
+	CHECK_FALSE(db.keys_in_use().contains("gone"));
 }

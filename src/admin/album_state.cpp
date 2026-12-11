@@ -278,6 +278,23 @@ namespace admin
 			if(listed(p.key) && find_key(result, p.key) == nullptr)
 			{
 				result.push_back(p);
+				// Still live, and a field this copy left as base held it:
+				// live's, which another draft may have fixed and published
+				// since (alt text that named a student). The copy's own
+				// changes, and its order, stay.
+				const auto* in_base = find_key(state.base, p.key);
+				const auto* in_live = find_key(live, p.key);
+				if(in_base != nullptr && in_live != nullptr)
+				{
+					if(in_base->caption == p.caption)
+					{
+						result.back().caption = in_live->caption;
+					}
+					if(in_base->words == p.words)
+					{
+						result.back().words = in_live->words;
+					}
+				}
 			}
 		}
 		std::erase_if(result, [&](const album_photo& p) {
@@ -342,8 +359,25 @@ namespace admin
 	void prune_album_states(std::vector<album_state>& states, const std::set<std::string>& names_shown,
 	                        const live_album_reader& live)
 	{
-		std::erase_if(
-		  states, [&](const album_state& s) { return !names_shown.contains(s.album) || s.photos == live(s.album); });
+		const auto all = [](const std::string&) { return true; };
+		std::erase_if(states, [&](const album_state& s) {
+			if(!names_shown.contains(s.album))
+			{
+				return true;
+			}
+			if(!live)
+			{
+				return false;
+			}
+			const auto now = live(s.album);
+			return merge_album_state(s, now, all) == now;
+		});
+	}
+
+	album_state rebased(const album_state& state, const std::vector<album_photo>& live_now)
+	{
+		const auto all = [](const std::string&) { return true; };
+		return album_state{.album = state.album, .base = live_now, .photos = merge_album_state(state, live_now, all)};
 	}
 
 	album_state& state_for(std::vector<album_state>& states, const std::string& album,
@@ -352,6 +386,7 @@ namespace admin
 		const auto it = std::ranges::find(states, album, &album_state::album);
 		if(it != states.end())
 		{
+			*it = rebased(*it, live_now);
 			return *it;
 		}
 		states.push_back(album_state{.album = album, .base = live_now, .photos = live_now});

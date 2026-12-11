@@ -494,7 +494,10 @@ namespace admin
 				// slug's photos, then the new slug's) is no change.
 				const auto loaded = m_ctx.manifest.load();
 				const auto live   = m_live.has_value() ? m_live->slug : state.slug;
-				prune_album_states(payload.album_states, {state.slug}, [&](const std::string& album) {
+				// The live album as the editor shows it; none when the image list
+				// could not be read, where every album would read as empty (see
+				// the page editor's prune).
+				const auto read = [&](const std::string& album) {
 					auto photos = album_photos_of(loaded.document.media_items, live);
 					if(album != live)
 					{
@@ -507,7 +510,9 @@ namespace admin
 						}
 					}
 					return photos;
-				});
+				};
+				prune_album_states(payload.album_states, {state.slug},
+				                   loaded.parse_failed ? live_album_reader{} : live_album_reader{read});
 			}
 			return payload;
 		}

@@ -50,8 +50,10 @@ namespace admin
 	std::vector<album_photo> album_photos_of(const std::vector<media_item_entry>& items, const std::string& album);
 
 	// What Publish (and the preview) make of a state against the live album
-	// now: the copy's photos whose key `listed` holds, less a photo removed
-	// live since base that the copy did not change, then every photo added
+	// now: the copy's photos whose key `listed` holds, in the copy's order,
+	// each still live taking live's caption when the copy's equals base's,
+	// and live's words when the copy's equal base's; less a photo removed
+	// live since base that the copy did not change; then every photo added
 	// live since base that the copy does not hold, appended in live order.
 	std::vector<album_photo> merge_album_state(const album_state& state, const std::vector<album_photo>& live,
 	                                           const std::function<bool(const std::string&)>& listed);
@@ -72,12 +74,22 @@ namespace admin
 	bool photo_needs_words(const album_state& state, const album_photo& photo);
 
 	// Drops each state for an album the copy no longer shows, and each whose
-	// photos equal the live album now (keys, order, captions and words).
+	// merge with the live album now (every key counted as listed) equals it
+	// (keys, order, captions and words): nothing of the copy's own is left.
+	// An empty `live` (the image list could not be read) drops only the
+	// albums not shown.
 	void prune_album_states(std::vector<album_state>& states, const std::set<std::string>& names_shown,
 	                        const live_album_reader& live);
 
-	// The state for `album`, made (base and photos both `live_now`) when
-	// there is none.
+	// The state rebased on `live_now`: base becomes `live_now` and photos the
+	// merge with it (every key counted as listed, so a deleted image stays to
+	// be seen), which means at Publish what the state meant before. The
+	// album editor draws and edits a state this way, so its grid holds what
+	// Publish would and a move counts positions in it.
+	album_state rebased(const album_state& state, const std::vector<album_photo>& live_now);
+
+	// The state for `album`, rebased on `live_now`, or made (base and photos
+	// both `live_now`) when there is none.
 	album_state& state_for(std::vector<album_state>& states, const std::string& album,
 	                       const std::vector<album_photo>& live_now);
 } // namespace admin

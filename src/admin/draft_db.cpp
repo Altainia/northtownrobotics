@@ -314,6 +314,26 @@ namespace admin
 			return keys;
 		}
 
+		// payload_image_keys and every key an album state's base holds: what
+		// a payload names at all, so what a deleted image's key must leave
+		// (a base keeps a removed photo's words for Undo) and what a new
+		// tray photo may not be given.
+		std::set<std::string> payload_named_keys(entity_kind kind, const draft_payload& payload)
+		{
+			auto keys = payload_image_keys(kind, payload);
+			for(const auto& state: payload.album_states)
+			{
+				for(const auto& photo: state.base)
+				{
+					if(!photo.key.empty())
+					{
+						keys.insert(photo.key);
+					}
+				}
+			}
+			return keys;
+		}
+
 		void insert_tray_keys(std::set<std::string>& keys, const draft_payload& payload)
 		{
 			for(const auto& p: payload.placements)
@@ -742,11 +762,11 @@ namespace admin
 		std::set<std::string> keys;
 		for(const auto& d: all())
 		{
-			keys.merge(image_keys_of(d));
+			keys.merge(keys_named_by(d));
 		}
 		for(const auto& c: all_unsaved())
 		{
-			keys.merge(image_keys_of(c));
+			keys.merge(keys_named_by(c));
 		}
 		return keys;
 	}
@@ -844,7 +864,7 @@ namespace admin
 			for(auto row: dbo().find<unsaved_copy_record>().resultList())
 			{
 				const auto copy = to_copy(dbo(), row);
-				if(!copy.has_value() || !image_keys_of(*copy).contains(key))
+				if(!copy.has_value() || !keys_named_by(*copy).contains(key))
 				{
 					continue;
 				}
@@ -870,6 +890,47 @@ namespace admin
 			// Caught here, so the guard would COMMIT on scope exit whatever
 			// was flushed before the failure: roll it back (which also
 			// forgets the session's cached changes).
+			guard->rollback();
+			return false;
+		}
+	}
+
+	bool draft_db::strip_key_from_drafts(const std::string& key)
+	{
+		if(key.empty())
+		{
+			return true;
+		}
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			for(auto row: dbo().find<draft_record>().resultList())
+			{
+				const auto draft = to_entry(dbo(), row);
+				if(!draft.has_value() || !keys_named_by(*draft).contains(key))
+				{
+					continue;
+				}
+				const draft_payload payload = strip_key_from_payload(draft->kind, draft->payload, key);
+
+				// No new version: nothing a person typed changed, and a tab
+				// holding the draft would otherwise be refused for it.
+				auto m                = row.modify();
+				m->snapshot_json      = payload.snapshot_json;
+				m->placements_json    = placements_to_json(payload.placements);
+				m->album_changes_json = album_states_to_json(payload.album_states);
+			}
+			dbo().flush();
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: removing an image from drafts failed: " << e.what() << "\n";
 			guard->rollback();
 			return false;
 		}
@@ -939,6 +1000,9 @@ namespace admin
 		for(auto& state: payload.album_states)
 		{
 			std::erase_if(state.photos, [&key](const album_photo& p) { return p.key == key; });
+			// The base too: a removed photo's words wait there for Undo, and
+			// they describe a photo that is gone.
+			std::erase_if(state.base, [&key](const album_photo& p) { return p.key == key; });
 		}
 		return payload;
 	}
@@ -951,5 +1015,15 @@ namespace admin
 	std::set<std::string> image_keys_of(const unsaved_copy& copy)
 	{
 		return payload_image_keys(copy.kind, copy.payload);
+	}
+
+	std::set<std::string> keys_named_by(const draft_entry& draft)
+	{
+		return payload_named_keys(draft.kind, draft.payload);
+	}
+
+	std::set<std::string> keys_named_by(const unsaved_copy& copy)
+	{
+		return payload_named_keys(copy.kind, copy.payload);
 	}
 } // namespace admin

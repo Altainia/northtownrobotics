@@ -249,3 +249,76 @@ TEST_CASE("an album's photos from its manifest entries", "[album_state]")
 	                 .words     = {.alt_text = "Alt"}});
 	CHECK(admin::album_photos_of(items, "a") == std::vector{photo("a", "", "Alt"), photo("c", "C")});
 }
+
+TEST_CASE("the publish merge takes live's caption and words for a photo the copy did not touch", "[album_state]")
+{
+	// Another draft fixed photo b's alt text and published since this copy
+	// began; this copy changed only photo a's caption.
+	const album_state s{.album  = "a",
+	                    .base   = {photo("a", "A", "Alt a"), photo("b", "B", "Names a student")},
+	                    .photos = {photo("a", "A2", "Alt a"), photo("b", "B", "Names a student")}};
+	const auto        live = std::vector{photo("a", "A", "Alt a"), photo("b", "B fixed", "A robot on the field")};
+	CHECK(admin::merge_album_state(s, live, all_listed) ==
+	      std::vector{photo("a", "A2", "Alt a"), photo("b", "B fixed", "A robot on the field")});
+}
+
+TEST_CASE("the publish merge keeps the copy's words for a photo the copy changed", "[album_state]")
+{
+	const album_state s{.album = "a", .base = {photo("b", "B", "Old")}, .photos = {photo("b", "B", "Mine")}};
+	// Its words are the copy's; its caption, untouched here, is live's.
+	CHECK(admin::merge_album_state(s, {photo("b", "B live", "Theirs")}, all_listed) ==
+	      std::vector{photo("b", "B live", "Mine")});
+}
+
+TEST_CASE("the publish merge keeps the copy's order for an untouched photo whose words changed live",
+          "[album_state]")
+{
+	const album_state s{
+	  .album = "a", .base = {photo("a"), photo("b", "", "Old")}, .photos = {photo("b", "", "Old"), photo("a")}};
+	CHECK(admin::merge_album_state(s, {photo("a"), photo("b", "", "New")}, all_listed) ==
+	      std::vector{photo("b", "", "New"), photo("a")});
+}
+
+TEST_CASE("pruning drops a state that only lags live", "[album_state]")
+{
+	// Equal to its base, while live changed a caption since: nothing of the
+	// copy's own is left, so the state goes rather than putting it back.
+	const auto               live = reader({{"a", {photo("a", "Live")}}});
+	std::vector<album_state> states{album_state{.album = "a", .base = {photo("a")}, .photos = {photo("a")}}};
+	admin::prune_album_states(states, {"a"}, live);
+	CHECK(states.empty());
+}
+
+TEST_CASE("an album's state is rebased on the live album when found", "[album_state]")
+{
+	// base a b c; the copy moved c first, changed b's caption and removed a.
+	// Live since: c's words fixed, d added, b removed.
+	std::vector<album_state> states{album_state{.album  = "x",
+	                                            .base   = {photo("a"), photo("b"), photo("c", "", "Old")},
+	                                            .photos = {photo("c", "", "Old"), photo("b", "B2")}}};
+	const auto               live = std::vector{photo("a"), photo("c", "", "Fixed"), photo("d")};
+	auto&                    s    = admin::state_for(states, "x", live);
+	CHECK(s.base == live);
+	CHECK(s.photos == std::vector{photo("c", "", "Fixed"), photo("b", "B2"), photo("d")});
+	// What it means is unchanged: the same merge as before the rebase.
+	CHECK(admin::merge_album_state(s, live, all_listed) == s.photos);
+}
+
+TEST_CASE("pruning with no live album to read keeps every shown state", "[album_state]")
+{
+	std::vector<album_state> states{
+	  album_state{.album = "a", .base = {photo("a"), photo("b")}, .photos = {photo("b"), photo("a")}},
+	  album_state{.album = "gone", .base = {}, .photos = {photo("z")}}};
+	admin::prune_album_states(states, {"a"}, admin::live_album_reader{});
+	REQUIRE(states.size() == 1);
+	CHECK(states.front().album == "a");
+}
+
+TEST_CASE("the publish merge takes live's words for a photo whose caption alone the copy changed", "[album_state]")
+{
+	const album_state s{.album  = "a",
+	                    .base   = {photo("b", "B", "Names a student")},
+	                    .photos = {photo("b", "B mine", "Names a student")}};
+	CHECK(admin::merge_album_state(s, {photo("b", "B", "A robot on the field")}, all_listed) ==
+	      std::vector{photo("b", "B mine", "A robot on the field")});
+}

@@ -24,6 +24,7 @@
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
+#include "put_copy.hpp"
 #include "request_limit_guard.hpp"
 #include "webp_fixtures.hpp"
 
@@ -1226,4 +1227,34 @@ TEST_CASE("a file named like an image's smaller copy cannot be adopted", "[media
 	CHECK(admin::check_adoption(ctx, "pending/y.800.jpg").refusal == sentence);
 	CHECK(admin::adopt_unlisted_file(ctx, "pending/y.800.jpg", "photo.y") == sentence);
 	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+TEST_CASE("deleting an image takes its key out of every draft's and copy's album base", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-base"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	const auto key = with_one_asset().assets[0].key;
+
+	// A copy and a draft that removed the photo from their album: its words
+	// wait in the base for an Undo, which is no use of it, so the delete
+	// goes ahead.
+	admin::draft_payload p;
+	p.snapshot_json = "{}";
+	p.album_states  = {admin::album_state{
+	   .album  = "kickoff",
+	   .base   = {admin::album_photo{.key = key, .caption = "", .words = {.alt_text = "Names a student"}}},
+	   .photos = {}}};
+	REQUIRE(fixture.drafts.save(admin::entity_kind::page, 1, p, std::nullopt, 7, 0) == admin::draft_save::saved);
+	REQUIRE(test_support::put_copy(fixture.drafts, 7, admin::entity_kind::page, 1, p));
+
+	auto ctx = fixture.context();
+	REQUIRE(admin::delete_asset_and_file(ctx, key).empty());
+
+	CHECK(fixture.drafts.find(admin::entity_kind::page, 1)->payload.album_states.front().base.empty());
+	CHECK(fixture.drafts.find_unsaved(7, admin::entity_kind::page, 1)->payload.album_states.front().base.empty());
 }

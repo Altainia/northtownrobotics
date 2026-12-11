@@ -99,6 +99,12 @@ namespace admin
 	// `key` is not in the image list.
 	std::optional<std::string> detach_asset(media::manifest_document& doc, const std::string& key);
 
+	// Once a save has removed the image `key`: out of every working copy and
+	// every draft that still names it (draft_db::strip_key_from_unsaved,
+	// strip_key_from_drafts; an album base's removed photo, a copy's use
+	// under a takedown), logged when it could not be.
+	void strip_deleted_key(const render_context& ctx, const std::string& key);
+
 	// What became of the file a detached entry named.
 	enum class file_fate
 	{

@@ -541,8 +541,8 @@ namespace admin
 			auto       kept   = typed;
 			if(stored.has_value())
 			{
-				const auto had = image_keys_of(unsaved_copy{.kind = m_hooks.kind, .payload = m_last_stored});
-				const auto now = image_keys_of(*stored);
+				const auto had = keys_named_by(unsaved_copy{.kind = m_hooks.kind, .payload = m_last_stored});
+				const auto now = keys_named_by(*stored);
 				for(const auto& key: had)
 				{
 					if(!now.contains(key))

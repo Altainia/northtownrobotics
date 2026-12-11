@@ -633,9 +633,12 @@ namespace admin
 					}
 				}
 				const auto loaded = m_ctx.manifest.load();
-				prune_album_states(payload.album_states, shown, [&loaded](const std::string& album) {
+				// Unread, every album would read as empty, and a state only
+				// reordering its photos would merge to that and be dropped.
+				const auto live = [&loaded](const std::string& album) {
 					return album_photos_of(loaded.document.media_items, album);
-				});
+				};
+				prune_album_states(payload.album_states, shown, loaded.parse_failed ? live_album_reader{} : live);
 			}
 			return payload;
 		}

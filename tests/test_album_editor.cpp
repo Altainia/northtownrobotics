@@ -900,3 +900,79 @@ TEST_CASE("the robot editor draws a gallery photo's own page, and the 404 past i
 	        .find("admin/robots/" + std::to_string(robot.id) + "\"") != std::string::npos);
 	CHECK(admin::make_robot_editor(robot.id, ctx, admin::album_photo_ref{.section = {}, .n = 5}) == nullptr);
 }
+
+TEST_CASE("the grid is the copy merged with the live album now, as Publish would leave it", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	auto doc = four_photos(fx);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	harness h{fx};
+	// The copy began on a b c d and moved d first; B's caption changed.
+	const auto base = admin::album_photos_of(doc.media_items, "2025");
+	auto       mine = base;
+	admin::move_photo(mine, 3, 0);
+	mine[2].caption = "B mine";
+	h.states        = {{.album = "2025", .base = base, .photos = mine}};
+
+	// Live since: c removed, a's caption fixed, and a new photo e added.
+	std::erase_if(doc.media_items, [](const media_item_entry& i) { return i.asset_key == "album.c"; });
+	doc.media_items[0].caption = "A fixed";
+	fx.write_media_file("img/e.png");
+	doc.assets.push_back(asset_entry{.key = "album.e", .path = "img/e.png"});
+	media_item_entry e;
+	e.year           = 2025;
+	e.album          = "2025";
+	e.asset_key      = "album.e";
+	e.ordinal        = 9;
+	e.caption        = "E";
+	e.words.alt_text = "Photo E";
+	doc.media_items.push_back(e);
+	REQUIRE(fx.manifest.save(doc, fx.manifest.load().on_disk_text).ok);
+	h.build();
+
+	CHECK(tile_name(h, 1) == "D, photo 1 of 4");
+	CHECK(tile_name(h, 2) == "A fixed, photo 2 of 4");
+	CHECK(tile_name(h, 3) == "B mine, photo 3 of 4");
+	CHECK(tile_name(h, 4) == "E, photo 4 of 4");
+	CHECK(tile(h, 5) == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*h.root, "g-album-removed") == nullptr);
+
+	// A move counts in what the grid shows, and stores the rebased state.
+	open_tile(h, 4);
+	click(*h.root, "album-photo-first");
+	CHECK(h.order() == std::vector<std::string>{"album.e", "album.d", "album.a", "album.b"});
+	CHECK(h.states.front().base == admin::album_photos_of(fx.manifest.load().document.media_items, "2025"));
+	CHECK(tile_name(h, 3) == "A fixed, photo 3 of 4");
+}
+
+TEST_CASE("a removed photo whose image was deleted since cannot be put back", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	auto doc = four_photos(fx);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	harness h{fx};
+	open_tile(h, 2);
+	click(*h.root, "album-photo-remove");
+	click(*h.root, "album-remove-action");
+	REQUIRE(find_by_id<Wt::WPushButton>(*h.root, "g-album-undo-1") != nullptr);
+
+	// The image is deleted from the image list while the Undo is on screen
+	// (its album entry with it), and the copy's base still holds its words.
+	std::erase_if(doc.media_items, [](const media_item_entry& i) { return i.asset_key == "album.b"; });
+	std::erase_if(doc.assets, [](const asset_entry& a) { return a.key == "album.b"; });
+	REQUIRE(fx.manifest.save(doc, fx.manifest.load().on_disk_text).ok);
+	h.states.front().base = admin::album_photos_of(four_photos(fx).media_items, "2025");
+	const auto writes     = h.writes;
+
+	click(*h.root, "g-album-undo-1");
+	CHECK(h.writes == writes);
+	CHECK_FALSE(std::ranges::contains(h.order(), std::string{"album.b"}));
+	REQUIRE_FALSE(h.reports.empty());
+	CHECK(h.reports.back() == "That image was deleted from the site, so it cannot be put back in the album.");
+}
