@@ -183,6 +183,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_library.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_library_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_order.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   # The attachments page opens a live task in the quick look.
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
@@ -2753,3 +2754,11 @@ add_executable(test_file_types test_file_types.cpp)
 target_include_directories(test_file_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_file_types PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_file_types)
+
+# test_people_order — the people screen's order: staff by ordinal, alumni
+# grouped by year, moves and the position sentences. No database, no Wt.
+add_executable(test_people_order test_people_order.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_order.cpp)
+target_include_directories(test_people_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_people_order PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_people_order)

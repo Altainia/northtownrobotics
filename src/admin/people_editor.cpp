@@ -25,6 +25,7 @@
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/people_order.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revocation.hpp"
 #include "media/media_store.hpp"
@@ -229,21 +230,6 @@ namespace admin
 				highest = std::max(highest, person.ordinal);
 			}
 			return highest + 1;
-		}
-
-		// A new alumnus's place: before the first one who graduated earlier,
-		// else last, so a list kept newest first stays so and a year left
-		// blank (0) goes last.
-		std::size_t alumni_insert_at(const std::vector<alumni_entry>& alumni, int grad_year)
-		{
-			for(std::size_t i = 0; i < alumni.size(); ++i)
-			{
-				if(alumni[i].grad_year < grad_year)
-				{
-					return i;
-				}
-			}
-			return alumni.size();
 		}
 
 		// A graduation year as typed: blank is 0 (the public card then
@@ -859,7 +845,9 @@ namespace admin
 			m_staff_heading = add_heading(m_host, "h2", "Staff");
 			m_staff_heading->setId("people-staff-heading");
 
-			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
+			// Drawn by ordinal, then name, as the public Staff section is
+			// (people_order.hpp); each row keeps its stored index.
+			for(const auto i: staff_order(m_document.staff))
 			{
 				const auto& person     = m_document.staff[i];
 				const auto  index_text = std::to_string(i);
@@ -951,7 +939,14 @@ namespace admin
 			m_alumni_heading = add_heading(m_host, "h2", "Alumni");
 			m_alumni_heading->setId("people-alumni-heading");
 
-			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
+			// Grouped by year, newest first, as the public Alumni section is
+			// (people_order.hpp); each row keeps its stored index.
+			std::vector<std::size_t> drawn;
+			for(const auto& group: alumni_groups(m_document.alumni))
+			{
+				drawn.insert(drawn.end(), group.indices.begin(), group.indices.end());
+			}
+			for(const auto i: drawn)
 			{
 				const auto& person     = m_document.alumni[i];
 				const auto  index_text = std::to_string(i);

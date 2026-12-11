@@ -3451,3 +3451,51 @@ TEST_CASE("a row with no graduation year shows it blank and saves", "[people_edi
 	CHECK(fixture.manifest.load().document.alumni[0].note == "A new note");
 	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 0);
 }
+
+TEST_CASE("staff rows are drawn by ordinal, not array order", "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-staff-order"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document             = with_three_staff();
+	document.staff[0].ordinal = 4; // Alice drawn last
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto alice = html.find("Alice Coach");
+	const auto bob   = html.find("Bob Mentor");
+	const auto carol = html.find("Carol Mentor");
+	REQUIRE(alice != std::string::npos);
+	CHECK(bob < carol);
+	CHECK(carol < alice);
+}
+
+TEST_CASE("alumni rows are drawn grouped by year, newest first, in array order within a year",
+          "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-alumni-order"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_three_alumni(); // 2018, 2019, 2020
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto one   = html.find("Grad One");
+	const auto two   = html.find("Grad Two");
+	const auto three = html.find("Grad Three");
+	REQUIRE(one != std::string::npos);
+	CHECK(three < two);
+	CHECK(two < one);
+}
