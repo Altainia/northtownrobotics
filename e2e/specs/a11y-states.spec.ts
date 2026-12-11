@@ -1,4 +1,3 @@
-import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -461,7 +460,7 @@ async function deleteA11yEvent(page: Page, title: string) {
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
 async function openAlbumSection(page: Page) {
   await gotoSettled(page, '/admin/pages/media');
-  const section = page.locator('section.section-block').filter({ has: page.locator('img.worklist-thumb') }).first();
+  const section = page.locator('section.section-block').filter({ has: page.locator('img.album-tile-thumb') }).first();
   await expect(section).toBeVisible();
   return section;
 }
@@ -5072,34 +5071,83 @@ const states: PageState[] = [
   },
   {
     // Under a saved gallery section's Album field: the album's photos as a
-    // list of thumbnails with their alt text, each with Remove from this
-    // album and Add image to this album. Rendered only for
-    // a section saved as a gallery.
+    // grid of numbered tiles, each a button opening the photo popup, and Add
+    // image to this album. Rendered only for a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
     reach: async (page) => {
       await openAlbumSection(page);
     },
     present: [
-      '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
-      '[id$="-album-photos"] li.worklist-row button[id*="-album-remove-"][aria-label^="Remove "]',
+      '[id$="-album-photos"][data-album-editor] ul.album-grid > li > button[data-album-key][aria-label*=", photo 1 of "]',
+      '[id$="-album-photos"] ul.album-grid > li > button .album-tile-number',
       '[id$="-album-add"][aria-haspopup="dialog"]',
     ],
   },
   {
-    // A live photo removed in the coach's working copy: its row says "Removed,
-    // still on the site" in a tag after the key, with no Remove left.
+    // A tile pressed: the photo popup, its picture, the position block (the
+    // strip, the sentence, First / Move earlier / Move later / Last), the
+    // caption and the place's words, Remove from album and Done. The album
+    // here holds one photo, so the moves are disabled (the moves' own states
+    // are unit-tested). Nothing typed, so no copy.
+    name: 'gallery photo popup with its position block',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+    },
+    present: [
+      'dialog#album-photo-dialog[open] [role="group"] #album-photo-position',
+      '#album-photo-strip .is-current',
+      '#album-photo-first',
+      '#album-photo-last',
+      'label[for="album-photo-caption"]',
+      '#album-photo-alt',
+      '#album-photo-remove',
+      '#album-photo-done',
+    ],
+  },
+  {
+    // Remove from album pressed: the question stacked over the photo popup,
+    // Keep it first and focused. Never answered, so nothing is removed.
+    name: 'gallery photo popup asking to remove the photo',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+      await openPageEditorScripted(page, 'media');
+      const photos = page.locator('[id$="-album-photos"]').first();
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-safe')).toBeFocused();
+    },
+    present: ['dialog#album-photo-dialog[open]', '#album-remove-safe', '#album-remove-action', '#album-remove-explanation'],
+  },
+  {
+    // A live photo removed in the coach's working copy, through the photo
+    // popup's Remove from album: it leaves the grid and is listed under it,
+    // "1 photo removed, still on the site until published", with Undo.
     name: 'gallery photo list with a photo removed in the working copy',
     session: 'coach',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
-      await clickSettled(page, photos.locator('button[id*="-album-remove-"]').first());
-      await expect(photos.locator('.album-change-tag', { hasText: 'Removed, still on the site' })).toBeVisible();
-      await expectAlbumTagLayout(page, photos, 'Removed, still on the site', false);
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-action')).toBeVisible();
+      await clickSettled(page, '#album-remove-action');
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      const removed = photos.locator('[id$="-album-removed"]');
+      await expect(removed).toContainText('1 photo removed, still on the site until published');
+      await removed.locator('summary').click();
+      await expect(removed.locator('button[id*="-album-undo-"]')).toBeVisible();
     },
-    present: ['[id$="-album-photos"] li.worklist-row .album-change-tag'],
+    present: ['[id$="-album-removed"] details[open] button[id*="-album-undo-"][aria-label^="Undo removing "]'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'media');
     },

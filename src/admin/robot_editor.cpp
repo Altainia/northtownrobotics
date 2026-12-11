@@ -258,9 +258,11 @@ namespace admin
 		  draft_item_editor{robot.id, ctx, item_words<robot_entry>()},
 		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
 		{
+			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
-			  ctx, *m_picker,
+			  ctx, *m_picker, add_album_popups(body()),
 			  album_draft_host{
+			    .said         = [this] { return status().summary()->text().toUTF8(); },
 			    .kind_noun    = "robot",
 			    .may_write    = [this](const std::string& verb) { return may_write_draft(verb); },
 			    .exists       = [this] { return m_live.has_value() && m_content.find_robot_by_id(m_id).has_value(); },

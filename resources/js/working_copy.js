@@ -46,9 +46,12 @@
   function formOf(target) {
     if (!target || !target.closest) return null;
     var form = target.closest('[data-working-copy]');
+    if (!form) return null;
     // A popup's fields are its own (the picker, the link popup): their
-    // answers reach the form through the server.
-    if (!form || target.closest('dialog')) return null;
+    // answers reach the form through the server. A form inside the popup
+    // (the album photo popup's) is that popup's own, and stored as typed.
+    var dialog = target.closest('dialog');
+    if (dialog && form.closest('dialog') !== dialog) return null;
     if (target.closest('[data-dirty-ignore]')) return null;
     return form;
   }
@@ -143,6 +146,24 @@
 
   document.addEventListener('input', onEdit, false);
   document.addEventListener('change', onEdit, false);
+
+  // A popup closing (Done, Close, Escape) sends what its form holds now,
+  // rather than after the pause: nothing typed waits on a closed popup.
+  // `close` does not bubble, so it is heard in the capture phase.
+  document.addEventListener(
+    'close',
+    function (event) {
+      var dialog = event.target;
+      if (!dialog || !dialog.querySelectorAll) return;
+      var forms = dialog.querySelectorAll('[data-working-copy]');
+      for (var i = 0; i < forms.length; i++) {
+        if (forms[i].id && forms[i].closest('dialog') === dialog && state(forms[i].id).timer !== null) {
+          flush(forms[i].id);
+        }
+      }
+    },
+    true
+  );
 
   document.addEventListener('click', function (event) {
     var retry = event.target && event.target.closest ? event.target.closest('[data-working-retry]') : null;

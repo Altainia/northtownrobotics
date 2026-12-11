@@ -363,7 +363,10 @@ test.describe('Robot drafts', () => {
       );
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
-      await expect(photos.locator(`img[alt="${alt}"]`)).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
+      await expect(photos.locator(`li button[data-album-key="${photo.key}"] img`)).toHaveAttribute(
+        'src',
+        new RegExp(`/unlisted/tray/${photo.file}$`),
+      );
       await scanBothSchemes(page, "a robot's gallery with a photo added in the draft");
 
       // Not public: the robot's page has no gallery yet.
@@ -379,7 +382,7 @@ test.describe('Robot drafts', () => {
       await scripted(page);
       await publish(page);
       albumPublished = true;
-      await expect(photos).not.toContainText(/Added, not on the site yet|Removed, still on the site/);
+      await expect(photos).not.toContainText(/Added, not on the site yet|still on the site until published/);
       await visitorSees(true);
     } finally {
       try {

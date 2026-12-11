@@ -82,6 +82,11 @@ namespace admin
 		Wt::JSignal<int> m_store;
 	};
 
+	// Tells working_copy.js how the store it asked for went (`seq` its
+	// request's number, 0 for a press's own store): the frame's form, and
+	// any other form stored as the person goes (the album photo popup's).
+	void answer_working_store(const std::string& form_id, int seq, store_outcome outcome);
+
 	// What a working-mode frame asks of its editor.
 	struct working_hooks
 	{

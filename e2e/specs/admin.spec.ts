@@ -4047,7 +4047,8 @@ test.describe('the editing cycle', () => {
         'Added to your changes. It goes on the site when the page is published.',
       );
       await expect(photos.locator('img[alt]')).toHaveCount(1);
-      await expect(photos).toContainText(key);
+      // A tile is named by its caption; the key is its data, and the popup's.
+      await expect(photos.locator(`button[data-album-key="${key}"]`)).toHaveCount(1);
       await expect(photos).toContainText(caption);
       await expect(photos).toContainText('Added, not on the site yet');
 

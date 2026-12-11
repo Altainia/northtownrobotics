@@ -1207,6 +1207,13 @@ target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_page_editor)
 
+# test_album_editor — the album grid, the photo popup and its moves.
+add_executable(test_album_editor test_album_editor.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_album_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_album_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_album_editor)
+
 # test_draft_publish — Publish's three steps for a page draft (media,
 # content, albums), the undo of each, Unpublish, and the confirmation's
 # preview.

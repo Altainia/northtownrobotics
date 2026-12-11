@@ -1,0 +1,500 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WFormWidget.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "admin/album_draft_editor.hpp"
+#include "admin/album_state.hpp"
+#include "admin/draft_editor_frame.hpp"
+#include "admin/page_editor.hpp"
+#include "admin_test_fixture.hpp"
+#include "widgets/confirm_popup.hpp"
+#include "widgets/modal_dialog.hpp"
+
+// The album editor's grid and its photo popup (the album editor spec): the
+// tiles, the position block and its four moves, the caption and words stored
+// as typed, Remove and its Undo, a deleted image's stand-in, a drafter's
+// withheld photo, and a refused store that moves nothing on screen.
+
+namespace
+{
+	// Four photos in the live album "2025", captioned A to D.
+	media::manifest_document four_photos(editor_fixture& fx)
+	{
+		media::manifest_document doc;
+		int                      n = 0;
+		for(const auto* const letter: {"a", "b", "c", "d"})
+		{
+			++n;
+			const auto file = std::string{"img/"} + letter + ".png";
+			fx.write_media_file(file);
+			asset_entry asset;
+			asset.key  = std::string{"album."} + letter;
+			asset.path = file;
+			doc.assets.push_back(asset);
+			media_item_entry item;
+			item.year           = 2025;
+			item.album          = "2025";
+			item.asset_key      = asset.key;
+			item.ordinal        = n;
+			item.caption        = std::string(1, static_cast<char>(letter[0] - 'a' + 'A'));
+			item.words.alt_text = "Photo " + item.caption;
+			doc.media_items.push_back(item);
+		}
+		return doc;
+	}
+
+	// An album editor over a host of the test's own: its states are a
+	// vector here, a write stores into it (or answers what the test set),
+	// and a rebuild draws the block again.
+	struct harness
+	{
+		explicit harness(editor_fixture& f):
+		  fx{f},
+		  ctx{f.context()},
+		  root{std::make_unique<Wt::WContainerWidget>()},
+		  picker{root->addNew<ui::modal_dialog>("picker-dialog", "Choose an image")},
+		  popups{admin::add_album_popups(root.get())},
+		  parent{root->addNew<Wt::WContainerWidget>()}
+		{
+			editor = std::make_unique<admin::album_draft_editor>(
+			  ctx, *picker, popups,
+			  admin::album_draft_host{
+			    .said       = [this] { return said; },
+			    .kind_noun  = "page",
+			    .may_write  = [this](const std::string&) { return may_write; },
+			    .exists     = [] { return true; },
+			    .placements = [this]() -> const std::vector<admin::placement>& { return placements; },
+			    .states     = [this] { return states; },
+			    .write =
+			      [this](std::vector<admin::album_state> written) {
+				      ++writes;
+				      if(answer.has_value())
+				      {
+					      return *answer;
+				      }
+				      states = std::move(written);
+				      return admin::album_write{.saved = admin::draft_save::saved};
+			      },
+			    .rebuilt      = [this] { build(); },
+			    .report_stale = [this] { reports.push_back("stale"); },
+			    .report       = [this](const std::string& m) { reports.push_back(m); },
+			    .announce     = [this](const std::string& m) { announced.push_back(m); }});
+			build();
+		}
+
+		void build()
+		{
+			parent->clear();
+			editor->build(parent, admin::album_block{.prefix = "g", .names = [] {
+				                                         return admin::album_names{.live = "2025", .draft = "2025"};
+			                                         }});
+		}
+
+		std::vector<std::string> order() const
+		{
+			std::vector<std::string> keys;
+			if(states.empty())
+			{
+				return keys;
+			}
+			for(const auto& photo: states.front().photos)
+			{
+				keys.push_back(photo.key);
+			}
+			return keys;
+		}
+
+		editor_fixture&                            fx;
+		render_context                             ctx;
+		std::unique_ptr<Wt::WContainerWidget>      root;
+		ui::modal_dialog*                          picker;
+		admin::album_popups                        popups;
+		Wt::WContainerWidget*                      parent;
+		std::vector<admin::placement>              placements;
+		std::vector<admin::album_state>            states;
+		std::optional<admin::album_write>          answer;
+		bool                                       may_write{true};
+		std::string                                said;
+		int                                        writes{0};
+		std::vector<std::string>                   reports;
+		std::vector<std::string>                   announced;
+		std::unique_ptr<admin::album_draft_editor> editor;
+	};
+
+	Wt::WWidget* tile(harness& h, int n)
+	{
+		return find_by_id<Wt::WWidget>(*h.root, "g-album-photo-" + std::to_string(n));
+	}
+
+	std::string tile_name(harness& h, int n)
+	{
+		auto* const t = dynamic_cast<Wt::WWebWidget*>(tile(h, n));
+		REQUIRE(t != nullptr);
+		return t->attributeValue("aria-label").toUTF8();
+	}
+
+	void open_tile(harness& h, int n)
+	{
+		auto* const t = dynamic_cast<Wt::WInteractWidget*>(tile(h, n));
+		REQUIRE(t != nullptr);
+		t->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	bool enabled(harness& h, const std::string& id)
+	{
+		auto* const button = find_by_id<Wt::WPushButton>(*h.root, id);
+		REQUIRE(button != nullptr);
+		return button->isEnabled();
+	}
+
+	// Every text inside `widget`, in order.
+	void texts_in(Wt::WWidget& widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(&widget); text != nullptr)
+		{
+			out.push_back(text->text().toUTF8());
+		}
+		for(auto* const child: widget.children())
+		{
+			if(child != nullptr)
+			{
+				texts_in(*child, out);
+			}
+		}
+	}
+
+	std::vector<std::string> texts_in(Wt::WWidget& widget)
+	{
+		std::vector<std::string> out;
+		texts_in(widget, out);
+		return out;
+	}
+} // namespace
+
+TEST_CASE("the album grid draws a numbered tile per photo, and a tile opens the photo popup", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	auto* const grid = find_by_id<Wt::WContainerWidget>(*h.root, "g-album-photos");
+	REQUIRE(grid != nullptr);
+	CHECK(grid->attributeValue("data-album-editor") == "g");
+	CHECK(grid->attributeValue("data-drag") == "on");
+	for(int n = 1; n <= 4; ++n)
+	{
+		INFO(n);
+		REQUIRE(tile(h, n) != nullptr);
+		const std::string caption(1, static_cast<char>('A' + n - 1));
+		CHECK(tile_name(h, n) == caption + ", photo " + std::to_string(n) + " of 4");
+		CHECK(render(*tile(h, n)).starts_with("<button"));
+		// The number badge first, then the caption.
+		const auto texts = texts_in(*tile(h, n));
+		REQUIRE(texts.size() >= 2);
+		CHECK(texts.at(0) == std::to_string(n));
+		CHECK(texts.at(1) == caption);
+	}
+	CHECK(dynamic_cast<Wt::WWebWidget*>(tile(h, 2))->attributeValue("data-album-key") == "album.b");
+	CHECK(tile(h, 5) == nullptr);
+
+	open_tile(h, 2);
+	CHECK(h.popups.photo.is_open());
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 2 of 4 — after “A”, before “C”");
+	CHECK(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-caption")->valueText().toUTF8() == "B");
+	CHECK(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-alt")->valueText().toUTF8() == "Photo B");
+	// Opening stores nothing.
+	CHECK(h.writes == 0);
+}
+
+TEST_CASE("the popup's moves store the copy, redraw the sentence and the grid, and stop at the ends",
+          "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	open_tile(h, 2);
+
+	click(*h.root, "album-photo-later");
+	CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.b", "album.d"});
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 3 of 4 — after “C”, before “D”");
+	CHECK(text_of(*h.root, "album-photo-status") == "Position 3 of 4.");
+	CHECK(tile_name(h, 3) == "B, photo 3 of 4");
+	CHECK(tile_name(h, 2) == "C, photo 2 of 4");
+	CHECK(h.popups.photo.is_open());
+
+	click(*h.root, "album-photo-later");
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 4 of 4 — last, after “D”");
+	CHECK_FALSE(enabled(h, "album-photo-later"));
+	CHECK_FALSE(enabled(h, "album-photo-last"));
+	CHECK(enabled(h, "album-photo-earlier"));
+	CHECK(enabled(h, "album-photo-first"));
+	CHECK(h.editor->last_focus() == "album-photo-earlier");
+
+	click(*h.root, "album-photo-earlier");
+	click(*h.root, "album-photo-first");
+	CHECK(h.order() == std::vector<std::string>{"album.b", "album.a", "album.c", "album.d"});
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 1 of 4 — first, before “A”");
+	CHECK_FALSE(enabled(h, "album-photo-first"));
+	CHECK_FALSE(enabled(h, "album-photo-earlier"));
+	CHECK(h.editor->last_focus() == "album-photo-later");
+
+	click(*h.root, "album-photo-last");
+	CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.d", "album.b"});
+	CHECK(tile_name(h, 4) == "B, photo 4 of 4");
+}
+
+TEST_CASE("one photo is the only one in its album, and cannot move", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	auto doc = four_photos(fx);
+	doc.media_items.resize(1);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	harness h{fx};
+	open_tile(h, 1);
+	CHECK(text_of(*h.root, "album-photo-position") == "The only photo in this album");
+	for(const auto* const id: {"album-photo-first", "album-photo-earlier", "album-photo-later", "album-photo-last"})
+	{
+		INFO(id);
+		CHECK_FALSE(enabled(h, id));
+	}
+}
+
+TEST_CASE("the popup's caption and words are stored as typed, and the tile's name follows", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	open_tile(h, 2);
+
+	auto* const form = find_by_id<admin::working_form>(*h.root, "album-photo-form");
+	REQUIRE(form != nullptr);
+	CHECK(form->attributeValue("data-working-copy") == "1");
+	// Closing the popup asks nothing: what is typed is stored.
+	CHECK(form->attributeValue("data-dialog-ignore") == "1");
+
+	type_into(*h.root, "album-photo-caption", "Bee <b>&</b> “quoted”");
+	type_into(*h.root, "album-photo-alt", "The bee at the pit");
+	form->store_requested().emit(1);
+	REQUIRE(h.states.size() == 1);
+	const auto& stored = h.states.front().photos.at(1);
+	CHECK(stored.key == "album.b");
+	CHECK(stored.caption == "Bee <b>&</b> “quoted”");
+	CHECK(stored.words.alt_text == "The bee at the pit");
+	CHECK(tile_name(h, 2) == "Bee <b>&</b> “quoted”, photo 2 of 4");
+	// Plain text: Wt escapes it.
+	CHECK(render(*tile(h, 2)).find("<b>") == std::string::npos);
+	CHECK(h.popups.photo.is_open());
+}
+
+TEST_CASE("Remove from album asks, the photo leaves the grid, and Undo puts it back", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	open_tile(h, 2);
+
+	click(*h.root, "album-photo-remove");
+	CHECK(h.popups.confirm.is_open());
+	CHECK(text_of(*h.root, "album-confirm-title") == "Remove B from this album?");
+	CHECK(text_of(*h.root, "album-remove-explanation") == "It stays on the site until the page is published.");
+	CHECK(find_by_id<Wt::WPushButton>(*h.root, "album-remove-safe")->text().toUTF8() == "Keep it");
+	CHECK(find_by_id<Wt::WPushButton>(*h.root, "album-remove-action")->text().toUTF8() == "Remove");
+	CHECK(h.writes == 0);
+
+	click(*h.root, "album-remove-action");
+	CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.d"});
+	CHECK_FALSE(h.popups.photo.is_open());
+	CHECK(tile(h, 4) == nullptr);
+	CHECK(tile_name(h, 2) == "C, photo 2 of 3");
+	auto* const removed = find_by_id<Wt::WWidget>(*h.root, "g-album-removed");
+	REQUIRE(removed != nullptr);
+	CHECK(render(*removed).find("1 photo removed, still on the site until published") != std::string::npos);
+	auto* const undo = find_by_id<Wt::WPushButton>(*h.root, "g-album-undo-1");
+	REQUIRE(undo != nullptr);
+	CHECK(undo->text().toUTF8() == "Undo");
+	CHECK(undo->attributeValue("aria-label") == "Undo removing B");
+
+	click(*h.root, "g-album-undo-1");
+	CHECK(h.order() == std::vector<std::string>{"album.a", "album.b", "album.c", "album.d"});
+	CHECK(find_by_id<Wt::WWidget>(*h.root, "g-album-removed") == nullptr);
+	CHECK(tile_name(h, 2) == "B, photo 2 of 4");
+}
+
+TEST_CASE("a photo whose image was deleted is a stand-in tile with its key", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	auto    live = admin::album_photos_of(fx.manifest.load().document.media_items, "2025");
+	auto    with = live;
+	with.push_back({.key = "gone.key"});
+	h.states = {{.album = "2025", .base = live, .photos = with}};
+	h.build();
+
+	REQUIRE(tile(h, 5) != nullptr);
+	const auto html = render(*tile(h, 5));
+	CHECK(html.find("gone.key") != std::string::npos);
+	CHECK(html.find("This image was deleted") != std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+	CHECK(tile_name(h, 5) == "gone.key, photo 5 of 5");
+	// Added in the copy and deleted: the button is described by its own
+	// visible words, each written once.
+	CHECK(dynamic_cast<Wt::WWebWidget*>(tile(h, 5))->attributeValue("aria-describedby") ==
+	      "g-album-photo-5-gone g-album-photo-5-added");
+	CHECK(text_of(*h.root, "g-album-photo-5-gone") == "This image was deleted");
+	CHECK(text_of(*h.root, "g-album-photo-5-added") == "Added, not on the site yet");
+	const auto once = [&html](std::string_view words) {
+		const auto first = html.find(words);
+		return first != std::string::npos && html.find(words, first + 1) == std::string::npos;
+	};
+	CHECK(once("This image was deleted"));
+	CHECK(once("Added, not on the site yet"));
+}
+
+TEST_CASE("a drafter's photo they may not see is a numbered stand-in, not a button", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	auto                       doc = four_photos(fx);
+	fx.write_media_file("img/staff.png");
+	asset_entry staff;
+	staff.key  = "staff.secret";
+	staff.path = "img/staff.png";
+	doc.assets.push_back(staff);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	// The album is on a published page: its photos are a drafter's to see.
+	const auto    page = fx.add_page("home", true);
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 1;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	fx.content.add_section(gallery);
+
+	const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+	REQUIRE(granter.has_value());
+	const auto drafter = fx.users.create_user("drafter", "Ava Quill", auth::role::student, auth::actor::system());
+	REQUIRE(drafter.has_value());
+	REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), drafter->user_id, true));
+	REQUIRE(sign_in_for_test(fx.users, drafter->user_id, fx.session));
+
+	harness    h{fx};
+	const auto live = admin::album_photos_of(fx.manifest.load().document.media_items, "2025");
+	auto       with = live;
+	// A coach's copy put a staff photo second, with a caption.
+	with.insert(with.begin() + 1, {.key = "staff.secret", .caption = "A secret caption"});
+	h.states = {{.album = "2025", .base = live, .photos = with}};
+	h.build();
+
+	REQUIRE(tile(h, 2) != nullptr);
+	const auto html = render(*tile(h, 2));
+	CHECK(html.find("Photo not shown to you") != std::string::npos);
+	CHECK_FALSE(html.starts_with("<button"));
+	for(const auto* const secret: {"staff.secret", "A secret caption", "staff.png", "<img", "data-album-key"})
+	{
+		INFO(secret);
+		CHECK(html.find(secret) == std::string::npos);
+	}
+	CHECK(tile_name(h, 1) == "A, photo 1 of 5");
+	CHECK(tile_name(h, 3) == "B, photo 3 of 5");
+
+	// Its neighbour's sentence names it by what the drafter may know.
+	open_tile(h, 3);
+	CHECK(text_of(*h.root, "album-photo-position") ==
+	      "Position 3 of 5 — after “Photo not shown to you”, before “C”");
+	CHECK(render(*find_by_id<Wt::WWidget>(*h.root, "album-photo-dialog")).find("secret") == std::string::npos);
+}
+
+TEST_CASE("a refused store moves nothing on screen and says why in the popup", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	open_tile(h, 2);
+
+	h.answer = admin::album_write{.saved = admin::draft_save::stale, .refusal = std::string{admin::other_tab_words}};
+	click(*h.root, "album-photo-later");
+	CHECK(h.writes == 1);
+	CHECK(text_of(*h.root, "album-photo-status") == admin::other_tab_words);
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 2 of 4 — after “A”, before “C”");
+	CHECK(tile_name(h, 2) == "B, photo 2 of 4");
+
+	SECTION("a press refused before it stores says the editor's sentence")
+	{
+		h.answer.reset();
+		h.may_write = false;
+		h.said      = "You are no longer permitted to edit drafts.";
+		click(*h.root, "album-photo-later");
+		CHECK(h.writes == 1);
+		CHECK(text_of(*h.root, "album-photo-status") == "You are no longer permitted to edit drafts.");
+	}
+}
+
+TEST_CASE("the page editor builds the album popups, and a move in it stores the working copy", "[album-editor]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	const auto    page = fx.add_page("album-page", true);
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 1;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	const auto id     = fx.content.add_section(gallery);
+	const auto prefix = "section-" + std::to_string(id);
+
+	auto       ctx    = fx.context();
+	const auto editor = admin::make_page_editor("album-page", ctx);
+	REQUIRE(editor != nullptr);
+	REQUIRE(find_by_id<ui::modal_dialog>(*editor, "album-photo-dialog") != nullptr);
+	auto* const t = find_by_id<Wt::WInteractWidget>(*editor, prefix + "-album-photo-1");
+	REQUIRE(t != nullptr);
+	t->clicked().emit(Wt::WMouseEvent{});
+	click(*editor, "album-photo-later");
+
+	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
+	REQUIRE(copy.has_value());
+	REQUIRE(copy->payload.album_states.size() == 1);
+	const auto& photos = copy->payload.album_states.front().photos;
+	REQUIRE(photos.size() == 4);
+	CHECK(photos.at(0).key == "album.b");
+	CHECK(photos.at(1).key == "album.a");
+	CHECK(find_by_id<Wt::WWebWidget>(*editor, prefix + "-album-photo-2")->attributeValue("aria-label") ==
+	      "A, photo 2 of 4");
+}

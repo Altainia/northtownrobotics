@@ -1668,6 +1668,21 @@ namespace
 		return render(*list);
 	}
 
+	// The grid tile for `key` pressed: the photo popup opens on it.
+	void open_photo(Wt::WWidget& root, const std::string& prefix, const std::string& key)
+	{
+		for(int n = 1; n <= 30; ++n)
+		{
+			auto* const tile = find_by_id<Wt::WInteractWidget>(root, prefix + "-album-photo-" + std::to_string(n));
+			if(tile != nullptr && tile->attributeValue("data-album-key").toUTF8() == key)
+			{
+				tile->clicked().emit(Wt::WMouseEvent{});
+				return;
+			}
+		}
+		FAIL("no tile for " << key);
+	}
+
 	int this_year()
 	{
 		const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
@@ -1703,14 +1718,17 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 	auto* const list = find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-photos");
 	REQUIRE(list != nullptr);
 	const auto html   = render(*list);
-	const auto first  = html.find("alt=\"Tim lifting a cone\"");
-	const auto second = html.find("alt=\"The Atlas Tube logo\"");
+	const auto first  = html.find("data-album-key=\"robot.tim.hero\"");
+	const auto second = html.find("data-album-key=\"sponsor.atlas\"");
 	REQUIRE(first != std::string::npos);
 	REQUIRE(second != std::string::npos);
 	CHECK(first < second);
 	CHECK(html.find("Caption for sponsor.atlas") != std::string::npos);
 	// Only this album: robot.tim.hero once, not its 2024 entry as well.
-	CHECK(html.find("alt=\"Tim lifting a cone\"", first + 1) == std::string::npos);
+	CHECK(html.find("data-album-key=\"robot.tim.hero\"", first + 1) == std::string::npos);
+	// Its words in this album are the photo popup's.
+	open_photo(*ed.editor, ed.prefix, "robot.tim.hero");
+	CHECK(find_by_id<Wt::WFormWidget>(*ed.editor, "album-photo-alt")->valueText().toUTF8() == "Tim lifting a cone");
 
 	// Captions and order are edited here, in the draft: no link to Media.
 	CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-edit-link") == nullptr);
@@ -1721,8 +1739,8 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 		type_into(*ed.editor, ed.prefix + "-asset-key", " 2024 ");
 		find_by_id<Wt::WFormWidget>(*ed.editor, ed.prefix + "-asset-key")->changed().emit();
 		const auto now = album_list_html(*ed.editor, ed.prefix);
-		CHECK(now.find("alt=\"Tim lifting a cone\"") != std::string::npos);
-		CHECK(now.find("alt=\"The Atlas Tube logo\"") == std::string::npos);
+		CHECK(now.find("data-album-key=\"robot.tim.hero\"") != std::string::npos);
+		CHECK(now.find("data-album-key=\"sponsor.atlas\"") == std::string::npos);
 	}
 }
 
@@ -1793,7 +1811,7 @@ TEST_CASE("a session that may not edit content gets the photo list but no Add im
 	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
 	auto       ctx = fixture.context();
 	const auto ed  = open_album_editor(fixture, ctx, "gallery", "2025");
-	CHECK(album_list_html(*ed.editor, ed.prefix).find("alt=\"Tim lifting a cone\"") != std::string::npos);
+	CHECK(album_list_html(*ed.editor, ed.prefix).find("Caption for robot.tim.hero") != std::string::npos);
 	CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-add") == nullptr);
 }
 
@@ -1871,11 +1889,12 @@ namespace
 		       !std::ranges::contains(state->photos, key, &admin::album_photo::key);
 	}
 
-	// The row of the album list whose key is `key`, rendered.
+	// The tile of the album grid whose key is `key`, with its list item,
+	// rendered.
 	std::string album_row_html(Wt::WWidget& root, const std::string& prefix, const std::string& key)
 	{
 		const auto html  = album_list_html(root, prefix);
-		const auto found = html.find(">" + key + "<");
+		const auto found = html.find("data-album-key=\"" + key + "\"");
 		REQUIRE(found != std::string::npos);
 		const auto start = html.rfind("<li", found);
 		const auto end   = html.find("</li>", found);
@@ -1884,7 +1903,16 @@ namespace
 		return html.substr(start, end - start);
 	}
 
-	// The id of the "Remove from this album" button on the row for `key`.
+	// The photos the copy removes, listed under the grid, rendered; empty
+	// when there are none.
+	std::string removed_html(Wt::WWidget& root, const std::string& prefix)
+	{
+		auto* const removed = find_by_id<Wt::WWidget>(root, prefix + "-album-removed");
+		return removed == nullptr ? std::string{} : render(*removed);
+	}
+
+	// Without JavaScript: the id of the "Remove from this album" button on
+	// the tile for `key`.
 	std::string remove_button_for(Wt::WWidget& root, const std::string& prefix, const std::string& key)
 	{
 		for(int i = 0; i < 20; ++i)
@@ -1902,6 +1930,14 @@ namespace
 		}
 		FAIL("no remove button for " << key);
 		return {};
+	}
+
+	// With JavaScript: the photo popup's Remove from album, then Remove.
+	void remove_in_popup(Wt::WWidget& root, const std::string& prefix, const std::string& key)
+	{
+		open_photo(root, prefix, key);
+		click(root, "album-photo-remove");
+		click(root, "album-remove-action");
 	}
 
 	constexpr const char* draft_added = "Added to your changes. It goes on the site when the page is published.";
@@ -2037,7 +2073,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 	auto&      root   = *ed.editor;
 	const auto before = fixture.manifest.load().on_disk_text;
 
-	click(root, remove_button_for(root, ed.prefix, "robot.tim.hero"));
+	remove_in_popup(root, ed.prefix, "robot.tim.hero");
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	{
 		const auto states = album_draft(fixture).album_states;
@@ -2047,8 +2083,9 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		CHECK_FALSE(
 		  std::ranges::contains(states.front().photos, std::string{"robot.tim.hero"}, &admin::album_photo::key));
 	}
-	const auto row = album_row_html(root, ed.prefix, "robot.tim.hero");
-	CHECK(row.find("Removed, still on the site") != std::string::npos);
+	CHECK(removed_html(root, ed.prefix).find("1 photo removed, still on the site until published") !=
+	      std::string::npos);
+	CHECK(removed_html(root, ed.prefix).find("Caption for robot.tim.hero") != std::string::npos);
 	CHECK(text_of(root, "page-editor-live") ==
 	      "Removed from the album in your changes. It leaves the site when the page is published.");
 
@@ -2084,7 +2121,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		CHECK(album_draft(fixture).album_states.front().album == "2024");
 		CHECK(album_draft(fixture).placements.empty());
 
-		click(root, remove_button_for(root, ed.prefix, "sponsor.atlas"));
+		remove_in_popup(root, ed.prefix, "sponsor.atlas");
 		const auto payload = album_draft(fixture);
 		// Back to the live album: no change.
 		CHECK(payload.album_states.empty());
@@ -2135,14 +2172,15 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
 	REQUIRE(editor != nullptr);
 	const auto prefix = "section-" + std::to_string(section.id);
 
-	const auto removed = album_row_html(*editor, prefix, "robot.tim.hero");
-	CHECK(removed.find("Removed, still on the site") != std::string::npos);
-	CHECK(removed.find("Added, not on the site yet") == std::string::npos);
+	CHECK(album_list_html(*editor, prefix).find("data-album-key=\"robot.tim.hero\"") == std::string::npos);
+	CHECK(removed_html(*editor, prefix).find("1 photo removed, still on the site until published") !=
+	      std::string::npos);
 	const auto added = album_row_html(*editor, prefix, "sponsor.atlas");
 	CHECK(added.find("Added, not on the site yet") != std::string::npos);
 	CHECK(added.find("The new sponsor") != std::string::npos);
 	// The words this draft gives it here.
-	CHECK(added.find("alt=\"Atlas, as used here\"") != std::string::npos);
+	open_photo(*editor, prefix, "sponsor.atlas");
+	CHECK(find_by_id<Wt::WFormWidget>(*editor, "album-photo-alt")->valueText().toUTF8() == "Atlas, as used here");
 	// Only this album's changes.
 	CHECK(album_list_html(*editor, prefix).find("elsewhere") == std::string::npos);
 }
@@ -3331,20 +3369,22 @@ TEST_CASE("a drafter does not see captions of album photos outside drafter_visib
 	// The published album: its photos, as any visitor sees them.
 	const auto shown = album_list_html(*editor, prefix);
 	CHECK(shown.find("Kickoff caption") != std::string::npos);
-	CHECK(shown.find("alt=\"Kickoff photo\"") != std::string::npos);
+	CHECK(shown.find("data-album-key=\"gallery.kickoff\"") != std::string::npos);
 
 	// An album no published page shows, typed in: a count, and nothing of
 	// what is in it.
 	type_into(*editor, prefix + "-asset-key", "secret-album");
 	find_by_id<Wt::WFormWidget>(*editor, prefix + "-asset-key")->changed().emit();
 	const auto hidden = album_list_html(*editor, prefix);
-	CHECK(hidden.find("1 other photo a coach added") != std::string::npos);
+	CHECK(hidden.find("Photo not shown to you") != std::string::npos);
 	for(const auto* const secret: {"A secret caption", "gallery.secret", "secret.png", "nothing shows", "<img"})
 	{
 		INFO(secret);
 		CHECK(hidden.find(secret) == std::string::npos);
 	}
 	CHECK(find_by_id<Wt::WWidget>(*editor, prefix + "-album-remove-0") == nullptr);
+	// Not a button, so no popup opens on it.
+	CHECK(hidden.find("<button") == std::string::npos);
 	// /admin/media is a coach's screen.
 	CHECK(find_by_id<Wt::WWidget>(*editor, prefix + "-album-edit-link") == nullptr);
 }
@@ -3395,7 +3435,7 @@ TEST_CASE("a drafter adds a tray photo to an album, with its alt text and captio
 	CHECK(row.find("/unlisted/tray/" + std::string{tray_file}) != std::string::npos);
 
 	// A drafter may remove a photo they can see.
-	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
+	remove_in_popup(*editor, prefix, "gallery.kickoff");
 	CHECK(state_removes(*stored_payload(fixture, w.home), "2024", "gallery.kickoff"));
 	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 	CHECK(fixture.manifest.load().on_disk_text == before);
@@ -3652,10 +3692,11 @@ TEST_CASE("a drafter's add and remove of a photo they can no longer see are refu
 	}
 	SECTION("a remove")
 	{
-		const auto button = remove_button_for(*editor, prefix, "gallery.kickoff");
+		open_photo(*editor, prefix, "gallery.kickoff");
+		click(*editor, "album-photo-remove");
 		unpublish(fixture, w.home);
-		click(*editor, button);
-		CHECK(text_of(*editor, "page-editor-summary") == "That photo is not one you can remove here.");
+		click(*editor, "album-remove-action");
+		CHECK(text_of(*editor, "album-photo-status") == "That photo is not one you can remove here.");
 	}
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 }

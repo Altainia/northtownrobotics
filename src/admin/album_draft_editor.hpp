@@ -1,10 +1,17 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WObject.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WText.h>
 
+#include <Wt/Core/observing_ptr.hpp>
+#include <Wt/WPushButton.h>
+
 #include <functional>
+#include <map>
+#include <set>
+#include <utility>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,16 +24,20 @@
 
 namespace ui
 {
+	class confirm_popup;
 	class modal_dialog;
-}
+} // namespace ui
 
 // An album edited inside the person's working copy (drafts spec §5, the
-// working-copy spec): its photos as the copy (else the draft) has them, from
-// a fresh read of the image list, with what it adds and removes marked
-// ("Added, not on the site yet", "Removed, still on the site"); "Add image to
-// this album" (the picker, with the tray and the photo's words in this album:
-// alt text, credit and Decorative, one of them required) or, without
-// JavaScript, plain fields; and each photo's "Remove from this album". Every
+// working-copy spec, the album editor spec): its photos as the copy (else the
+// draft, else live) has them, from a fresh read of the image list, as a grid
+// of numbered tiles ("Added, not on the site yet" on a photo the copy adds; a
+// photo it removes is listed under the grid with Undo); "Add image to this
+// album" (the picker, with the tray and the photo's words in this album: alt
+// text, credit and Decorative, one of them required) or, without JavaScript,
+// plain fields. A tile opens the photo popup: the photo, where it sits (a
+// sentence, a strip of the album, First / Move earlier / Move later / Last),
+// its caption and words (stored as typed), Remove from album and Done. Every
 // change stores the working copy, never the draft or the image list: Submit
 // for review hands it to the draft, and only Publish changes the album on the
 // site. (The struct and field names still say "draft": the album's name in
@@ -63,6 +74,9 @@ namespace admin
 	// widget runs first (and may_write runs itself).
 	struct album_draft_host
 	{
+		// What the editor's summary says now: a refusal may_write gave, which
+		// the photo popup repeats (the summary sits behind the modal).
+		std::function<std::string()> said;
 		// "page", "robot": "It goes on the site when the <kind> is published."
 		std::string kind_noun;
 		// The editor's own re-check for a store from a press on the
@@ -89,12 +103,34 @@ namespace admin
 		std::function<void(const std::string&)> announce;
 	};
 
+	// Where a drag's drop reaches the server (album_drag.js, the album editor
+	// spec): built with the screen's popups. Its signal comes with the drag.
+	class album_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		album_drop_bridge();
+	};
+
+	// The popups an album editor uses, built once in its screen's constructor
+	// (Wt cannot create a <dialog> in an Ajax update): the photo popup
+	// (#album-photo-dialog), the Remove question (#album-confirm) and the
+	// drop bridge.
+	struct album_popups
+	{
+		ui::modal_dialog&  photo;
+		ui::confirm_popup& confirm;
+		album_drop_bridge& drop;
+	};
+
+	album_popups add_album_popups(Wt::WContainerWidget* body);
+
 	// One album block's ids and words.
 	struct album_block
 	{
-		// Every id starts with it: <prefix>-album-photos, -album-add,
-		// -album-remove-<n>, -album-new (the no-JavaScript fields),
-		// -album-hidden.
+		// Every id starts with it: <prefix>-album-photos (the grid),
+		// -album-photo-<n> (a tile, 1-based), -album-add, -album-removed (the
+		// removed photos, with -album-undo-<n>), -album-new (the
+		// no-JavaScript fields) and, without JavaScript, -album-remove-<n>.
 		std::string                  prefix;
 		std::function<album_names()> names;
 		// Re-draws the list on its changed() (a page's album name field).
@@ -110,18 +146,76 @@ namespace admin
 		std::function<void(const std::string&)> name_missing;
 	};
 
-	class album_draft_editor
+	// A WObject so the popup's closed() can name it as the connection's
+	// target, which disconnects when the editor goes first.
+	class album_draft_editor: public Wt::WObject
 	{
 	public:
-		// `picker` is the screen's image picker, built in its constructor.
-		album_draft_editor(const render_context& ctx, ui::modal_dialog& picker, album_draft_host host);
+		// `picker` is the screen's image picker and `popups` its album popups,
+		// all built in its constructor.
+		album_draft_editor(const render_context& ctx, ui::modal_dialog& picker, album_popups popups,
+		                   album_draft_host host);
 
 		// The album block, into `parent`, which the editor's build() has
 		// just cleared or made.
 		void build(Wt::WContainerWidget* parent, const album_block& block);
 
+		// The id the last move asked the browser to focus (ui::focus_in_place),
+		// for a test.
+		const std::string& last_focus() const { return m_last_focus; }
+
 	private:
+		// A photo's tile as the grid draws it.
+		struct album_tile
+		{
+			std::string key;
+			std::string caption;
+			bool        added{false};
+			// A drafter may not see it: no picture, key or caption.
+			bool withheld{false};
+		};
+		enum class move_to
+		{
+			first,
+			earlier,
+			later,
+			last
+		};
+		// The photo the popup shows: which album block, and which photo (by
+		// key, which a move keeps).
+		struct open_photo
+		{
+			std::string prefix;
+			album_names names;
+			std::string key;
+		};
+
 		void render_photos(Wt::WContainerWidget* list, const std::string& prefix, const album_names& names);
+		// The album as the copy has it (else live): every photo in order.
+		std::vector<album_photo> current_photos(const media::manifest_document& doc, const album_names& names) const;
+		// The keys a drafter may see; empty for a coach, who sees all.
+		std::set<std::string> visible_keys() const;
+		bool                  withheld(const std::set<std::string>& visible, const std::string& key) const;
+		// A thumbnail's address: the image's smaller copy when there is one,
+		// a tray photo's /unlisted/tray/ address, empty when nothing draws.
+		std::string thumb_url(const media::manifest_document& doc, const std::string& key) const;
+		void        open_popup(const std::string& prefix, const album_names& names, const std::string& key);
+		void        fill_popup();
+		void        refresh_position(const std::vector<album_photo>& photos);
+		void        move(move_to where);
+		void        store_from_popup(int seq);
+		void        ask_remove();
+		void        remove_open_photo();
+		void        undo_removal(const std::string& prefix, const album_names& names, const std::string& key);
+		// The press's re-checks for the popup: false when signed out (the
+		// tab already retired) or refused, said in the popup.
+		bool popup_may_write(const std::string& verb);
+		void popup_says(const std::string& words, bool problem = true);
+		// What a write's refusal says, when it was refused; nullopt when it
+		// was stored.
+		std::optional<std::string> refusal_of(const album_write& written, const std::string& failed) const;
+		// After a rebuild: the popup's close returns to the open photo's tile.
+		void return_to_tile();
 		void open_picker(const album_block& block);
 		void say_name_missing(const album_block& block);
 		void build_form(Wt::WContainerWidget* host, const album_block& block, bool coach);
@@ -140,7 +234,11 @@ namespace admin
 		// the draft name's when it differs (a robot whose draft changes its
 		// slug), each in album order.
 		std::vector<album_photo> live_now(const media::manifest_document& doc, const album_names& names) const;
+		// Without JavaScript, a row's Remove (until the photo's own page).
 		void remove_photo(const album_names& names, const std::string& key, const std::string& prefix);
+		// Takes `key` out of the copy's album and stores it: the refusal, or
+		// nullopt with `message` what to announce.
+		std::optional<std::string> take_out(const album_names& names, const std::string& key, std::string& message);
 		// Whether this draft removes `key` from the album: adding it back
 		// undoes that.
 		bool removed_in_draft(const album_names& names, const std::string& key) const;
@@ -148,6 +246,29 @@ namespace admin
 		// A COPY: the handlers fire long after the render that built it.
 		render_context    m_ctx;
 		ui::modal_dialog& m_picker;
+		album_popups      m_popups;
 		album_draft_host  m_host;
+
+		std::optional<open_photo> m_open;
+		// The tiles drawn, by prefix and key: where the popup's close returns.
+		std::map<std::pair<std::string, std::string>, Wt::Core::observing_ptr<Wt::WWidget>> m_tiles;
+		// Each block's grid and Add button: where focus goes after a removal.
+		std::map<std::string, Wt::Core::observing_ptr<Wt::WWidget>> m_grids;
+		std::map<std::string, Wt::Core::observing_ptr<Wt::WWidget>> m_adds;
+		// The album each block's grid was last drawn for (a drop names its
+		// grid by prefix).
+		std::map<std::string, album_names> m_names;
+		// The popup's pieces, refilled per photo.
+		Wt::WText*            m_position{nullptr};
+		Wt::WContainerWidget* m_strip{nullptr};
+		Wt::WPushButton*      m_first{nullptr};
+		Wt::WPushButton*      m_earlier{nullptr};
+		Wt::WPushButton*      m_later{nullptr};
+		Wt::WPushButton*      m_last{nullptr};
+		Wt::WText*            m_status{nullptr};
+		Wt::WFormWidget*      m_caption{nullptr};
+		place_fields          m_words;
+		Wt::WPushButton*      m_remove{nullptr};
+		std::string           m_last_focus;
 	};
 } // namespace admin

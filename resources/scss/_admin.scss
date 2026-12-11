@@ -767,3 +767,237 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 .terminals-intro {
   overflow-wrap: anywhere;
 }
+
+// ── The album editor (src/admin/album_draft_editor.cpp) ──────────────────────
+// A gallery's photos as a grid of numbered tiles, each a button (the tile
+// family: its fill, border and padding are _buttons.scss's) opening the photo
+// popup. Roles only, and no new pair: the number is footer-text on footer-bg
+// (the filter chip's current pair), the rest text and text-muted on raised.
+.album-grid {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.album-grid > li {
+  min-width: 0;
+}
+
+// The tile's layout: the button (with JavaScript) or its stand-in.
+.album-grid > li > button,
+.album-tile {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  width: 100%;
+  height: 100%;
+  text-align: start;
+}
+
+// Without JavaScript, and a photo a drafter may not see: the tile's look,
+// on a box that is not a button.
+.album-tile {
+  padding: v.$space-xs;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  background: v.role(raised);
+  color: v.role(text);
+}
+
+.album-tile-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+// No picture: words in its place, the same footprint.
+.album-tile-blank {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: v.$space-xs;
+  border: 1px dashed v.role(border);
+  text-align: center;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.album-tile-withheld .album-tile-stand-in {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  border: 1px dashed v.role(border);
+  text-align: center;
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.album-tile-number {
+  position: absolute;
+  top: calc(#{v.$space-xs} + 4px);
+  left: calc(#{v.$space-xs} + 4px);
+  z-index: 1;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+// The caption, else the key: two lines at most (the tile's name has it whole).
+.album-tile-caption {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+// In a tile the tag may wrap: a tile is narrower than its words on a phone.
+.album-grid .album-change-tag {
+  align-self: flex-start;
+  white-space: normal;
+}
+
+// The photos the copy removes, under the grid, each with Undo.
+.album-removed-holder {
+  display: block;
+  margin-top: v.$space-sm;
+}
+
+.album-removed-list {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+}
+
+.album-removed-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  margin-bottom: v.$space-xs;
+}
+
+.album-removed-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+// The photo popup: the photo beside its position, caption and words; one
+// column on a phone.
+.album-photo-popup {
+  display: grid;
+  gap: v.$space-md;
+}
+
+@media (min-width: 48rem) {
+  .album-photo-popup {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.album-photo-figure {
+  min-width: 0;
+}
+
+.album-photo-picture {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.album-photo-picture.album-tile-blank {
+  aspect-ratio: 4 / 3;
+}
+
+.album-photo-key,
+.album-photo-file {
+  display: block;
+  margin-top: v.$space-xs;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.album-photo-file {
+  color: v.role(text-muted);
+}
+
+.album-photo-side {
+  min-width: 0;
+}
+
+// The strip: the whole album, small, this photo outlined in the brand colour
+// (the picked tile's border, on the same raised fill). The sentence beneath
+// says it in words.
+.album-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+
+.album-strip-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 1.75rem;
+  object-fit: cover;
+  border-radius: 2px;
+  opacity: 0.6;
+}
+
+.album-strip-blank {
+  border: 1px dashed v.role(border);
+}
+
+.album-strip-cell.is-current {
+  opacity: 1;
+  outline: 3px solid v.role(brand);
+  outline-offset: 1px;
+}
+
+.album-position-sentence {
+  margin: v.$space-xs 0 v.$space-sm;
+  overflow-wrap: anywhere;
+}
+
+.album-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.album-photo-form {
+  margin-top: v.$space-md;
+}
+
+.album-photo-actions {
+  margin-top: v.$space-md;
+}
+
+// Why a press in the photo popup did nothing: danger text on the popup's
+// raised fill (the danger-raised pair).
+.album-photo-problem {
+  margin: v.$space-sm 0 0;
+  color: v.role(danger);
+  font-weight: 600;
+}

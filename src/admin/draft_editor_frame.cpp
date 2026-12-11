@@ -590,13 +590,18 @@ namespace admin
 		m_store_seq = 0;
 	}
 
-	void draft_editor_frame::tell_browser(int seq, store_outcome outcome)
+	void answer_working_store(const std::string& form_id, const int seq, const store_outcome outcome)
 	{
 		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
 		{
-			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.result(" + js_literal(m_form_id) + "," +
+			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.result(" + js_literal(form_id) + "," +
 			                  std::to_string(seq) + ",'" + std::string{browser_word(outcome)} + "');");
 		}
+	}
+
+	void draft_editor_frame::tell_browser(int seq, store_outcome outcome)
+	{
+		answer_working_store(m_form_id, seq, outcome);
 	}
 
 	void draft_editor_frame::show_discard_mine()

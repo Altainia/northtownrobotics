@@ -553,9 +553,11 @@ namespace admin
 			// The page's title: the control that opened a confirmation may be
 			// rebuilt away.
 			m_frame->set_focus_target(m_title_text);
+			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
-			  ctx, *m_picker,
+			  ctx, *m_picker, add_album_popups(body()),
 			  album_draft_host{
+			    .said       = [this] { return status().summary()->text().toUTF8(); },
 			    .kind_noun  = "page",
 			    .may_write  = [this](const std::string& verb) { return may_write_draft(verb); },
 			    .exists     = [this] { return m_live.has_value() && m_content.find_page_by_id(m_page_id).has_value(); },
