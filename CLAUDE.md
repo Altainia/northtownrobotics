@@ -115,6 +115,12 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-10-accounts-documents-followups-design.md` — the partner's 2026-12-10
   findings: the claim password twice, Copy on a claim link, what Create account made, Manage's columns,
   and the documents form (Add per heading, the title from the file name, "Everyone")
+- `docs/superpowers/specs/2026-12-11-shared-connections-design.md` — one database connection per thread and
+  domain rather than per session, and junk paths answered by Caddy without a session
+- `docs/superpowers/specs/2026-12-11-add-people-design.md` — adding a coach or an alumnus on
+  `/admin/media/people`: one popup per kind, its page without JavaScript, and a new person unpublished
+- `docs/superpowers/specs/2026-12-11-media-library-album-editor-design.md` — `/admin/media` as a library,
+  and a gallery's album edited in place (drag, the photo popup) as a whole album state in the draft
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -716,6 +722,22 @@ under it."); choosing a file fills an empty Title with its name less the last ex
 (`resources/js/document_form.js`) and, without, a ticked Everyone saves all five. **The server never draws
 Everyone ticked**: on a page posted without scripts a ticked box would put back a role just unticked; the
 script ticks it on arrival when all five are.
+
+**Adding people** (spec `2026-12-11-add-people-design.md`) is complete. `/admin/media/people` has "+ Add
+coach" (`#staff-add`) after the last Staff row and "+ Add alumnus" (`#alumni-add`) after the last Alumni
+row, each opening `#staff-add-dialog` / `#alumni-add-dialog` (built in the screen's constructor), or
+`/admin/media/people/staff/new` / `/alumni/new` without JavaScript (exact compares in `admin_shell.cpp`'s
+dispatcher; everything else under `/admin/media/people/` the 404). The rows and the Add form share one
+field builder (`add_staff_fields` / `add_alumni_fields`), so the fields and the photo's words rules are one
+copy. Name is the only required field; a duplicate (name, role) or (name, graduation year) is refused inside
+the save, under the write lock, on the Name field with the typing kept; a graduation year is a text field
+(`inputmode="numeric"`) read as typed: blank (no year) or a whole number 1900–2100. One
+`manifest_writer::save` per Add, no History; a new person starts unpublished, a coach last, an alumnus
+before the first lower graduation year. After Add, "Added <name>. They are not on the site until you
+publish them." is announced and the focus is on the new row's Publish; the page without JavaScript returns
+to the list, which says the same and autofocuses Publish, carried by `admin::notice_carrier`
+(`src/admin/notice_carrier.hpp`), which `northtown_app` takes at the top of every `handle_path` and clears
+in `forget_session`, so it never outlives its one navigation.
 
 ## Project-specific hazards
 
