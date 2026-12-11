@@ -574,6 +574,30 @@ the reason it names stopped being true.
   no-op that leaves an inner transaction active, so an inner scope would report success and
   then discard the outer scope's entire transaction on destruction.
 
+### One database connection per thread, shared by every session on it
+
+Since the shared-connections design (`2026-12-11-shared-connections-design.md`), a store object
+(`content_db`, `user_db`, … ten of them, made per Wt session) opens nothing: it borrows its
+thread's `Wt::Dbo::Session` for its domain (`src/db/shared_connection.hpp`), opened the first time
+that thread asks and kept for the thread's life. Measured: 500 cookie-less sessions held 110 open
+database files on an 11-thread server, the same as 101 sessions did. What follows from it:
+
+- **Nothing may outlive the call it was made in**: a `Wt::Dbo::ptr`, a collection, a query or an
+  open `Transaction` kept from one event to the next is used by whichever visitor's event runs on
+  that thread next. Likewise an exception that leaves modified objects in the session without a
+  `rollback()` (see `db/immediate_transaction.hpp`) is flushed by the next transaction on that
+  thread, which may be another visitor's.
+- **Two store objects of one domain on one thread are one connection.** A guarded write through
+  one inside the other's open transaction refuses as nested, and a second `transaction_scope`
+  throws, where each used to wait on a second connection's lock and fail with SQLITE_BUSY.
+- **A flag the connection holds is the thread's** (`last_transaction_was_immediate`,
+  `transactions_opened`): a test that writes on one thread reads it there.
+- **`":memory:"` is not shared**: a store made on it keeps a database of its own, as every test
+  relies on.
+- **A database file replaced under a running thread** is noticed only when a store is next
+  constructed on that thread (the file's device and inode are compared then). Production never
+  replaces it; a test that deletes and recreates its file gets the new one at its next store.
+
 ### Sign-in rate limiting
 
 **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
