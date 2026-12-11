@@ -317,6 +317,8 @@ TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previ
 	                       "/admin/history",
 	                       "/admin/media",
 	                       "/admin/media/people",
+	                       "/admin/media/people/staff/new",
+	                       "/admin/media/people/alumni/new",
 	                       "/admin/media/tasks",
 	                       "/admin/accounts",
 	                       "/admin/worklists/missing",
@@ -341,7 +343,8 @@ TEST_CASE("may_open lets a drafter open robots, sponsors, events and their previ
 	}
 
 	CHECK(may_open(admin_access::uploader, "/admin/photos"));
-	for(const auto* path: {"/admin", "/admin/pages", "/admin/inbox", "/admin/worklists/drafts"})
+	for(const auto* path: {"/admin", "/admin/pages", "/admin/inbox", "/admin/worklists/drafts",
+	                       "/admin/media/people/staff/new", "/admin/media/people/alumni/new"})
 	{
 		INFO(path);
 		CHECK_FALSE(may_open(admin_access::uploader, path));

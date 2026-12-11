@@ -361,6 +361,18 @@ namespace admin
 			return make_attachment_review(ctx);
 		}
 
+		// Adding a coach or an alumnus without JavaScript: the two pages
+		// under /admin/media/people, exact, so anything else under it stays
+		// a 404.
+		if(path == "/admin/media/people/staff/new")
+		{
+			return make_people_editor(ctx, people_view::add_staff);
+		}
+		if(path == "/admin/media/people/alumni/new")
+		{
+			return make_people_editor(ctx, people_view::add_alumni);
+		}
+
 		// /admin/documents and its no-JavaScript pages: documents_admin.cpp
 		// decides what each path under it means, and nullptr for the rest.
 		if(path.starts_with("/admin/documents/"))
@@ -419,7 +431,8 @@ namespace admin
 		{
 			// /admin/media/people: its own tab, under Media in the URL.
 			// Exact, as every find_screen match is, so
-			// /admin/media/people/anything resolves to nothing.
+			// /admin/media/people/anything resolves to nothing but its two
+			// Add pages, matched above.
 			return make_people_editor(ctx);
 		}
 		case screen::documents:

@@ -1,5 +1,6 @@
 #include "people_editor.hpp"
 
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WEnvironment.h>
@@ -34,6 +35,9 @@
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/status_region.hpp"
 
 namespace admin
 {
@@ -65,12 +69,11 @@ namespace admin
 		// has no button to originate it from. It stays in the code as
 		// defence in depth against that rule ever being relaxed, verified
 		// by reading rather than by a test that cannot currently reach it.
-		// A duplicate identity is not exotic for ALUMNI, though: with
-		// no "Add alumni" control on this screen, alumni are added by
-		// hand-editing media/manifest.json, and copying an existing row before
-		// editing it is the natural way to do that — a half-edited copy IS a
-		// duplicate identity, if only for as long as it takes to fix the copied
-		// field. See people_editor.hpp for why this is one of the rules the
+		// A duplicate identity is not exotic for ALUMNI, though: Add
+		// refuses one, but a row edited to match another's makes one, and so
+		// does a hand edit of media/manifest.json that copies an existing row
+		// — a half-edited copy IS a duplicate identity, if only for as long as
+		// it takes to fix the copied field. See people_editor.hpp for why this is one of the rules the
 		// header lists. This screen also has a takedown that purges every
 		// manifest backup rather than saving one row, and no revision history
 		// recorded on any path.
@@ -149,15 +152,152 @@ namespace admin
 			return place;
 		}
 
+		// How a person form's ids and labels are spelled. A row: kind
+		// "staff", index "0", row_label "staff row 1", so id("name") is
+		// "staff-name-0", label("Name") "Name for staff row 1" and
+		// photo_prefix() "staff-photo-0". The Add form: index and row_label
+		// empty, so "staff-add-name", "Name" and "staff-add-photo".
+		struct person_naming
+		{
+			std::string kind;
+			std::string index;
+			std::string row_label;
+
+			[[nodiscard]] std::string id(std::string_view field) const
+			{
+				return index.empty() ? kind + "-add-" + std::string{field} : kind + "-" + std::string{field} + "-" + index;
+			}
+
+			[[nodiscard]] std::string label(std::string_view text) const
+			{
+				return row_label.empty() ? std::string{text} : std::string{text} + " for " + row_label;
+			}
+
+			[[nodiscard]] std::string photo_prefix() const { return id("photo"); }
+		};
+
+		// The controls one person's form holds, the row's and the Add
+		// form's alike.
+		struct staff_controls
+		{
+			form_field       name;
+			Wt::WFormWidget* role{nullptr};
+			Wt::WFormWidget* email{nullptr};
+			// Null when the form asks no order (the Add form).
+			Wt::WFormWidget* ordinal{nullptr};
+			form_field       asset;
+			photo_place      place;
+		};
+
+		struct alumni_controls
+		{
+			form_field name;
+			// A form_field, for the Add form's refusal of a year that is not
+			// one.
+			form_field       year;
+			Wt::WFormWidget* role{nullptr};
+			Wt::WFormWidget* note{nullptr};
+			form_field       asset;
+			photo_place      place;
+		};
+
+		// Which section an Add is for.
+		enum class person_kind
+		{
+			staff,
+			alumni,
+		};
+
+		constexpr std::string_view kind_text(person_kind kind)
+		{
+			return kind == person_kind::staff ? "staff" : "alumni";
+		}
+
+		// Where an Add form is a page of its own, without JavaScript.
+		std::string add_path(person_kind kind)
+		{
+			return "/admin/media/people/" + std::string{kind_text(kind)} + "/new";
+		}
+
+		// A new coach goes at the end of Staff: one above the highest order,
+		// or 1 for an empty list.
+		int next_staff_ordinal(const std::vector<staff_entry>& staff)
+		{
+			int highest = 0;
+			for(const auto& person: staff)
+			{
+				highest = std::max(highest, person.ordinal);
+			}
+			return highest + 1;
+		}
+
+		// A new alumnus's place: before the first one who graduated earlier,
+		// else last, so a list kept newest first stays so and a year left
+		// blank (0) goes last.
+		std::size_t alumni_insert_at(const std::vector<alumni_entry>& alumni, int grad_year)
+		{
+			for(std::size_t i = 0; i < alumni.size(); ++i)
+			{
+				if(alumni[i].grad_year < grad_year)
+				{
+					return i;
+				}
+			}
+			return alumni.size();
+		}
+
+		// A graduation year as typed: blank is 0 (the public card then
+		// prints no "Class of"), else a whole number from 1900 to 2100.
+		std::optional<int> parse_grad_year(std::string_view text)
+		{
+			const auto typed = trim(text);
+			// "0" too: a row with no year was drawn as 0 before it was drawn
+			// blank.
+			if(typed.empty() || typed == "0")
+			{
+				return 0;
+			}
+			if(typed.size() != 4 || !std::ranges::all_of(typed, [](char c) { return c >= '0' && c <= '9'; }))
+			{
+				return std::nullopt;
+			}
+			const auto year = parse_int(typed, 0);
+			if(year < 1900 || year > 2100)
+			{
+				return std::nullopt;
+			}
+			return year;
+		}
+
+		std::string added_sentence(const std::string& name)
+		{
+			return "Added " + name + ". They are not on the site until you publish them.";
+		}
+
+		constexpr std::string_view staff_listed_sentence =
+		  "Someone with this name and role is already listed under Staff.";
+		constexpr std::string_view alumni_listed_sentence =
+		  "Someone with this name and graduation year is already listed under Alumni.";
+		constexpr std::string_view year_sentence = "Enter the graduation year as a number, like 2024.";
+
 		class people_editor_screen: public admin_shell
 		{
 		public:
-			explicit people_editor_screen(const render_context& ctx);
+			people_editor_screen(const render_context& ctx, people_view view);
 
 		private:
 			void build();
 			void build_staff();
 			void build_alumni();
+
+			// One person's fields, from Name through the photo's words: a
+			// row's (with_order: its Order field) and the Add form's, so the
+			// two ask the same questions. `form_id` is the form the picker
+			// marks and the key's change re-checks.
+			staff_controls  add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
+			                                 const staff_entry& person, const std::string& form_id, bool with_order);
+			alumni_controls add_alumni_fields(Wt::WContainerWidget* form, const person_naming& naming,
+			                                  const alumni_entry& person, const std::string& form_id);
 
 			// identity_name/identity_role and identity_name/identity_grad_year
 			// below are the row's identity captured at render time — see the
@@ -166,6 +306,41 @@ namespace admin
 			// `replace_box` and `offered_key`: the row's "Also delete their
 			// previous photo if you change it" box, and the saved photo key it
 			// was offered for (null and empty when it was not offered).
+			// The Add control at the end of a section: a button opening the
+			// popup with JavaScript, a link to the section's Add page without.
+			void add_add_control(person_kind kind);
+			// The Add form for `kind` in `parent`: the row's fields (no
+			// Order), Add, and Cancel in the popup or the way back on the
+			// page. Answers the Name field, which an open focuses.
+			Wt::WFormWidget* build_add_form(Wt::WContainerWidget* parent, person_kind kind, bool in_popup);
+			// Fills the popup for `kind` afresh and opens it.
+			void open_add(person_kind kind);
+
+			// What an Add press came to. `refused`: a check before the write
+			// (the name, the year, a duplicate, the photo's words, the
+			// permission), said through the form's `say`, the typing kept.
+			// `failed`: the write itself, said in the screen's summary.
+			// `added`: the new person's row index in m_document.
+			struct add_outcome
+			{
+				enum class result
+				{
+					refused,
+					failed,
+					added,
+					signed_out,
+				};
+				result      what{result::refused};
+				std::size_t index{0};
+			};
+
+			add_outcome add_staff(const staff_controls& c, const std::function<void(const std::string&)>& say);
+			add_outcome add_alumni(const alumni_controls& c, const std::function<void(const std::string&)>& say);
+			// After an Add: the popup closes onto the new row's Publish, or
+			// onto the summary after a failed write; the page goes back to
+			// the list, which says what was added.
+			void after_add(person_kind kind, const add_outcome& outcome, const std::string& name, bool in_popup);
+
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
 			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control, photo_place place,
@@ -180,7 +355,7 @@ namespace admin
 			                  std::string offered_key);
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year, form_field name_field,
-			                 Wt::WFormWidget* year_control, Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
+			                 form_field year_field, Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
 			                 Wt::WFormWidget* asset_control, photo_place place, Wt::WCheckBox* replace_box,
 			                 std::string offered_key);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
@@ -341,7 +516,10 @@ namespace admin
 			// so a changed photo never keeps the words of the one before; the
 			// refusal then shows the fields empty, and whatever is typed or
 			// ticked next is the person's own, the same words included.
-			std::optional<media::place_words> photo_words(const photo_place& place, const std::string& asset_key);
+			// `say` reports the refusal: the screen's summary for a row, the
+			// popup's for the Add form.
+			std::optional<media::place_words> photo_words(const photo_place& place, const std::string& asset_key,
+			                                              const std::function<void(const std::string&)>& say);
 
 			media::manifest_writer& m_manifest;
 			auth::user_db&          m_users;
@@ -371,6 +549,15 @@ namespace admin
 			// Every Delete's question, outside m_host too: a <dialog> is built
 			// on the full render, never in an Ajax update.
 			ui::confirm_popup* m_confirm{nullptr};
+			// The two Add popups, outside m_host for the same reason, and the
+			// summary of whichever is filled.
+			ui::modal_dialog* m_staff_add_dialog{nullptr};
+			ui::modal_dialog* m_alumni_add_dialog{nullptr};
+			status_region     m_add_status;
+			// The list, or one of the Add pages without JavaScript.
+			people_view m_view{people_view::list};
+			// render_context::carry_notice, for an Add page's way back.
+			std::function<void(std::string, std::string)> m_carry_notice;
 			// An answered in-place question (no JavaScript), kept until the
 			// next one: its own button's click is what removed it.
 			std::unique_ptr<Wt::WWidget> m_retired_question;
@@ -504,10 +691,11 @@ namespace admin
 			return identity_check::ok;
 		}
 
-		// The remedy named here is the only one that exists: there is no "Add
-		// alumni"/merge control to resolve a collision through the UI, and no
-		// uniqueness rule in validate_manifest to have refused it at save time
-		// (staff has one; alumni does not — see the class-level comment above).
+		// The remedy named here is the only one that exists: there is no merge
+		// control to resolve a collision through the UI, and no uniqueness rule
+		// in validate_manifest to have refused it at save time (staff has one;
+		// alumni does not — see the class-level comment above). Add refuses a
+		// duplicate, but cannot undo one already there.
 		std::string staff_ambiguous_message()
 		{
 			return "Two staff entries share this name and role, so this screen cannot tell them apart, and "
@@ -537,8 +725,12 @@ namespace admin
 			       outcome + ".";
 		}
 
-		people_editor_screen::people_editor_screen(const render_context& ctx):
-		  admin_shell{screen::people, "Staff and alumni", access_of(ctx.session)},
+		people_editor_screen::people_editor_screen(const render_context& ctx, people_view view):
+		  admin_shell{screen::people,
+		              view == people_view::add_staff    ? "Add a coach"
+		              : view == people_view::add_alumni ? "Add an alumnus"
+		                                                : "Staff and alumni",
+		              access_of(ctx.session)},
 		  m_manifest{ctx.manifest},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
@@ -554,10 +746,29 @@ namespace admin
 			attach_status("people-editor-summary");
 			status().live()->setId("people-editor-live");
 
-			m_host    = body()->addNew<Wt::WContainerWidget>();
-			m_picker  = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
-			m_confirm = body()->addNew<ui::confirm_popup>("people-confirm");
+			m_host              = body()->addNew<Wt::WContainerWidget>();
+			m_picker            = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			m_confirm           = body()->addNew<ui::confirm_popup>("people-confirm");
+			m_staff_add_dialog  = body()->addNew<ui::modal_dialog>("staff-add-dialog", "Add a coach");
+			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
+			m_view              = view;
+			m_carry_notice      = ctx.carry_notice;
 			build();
+
+			// An Add page without JavaScript came back here: say what it
+			// added, and put the focus on the new row's Publish.
+			if(m_view == people_view::list && !ctx.carried_notice.empty())
+			{
+				announce(ctx.carried_notice);
+				if(auto* const target = m_host->findById(ctx.carried_focus);
+				   target != nullptr && !ctx.carried_focus.empty())
+				{
+					// The page is plain HTML here, where setFocus writes
+					// nothing: autofocus is what the browser reads on load.
+					target->setAttributeValue("autofocus", "autofocus");
+					target->setFocus();
+				}
+			}
 		}
 
 		void people_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
@@ -585,6 +796,14 @@ namespace admin
 				auto* const message =
 				  add_paragraph(m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("people-load-error");
+				return;
+			}
+
+			if(m_view != people_view::list)
+			{
+				// An Add page: the form alone, its refusals in the screen's
+				// summary.
+				build_add_form(m_host, m_view == people_view::add_staff ? person_kind::staff : person_kind::alumni, false);
 				return;
 			}
 
@@ -659,38 +878,11 @@ namespace admin
 
 				add_heading(row, "h3", "Staff row " + std::to_string(i + 1));
 
-				auto name_field = add_form_field(row, "staff-name-" + index_text, "Name for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), true);
-				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
-
-				auto role_field = add_form_field(row, "staff-role-" + index_text, "Role for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				role_field.control->setValueText(Wt::WString::fromUTF8(person.role));
-
-				auto email_field = add_form_field(row, "staff-email-" + index_text, "Email for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				email_field.control->setValueText(Wt::WString::fromUTF8(person.email));
-
-				auto ordinal_field = add_form_field(row, "staff-ordinal-" + index_text, "Order for " + row_label,
-				                                    std::make_unique<Wt::WLineEdit>(), false);
-				ordinal_field.control->setValueText(std::to_string(person.ordinal));
-				// type=number is a native input attribute, so the field
-				// still constrains input with JavaScript off.
-				ordinal_field.control->setAttributeValue("type", "number");
-
-				// The coach's photo, exactly as an alumni row's: the key, the
-				// picker beside it, and the preview that comes with it.
-				auto asset_field = add_form_field(row, "staff-asset-" + index_text, "Photo for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(
-				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				  [this](const std::string& message) { announce(message); }, std::nullopt,
-				  [form_id] { ui::mark_changed(form_id); });
-				// The photo's words on this person's row: the place is the
-				// person, so a change of name or role keeps them.
-				const auto place =
-				  add_photo_place(row, "staff-photo-" + index_text, asset_field.control, person.asset_key, person.words);
+				const auto controls =
+				  add_staff_fields(row, person_naming{"staff", index_text, row_label}, person, form_id, true);
+				const auto& name_field  = controls.name;
+				const auto& asset_field = controls.asset;
+				const auto& place       = controls.place;
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
@@ -707,13 +899,9 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A key typed and left is judged by the fields, so one typed
-				// back is no change; a picked photo is marked by the picker
-				// itself (above), and stays a change until a save.
-				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
-				auto* const role_control    = role_field.control;
-				auto* const email_control   = email_field.control;
-				auto* const ordinal_control = ordinal_field.control;
+				auto* const role_control    = controls.role;
+				auto* const email_control   = controls.email;
+				auto* const ordinal_control = controls.ordinal;
 				auto* const asset_control   = asset_field.control;
 				save_button->clicked().connect([this, index = i, identity_name, identity_role, name_field, role_control,
 				                                email_control, ordinal_control, asset_control, place, replace_box,
@@ -754,6 +942,8 @@ namespace admin
 					           });
 				});
 			}
+
+			add_add_control(person_kind::staff);
 		}
 
 		void people_editor_screen::build_alumni()
@@ -777,34 +967,11 @@ namespace admin
 
 				add_heading(row, "h3", "Alumni row " + std::to_string(i + 1));
 
-				auto name_field = add_form_field(row, "alumni-name-" + index_text, "Name for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), true);
-				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
-
-				auto year_field = add_form_field(row, "alumni-year-" + index_text, "Graduation year for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				year_field.control->setValueText(std::to_string(person.grad_year));
-				year_field.control->setAttributeValue("type", "number");
-
-				auto role_field = add_form_field(row, "alumni-role-" + index_text, "Team role for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				role_field.control->setValueText(Wt::WString::fromUTF8(person.team_role));
-
-				auto note_field = add_form_field(row, "alumni-note-" + index_text, "Note for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				note_field.control->setValueText(Wt::WString::fromUTF8(person.note));
-
-				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Photo for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(
-				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				  [this](const std::string& message) { announce(message); }, std::nullopt,
-				  [form_id] { ui::mark_changed(form_id); });
-				// The photo's words on this person's row: the place is the
-				// person, so a change of name or role keeps them.
-				const auto place =
-				  add_photo_place(row, "alumni-photo-" + index_text, asset_field.control, person.asset_key, person.words);
+				const auto controls =
+				  add_alumni_fields(row, person_naming{"alumni", index_text, row_label}, person, form_id);
+				const auto& name_field  = controls.name;
+				const auto& asset_field = controls.asset;
+				const auto& place       = controls.place;
 
 				const bool may_delete = may_edit_content(m_session);
 				const auto choice =
@@ -819,19 +986,15 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A key typed and left is judged by the fields, so one typed
-				// back is no change; a picked photo is marked by the picker
-				// itself (above), and stays a change until a save.
-				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
-				auto* const year_control  = year_field.control;
-				auto* const role_control  = role_field.control;
-				auto* const note_control  = note_field.control;
+				const auto& year_field    = controls.year;
+				auto* const role_control  = controls.role;
+				auto* const note_control  = controls.note;
 				auto* const asset_control = asset_field.control;
-				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field,
-				                                year_control, role_control, note_control, asset_control, place,
-				                                replace_box, offered_replace_key] {
-					save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
-					            note_control, asset_control, place, replace_box, offered_replace_key);
+				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field, year_field,
+				                                role_control, note_control, asset_control, place, replace_box,
+				                                offered_replace_key] {
+					save_alumni(index, identity_name, identity_grad_year, name_field, year_field, role_control, note_control,
+					            asset_control, place, replace_box, offered_replace_key);
 				});
 
 				const auto  next_published = !person.published;
@@ -863,6 +1026,415 @@ namespace admin
 					           });
 				});
 			}
+
+			add_add_control(person_kind::alumni);
+		}
+
+		void people_editor_screen::add_add_control(person_kind kind)
+		{
+			const std::string id    = std::string{kind_text(kind)} + "-add";
+			const std::string label = kind == person_kind::staff ? "+ Add coach" : "+ Add alumnus";
+			auto* const       row   = m_host->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("people-add");
+			row->addNew<ui::scripted_slot>(
+			  [this, kind, id, label](Wt::WContainerWidget* slot) {
+				  auto* const add = ui::add_button(slot, label, ui::button_kind::secondary, id, ui::button_size::small);
+				  add->clicked().connect([this, kind] { open_add(kind); });
+			  },
+			  [kind, id, label](Wt::WContainerWidget* slot) {
+				  auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(add_path(kind)));
+				  ui::set_plain_text(link, label);
+				  link->setId(id);
+				  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+			  });
+		}
+
+		Wt::WFormWidget* people_editor_screen::build_add_form(Wt::WContainerWidget* parent, person_kind kind,
+		                                                      bool in_popup)
+		{
+			const std::string kind_name = std::string{kind_text(kind)};
+			const auto        form_id   = kind_name + "-add-form";
+			auto* const       form      = parent->addNew<Wt::WContainerWidget>();
+			form->setStyleClass("admin-form people-add-form");
+			ui::track_dirty(form, form_id);
+
+			// The popup's own summary, or the screen's on the page.
+			const auto say =
+			  in_popup
+			    ? std::function<void(const std::string&)>{[this](const std::string& message) {
+				      m_add_status.report(message);
+			      }}
+			    : std::function<void(const std::string&)>{[this](const std::string& message) { report(message); }};
+			const std::string   summary_id = in_popup ? kind_name + "-add-summary" : "people-editor-summary";
+			const person_naming naming{kind_name, "", ""};
+
+			Wt::WFormWidget*      name_control = nullptr;
+			std::function<void()> press;
+			if(kind == person_kind::staff)
+			{
+				const auto controls =
+				  std::make_shared<staff_controls>(add_staff_fields(form, naming, staff_entry{}, form_id, false));
+				name_control = controls->name.control;
+				press        = [this, controls, say, in_popup] {
+          const auto name = trim(controls->name.control->valueText().toUTF8());
+          after_add(person_kind::staff, add_staff(*controls, say), name, in_popup);
+				};
+			}
+			else
+			{
+				const auto controls =
+				  std::make_shared<alumni_controls>(add_alumni_fields(form, naming, alumni_entry{}, form_id));
+				name_control = controls->name.control;
+				press        = [this, controls, say, in_popup] {
+          const auto name = trim(controls->name.control->valueText().toUTF8());
+          after_add(person_kind::alumni, add_alumni(*controls, say), name, in_popup);
+				};
+			}
+
+			auto* const actions = form->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+			const std::string label = kind == person_kind::staff ? "Add coach" : "Add alumnus";
+			auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, kind_name + "-add-save");
+			// Without JavaScript the page is one form: the browser's own
+			// required check would stop the press before the server could say
+			// what is missing in the site's words.
+			save->setAttributeValue("formnovalidate", "formnovalidate");
+			ui::follow_dirty(save, form_id, label, summary_id);
+			save->clicked().connect([this, kind, in_popup, press] {
+				// A press from a popup since closed (a second click in flight)
+				// adds nobody.
+				if(in_popup && !(kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog)->is_open())
+				{
+					return;
+				}
+				press();
+			});
+
+			if(in_popup)
+			{
+				auto* const cancel =
+				  ui::add_button(actions, "Cancel", ui::button_kind::secondary, kind_name + "-add-cancel");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+			}
+			else
+			{
+				auto* const back = actions->addNew<Wt::WAnchor>(ui::page_link("/admin/media/people"));
+				ui::set_plain_text(back, "Back to staff and alumni");
+				back->setId("people-add-back");
+			}
+			return name_control;
+		}
+
+		void people_editor_screen::open_add(person_kind kind)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			auto* const dialog  = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
+			auto* const content = dialog->content();
+			content->clear();
+			// One new div, so everything below it is written as HTML.
+			auto* const holder = content->addNew<Wt::WContainerWidget>();
+			m_add_status.attach(holder, std::string{kind_text(kind)} + "-add-summary", false);
+			auto* const name = build_add_form(holder, kind, true);
+			dialog->open();
+			name->setFocus();
+		}
+
+		people_editor_screen::add_outcome people_editor_screen::add_staff(
+		  const staff_controls& c, const std::function<void(const std::string&)>& say)
+		{
+			using result = add_outcome::result;
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return {result::signed_out};
+			}
+			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
+			{
+				say(refusal);
+				return {result::refused};
+			}
+			clear_field_error(c.name);
+			const auto name = trim(c.name.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(c.name, "A name is required.");
+				say("Not added: a name is required.");
+				return {result::refused};
+			}
+			const auto role      = trim(c.role->valueText().toUTF8());
+			const auto email     = trim(c.email->valueText().toUTF8());
+			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
+			const auto words     = photo_words(c.place, asset_key, say);
+			if(!words.has_value())
+			{
+				return {result::refused};
+			}
+
+			bool       listed  = false;
+			const auto held    = m_manifest.hold_writes();
+			const auto outcome = apply(
+			  [&name, &role, &email, &asset_key, &words, &listed](media::manifest_document& document) -> bool {
+				  // On the fresh document, under the write lock: a second
+				  // (name, role) is a row this screen could no longer tell
+				  // from the first.
+				  if(staff_identity_count(document, name, role) > 0)
+				  {
+					  listed = true;
+					  return false;
+				  }
+				  staff_entry person;
+				  person.name      = name;
+				  person.role      = role;
+				  person.email     = email;
+				  person.ordinal   = next_staff_ordinal(document.staff);
+				  person.asset_key = asset_key;
+				  person.words     = *words;
+				  person.published = false;
+				  document.staff.push_back(std::move(person));
+				  return true;
+			  },
+			  [&name] { return added_sentence(name); });
+			if(listed)
+			{
+				// Refused like any other check on the form: the typing kept,
+				// the Name field marked.
+				set_field_error(c.name, std::string{staff_listed_sentence});
+				say(std::string{staff_listed_sentence});
+				return {result::refused};
+			}
+			if(!outcome.saved)
+			{
+				return {result::failed};
+			}
+			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
+			{
+				if(m_document.staff[i].name == name && m_document.staff[i].role == role)
+				{
+					return {result::added, i};
+				}
+			}
+			return {result::failed};
+		}
+
+		people_editor_screen::add_outcome people_editor_screen::add_alumni(
+		  const alumni_controls& c, const std::function<void(const std::string&)>& say)
+		{
+			using result = add_outcome::result;
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return {result::signed_out};
+			}
+			if(const auto refusal = content_write_refusal(m_session, "added"); !refusal.empty())
+			{
+				say(refusal);
+				return {result::refused};
+			}
+			clear_field_error(c.name);
+			clear_field_error(c.year);
+			const auto name = trim(c.name.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(c.name, "A name is required.");
+				say("Not added: a name is required.");
+				return {result::refused};
+			}
+			const auto year = parse_grad_year(c.year.control->valueText().toUTF8());
+			if(!year.has_value())
+			{
+				set_field_error(c.year, std::string{year_sentence});
+				say(std::string{year_sentence});
+				return {result::refused};
+			}
+			const auto team_role = trim(c.role->valueText().toUTF8());
+			const auto note      = trim(c.note->valueText().toUTF8());
+			const auto asset_key = trim(c.asset.control->valueText().toUTF8());
+			const auto words     = photo_words(c.place, asset_key, say);
+			if(!words.has_value())
+			{
+				return {result::refused};
+			}
+
+			const int  grad_year = *year;
+			bool       listed    = false;
+			const auto held      = m_manifest.hold_writes();
+			const auto outcome   = apply(
+        [&name, grad_year, &team_role, &note, &asset_key, &words,
+         &listed](media::manifest_document& document) -> bool {
+          if(alumni_identity_count(document, name, grad_year) > 0)
+          {
+            listed = true;
+            return false;
+          }
+          alumni_entry person;
+          person.name      = name;
+          person.grad_year = grad_year;
+          person.team_role = team_role;
+          person.note      = note;
+          person.asset_key = asset_key;
+          person.words     = *words;
+          person.published = false;
+          const auto at    = alumni_insert_at(document.alumni, grad_year);
+          document.alumni.insert(document.alumni.begin() + static_cast<std::ptrdiff_t>(at), std::move(person));
+          return true;
+        },
+        [&name] { return added_sentence(name); });
+			if(listed)
+			{
+				set_field_error(c.name, std::string{alumni_listed_sentence});
+				say(std::string{alumni_listed_sentence});
+				return {result::refused};
+			}
+			if(!outcome.saved)
+			{
+				return {result::failed};
+			}
+			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
+			{
+				if(m_document.alumni[i].name == name && m_document.alumni[i].grad_year == grad_year)
+				{
+					return {result::added, i};
+				}
+			}
+			return {result::failed};
+		}
+
+		void people_editor_screen::after_add(person_kind kind, const add_outcome& outcome, const std::string& name,
+		                                     bool in_popup)
+		{
+			using result = add_outcome::result;
+			if(outcome.what == result::signed_out || outcome.what == result::refused)
+			{
+				return;
+			}
+			if(!in_popup)
+			{
+				if(outcome.what != result::added)
+				{
+					// The screen's summary says why, over the form.
+					return;
+				}
+				// Back to the list, which says what was added and focuses the
+				// new row's Publish. As northtown_app::navigate_now: marked
+				// new but not rendered, so a post without JavaScript is
+				// answered with a 302 to the list, in this session.
+				if(m_carry_notice)
+				{
+					m_carry_notice(added_sentence(name),
+					               std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index));
+				}
+				auto* const app = Wt::WApplication::instance();
+				app->setInternalPath("/admin/media/people", false);
+				app->internalPathChanged().emit(app->internalPath());
+				return;
+			}
+			auto* const dialog = kind == person_kind::staff ? m_staff_add_dialog : m_alumni_add_dialog;
+			if(outcome.what == result::added)
+			{
+				const auto publish_id = std::string{kind_text(kind)} + "-publish-" + std::to_string(outcome.index);
+				if(auto* const publish = m_host->findById(publish_id); publish != nullptr)
+				{
+					dialog->return_focus_to(*publish);
+				}
+			}
+			else if(status().summary() != nullptr)
+			{
+				// The write failed: the screen's summary says why.
+				dialog->return_focus_to(*status().summary());
+			}
+			dialog->close();
+		}
+
+		staff_controls people_editor_screen::add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
+		                                                      const staff_entry& person, const std::string& form_id,
+		                                                      bool with_order)
+		{
+			staff_controls c;
+			c.name =
+			  add_form_field(form, naming.id("name"), naming.label("Name"), std::make_unique<Wt::WLineEdit>(), true);
+			c.name.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+			c.role =
+			  add_form_field(form, naming.id("role"), naming.label("Role"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.role->setValueText(Wt::WString::fromUTF8(person.role));
+
+			c.email =
+			  add_form_field(form, naming.id("email"), naming.label("Email"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.email->setValueText(Wt::WString::fromUTF8(person.email));
+
+			if(with_order)
+			{
+				c.ordinal = add_form_field(form, naming.id("ordinal"), naming.label("Order"),
+				                           std::make_unique<Wt::WLineEdit>(), false)
+				              .control;
+				c.ordinal->setValueText(std::to_string(person.ordinal));
+				// type=number is a native input attribute, so the field
+				// still constrains input with JavaScript off.
+				c.ordinal->setAttributeValue("type", "number");
+			}
+
+			// The coach's photo, exactly as an alumnus's: the key, the picker
+			// beside it, and the preview that comes with it.
+			c.asset =
+			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
+			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+			add_choose_image_button(
+			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
+			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [form_id] { ui::mark_changed(form_id); });
+			// The photo's words on this person's form: the place is the
+			// person, so a change of name or role keeps them.
+			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
+			// A key typed and left is judged by the fields, so one typed back
+			// is no change; a picked photo is marked by the picker itself
+			// (above), and stays a change until a save.
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
+			return c;
+		}
+
+		alumni_controls people_editor_screen::add_alumni_fields(Wt::WContainerWidget* form,
+		                                                        const person_naming&  naming,
+		                                                        const alumni_entry& person, const std::string& form_id)
+		{
+			alumni_controls c;
+			c.name =
+			  add_form_field(form, naming.id("name"), naming.label("Name"), std::make_unique<Wt::WLineEdit>(), true);
+			c.name.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+			c.year = add_form_field(form, naming.id("year"), naming.label("Graduation year"),
+			                        std::make_unique<Wt::WLineEdit>(), false);
+			// No year (0) is drawn blank, as the Add form starts.
+			c.year.control->setValueText(person.grad_year == 0 ? std::string{} : std::to_string(person.grad_year));
+			// Text, not type=number: a browser posts "" for a number it
+			// cannot read, which would reach the server as no year at all.
+			// The server reads what was typed and refuses it in its own words.
+			c.year.control->setAttributeValue("inputmode", "numeric");
+			c.year.control->setAttributeValue("autocomplete", "off");
+
+			c.role = add_form_field(form, naming.id("role"), naming.label("Team role"),
+			                        std::make_unique<Wt::WLineEdit>(), false)
+			           .control;
+			c.role->setValueText(Wt::WString::fromUTF8(person.team_role));
+
+			c.note =
+			  add_form_field(form, naming.id("note"), naming.label("Note"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.note->setValueText(Wt::WString::fromUTF8(person.note));
+
+			c.asset =
+			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
+			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+			add_choose_image_button(
+			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
+			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [form_id] { ui::mark_changed(form_id); });
+			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
+			return c;
 		}
 
 		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
@@ -905,7 +1477,7 @@ namespace admin
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 			const auto asset_key    = trim(asset_control->valueText().toUTF8());
-			const auto words        = photo_words(place, asset_key);
+			const auto words        = photo_words(place, asset_key, [this](const std::string& s) { report(s); });
 			if(!words.has_value())
 			{
 				return;
@@ -963,8 +1535,8 @@ namespace admin
 			finish_photo_change(outcome, photo);
 		}
 
-		std::optional<media::place_words> people_editor_screen::photo_words(const photo_place& place,
-		                                                                    const std::string& asset_key)
+		std::optional<media::place_words> people_editor_screen::photo_words(
+		  const photo_place& place, const std::string& asset_key, const std::function<void(const std::string&)>& say)
 		{
 			clear_field_error(place.fields.alt);
 			auto& drawn = *place.drawn;
@@ -996,7 +1568,7 @@ namespace admin
 				// "photo" for the row's own, "image" for one chosen since.
 				const auto sentence = std::string{asset_key == drawn.own_key ? undescribed_photo : undescribed_image};
 				set_field_error(place.fields.alt, sentence);
-				report(sentence);
+				say(sentence);
 				return std::nullopt;
 			}
 			return words;
@@ -1517,7 +2089,7 @@ namespace admin
 		}
 
 		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
-		                                       form_field name_field, Wt::WFormWidget* year_control,
+		                                       form_field name_field, form_field year_field,
 		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
 		                                       Wt::WFormWidget* asset_control, photo_place place,
 		                                       Wt::WCheckBox* replace_box, std::string offered_key)
@@ -1539,6 +2111,7 @@ namespace admin
 			const bool with_photo = replace_box != nullptr && replace_box->isChecked();
 
 			clear_field_error(name_field);
+			clear_field_error(year_field);
 
 			const auto name = trim(name_field.control->valueText().toUTF8());
 			if(name.empty())
@@ -1548,11 +2121,20 @@ namespace admin
 				return;
 			}
 
-			const auto year_text = year_control->valueText().toUTF8();
+			// Read as the Add form reads it: blank is no year, anything else
+			// a whole number from 1900 to 2100, or refused rather than
+			// ignored.
+			const auto year = parse_grad_year(year_field.control->valueText().toUTF8());
+			if(!year.has_value())
+			{
+				set_field_error(year_field, std::string{year_sentence});
+				report(year_sentence);
+				return;
+			}
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
-			const auto words     = photo_words(place, asset_key);
+			const auto words     = photo_words(place, asset_key, [this](const std::string& s) { report(s); });
 			if(!words.has_value())
 			{
 				return;
@@ -1570,8 +2152,8 @@ namespace admin
 			const auto held    = m_manifest.hold_writes();
 			m_saving_form      = "alumni-form-" + std::to_string(index);
 			const auto outcome = apply(
-			  [this, index, identity_name, identity_grad_year, name, year_text, role, note, asset_key, with_photo,
-			   &offered_key, &photo, &words](media::manifest_document& document) -> bool {
+			  [this, index, identity_name, identity_grad_year, name, grad_year = *year, role, note, asset_key,
+			   with_photo, &offered_key, &photo, &words](media::manifest_document& document) -> bool {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
@@ -1587,7 +2169,7 @@ namespace admin
 				  // See save_staff: before the new key is written.
 				  photo            = detach_previous_photo(document, person.asset_key, asset_key, with_photo, offered_key);
 				  person.name      = name;
-				  person.grad_year = parse_int(year_text, person.grad_year);
+				  person.grad_year = grad_year;
 				  person.team_role = role;
 				  person.note      = note;
 				  person.asset_key = asset_key;
@@ -1709,7 +2291,12 @@ namespace admin
 				// what was just read so the screen matches reality without
 				// writing anything: there is nothing honest to save.
 				m_document = std::move(loaded.document);
-				build();
+				// An Add page holds only its form, with the typing the refusal
+				// keeps: nothing on it to refresh.
+				if(m_view == people_view::list)
+				{
+					build();
+				}
 				return {};
 			}
 
@@ -1777,8 +2364,8 @@ namespace admin
 		}
 	} // namespace
 
-	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx, people_view view)
 	{
-		return std::make_unique<people_editor_screen>(ctx);
+		return std::make_unique<people_editor_screen>(ctx, view);
 	}
 } // namespace admin

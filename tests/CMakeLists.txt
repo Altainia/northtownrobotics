@@ -356,6 +356,13 @@ target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_text)
 
+# test_notice_carrier — admin::notice_carrier (src/admin/notice_carrier.hpp),
+# what an admin page without JavaScript leaves for its list. Header-only.
+add_executable(test_notice_carrier test_notice_carrier.cpp)
+target_include_directories(test_notice_carrier PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_notice_carrier PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_notice_carrier)
+
 # test_initials — ui::initials_of (src/widgets/initials.hpp), the letters in a
 # person's badge on the board and on My account. Header-only and Wt-free.
 add_executable(test_initials test_initials.cpp)

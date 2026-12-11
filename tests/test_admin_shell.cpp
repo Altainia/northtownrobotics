@@ -167,7 +167,8 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	// people screen (/admin/media/people) is Task 9's: it is matched by an
 	// exact string compare ahead of find_screen, not one of the
 	// `starts_with` editor-path prefixes above and not an entry in
-	// admin_screens, so a coach can reach it but nothing under it exists.
+	// admin_screens, so a coach can reach it and nothing under it exists but
+	// its two Add pages.
 	const auto people_screen = admin::render_admin_screen("/admin/media/people", ctx);
 	REQUIRE(people_screen != nullptr);
 	CHECK(render(*people_screen).find("Staff") != std::string::npos);
@@ -177,6 +178,12 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	// resolve to nullptr — which routing turns into the site's 404 — rather
 	// than quietly falling through to the people screen for any suffix.
 	CHECK(admin::render_admin_screen("/admin/media/people/anything", ctx) == nullptr);
+	// Its two Add pages, without JavaScript, and nothing beside them.
+	CHECK(admin::render_admin_screen("/admin/media/people/staff/new", ctx) != nullptr);
+	CHECK(admin::render_admin_screen("/admin/media/people/alumni/new", ctx) != nullptr);
+	CHECK(admin::render_admin_screen("/admin/media/people/staff", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/media/people/staff/new/x", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/media/people/coaches/new", ctx) == nullptr);
 
 	// The attachment review screen sits beside it under the same rules: an
 	// exact compare ahead of find_screen, and nothing under it.

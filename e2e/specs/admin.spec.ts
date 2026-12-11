@@ -42,6 +42,7 @@ import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
   ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
   MISSING_ALUMNI_PHOTO,
+  STAFF_PHOTO_KEY,
   STAFF_KEEPS_PHOTO_SCRIPTED,
   STAFF_KEEPS_PHOTO_UNSCRIPTED,
   UNLISTED_NOT_IMAGE,
@@ -4792,6 +4793,10 @@ test.describe('accessibility across the admin surface', () => {
     '/admin/history',
     '/admin/media',
     '/admin/media/people',
+    // The Add pages without JavaScript's form (a scripted browser can open
+    // them too).
+    '/admin/media/people/staff/new',
+    '/admin/media/people/alumni/new',
     // Scanned with ROWS ON SCREEN, never empty — see the upload in this
     // group's beforeAll for why that is the whole point of this entry.
     '/admin/media/tasks',
@@ -4874,6 +4879,8 @@ test.describe('accessibility across the admin surface', () => {
         await expect(uploadIframe).toHaveAttribute('tabindex', '-1');
       } else if (route === '/admin/media/people') {
         await expect(page.locator('.people-row')).not.toHaveCount(0);
+      } else if (route.startsWith('/admin/media/people/')) {
+        await expect(page.locator('#staff-add-form, #alumni-add-form')).toBeVisible();
       } else if (route === '/admin/media/tasks') {
         // attachment_review.cpp renders rows as "admin-form
         // attachment-review-row" blocks, never a <table>, the same as the two
@@ -5627,4 +5634,123 @@ test.describe('checkboxes beside their labels', () => {
       });
     });
   }
+});
+
+// ── Adding a coach or an alumnus (spec 2026-12-11-add-people-design.md) ─────
+
+test.describe('adding people', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  // Deletes the person named `name` from its section, answering the question,
+  // and never their photo: the picked one is a fixture's.
+  async function deletePerson(page: Page, kind: 'staff' | 'alumni', name: string) {
+    await gotoSettled(page, '/admin/media/people');
+    const input = page.locator(`input[id^="${kind}-name-"][value="${name}"]`);
+    if ((await input.count()) === 0) {
+      return;
+    }
+    const i = await peopleRowIndex(page, kind, name);
+    const photoBox = page.locator(`#${kind}-delete-photo-${i}`);
+    if ((await photoBox.count()) > 0 && (await photoBox.isChecked())) {
+      await photoBox.uncheck();
+    }
+    await clickSettled(page, `#${kind}-delete-${i}`);
+    await clickSettled(page, `#${kind}-delete-confirm-${i}-action`);
+    await expect(page.locator(`input[id^="${kind}-name-"][value="${name}"]`)).toHaveCount(0);
+  }
+
+  test('a coach added through the popup is on the Staff page once published', async ({ browser }) => {
+    const name = 'E2E Added Coach';
+    const { context: coach, page } = await coachBrowser(browser);
+    const anonymous = await browser.newContext();
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('html')).toHaveAttribute('data-scripted', /.*/);
+      await clickSettled(page, '#staff-add');
+      const dialog = page.locator('dialog#staff-add-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#staff-add-name')).toBeFocused();
+      await page.locator('#staff-add-name').fill(name);
+      await page.locator('#staff-add-role').fill('E2E role');
+
+      // The picker opens over the popup, fills the field and closes alone.
+      await clickSettled(page, '#staff-add-asset-choose');
+      const picker = page.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      await page.locator('#picker-search').fill(STAFF_PHOTO_KEY);
+      await waitForDomQuiet(page);
+      const tile = picker.locator('.picker-grid > li > button', { hasText: STAFF_PHOTO_KEY });
+      await clickSettled(page, tile);
+      await clickSettled(page, picker.getByRole('button', { name: `Use ${STAFF_PHOTO_KEY}` }));
+      await expect(picker).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#staff-add-name')).toHaveValue(name);
+      await expect(page.locator('#staff-add-asset')).toHaveValue(STAFF_PHOTO_KEY);
+
+      // A listed photo is described, or the Add is refused in the popup.
+      await clickSettled(page, '#staff-add-save');
+      await expect(page.locator('#staff-add-summary')).toHaveText('Describe this image, or tick Decorative.');
+      await expect(dialog).toBeVisible();
+      await page.locator('#staff-add-photo-alt').fill(PERSON_PHOTO_WORDS);
+      await clickSettled(page, '#staff-add-save');
+
+      await expect(page.locator('dialog#staff-add-dialog')).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        `Added ${name}. They are not on the site until you publish them.`,
+      );
+      const i = await peopleRowIndex(page, 'staff', name);
+      await expect(page.locator(`#staff-publish-${i}`)).toBeFocused();
+
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/frc');
+      await expect(visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) })).toHaveCount(0);
+
+      await clickSettled(page, `#staff-publish-${i}`);
+      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await gotoSettled(visitor, '/frc');
+      const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
+      await expect(card).toHaveCount(1);
+      await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
+    } finally {
+      try {
+        await deletePerson(page, 'staff', name);
+      } finally {
+        await anonymous.close();
+        await coach.close();
+      }
+    }
+  });
+
+  test('an alumnus added without JavaScript is listed in its place', async ({ browser }) => {
+    const name = 'E2E Added Alumnus';
+    const { context: coach, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await clickSettled(page, '#alumni-add');
+      await expect(page).toHaveURL(/\/admin\/media\/people\/alumni\/new$/);
+      await expect(page.locator('main h1')).toHaveText('Add an alumnus');
+
+      await clickSettled(page, '#alumni-add-save');
+      await expect(page.locator('#people-editor-summary')).toHaveText('Not added: a name is required.');
+
+      await page.locator('#alumni-add-name').fill(name);
+      await page.locator('#alumni-add-year').fill('2010');
+      await clickSettled(page, '#alumni-add-save');
+
+      // Back in this session (navigate_now's 302), so the list can say what
+      // was added: the address may carry Wt's session id.
+      await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
+      await expect(page.locator('main h1')).toHaveText('Staff and alumni');
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        `Added ${name}. They are not on the site until you publish them.`,
+      );
+      const names = page.locator('input[id^="alumni-name-"]');
+      await expect(names.last()).toHaveValue(name);
+      const i = await peopleRowIndex(page, 'alumni', name);
+      await expect(page.locator(`#alumni-publish-${i}`)).toBeFocused();
+    } finally {
+      await deletePerson(page, 'alumni', name);
+      await coach.close();
+    }
+  });
 });

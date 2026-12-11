@@ -702,25 +702,23 @@ now — which is a real design change, not a one-line fix, so it is recorded her
 patched.
 
 **A duplicate alumni identity is uneditable and undeletable through `/admin/media/people` until
-corrected by hand — and this is the *expected* way a coach reaches that state, not a rare
-misuse.** `validate_manifest` has no uniqueness rule for alumni the way it does for staff, so two
-rows sharing `(name, grad_year)` save and scan cleanly. `people_editor` refuses to act on either
-row once that happens — deliberately; guessing which of two identical-looking rows a coach meant
-would risk silently mutating the wrong one, the exact failure this refusal exists to prevent — and
-says so plainly, naming the real cause (two entries share this name and graduation year) rather
-than blaming a concurrent edit that did not happen. A coach can also reach this through the CMS
-alone, by editing one alumnus's name and graduation year to match another's — that save is not
-refused, because the guard checks the identity the row had when the screen rendered (which was
-still unique), not the one it is being changed to, and it locks both rows immediately once the
-save lands. There is also no "Add alumni" control on the screen at all: the only way to add an
-alumnus is to hand-edit `media/manifest.json`, and the natural way to do that is to copy an
-existing row and edit the copy — which, for as long as the name and graduation year haven't been
-changed yet, *is* a duplicate identity. **The consequence that matters**: if one
-of the two graduates involved later asks to be removed, that takedown cannot be completed through
-`/admin/media/people` at all — the one screen built to honour exactly that request. The remedy is
-the same hand edit that (usually accidentally) created the collision: open `media/manifest.json`
-and change the name or the graduation year on one of the two rows to make them distinguishable,
-then use the CMS normally from there.
+corrected by hand.** `validate_manifest` has no uniqueness rule for alumni the way it does for
+staff, so two rows sharing `(name, grad_year)` save and scan cleanly. `people_editor` refuses to act
+on either row once that happens — deliberately; guessing which of two identical-looking rows a
+coach meant would risk silently mutating the wrong one, the exact failure this refusal exists to
+prevent — and says so plainly, naming the real cause (two entries share this name and graduation
+year) rather than blaming a concurrent edit that did not happen. "+ Add alumnus" (and "+ Add
+coach") refuse a duplicate at Add, so adding is no longer a way in. Two remain. A coach can still
+reach it through the CMS alone, by editing one alumnus's name and graduation year to match
+another's — that save is not refused, because the guard checks the identity the row had when the
+screen rendered (which was still unique), not the one it is being changed to, and it locks both
+rows immediately once the save lands. And a hand edit of `media/manifest.json` that copies an
+existing row is a duplicate for as long as the copy's name and graduation year are unchanged.
+**The consequence that matters**: if one of the two graduates involved later asks to be removed,
+that takedown cannot be completed through `/admin/media/people` at all — the one screen built to
+honour exactly that request. The remedy is a hand edit: open `media/manifest.json` and change the
+name or the graduation year on one of the two rows to make them distinguishable, then use the CMS
+normally from there.
 
 **SVG uploads are cleaned, but the cleaner is a second layer — the CSP is the boundary.**
 `media::clean_svg` (`src/media/svg_clean.cpp`, reached only through `strip_metadata`) parses an

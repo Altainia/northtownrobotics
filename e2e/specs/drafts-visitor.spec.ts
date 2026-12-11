@@ -55,6 +55,8 @@ const COACH_ONLY = [
   '/admin/history',
   '/admin/media',
   '/admin/media/people',
+  '/admin/media/people/staff/new',
+  '/admin/media/people/alumni/new',
   '/admin/media/tasks',
   '/admin/accounts',
   '/admin/worklists/missing',
