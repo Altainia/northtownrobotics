@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -264,6 +265,43 @@ namespace admin
 			return {.kind = kind, .index = index, .name = person.name, .role = {}, .grad_year = person.grad_year};
 		}
 
+		// A grid's id: people-staff-grid, or people-alumni-grid-<year|none>.
+		std::string people_grid_id(person_kind kind, int grad_year)
+		{
+			if(kind == person_kind::staff)
+			{
+				return "people-staff-grid";
+			}
+			return "people-alumni-grid-" + (grad_year == 0 ? std::string{"none"} : std::to_string(grad_year));
+		}
+
+		// The people grid `grid_id` holds in `document`, in the order it is
+		// drawn (people_order.hpp); empty for a grid it has no card in.
+		std::vector<person_ref> grid_refs(const media::manifest_document& document, const std::string& grid_id)
+		{
+			std::vector<person_ref> refs;
+			if(grid_id == people_grid_id(person_kind::staff, 0))
+			{
+				for(const auto i: staff_order(document.staff))
+				{
+					refs.push_back(ref_of(document, person_kind::staff, i));
+				}
+				return refs;
+			}
+			for(const auto& group: alumni_groups(document.alumni))
+			{
+				if(people_grid_id(person_kind::alumni, group.grad_year) != grid_id)
+				{
+					continue;
+				}
+				for(const auto i: group.indices)
+				{
+					refs.push_back(ref_of(document, person_kind::alumni, i));
+				}
+			}
+			return refs;
+		}
+
 		// Where `ref` stands: its position in the staff order or in its
 		// year's group, the group's size, and the sentence saying so.
 		struct person_position
@@ -392,6 +430,11 @@ namespace admin
 			// A Position block's press: one manifest save, the identity
 			// checked on a fresh read first.
 			void move_person(move_to move, const std::string& pressed_id);
+			// A drag's drop (people_drop_bridge): the card at `from` in the
+			// grid `grid_id` as last drawn (m_drawn) taken to `to`, in one
+			// manifest save, refused unless that grid is still exactly as
+			// drawn on a fresh read.
+			void drop_person(const std::string& grid_id, int from, int to);
 			// A card's press: the person popup, filled for the person at
 			// `index` as the grid was drawn.
 			void open_person(person_kind kind, std::size_t index);
@@ -753,6 +796,9 @@ namespace admin
 			// Counts build()s, so an answer can tell whether its outcome
 			// rebuilt the rows (and with them its in-place question).
 			unsigned m_build_serial{0};
+			// Each grid as the last build drew it, by grid id: what a drop's
+			// indexes are read against.
+			std::map<std::string, std::vector<person_ref>> m_drawn;
 			// Every image reference on the site as this screen was last built,
 			// for add_photo_choice. Never what a delete acts on.
 			std::vector<image_reference> m_built_refs;
@@ -937,6 +983,8 @@ namespace admin
 			m_staff_add_dialog  = body()->addNew<ui::modal_dialog>("staff-add-dialog", "Add a coach");
 			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
 			m_person_dialog     = body()->addNew<ui::modal_dialog>("person-dialog", "Person");
+			body()->addNew<people_drop_bridge>()->dropped().connect(
+			  this, [this](const std::string& grid_id, int from, int to) { drop_person(grid_id, from, to); });
 			// A closed popup is for nobody: what a press says goes back to
 			// the screen, and it holds no one's details. Retired, never
 			// destroyed: a close can come from a button inside it (Delete).
@@ -996,6 +1044,7 @@ namespace admin
 		void people_editor_screen::build()
 		{
 			m_host->clear();
+			m_drawn.clear();
 			++m_build_serial;
 			m_staff_heading  = nullptr;
 			m_alumni_heading = nullptr;
@@ -1108,6 +1157,8 @@ namespace admin
 					                         m_document.staff[i].name + ", position " + std::to_string(position + 1) +
 					                           " of " + std::to_string(order.size())));
 				}
+				m_drawn[people_grid_id(person_kind::staff, 0)] =
+				  grid_refs(m_document, people_grid_id(person_kind::staff, 0));
 				add_people_grid(m_host, "people-staff-grid", cards,
 				                [this](std::size_t index) { open_person(person_kind::staff, index); });
 			}
@@ -1141,7 +1192,9 @@ namespace admin
 					           person.name + (person.grad_year == 0 ? std::string{", no year"}
 					                                                : ", Class of " + std::to_string(person.grad_year))));
 				}
-				add_people_grid(m_host, "people-alumni-grid-" + year_id, cards,
+				const auto grid_id = people_grid_id(person_kind::alumni, group.grad_year);
+				m_drawn[grid_id]   = grid_refs(m_document, grid_id);
+				add_people_grid(m_host, grid_id, cards,
 				                [this](std::size_t index) { open_person(person_kind::alumni, index); });
 			}
 
@@ -2602,6 +2655,73 @@ namespace admin
 			}
 		}
 
+		void people_editor_screen::drop_person(const std::string& grid_id, int from, int to)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(const auto refusal = content_write_refusal(m_session, "moved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
+			const auto drawn = m_drawn.find(grid_id);
+			if(m_view != people_view::list || drawn == m_drawn.end() || from < 0 || to < 0 || from == to)
+			{
+				return;
+			}
+			const auto expected = drawn->second;
+			const auto count    = expected.size();
+			if(static_cast<std::size_t>(from) >= count || static_cast<std::size_t>(to) >= count)
+			{
+				return;
+			}
+			const auto  ref = expected[static_cast<std::size_t>(from)];
+			std::string sentence;
+			std::string card;
+
+			const auto mutate = [&](media::manifest_document& document) -> bool {
+				const auto check = ref.kind == person_kind::staff
+				                     ? staff_identity_check(m_document, document, ref.index, ref.name, ref.role)
+				                     : alumni_identity_check(m_document, document, ref.index, ref.name, ref.grad_year);
+				if(check == identity_check::ambiguous)
+				{
+					report(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
+					return false;
+				}
+				// The person where the drag saw them, and their grid holding
+				// the same rows by index and name in the same order: else
+				// `to` means another place now. (A coach's role edited
+				// meanwhile changes no place.)
+				const auto same_places = [](const std::vector<person_ref>& a, const std::vector<person_ref>& b) {
+					return std::ranges::equal(
+					  a, b, [](const person_ref& x, const person_ref& y) { return x.index == y.index && x.name == y.name; });
+				};
+				if(check == identity_check::mismatch || !same_places(grid_refs(document, grid_id), expected))
+				{
+					report(popup_stale_move_sentence);
+					return false;
+				}
+				const auto position = static_cast<std::size_t>(to);
+				sentence            = "Moved " + ref.name + " to position " + std::to_string(position + 1) + " of " +
+				           std::to_string(count) + ".";
+				if(ref.kind == person_kind::staff)
+				{
+					move_staff(document.staff, ref.index, position);
+					card = person_card_anchor(true, ref.index);
+				}
+				else
+				{
+					card = person_card_anchor(false, move_alumnus(document.alumni, ref.index, position));
+				}
+				return true;
+			};
+			if(apply(mutate, [&sentence] { return sentence; }).saved)
+			{
+				ui::focus_in_place({card});
+			}
+		}
 
 		person_card people_editor_screen::card_for(person_kind kind, std::size_t index,
 		                                           const std::string& accessible_name) const

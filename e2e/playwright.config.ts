@@ -343,6 +343,24 @@ export const albumDragWebkitAdminCredentials = {
 };
 export const albumDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'album-drag-webkit-admin-claim.txt');
 export const albumDragWebkitAdminStateFile = path.join(TEST_DIR, 'album-drag-webkit-admin-storage-state.json');
+// people-drag.spec.ts's own, one per project (it runs in Chromium and in
+// WebKit at the same time): each drags its own three coaches and three
+// alumni (global-setup.ts's E2E Drag and E2E WebKit Drag people), which the
+// other project never touches.
+const PEOPLE_DRAG_ADMIN_USERNAME = 'e2e-people-drag-admin';
+export const peopleDragAdminCredentials = {
+  username: PEOPLE_DRAG_ADMIN_USERNAME,
+  password: 'e2e-people-drag-passphrase',
+};
+export const peopleDragAdminClaimLinkFile = path.join(TEST_DIR, 'people-drag-admin-claim.txt');
+export const peopleDragAdminStateFile = path.join(TEST_DIR, 'people-drag-admin-storage-state.json');
+const PEOPLE_DRAG_WEBKIT_ADMIN_USERNAME = 'e2e-people-drag-webkit-admin';
+export const peopleDragWebkitAdminCredentials = {
+  username: PEOPLE_DRAG_WEBKIT_ADMIN_USERNAME,
+  password: 'e2e-people-drag-webkit-passphrase',
+};
+export const peopleDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'people-drag-webkit-admin-claim.txt');
+export const peopleDragWebkitAdminStateFile = path.join(TEST_DIR, 'people-drag-webkit-admin-storage-state.json');
 // notifications.spec.ts's own: it creates a fresh student per test, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker. Its saved session, so each test
@@ -539,7 +557,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone',
       testDir: './specs',
-      testMatch: /(board|album)-drag\.spec\.ts$/,
+      testMatch: /(board|album|people)-drag\.spec\.ts$/,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
     },
   ],
@@ -590,6 +608,8 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-webkit-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${PEOPLE_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/people-drag-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${PEOPLE_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/people-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,

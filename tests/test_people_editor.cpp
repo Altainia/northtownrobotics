@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "admin/draft_checks.hpp"
+#include "admin/people_cards.hpp"
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
@@ -4379,4 +4380,172 @@ TEST_CASE("a Delete answered in the person popup with the photo box unticked rem
 	CHECK(find_by_id<Wt::WWidget>(*widget, "person-status") == nullptr);
 	CHECK(text_of(*widget, "people-editor-live") ==
 	      "Removed. Their details are gone from the site and from every backup.");
+}
+
+namespace
+{
+	// A drag's drop, as people_drag.js reports it: the grid, the lifted
+	// card's place in it and the place it takes.
+	void drop(Wt::WWidget& root, const std::string& grid, int from, int to)
+	{
+		auto* const bridge = find_by_id<admin::people_drop_bridge>(root, "people-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(grid, from, to);
+	}
+} // namespace
+
+TEST_CASE("a drop renumbers the staff and says where it went", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-staff"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-staff-grid", 0, 2);
+
+	const auto doc = fixture.manifest.load().document;
+	// The array is untouched (a card's index is its address); the order is
+	// the ordinals, renumbered.
+	CHECK(doc.staff[0].name == "Alice Coach");
+	CHECK(staff_ordinals(doc) == std::vector<int>{3, 1, 2});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Alice Coach, position 3 of 3");
+	CHECK(attribute_of(*widget, "staff-card-0", "data-person-index") == "2");
+}
+
+TEST_CASE("a drop inside a year reorders only that year", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-alumni"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-alumni-grid-2019", 0, 2);
+
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Grad Two to position 3 of 3.");
+	// Grad Two is now at index 3, and its card is the third of 2019's.
+	CHECK(attribute_of(*widget, "alumni-card-3", "data-person-index") == "2");
+}
+
+TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+
+	SECTION("someone added before them")
+	{
+		auto changed = seeded;
+		changed.staff.insert(changed.staff.begin(), dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+	SECTION("the person still at their index, but the grid grown")
+	{
+		auto changed = seeded;
+		changed.staff.push_back(dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
+	// Redrawn as the list is now.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-3") != nullptr);
+}
+
+TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-unknown"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+	auto        doc = fixture.manifest.load().document;
+	staff_entry alice;
+	alice.name    = "Alice Coach";
+	alice.role    = "Head coach";
+	alice.ordinal = 1;
+	doc.staff.push_back(alice);
+	REQUIRE(fixture.seed_manifest(doc).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-zz", 0, 1);
+	drop(*widget, "people-staff-grid", 0, 0);
+	drop(*widget, "people-alumni-grid-2019", 5, 0);
+	drop(*widget, "people-alumni-grid-2019", 0, 3);
+	drop(*widget, "people-alumni-grid-2019", -1, 0);
+	drop(*widget, "people-alumni-grid-2019", 0, -1);
+	// A card of another year's grid is not this one's.
+	drop(*widget, "people-alumni-grid-2018", 0, 1);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("a demotion between render and a drop moves nobody", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-demoted"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	fixture.demote(editor_id, auth::role::student);
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+}
+
+TEST_CASE("a drop still lands when another coach's role was edited meanwhile", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-role-edit"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto changed          = fixture.manifest.load().document;
+	changed.staff[2].role = "Retitled elsewhere";
+	REQUIRE(fixture.seed_manifest(changed).ok);
+
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{3, 1, 2});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
 }

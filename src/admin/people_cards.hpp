@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WJavaScript.h>
 
 #include <cstddef>
 #include <functional>
@@ -36,6 +37,29 @@ namespace admin
 	// Ajax update). `open` gets a card's `index`. The list carries
 	// data-people-grid and data-drag, "on" with scripts and two or more
 	// cards, else "off".
+	// Where a drag's drop reaches the server (resources/js/people_drag.js):
+	// built once in the people screen's constructor, outside what build()
+	// clears. The browser calls window.ntrPeopleDrop(gridId, from, to),
+	// which this defines in its constructor (a session already running
+	// scripts) and again in enableAjax() (a page load's upgrade), never
+	// through a JSlot; `dropped` carries the grid's id, the lifted card's
+	// place in it (data-person-index) and the 0-based place it takes.
+	class people_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		people_drop_bridge();
+
+		Wt::JSignal<std::string, int, int>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, int, int> m_drop{this, "peopleDrop"};
+	};
+
 	void add_people_grid(Wt::WContainerWidget* parent, const std::string& grid_id,
 	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open);
 } // namespace admin

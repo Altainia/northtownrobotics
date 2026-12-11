@@ -623,6 +623,12 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_album_drag.mjs
   )
 
+  # people_drag.js's final place for a dropped card, without a browser.
+  add_test(
+    NAME    js_people_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_people_drag.mjs
+  )
+
   # The fragment a "Used in" link lands on: which element it names, pure.
   add_test(
     NAME    js_scroll_to_use

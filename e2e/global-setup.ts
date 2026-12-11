@@ -331,6 +331,27 @@ export default function globalSetup() {
   ] as const) {
     alumni.push({ name, grad_year, team_role: 'Builder', note: '', asset_key: '', published: true });
   }
+  // people-drag.spec.ts's own, one set per project (it runs in Chromium and
+  // in WebKit at the same time): three coaches each, and three alumni each in
+  // a year nobody else has. Appended last, so no other test's row index
+  // moves, and the alumni already grouped newest year first, so the first
+  // alumni write (which groups the array) moves none of them either.
+  for (const [prefix, first] of [
+    ['E2E Drag Coach', 7],
+    ['E2E WebKit Drag Coach', 10],
+  ] as const) {
+    ['A', 'B', 'C'].forEach((letter, i) =>
+      staff.push({ name: `${prefix} ${letter}`, role: 'Mentor', email: '', ordinal: first + i, published: true }),
+    );
+  }
+  for (const [prefix, grad_year] of [
+    ['E2E WebKit Drag Graduate', 1991],
+    ['E2E Drag Graduate', 1990],
+  ] as const) {
+    for (const letter of ['A', 'B', 'C']) {
+      alumni.push({ name: `${prefix} ${letter}`, grad_year, team_role: 'Builder', note: '', asset_key: '', published: true });
+    }
+  }
   const mediaItems: { album: string; asset_key: string; caption: string; year: number; ordinal: number }[] = galleryKey
     ? [
         { album: '2025', asset_key: galleryKey, caption: 'A fixture photograph', year: 2025, ordinal: 1 },

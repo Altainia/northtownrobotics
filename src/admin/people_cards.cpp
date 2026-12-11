@@ -1,6 +1,8 @@
 #include "people_cards.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WImage.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
@@ -51,6 +53,27 @@ namespace admin
 			tip->setAttributeValue("aria-hidden", "true");
 		}
 	} // namespace
+
+	people_drop_bridge::people_drop_bridge()
+	{
+		setId("people-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void people_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrPeopleDrop=function(g,f,t){" +
+		                                           m_drop.createCall({"g", "f", "t"}) + "};");
+	}
+
+	void people_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
+	}
 
 	void add_people_grid(Wt::WContainerWidget* parent, const std::string& grid_id,
 	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open)

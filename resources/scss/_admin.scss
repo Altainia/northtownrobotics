@@ -883,13 +883,16 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 
 // A photo being dragged (resources/js/album_drag.js): where it was, a dashed
 // outline and nothing faded (as a board card's, _tasks.scss); the copy under
-// the pointer; and the orange bar where it will land, 3:1 on the page.
-.album-grid > li > .is-drag-origin {
+// the pointer; and the orange bar where it will land, 3:1 on the page. A
+// person's card (resources/js/people_drag.js) is dragged the same way.
+.album-grid > li > .is-drag-origin,
+.people-grid > li > .is-drag-origin {
   outline: 2px dashed v.role(border);
   outline-offset: 2px;
 }
 
-.album-drag-copy {
+.album-drag-copy,
+.people-drag-copy {
   position: fixed;
   z-index: 1000;
   margin: 0;
@@ -898,12 +901,14 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .album-drag-copy {
+  .album-drag-copy,
+  .people-drag-copy {
     transform: rotate(-2deg);
   }
 }
 
-.album-drop-bar {
+.album-drop-bar,
+.people-drop-bar {
   position: fixed;
   z-index: 1001;
   width: 4px;
@@ -914,7 +919,9 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 html.album-drag-active,
-html.album-drag-active * {
+html.album-drag-active *,
+html.people-drag-active,
+html.people-drag-active * {
   -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;
@@ -923,13 +930,15 @@ html.album-drag-active * {
 // iOS's callout on a long press would take the hold that lifts a photo, and
 // a pen near the screen (board_drag.js's html.board-pen-near) drags rather
 // than pans.
-[data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+[data-album-editor][data-drag='on'] .album-grid > li > [data-album-key],
+.people-grid[data-drag='on'] > li > [data-person-index] {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-html.board-pen-near [data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+html.board-pen-near [data-album-editor][data-drag='on'] .album-grid > li > [data-album-key],
+html.board-pen-near .people-grid[data-drag='on'] > li > [data-person-index] {
   touch-action: none;
 }
 
