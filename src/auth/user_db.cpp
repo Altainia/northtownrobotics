@@ -366,43 +366,46 @@ namespace auth
 	// only for the transaction they are about to open; every other
 	// transaction on this connection — every read, and provisioning writes
 	// like create_user — keeps the cheaper deferred BEGIN.
-	user_db::user_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-
-		// open_domain, not setConnection/mapClass/run by hand: it is what
-		// keeps createTables() from running ahead of the migrator and
-		// stranding this domain at version 0 — see db/open.hpp. A fresh
-		// database gets every table below from createTables(), which builds
-		// only MAPPED classes, so every auth table is mapped here.
-		db::open_domain(m_dbo, std::move(conn), "auth", [](Wt::Dbo::Session& session) {
-			session.mapClass<user_record>("auth_user");
-			session.mapClass<session_token_record>("auth_session_token");
-			session.mapClass<claim_token_record>("auth_claim_token");
-			session.mapClass<auth_event_record>("auth_event");
-			session.mapClass<verification_token_record>("auth_verification_token");
-			session.mapClass<display_name_change_record>("auth_display_name_change");
-		});
-
-		// create_user's check-then-insert is not atomic: northtown_app will hold
-		// one user_db per session (Task 9), so two concurrent creations of the
-		// same username can each see zero rows before either commits. The index
-		// is the real guarantee; the application-level check above it stays
-		// because it is what produces the typed create_error::username_taken
-		// that the tests and the admin UI depend on.
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_auth(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
-			// The display name key's index has no application-level check
-			// above it: it is the answer.
-			m_dbo.execute(std::string{"CREATE UNIQUE INDEX IF NOT EXISTS "} + display_name_key_index +
-			              " ON auth_user (display_name_key)");
-			// One Google account, one site account, over the linked rows only.
-			m_dbo.execute(google_sub_index_sql);
-			t.commit();
+			// open_domain, not setConnection/mapClass/run by hand: it is what
+			// keeps createTables() from running ahead of the migrator and
+			// stranding this domain at version 0 — see db/open.hpp. A fresh
+			// database gets every table below from createTables(), which builds
+			// only MAPPED classes, so every auth table is mapped here.
+			db::open_domain(session, std::move(conn), "auth", [](Wt::Dbo::Session& session) {
+				session.mapClass<user_record>("auth_user");
+				session.mapClass<session_token_record>("auth_session_token");
+				session.mapClass<claim_token_record>("auth_claim_token");
+				session.mapClass<auth_event_record>("auth_event");
+				session.mapClass<verification_token_record>("auth_verification_token");
+				session.mapClass<display_name_change_record>("auth_display_name_change");
+			});
+
+			// create_user's check-then-insert is not atomic: northtown_app will hold
+			// one user_db per session (Task 9), so two concurrent creations of the
+			// same username can each see zero rows before either commits. The index
+			// is the real guarantee; the application-level check above it stays
+			// because it is what produces the typed create_error::username_taken
+			// that the tests and the admin UI depend on.
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
+				// The display name key's index has no application-level check
+				// above it: it is the answer.
+				session.execute(std::string{"CREATE UNIQUE INDEX IF NOT EXISTS "} + display_name_key_index +
+				                " ON auth_user (display_name_key)");
+				// One Google account, one site account, over the linked rows only.
+				session.execute(google_sub_index_sql);
+				t.commit();
+			}
 		}
-	}
+	} // namespace
+
+	user_db::user_db(const std::string& db_path): m_shared{db_path, "auth", open_auth} {}
 
 	// See user_db.hpp's own comment on this constructor and on
 	// read_only_session_lookup_t for the full safety argument. In short:
@@ -410,28 +413,35 @@ namespace auth
 	// tables verify_session_token actually reads mapped -- claim_token_record
 	// and auth_event_record are deliberately absent, since every method
 	// that would touch them is a write path this constructor is not for.
-	user_db::user_db(const std::string& db_path, read_only_session_lookup_t)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		// NOT db::open_domain, and the difference is deliberate: this
-		// overload never migrates. It maps the two tables a session lookup
-		// reads and nothing else, on a database the full constructor has
-		// already created. Running the migrator from here would have a
-		// read-only helper deciding the auth schema's version.
-		m_dbo.setConnection(std::move(conn));
-		m_dbo.mapClass<user_record>("auth_user");
-		m_dbo.mapClass<session_token_record>("auth_session_token");
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_auth_read_only(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			// NOT db::open_domain, and the difference is deliberate: this
+			// overload never migrates. It maps the two tables a session lookup
+			// reads and nothing else, on a database the full constructor has
+			// already created. Running the migrator from here would have a
+			// read-only helper deciding the auth schema's version.
+			session.setConnection(std::move(conn));
+			session.mapClass<user_record>("auth_user");
+			session.mapClass<session_token_record>("auth_session_token");
+		}
+	} // namespace
+
+	user_db::user_db(const std::string& db_path, read_only_session_lookup_t):
+	  m_shared{db_path, "auth:read-only", open_auth_read_only}
+	{
 	}
 
 	int user_db::schema_version()
 	{
-		return db::migrator::current_version(m_dbo, "auth");
+		return db::migrator::current_version(dbo(), "auth");
 	}
 
 	std::optional<user_entry> user_db::entry_from_id_locked(long long user_id)
 	{
-		const auto r = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		const auto r = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!r)
 		{
 			return std::nullopt;
@@ -481,7 +491,7 @@ namespace auth
 		e->subject_id  = subject_id;
 		e->event_type  = event_type;
 		e->occurred_at = Wt::WDateTime::currentDateTime();
-		m_dbo.add(std::move(e));
+		dbo().add(std::move(e));
 	}
 
 	std::expected<created_account, create_failure> user_db::create_user(const std::string& username,
@@ -523,8 +533,8 @@ namespace auth
 	{
 		// Before the transaction, so it is destroyed after it: see
 		// discard_on_unwind.
-		const discard_on_unwind discard{m_dbo};
-		write_transaction       t{*m_conn, m_dbo};
+		const discard_on_unwind discard{dbo()};
+		write_transaction       t{conn(), dbo()};
 
 		// Authority first, before the username is even looked up: an actor
 		// who may not create accounts must not be able to use this call as an
@@ -564,7 +574,7 @@ namespace auth
 			}
 		}
 
-		if(m_dbo.find<user_record>().where("username = ?").bind(username).resultValue())
+		if(dbo().find<user_record>().where("username = ?").bind(username).resultValue())
 		{
 			return std::unexpected{create_error::username_taken};
 		}
@@ -577,17 +587,17 @@ namespace auth
 		u->role_name        = std::string{to_string(user_role)};
 		u->created_at       = Wt::WDateTime::currentDateTime();
 
-		const auto ptr = m_dbo.add(std::move(u));
+		const auto ptr = dbo().add(std::move(u));
 		// Flush so the auto-generated id is populated before the claim token
 		// references it — Dbo only flushes before a query or a commit.
-		m_dbo.flush();
+		dbo().flush();
 
 		const auto raw    = random_token_hex();
 		auto       token  = std::make_unique<claim_token_record>();
 		token->token_hash = sha256_hex(raw);
 		token->user_id    = ptr.id();
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(claim_lifetime_days);
-		m_dbo.add(std::move(token));
+		dbo().add(std::move(token));
 
 		record_event_locked(by, ptr.id(), "created");
 
@@ -598,8 +608,8 @@ namespace auth
 
 	std::optional<user_entry> user_db::find_user(const std::string& username)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           r = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           r = dbo().find<user_record>().where("username = ?").bind(username).resultValue();
 		if(!r)
 		{
 			return std::nullopt;
@@ -609,13 +619,13 @@ namespace auth
 
 	std::optional<user_entry> user_db::find_user_by_id(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		return entry_from_id_locked(user_id);
 	}
 
 	std::vector<user_entry> user_db::list_users(const actor& by)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		std::vector<user_entry> out;
 		// Read-only, but still an administrative act: the roster is every
@@ -629,7 +639,7 @@ namespace auth
 			return out;
 		}
 
-		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
+		for(const auto& r: dbo().find<user_record>().orderBy("username").resultList())
 		{
 			if(auto entry = entry_from_id_locked(r.id()); entry.has_value())
 			{
@@ -643,7 +653,7 @@ namespace auth
 	{
 		// Refuses edit_attendance through actor_holds_capability_locked,
 		// below — the first thing it calls, before any row is read.
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		std::vector<capability_holder> out;
 		// Re-read from the actor's OWN row at call time, exactly as
@@ -658,7 +668,7 @@ namespace auth
 			return out;
 		}
 
-		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
+		for(const auto& r: dbo().find<user_record>().orderBy("username").resultList())
 		{
 			// Resolved through entry_from_id_locked() so a row with an
 			// unparseable role is skipped rather than guessed at, exactly as
@@ -677,14 +687,14 @@ namespace auth
 
 	std::size_t user_db::user_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
+		Wt::Dbo::Transaction t{dbo()};
+		return static_cast<std::size_t>(dbo().find<user_record>().resultList().size());
 	}
 
 	user_db::manager_tally user_db::manager_tally_locked(std::optional<long long> excluding)
 	{
 		manager_tally tally;
-		for(const auto& r: m_dbo.find<user_record>().resultList())
+		for(const auto& r: dbo().find<user_record>().resultList())
 		{
 			if(excluding.has_value() && r.id() == *excluding)
 			{
@@ -716,13 +726,13 @@ namespace auth
 
 	std::size_t user_db::manager_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		return manager_count_locked(std::nullopt);
 	}
 
 	std::optional<capability_set> user_db::actor_capabilities_locked(long long actor_id)
 	{
-		const auto row = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
+		const auto row = dbo().find<user_record>().where("id = ?").bind(actor_id).resultValue();
 		if(!row)
 		{
 			// An unknown or already-removed actor: nullopt, not an empty set.
@@ -774,7 +784,7 @@ namespace auth
 		}
 
 		const auto row =
-		  m_dbo.find<claim_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		  dbo().find<claim_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
 		if(!row)
 		{
 			return {};
@@ -795,7 +805,7 @@ namespace auth
 	std::expected<std::string, admin_error> user_db::mint_claim_token_for(long long user_id, const actor& by,
 	                                                                      int lifetime_days, claim_purpose purpose)
 	{
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		// Before the user lookup, for create_user's reason: an actor who may
 		// not act must not learn from the response which ids exist.
@@ -821,7 +831,7 @@ namespace auth
 			return std::unexpected{admin_error::self_claim};
 		}
 
-		if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+		if(!dbo().find<user_record>().where("id = ?").bind(user_id).resultValue())
 		{
 			return std::unexpected{admin_error::not_found};
 		}
@@ -829,7 +839,7 @@ namespace auth
 		// One live claim link per account. Re-issuing is the password-reset
 		// path, and a reset that left the previous link working would not be
 		// much of a reset.
-		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -840,7 +850,7 @@ namespace auth
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
 		token->purpose    = purpose == claim_purpose::reset ? "reset" : "claim";
-		m_dbo.add(std::move(token));
+		dbo().add(std::move(token));
 
 		// Every other administrative act leaves a row; this one did not,
 		// which was harmless while it had no callers and is not now. Handing
@@ -854,7 +864,7 @@ namespace auth
 
 	std::optional<claim_purpose> user_db::claim_token_purpose(const std::string& raw_token)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		const auto           row = claim_row_locked(raw_token);
 		if(!row)
 		{
@@ -865,7 +875,7 @@ namespace auth
 
 	std::optional<long long> user_db::claim_token_user(const std::string& raw_token)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		const auto row = claim_row_locked(raw_token);
 		if(!row)
@@ -879,7 +889,7 @@ namespace auth
 			// no link: the claim page says so at once rather than after a
 			// password is chosen. redeem_claim refuses it the same way, and
 			// neither spends it.
-			const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+			const auto user = dbo().find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 			if(!user || user->password_hash.empty())
 			{
 				return std::nullopt;
@@ -916,7 +926,7 @@ namespace auth
 			out.refusal = claim_result{claim_error::invalid_token, password_problem::none, 0};
 			return out;
 		}
-		const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		const auto user = dbo().find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 		if(!user)
 		{
 			// The account was deleted between minting and redemption.
@@ -958,7 +968,8 @@ namespace auth
 					name_sentence = std::move(*refusal);
 				}
 				else if(problem != password_problem::none &&
-				        m_dbo.query<int>("select count(1) from auth_user where display_name_key = ? and id <> ?")
+				        dbo()
+				            .query<int>("select count(1) from auth_user where display_name_key = ? and id <> ?")
 				            .bind(auth::display_name_key(name))
 				            .bind(user.id())
 				            .resultValue() > 0)
@@ -999,7 +1010,7 @@ namespace auth
 		// removed meanwhile is still refused.
 		claim_precheck checked;
 		{
-			Wt::Dbo::Transaction read{m_dbo};
+			Wt::Dbo::Transaction read{dbo()};
 			checked = precheck_claim_locked(raw_token, &password, display_name);
 		}
 		if(checked.refusal)
@@ -1010,15 +1021,15 @@ namespace auth
 
 		// Before the transaction, so it is destroyed after it: see
 		// discard_on_unwind. A taken name throws out of the write below.
-		const discard_on_unwind discard{m_dbo};
-		write_transaction       t{*m_conn, m_dbo};
+		const discard_on_unwind discard{dbo()};
+		write_transaction       t{conn(), dbo()};
 
 		auto row = claim_row_locked(raw_token);
 		if(!row || row->user_id != checked.user_id)
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 		if(!user)
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
@@ -1042,7 +1053,7 @@ namespace auth
 				return claim_result{claim_error::name_refused, password_problem::none, 0,
 				                    std::string{display_name_by_coach_sentence}};
 			}
-			write_display_name_locked(m_dbo, user, actor::user(user.id()), *checked.new_name);
+			write_display_name_locked(dbo(), user, actor::user(user.id()), *checked.new_name);
 		}
 
 		user.modify()->password_hash = hash;
@@ -1131,8 +1142,8 @@ namespace auth
 		}
 
 		// No bcrypt here, so the checks and the write share one transaction.
-		const discard_on_unwind discard{m_dbo};
-		write_transaction       t{*m_conn, m_dbo};
+		const discard_on_unwind discard{dbo()};
+		write_transaction       t{conn(), dbo()};
 
 		const auto checked = precheck_claim_locked(raw_token, nullptr, display_name);
 		if(checked.refusal)
@@ -1140,7 +1151,7 @@ namespace auth
 			return *checked.refusal;
 		}
 		auto row  = claim_row_locked(raw_token);
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(checked.user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(checked.user_id).resultValue();
 		// A reset link replaces a password and is redeemed only with one: setting
 		// up with Google would remove the password a reset is meant to keep.
 		if(!row || !user || row->purpose == "reset")
@@ -1149,7 +1160,8 @@ namespace auth
 		}
 		// Read for a typed answer; the unique index is what guarantees it, and
 		// its refusal in the flush below is turned into the same answer.
-		if(m_dbo.query<int>("select count(1) from auth_user where google_sub = ? and id <> ?")
+		if(dbo()
+		     .query<int>("select count(1) from auth_user where google_sub = ? and id <> ?")
 		     .bind(google.sub)
 		     .bind(user.id())
 		     .resultValue() > 0)
@@ -1160,14 +1172,14 @@ namespace auth
 
 		if(checked.new_name.has_value() && *checked.new_name != user->display_name)
 		{
-			write_display_name_locked(m_dbo, user, actor::user(user.id()), *checked.new_name);
+			write_display_name_locked(dbo(), user, actor::user(user.id()), *checked.new_name);
 		}
 
 		const bool had_password     = !user->password_hash.empty();
 		user.modify()->google_sub   = google.sub;
 		user.modify()->google_email = google.email;
 		user.modify()->password_hash.clear();
-		m_dbo.flush();
+		dbo().flush();
 
 		const long long user_id = user.id();
 		row.remove();
@@ -1193,8 +1205,8 @@ namespace auth
 	{
 		std::string old_hash;
 		{
-			Wt::Dbo::Transaction read{m_dbo};
-			const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			Wt::Dbo::Transaction read{dbo()};
+			const auto           user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 			if(!user)
 			{
 				// Not wrong_current: the caller is signed in as this id, so a
@@ -1230,13 +1242,13 @@ namespace auth
 
 		// A busy after a right guess has cost two bcrypt runs (verify, hash).
 		// Accepted: forcing it needs the password already.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return change_password_result{change_password_error::busy, password_problem::none};
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return change_password_result{change_password_error::busy, password_problem::none};
@@ -1251,7 +1263,7 @@ namespace auth
 
 		end_other_sign_ins_locked(user_id, keep_token_hash, keep_browser_id);
 		// A pending reset or claim link must not outlive a password change.
-		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -1289,12 +1301,12 @@ namespace auth
 		// ordinary deferred BEGIN, which left that window open, and which
 		// failed outright with "database is locked" when another connection
 		// was writing by the time this one came to write.
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		// The lookup is exact, matching authenticate()'s own `where("username = ?")`.
 		// Normalising here would let somebody request a reset for an account by
 		// approximating its name.
-		const auto user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const auto user = dbo().find<user_record>().where("username = ?").bind(username).resultValue();
 		if(!user)
 		{
 			return std::nullopt;
@@ -1354,7 +1366,7 @@ namespace auth
 
 	bool user_db::has_usable_credential_locked(long long user_id)
 	{
-		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		const auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return false;
@@ -1374,14 +1386,14 @@ namespace auth
 
 	bool user_db::has_usable_credential(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		return has_usable_credential_locked(user_id);
 	}
 
 	bool user_db::can_remove_credential(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		// Both ways in, so removing either leaves the other.
 		return user && both_credentials(*user);
 	}
@@ -1393,8 +1405,8 @@ namespace auth
 
 	std::optional<std::string> user_db::prove_password(long long user_id, const std::string& password)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		// The same cost for no account, no password and a wrong one.
 		if(!user || user->password_hash.empty())
 		{
@@ -1411,8 +1423,8 @@ namespace auth
 	credential_result user_db::proof_for_change(long long user_id, const std::string& password, std::string& proved)
 	{
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+			Wt::Dbo::Transaction t{dbo()};
+			if(!dbo().find<user_record>().where("id = ?").bind(user_id).resultValue())
 			{
 				return refused(credential_error::not_found, not_found_sentence);
 			}
@@ -1464,7 +1476,7 @@ namespace auth
 	void user_db::end_other_sign_ins_locked(long long user_id, const std::string& keep_token_hash,
 	                                        const std::string& keep_browser_id)
 	{
-		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			// This session's row, and every row this browser holds for the
 			// account (its other tabs). An empty id never matches another,
@@ -1484,7 +1496,7 @@ namespace auth
 		{
 			return;
 		}
-		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		const auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		// A verified address or nothing, as verified_email() decides.
 		if(!user || user->email.empty() || !user->email_verified_at.isValid() ||
 		   role_from_string(user->role_name) == role::student)
@@ -1493,7 +1505,7 @@ namespace auth
 		}
 		try
 		{
-			m_notice_writer(m_dbo, sign_in_notice{user_id, user->email, change, now()});
+			m_notice_writer(dbo(), sign_in_notice{user_id, user->email, change, now()});
 		}
 		catch(const std::exception& e)
 		{
@@ -1509,8 +1521,8 @@ namespace auth
 		{
 			return std::nullopt;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           user = m_dbo.find<user_record>().where("google_sub = ?").bind(sub).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           user = dbo().find<user_record>().where("google_sub = ?").bind(sub).resultValue();
 		if(!user)
 		{
 			return std::nullopt;
@@ -1530,8 +1542,8 @@ namespace auth
 		{
 			// A read: no event is recorded (a password sign-in records none),
 			// so a sign-in takes the write lock only when the address moved.
-			Wt::Dbo::Transaction t{m_dbo};
-			const auto           user = m_dbo.find<user_record>().where("google_sub = ?").bind(google.sub).resultValue();
+			Wt::Dbo::Transaction t{dbo()};
+			const auto           user = dbo().find<user_record>().where("google_sub = ?").bind(google.sub).resultValue();
 			if(!user)
 			{
 				// Logged without the Google account's id or address (tier 2).
@@ -1551,10 +1563,10 @@ namespace auth
 			// stores it if this one could not.
 			try
 			{
-				auto guard = db::begin_immediate(*m_conn, m_dbo);
+				auto guard = db::begin_immediate(conn(), dbo());
 				if(guard)
 				{
-					auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+					auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 					if(user)
 					{
 						user.reread();
@@ -1618,13 +1630,13 @@ namespace auth
 		}
 		try
 		{
-			const discard_on_unwind discard{m_dbo};
-			auto                    guard = db::begin_immediate(*m_conn, m_dbo);
+			const discard_on_unwind discard{dbo()};
+			auto                    guard = db::begin_immediate(conn(), dbo());
 			if(!guard)
 			{
 				return refused(credential_error::busy, busy_sentence);
 			}
-			auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 			if(!user)
 			{
 				return refused(credential_error::not_found, not_found_sentence);
@@ -1650,7 +1662,8 @@ namespace auth
 			}
 			// Read for a typed answer; the unique index is the guarantee, and
 			// its refusal at the flush is the same answer (caught below).
-			if(m_dbo.query<int>("select count(1) from auth_user where google_sub = ? and id <> ?")
+			if(dbo()
+			     .query<int>("select count(1) from auth_user where google_sub = ? and id <> ?")
 			     .bind(google.sub)
 			     .bind(user_id)
 			     .resultValue() > 0)
@@ -1659,7 +1672,7 @@ namespace auth
 			}
 			user.modify()->google_sub   = google.sub;
 			user.modify()->google_email = google.email;
-			m_dbo.flush();
+			dbo().flush();
 
 			record_event_locked(actor::user(user_id), user_id, "google_linked");
 			notify_locked(user_id, sign_in_change::google_linked);
@@ -1707,7 +1720,7 @@ namespace auth
 		{
 			return false;
 		}
-		const auto token = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue();
+		const auto token = dbo().find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue();
 		return token && token->user_id == user_id && token->expires_at >= Wt::WDateTime::currentDateTime();
 	}
 
@@ -1719,12 +1732,12 @@ namespace auth
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
 		}
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return refused(credential_error::busy, busy_sentence);
 		}
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return refused(credential_error::not_found, not_found_sentence);
@@ -1789,12 +1802,12 @@ namespace auth
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
 		}
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return refused(credential_error::busy, busy_sentence);
 		}
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return refused(credential_error::not_found, not_found_sentence);
@@ -1849,7 +1862,7 @@ namespace auth
 			return email_error::invalid_address;
 		}
 
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		// Before the user lookup, for create_user's / mint_claim_token's
 		// reason: an actor who may not act must not learn from the response
@@ -1860,7 +1873,7 @@ namespace auth
 			return email_error::not_permitted;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
@@ -1879,7 +1892,7 @@ namespace auth
 
 		// Any outstanding link is for the previous address. Leaving it alive
 		// would let it verify the new one.
-		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -1892,7 +1905,7 @@ namespace auth
 
 	email_error user_db::remove_email(long long user_id, const actor& by)
 	{
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		// Same order as set_email, for the same reason: an actor who may not
 		// act must not learn from the response which ids exist.
@@ -1901,7 +1914,7 @@ namespace auth
 			return email_error::not_permitted;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
@@ -1910,7 +1923,7 @@ namespace auth
 		user.modify()->email             = "";
 		user.modify()->email_verified_at = Wt::WDateTime{};
 
-		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -1923,8 +1936,8 @@ namespace auth
 
 	email_state user_db::email_for(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		auto                 user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 
 		email_state state;
 		if(user)
@@ -1938,8 +1951,8 @@ namespace auth
 
 	std::optional<std::string> user_db::verified_email(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		// A Student is never mailed, whatever the row holds.
 		if(!user || role_from_string(user->role_name) == role::student)
 		{
@@ -1956,7 +1969,7 @@ namespace auth
 	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, const actor& by,
 	                                                                         const std::string& expected_address)
 	{
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		// Same actor check as set_email, in the same order, for the same
 		// reason: without it, anyone able to call mint and redeem could flip
@@ -1969,7 +1982,7 @@ namespace auth
 			return std::unexpected{email_error::not_permitted};
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return std::unexpected{email_error::not_found};
@@ -1996,7 +2009,7 @@ namespace auth
 		// One live verification link per account, same as claim tokens: a
 		// re-requested link should invalidate the previous one rather than
 		// leave two working links outstanding.
-		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -2009,7 +2022,7 @@ namespace auth
 		// not whatever the account holds when it is opened.
 		token->address    = user->email;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(verification_lifetime_days);
-		m_dbo.add(std::move(token));
+		dbo().add(std::move(token));
 
 		t.commit();
 		return raw;
@@ -2022,10 +2035,10 @@ namespace auth
 			return false;
 		}
 
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		auto row =
-		  m_dbo.find<verification_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		  dbo().find<verification_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
 		if(!row)
 		{
 			return false;
@@ -2035,7 +2048,7 @@ namespace auth
 			return false;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 		if(!user)
 		{
 			return false;
@@ -2098,15 +2111,15 @@ namespace auth
 		// here rather than saved as part of any set.
 		out.capabilities = session_capabilities(*entry);
 		// The Dates and times setting, read with the rest.
-		out.prefs = display_prefs_locked(m_dbo, user_id);
+		out.prefs = display_prefs_locked(dbo(), user_id);
 		return true;
 	}
 
 	bool user_db::authenticate(const std::string& username, const std::string& password, session_data& out)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		const auto user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const auto user = dbo().find<user_record>().where("username = ?").bind(username).resultValue();
 		const Wt::Auth::BCryptHashFunction bcrypt{12};
 
 		// has_usable_credential_locked(), not password_hash.empty(): this is
@@ -2170,9 +2183,9 @@ namespace auth
 	// it exists at all.
 	void user_db::pay_authentication_cost(const std::string& username, const std::string& password)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
-		const auto user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const auto user = dbo().find<user_record>().where("username = ?").bind(username).resultValue();
 		const Wt::Auth::BCryptHashFunction bcrypt{12};
 
 		// Routed through the same helper as authenticate(), and it has to be:
@@ -2200,7 +2213,7 @@ namespace auth
 
 	std::string user_db::mint_session_token(long long user_id, int lifetime_days, const std::string& browser_id)
 	{
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		const auto raw    = random_token_hex();
 		auto       token  = std::make_unique<session_token_record>();
@@ -2208,7 +2221,7 @@ namespace auth
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
 		token->browser_id = browser_id;
-		m_dbo.add(std::move(token));
+		dbo().add(std::move(token));
 
 		t.commit();
 		return raw;
@@ -2228,10 +2241,10 @@ namespace auth
 			return false;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		const auto row =
-		  m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		  dbo().find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
 		if(!row || row->expires_at < Wt::WDateTime::currentDateTime())
 		{
 			return false;
@@ -2259,7 +2272,7 @@ namespace auth
 			return refresh_result::not_signed_in;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		const auto entry = entry_from_id_locked(out.user_id);
 		if(!entry.has_value())
@@ -2275,7 +2288,7 @@ namespace auth
 			return refresh_result::sign_in_ended;
 		}
 		const auto token =
-		  m_dbo.find<session_token_record>().where("token_hash = ?").bind(out.token_hash).resultValue();
+		  dbo().find<session_token_record>().where("token_hash = ?").bind(out.token_hash).resultValue();
 		if(!token || token->user_id != out.user_id || token->expires_at < Wt::WDateTime::currentDateTime())
 		{
 			return refresh_result::sign_in_ended;
@@ -2292,7 +2305,7 @@ namespace auth
 		// And the Dates and times choice, so a save in another tab reaches
 		// this one at its next navigation, the same reading
 		// fill_session_locked makes.
-		out.prefs = display_prefs_locked(m_dbo, out.user_id);
+		out.prefs = display_prefs_locked(dbo(), out.user_id);
 		return refresh_result::refreshed;
 	}
 
@@ -2303,10 +2316,10 @@ namespace auth
 			return;
 		}
 
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
 		auto row =
-		  m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		  dbo().find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
 		if(row)
 		{
 			row.remove();
@@ -2323,16 +2336,16 @@ namespace auth
 			return;
 		}
 
-		write_transaction t{*m_conn, m_dbo};
+		write_transaction t{conn(), dbo()};
 
-		if(auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
+		if(auto row = dbo().find<session_token_record>().where("token_hash = ?").bind(token_hash).resultValue())
 		{
 			row.remove();
 		}
 		// Every account's: signing out signs this browser out.
 		if(!browser_id.empty())
 		{
-			for(auto row: m_dbo.find<session_token_record>().where("browser_id = ?").bind(browser_id).resultList())
+			for(auto row: dbo().find<session_token_record>().where("browser_id = ?").bind(browser_id).resultList())
 			{
 				row.remove();
 			}
@@ -2342,17 +2355,17 @@ namespace auth
 
 	bool user_db::in_transaction() const
 	{
-		return m_conn->in_transaction();
+		return conn().in_transaction();
 	}
 
 	bool user_db::has_pending_immediate_request() const
 	{
-		return m_conn->pending_immediate_request();
+		return conn().pending_immediate_request();
 	}
 
 	bool user_db::last_transaction_was_immediate() const
 	{
-		return m_conn->last_transaction_was_immediate();
+		return conn().last_transaction_was_immediate();
 	}
 
 	std::unique_ptr<Wt::Dbo::Transaction> user_db::transaction_scope::open_on(user_db& db)
@@ -2377,7 +2390,7 @@ namespace auth
 			                       "transaction_scope does not nest"};
 		}
 
-		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.dbo());
 
 		// Forced open immediately. Wt::Dbo opens the backend transaction
 		// lazily, on the first statement (Transaction::Impl::open()), so a
@@ -2419,7 +2432,7 @@ namespace auth
 	admin_error user_db::change_role(long long user_id, role new_role, const actor& by)
 	{
 		// Before the guard — see discard_on_unwind.
-		const discard_on_unwind discard{m_dbo};
+		const discard_on_unwind discard{dbo()};
 
 		// Requested before the transaction opens: the guard below is only
 		// meaningful if nobody else can commit a conflicting role change
@@ -2428,13 +2441,13 @@ namespace auth
 		// that window — see the comment on db::immediate_sqlite3. If a caller
 		// already holds a transaction we cannot take the write lock first,
 		// so we do not act at all — see admin_error::nested_transaction.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return admin_error::nested_transaction;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
@@ -2545,21 +2558,24 @@ namespace auth
 			const std::string old_address    = user->email;
 			user.modify()->email             = "";
 			user.modify()->email_verified_at = Wt::WDateTime{};
-			for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+			for(auto row: dbo().find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
 			{
 				row.remove();
 			}
-			m_dbo.flush();
-			const int others = m_dbo.query<int>("select count(*) from \"auth_user\" where \"email\" = ? and \"id\" <> ?")
+			dbo().flush();
+			const int others = dbo()
+			                     .query<int>("select count(*) from \"auth_user\" where \"email\" = ? and \"id\" <> ?")
 			                     .bind(old_address)
 			                     .bind(user_id)
 			                     .resultValue();
 			const int outbox =
-			  m_dbo.query<int>("select count(*) from sqlite_master where type = 'table' and name = 'email_message'")
+			  dbo()
+			    .query<int>("select count(*) from sqlite_master where type = 'table' and name = 'email_message'")
 			    .resultValue();
 			if(others == 0 && outbox > 0)
 			{
-				m_dbo.execute("delete from \"email_message\" where \"recipient\" = ? and \"failed\" = 0")
+				dbo()
+				  .execute("delete from \"email_message\" where \"recipient\" = ? and \"failed\" = 0")
 				  .bind(old_address);
 			}
 		}
@@ -2576,11 +2592,11 @@ namespace auth
 			// discardUnflushed() reaches it, and the next query's autoflush
 			// inserted it — "role_changed" on disk for a change that never
 			// happened. A flushed one is pruned by the rollback.
-			m_dbo.flush();
-			run_hooks(m_dbo, [&] {
+			dbo().flush();
+			run_hooks(dbo(), [&] {
 				for(const auto& hook: m_role_change_hooks)
 				{
-					hook(user_id, *old_role, new_role, m_dbo);
+					hook(user_id, *old_role, new_role, dbo());
 				}
 			});
 		}
@@ -2596,7 +2612,7 @@ namespace auth
 
 	bool user_db::set_attendance_editor(const actor& by, long long user_id, bool granted)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return false;
@@ -2616,7 +2632,7 @@ namespace auth
 			return false;
 		}
 
-		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto target = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!target)
 		{
 			return false;
@@ -2691,7 +2707,7 @@ namespace auth
 			return task_creator_rule;
 		}();
 
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard || !by.is_valid_user() || !may_set_person_grant(entry_from_id_locked(*by.user_id())))
 		{
 			return false;
@@ -2700,7 +2716,7 @@ namespace auth
 		{
 			return false;
 		}
-		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto target = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!target)
 		{
 			return false;
@@ -2760,14 +2776,14 @@ namespace auth
 	                                                                          const std::string& name)
 	{
 		// Before the guard, so it is destroyed after it: see discard_on_unwind.
-		const discard_on_unwind discard{m_dbo};
-		auto                    guard = db::begin_immediate(*m_conn, m_dbo);
+		const discard_on_unwind discard{dbo()};
+		auto                    guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return std::unexpected{std::string{"The name was not saved. Try again."}};
 		}
 
-		auto subject = m_dbo.find<user_record>().where("id = ?").bind(subject_id).resultValue();
+		auto subject = dbo().find<user_record>().where("id = ?").bind(subject_id).resultValue();
 		if(!subject)
 		{
 			return std::unexpected{std::string{"That account no longer exists."}};
@@ -2795,7 +2811,7 @@ namespace auth
 			return name;
 		}
 
-		write_display_name_locked(m_dbo, subject, by, name);
+		write_display_name_locked(dbo(), subject, by, name);
 
 		guard->commit();
 		return name;
@@ -2803,9 +2819,10 @@ namespace auth
 
 	std::vector<name_change> user_db::name_history(long long subject_id)
 	{
-		Wt::Dbo::Transaction     t{m_dbo};
+		Wt::Dbo::Transaction     t{dbo()};
 		std::vector<name_change> out;
-		for(const auto& r: m_dbo.find<display_name_change_record>()
+		for(const auto& r: dbo()
+		                     .find<display_name_change_record>()
 		                     .where("subject_id = ?")
 		                     .bind(subject_id)
 		                     .orderBy("changed_at desc, id desc")
@@ -2818,22 +2835,22 @@ namespace auth
 
 	bool user_db::is_attendance_editor(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		const auto           entry = entry_from_id_locked(user_id);
 		return entry.has_value() && entry->attendance_editor;
 	}
 
 	display_prefs user_db::display_prefs_of(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return display_prefs_locked(m_dbo, user_id);
+		Wt::Dbo::Transaction t{dbo()};
+		return display_prefs_locked(dbo(), user_id);
 	}
 
 	bool user_db::set_display_prefs(long long user_id, const display_prefs& prefs)
 	{
 		// The write lock before the read, as every account write here takes it.
-		write_transaction t{*m_conn, m_dbo};
-		auto              user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		write_transaction t{conn(), dbo()};
+		auto              user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return false;
@@ -2866,18 +2883,18 @@ namespace auth
 		}
 
 		// Before the guard — see discard_on_unwind.
-		const discard_on_unwind discard{m_dbo};
+		const discard_on_unwind discard{dbo()};
 
 		// See change_role(): the last-manager guard below needs the write
 		// lock taken before its read, not after — and refuses rather than
 		// proceeding when a caller's transaction makes that impossible.
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return admin_error::nested_transaction;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto user = dbo().find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
@@ -2895,11 +2912,11 @@ namespace auth
 			return admin_error::last_manager;
 		}
 
-		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
-		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
@@ -2908,29 +2925,29 @@ namespace auth
 		// departed member's address forever, which is exactly what the
 		// README's "nothing of the person remains" promise rules out. Same
 		// purge as the two loops above, same table shape.
-		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
 		// The account's name history holds its names, so it goes too. Rows
 		// where it was the actor are other accounts' history, and keep only
 		// its id.
-		for(auto row: m_dbo.find<display_name_change_record>().where("subject_id = ?").bind(user_id).resultList())
+		for(auto row: dbo().find<display_name_change_record>().where("subject_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
 		}
 
 		// Before the row goes, so a hook that wants to read the account still
 		// can. Inside this transaction, so a rollback takes the purge with
-		// it. m_dbo, not a session of the hook's own choosing: this
+		// it. dbo(), not a session of the hook's own choosing: this
 		// connection already holds the write lock this transaction opened
 		// with, and that is the whole reason the hook is handed a session
 		// instead of just an id — see add_removal_hook's comment.
 		// run_hooks, so a hook that adds a row and then throws leaves no row.
-		run_hooks(m_dbo, [&] {
+		run_hooks(dbo(), [&] {
 			for(const auto& hook: m_removal_hooks)
 			{
-				hook(user_id, m_dbo);
+				hook(user_id, dbo());
 			}
 		});
 
@@ -2946,11 +2963,11 @@ namespace auth
 
 	std::vector<auth_event_entry> user_db::events_for(long long subject_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 
 		std::vector<auth_event_entry> out;
 		for(const auto& r:
-		    m_dbo.find<auth_event_record>().where("subject_id = ?").bind(subject_id).orderBy("id").resultList())
+		    dbo().find<auth_event_record>().where("subject_id = ?").bind(subject_id).orderBy("id").resultList())
 		{
 			auth_event_entry entry;
 			entry.id          = r.id();
@@ -2965,9 +2982,9 @@ namespace auth
 
 	std::size_t user_db::google_only_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		Wt::Dbo::Transaction t{dbo()};
 		return static_cast<std::size_t>(
-		  m_dbo
+		  dbo()
 		    .query<long long>("select count(1) from auth_user where google_sub is not null and "
 		                      "(password_hash is null or password_hash = '')")
 		    .resultValue());
@@ -2975,14 +2992,14 @@ namespace auth
 
 	long long user_db::latest_event_id()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return m_dbo.query<long long>("select coalesce(max(id), 0) from auth_event").resultValue();
+		Wt::Dbo::Transaction t{dbo()};
+		return dbo().query<long long>("select coalesce(max(id), 0) from auth_event").resultValue();
 	}
 
 	bool user_db::in_one_write(const std::function<bool()>& body)
 	{
-		const discard_on_unwind discard{m_dbo};
-		auto                    guard = db::begin_immediate(*m_conn, m_dbo);
+		const discard_on_unwind discard{dbo()};
+		auto                    guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return false;
@@ -3006,20 +3023,20 @@ namespace auth
 
 	std::size_t user_db::session_token_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return static_cast<std::size_t>(m_dbo.find<session_token_record>().resultList().size());
+		Wt::Dbo::Transaction t{dbo()};
+		return static_cast<std::size_t>(dbo().find<session_token_record>().resultList().size());
 	}
 
 	std::size_t user_db::claim_token_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return static_cast<std::size_t>(m_dbo.find<claim_token_record>().resultList().size());
+		Wt::Dbo::Transaction t{dbo()};
+		return static_cast<std::size_t>(dbo().find<claim_token_record>().resultList().size());
 	}
 
 	std::size_t user_db::verification_token_count()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return static_cast<std::size_t>(m_dbo.find<verification_token_record>().resultList().size());
+		Wt::Dbo::Transaction t{dbo()};
+		return static_cast<std::size_t>(dbo().find<verification_token_record>().resultList().size());
 	}
 
 	std::string display_name_for(user_db& users, long long user_id)
