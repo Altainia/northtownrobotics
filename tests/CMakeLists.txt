@@ -180,6 +180,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/contact/reply_mailto.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_in_use.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_library.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_library_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   # The attachments page opens a live task in the quick look.
@@ -1299,6 +1301,15 @@ target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_editor)
 
+# test_media_library_view — /admin/media as a library: the grid, its search,
+# chips and paging, the image popup with Delete and Replace file, and the two
+# pages without JavaScript.
+add_executable(test_media_library_view test_media_library_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_media_library_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_library_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_media_library_view)
+
 # test_media_store — media/pending/, where an upload waits until its entry
 # exists, and the routine that finishes an interrupted one. Links the admin
 # screen set because the ordering case drives accept_upload itself.
@@ -1319,6 +1330,16 @@ add_executable(test_media_worklist test_media_worklist.cpp
 target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_media_worklist)
+
+# test_media_library — the library's chips, search, sort, paths and tile
+# line, over a fixture manifest (admin/media_library.hpp, pure). Links the
+# admin screen set for find_unused_images, which the Not used chip must agree
+# with.
+add_executable(test_media_library test_media_library.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_media_library PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_library PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_media_library)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
 # Threads::Threads is unused here; it is on the link line only for parity with

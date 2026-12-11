@@ -21,7 +21,7 @@
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/inbox_view.hpp"
-#include "admin/media_editor.hpp"
+#include "admin/media_library_view.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/photo_tray_view.hpp"
 #include "admin/people_editor.hpp"
@@ -395,6 +395,17 @@ namespace admin
 			return make_people_editor(ctx, people_view::add_alumni);
 		}
 
+		// The library and everything under it but People and the task
+		// attachments (matched above and below): its chips, sort, paging and
+		// search, /admin/media/new and /admin/media/image/<key>.
+		// media_library_view.cpp decides what each path means, and nullptr
+		// (the 404) for the rest.
+		if(path == path_for(screen::media) ||
+		   (path.starts_with(std::string{path_for(screen::media)} + "/") && path != path_for(screen::people)))
+		{
+			return make_media_library(path, ctx);
+		}
+
 		// /admin/documents and its no-JavaScript pages: documents_admin.cpp
 		// decides what each path under it means, and nullptr for the rest.
 		if(path.starts_with("/admin/documents/"))
@@ -443,7 +454,7 @@ namespace admin
 		}
 		case screen::media:
 		{
-			return make_media_editor(ctx);
+			return make_media_library(path, ctx);
 		}
 		case screen::inbox:
 		{

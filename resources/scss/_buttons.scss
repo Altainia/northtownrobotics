@@ -269,17 +269,20 @@ a.button {
   border-radius: 4px;
 }
 
-// The album editor's photo tile (src/admin/album_draft_editor.cpp): the
-// picture to the tile's edges, a hairline frame, the caption beneath
-// (_admin.scss's .album-grid lays it out).
-.album-grid > li > .tile-button {
+// The album editor's photo tile (src/admin/album_draft_editor.cpp) and the
+// media library's image tile (media_library_view.cpp): the picture to the
+// tile's edges, a hairline frame, the words beneath (_admin.scss's
+// .album-grid and .media-grid lay them out).
+.album-grid > li > .tile-button,
+.media-grid > li > .tile-button {
   padding: 0 0 v.$space-xs;
   border: 1px solid v.role(divider);
   border-radius: 6px;
   overflow: hidden;
 }
 
-.album-grid > li > .tile-button:hover {
+.album-grid > li > .tile-button:hover,
+.media-grid > li > .tile-button:hover {
   border-color: v.role(brand);
 }
 

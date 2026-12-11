@@ -1085,3 +1085,234 @@ a.album-tile:hover {
   color: v.role(danger);
   font-weight: 600;
 }
+
+// ── The media library (src/admin/media_library_view.cpp) ─────────────────────
+// /admin/media as a grid of thumbnails, the album tile's look (above): the
+// picture to the tile's edges on the surface fill, the key under it in text
+// and where it is used in text-muted (or "Not used" in danger) on raised;
+// the toolbar as Accounts' (search, filter chips) with the sort beside it.
+// The image popup: the picture beside its facts from 48rem, under them on a
+// phone. Every pair is one the album tile and Accounts already use.
+.media-links p {
+  margin: 0 0 v.$space-xs;
+}
+
+.media-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm v.$space-md;
+  margin: v.$space-md 0;
+}
+
+.media-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.media-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.media-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// A chip: the filter chip family (_buttons.scss), its count set apart.
+.media-chips a {
+  gap: v.$space-xs;
+}
+
+.media-chip-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.media-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm;
+}
+
+.media-sort .field {
+  margin: 0;
+}
+
+.media-sort select {
+  min-height: 44px;
+}
+
+.media-empty:empty {
+  display: none;
+}
+
+.media-grid {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.media-grid > li {
+  min-width: 0;
+}
+
+// The tile's layout: the button (with JavaScript) or the link (without).
+.media-grid > li > button,
+.media-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  width: 100%;
+  height: 100%;
+  text-align: start;
+}
+
+// Without JavaScript: the tile's look on the link.
+.media-tile {
+  padding: 0 0 v.$space-xs;
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  overflow: hidden;
+  background: v.role(raised);
+  color: v.role(text);
+  text-decoration: none;
+}
+
+a.media-tile:hover {
+  border-color: v.role(brand);
+}
+
+.media-tile-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+.media-tile-blank {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: v.$space-xs;
+  border: 1px dashed v.role(border);
+  text-align: center;
+  font-size: 0.875rem;
+}
+
+// The key: two lines at most (the tile's name has it whole), broken anywhere
+// a long dotted key needs.
+.media-tile-key {
+  margin: 0 v.$space-xs;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.media-tile-uses {
+  margin: 0 v.$space-xs;
+  font-size: 0.8125rem;
+  color: v.role(text-muted);
+  overflow-wrap: anywhere;
+}
+
+.media-tile-uses.media-tile-unused {
+  color: v.role(danger);
+}
+
+#media-show-more {
+  margin-top: v.$space-md;
+}
+
+.media-image-layout {
+  display: grid;
+  gap: v.$space-md;
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .media-image-layout {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+  }
+}
+
+.media-image-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 24rem;
+  object-fit: contain;
+  background: v.role(surface);
+  border-radius: 4px;
+}
+
+div.media-image-picture {
+  aspect-ratio: 4 / 3;
+}
+
+.media-image-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: v.$space-xs v.$space-sm;
+  margin: 0;
+}
+
+.media-image-facts dt {
+  font-weight: 600;
+}
+
+.media-image-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.media-image-uses-heading {
+  margin: v.$space-md 0 v.$space-xs;
+}
+
+.media-image-uses {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.media-image-uses li {
+  margin-bottom: v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.media-image-words {
+  color: v.role(text-muted);
+}
+
+.media-image-actions {
+  margin-top: v.$space-md;
+}
+
+.media-replace {
+  margin-top: v.$space-md;
+}
+
+.media-delete-places {
+  margin: v.$space-sm 0 0;
+  padding-left: 1.25rem;
+}

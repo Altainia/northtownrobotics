@@ -1116,8 +1116,8 @@ namespace admin
 		form->setStyleClass("album-new-form");
 		ui::add_heading(form, heading_tag(block.heading_level + 1), "Add an image to this album");
 		ui::add_paragraph(form,
-		                  coach ? "Type the key of an image in the image list or a photo in the tray. Every key is "
-		                          "listed on the Media screen, where an album change goes on the site at once."
+		                  coach ? "Type the key of an image in the image list or a photo in the tray. Every image's "
+		                          "key is shown on the Media screen."
 		                        : "Type the key of a photo in the tray (the Photos tab shows each one's key) or of "
 		                          "an image the site already shows.",
 		                  "field-help");

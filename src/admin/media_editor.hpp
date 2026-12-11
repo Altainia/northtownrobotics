@@ -15,17 +15,19 @@
 
 namespace admin
 {
-	// /admin/media — the assets and media items in media/manifest.json.
-	//
-	// The manifest stays authoritative. Every save goes through
-	// media::manifest_writer, which validates the candidate document in memory,
-	// refuses if the file changed underneath, backs up, replaces atomically and
-	// re-scans. Nothing here writes the file or the tier-2 tables directly.
-	//
-	// Staff and alumni are NOT here: people_editor owns them, because deleting
-	// a person is a takedown that purges the backup directory and deleting an
-	// asset is an edit. Two screens, because they are two operations.
-	std::unique_ptr<Wt::WWidget> make_media_editor(const render_context& ctx);
+	// What /admin/media (admin/media_library_view.cpp) and the dashboard
+	// ask of the image list, with no widget involved: uploads, deletes and
+	// the review actions. The manifest stays authoritative: every save goes
+	// through media::manifest_writer, which validates the candidate document
+	// in memory, refuses if the file changed underneath, backs up, replaces
+	// atomically and re-scans. Staff and alumni are the people screen's
+	// (people_editor), because deleting a person is a takedown.
+
+	// An asset's key as an element id part (letters, digits, '_' and '-').
+	// Keys may hold '.', and the one-to-one rule keeps two keys from sharing
+	// an id: every other character, and '_' itself, becomes '_' and its two
+	// hex digits ("logo.site" is "logo_2esite").
+	std::string asset_id_part(const std::string& key);
 
 	// Everything an upload does, with no widget involved, so the rules are
 	// testable without driving a WFileUpload — which spools to a temp file and
@@ -119,6 +121,21 @@ namespace admin
 	// — unless, again, another entry names it.
 	file_fate remove_unnamed_file(const render_context& ctx, const media::manifest_document& doc,
 	                              const std::string& relative_path, const std::string& except_key);
+
+	// delete_asset_and_file, with what a confirmation needs to say, counted
+	// against the FRESHLY reloaded document rather than what a screen was
+	// showing when it rendered. Refused, writing nothing, while a draft or
+	// someone's working copy uses the image.
+	struct asset_deletion
+	{
+		// Empty on success. Set alongside `saved` when the manifest write
+		// happened and something after it did not.
+		std::string error;
+		bool        saved{false};
+		int         gallery_entries{0};
+		file_fate   file{file_fate::none};
+	};
+	asset_deletion delete_asset_entry(const render_context& ctx, const std::string& key);
 
 	// ── The dashboard's review actions (admin/media_review.hpp) ────────────
 	//

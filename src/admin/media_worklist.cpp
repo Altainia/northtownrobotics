@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <map>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -145,20 +146,53 @@ namespace admin
 			});
 		}
 
-		// Gallery entries are changed on /admin/media, never re-pointed from
-		// a picker (see the design's non-goals), so that is where they link.
+		// An album is edited where it is shown (the album editor, spec
+		// 2026-12-11-media-library-album-editor-design.md): the first page in
+		// page order with a gallery section naming it, else the robot whose
+		// slug names it. An album nobody shows has no editor, and says so.
+		struct album_home
+		{
+			std::string edit_path;
+			std::string view_path;
+		};
+		std::map<std::string, album_home> album_homes;
+		for(const auto& page: content.load_pages(false))
+		{
+			for(const auto& section: content.load_sections(page.id))
+			{
+				if(section.type == "gallery" && !section.asset_key.empty())
+				{
+					album_homes.try_emplace(
+					  section.asset_key,
+					  album_home{.edit_path = page_editor_path(page.slug),
+					             .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug)});
+				}
+			}
+		}
+		for(const auto& robot: content.load_robots())
+		{
+			const auto editor = std::format("{}/{}", path_for(screen::robots), robot.id);
+			album_homes.try_emplace(
+			  robot.slug,
+			  album_home{.edit_path = editor,
+			             .view_path = robot.published ? std::string{paths::robot_prefix} + robot.slug : editor});
+		}
+
 		for(const auto& item: doc.media_items)
 		{
 			if(item.asset_key.empty())
 			{
 				continue;
 			}
+			const auto name  = item.album.empty() ? std::to_string(item.year) : item.album;
+			const auto home  = album_homes.find(item.album);
+			const bool shown = home != album_homes.end();
 			refs.push_back({
 			  .kind      = reference_kind::gallery_entry,
 			  .key       = item.asset_key,
-			  .label     = "Gallery: " + (item.album.empty() ? std::to_string(item.year) : item.album),
-			  .view_path = std::string{path_for(screen::media)},
-			  .edit_path = std::string{path_for(screen::media)},
+			  .label     = "Album " + name + (shown ? "" : " (not on any page)"),
+			  .view_path = shown ? home->second.view_path : std::string{path_for(screen::media)},
+			  .edit_path = shown ? home->second.edit_path : std::string{},
 			  .owner_id  = 0,
 			  .words     = item.words,
 			});

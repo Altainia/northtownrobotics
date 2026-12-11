@@ -55,7 +55,7 @@ namespace content
 	   to_bits(section_field::heading) | to_bits(section_field::body) | to_bits(section_field::asset_key)},
 
 	  {"gallery", "Gallery", "Album",
-	   "Name of the album to show, matching the album field on media items in the media manifest.",
+	   "The album's name. This gallery shows its photos, which you add, order and describe below.",
 	   to_bits(section_field::heading) | to_bits(section_field::body) | to_bits(section_field::asset_key)},
 
 	  {"schedule", "Season schedule", "", "", to_bits(section_field::heading)},

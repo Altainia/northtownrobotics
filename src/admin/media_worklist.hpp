@@ -52,20 +52,24 @@ namespace admin
 		// The asset key referred to.
 		std::string key;
 		// "Robot: Unnamed Robot (2025)", "Page: FRC, section 2",
-		// "Sponsor: Alpha Inc", "Gallery: 2024", "Alumni photo", "Staff
+		// "Sponsor: Alpha Inc", "Album 2024" (or "Album 2024 (not on any
+		// page)" when no page or robot shows it), "Alumni photo", "Staff
 		// photo". A person's photo is not labelled with their name: the
 		// label is the one string a later task puts in a summary, and the
 		// people screen is where a name belongs.
 		std::string label;
 		// The public path when the thing is published (a page, a robot's
 		// page, the page that lists sponsors), else its admin editor;
-		// /admin/media for a gallery entry and /admin/media/people for an
-		// alumni or staff photo.
+		// a gallery entry's is the page or robot showing its album, as
+		// edit_path, or /admin/media when none does; /admin/media/people
+		// for an alumni or staff photo.
 		std::string view_path;
 		// Where this place is edited, whether or not it is on the site: a
-		// section's page editor, a robot's or sponsor's own editor, Media for
-		// a gallery entry and People for an alumnus or a coach; a draft's
-		// editor for a draft. Missing descriptions links here.
+		// section's page editor, a robot's or sponsor's own editor, the
+		// editor of the first page (else robot) showing a gallery entry's
+		// album, empty when none shows it, and People for an alumnus or a
+		// coach; a draft's editor for a draft. Missing descriptions links
+		// here.
 		std::string edit_path{};
 		// The section, robot or sponsor id; the page id for a draft; 0 for
 		// the manifest-held kinds.

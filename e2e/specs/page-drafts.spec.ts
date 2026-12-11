@@ -23,7 +23,7 @@ import {
   waitForDomQuiet,
 } from '../wt-helpers';
 import { allowWorkingCopyStores, newestTrayPhotoOf, refuseWorkingCopyStores, workingCopyOf } from '../draft-fixtures';
-import { removeUnusedImage } from '../media-cleanup';
+import { deleteListedImage, removeUnusedImage } from '../media-cleanup';
 import { placementWords, restorePlacementWords } from '../placement-words';
 import { scanBothSchemes } from '../axe-scan';
 
@@ -1011,16 +1011,6 @@ test.describe('Page drafts', () => {
       await visitorSees(true);
     } finally {
       try {
-        if (albumPublished) {
-          // The album entry, through /admin/media, then the image itself.
-          await gotoSettled(coachPage, '/admin/media');
-          const remove = coachPage.locator(`[id^="item-delete-"][id$="--${album}"]`);
-          if ((await remove.count()) > 0) {
-            await clickSettled(coachPage, remove.first());
-            await clickSettled(coachPage, coachPage.locator('button[id^="item-delete-confirm-"][id$="-action"]:visible'));
-            await expect(remove).toHaveCount(0);
-          }
-        }
         if (live) {
           await gotoSettled(coachPage, `/admin/pages/${published ? slug : live}`);
           if ((await coachPage.locator('#delete-page').count()) > 0) {
@@ -1032,7 +1022,9 @@ test.describe('Page drafts', () => {
         }
         if (photo) {
           if (albumPublished) {
-            await removeUnusedImage(coachPage, photo.key);
+            // The image, through /admin/media: its Delete takes the album
+            // entry with it.
+            await deleteListedImage(coachPage, photo.key);
           } else {
             await deleteTrayPhoto(coachPage, photo.file);
           }
