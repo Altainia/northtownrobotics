@@ -3,9 +3,11 @@
 #include <Wt/WWidget.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "admin/admin_routes.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "widgets/render_context.hpp"
 
@@ -28,7 +30,10 @@ namespace admin
 	// draft, never the live page. Null when no page has that slug, which
 	// routing turns into the site's 404 rather than an empty frame that looks
 	// like a working screen.
-	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx);
+	// With `photo`, a gallery photo's own page (no JavaScript): nullptr when
+	// the page has no such section or photo.
+	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx,
+	                                              std::optional<album_photo_ref> photo = std::nullopt);
 
 	// The revision summary: which fields a save actually changed.
 	//

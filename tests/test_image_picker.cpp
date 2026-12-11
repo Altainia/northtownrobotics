@@ -1911,25 +1911,26 @@ namespace
 		return removed == nullptr ? std::string{} : render(*removed);
 	}
 
-	// Without JavaScript: the id of the "Remove from this album" button on
-	// the tile for `key`.
-	std::string remove_button_for(Wt::WWidget& root, const std::string& prefix, const std::string& key)
+	// Without JavaScript: `key` removed on its photo's own page (Remove from
+	// album, then Remove), a screen of its own, as a person reaches it from
+	// the tile's link. An editor built before it holds an older copy: build
+	// a fresh one to go on.
+	void remove_on_photo_page(const render_context& ctx, const std::string& slug, const std::string& prefix,
+	                          const std::string& key)
 	{
-		for(int i = 0; i < 20; ++i)
+		const auto segment = prefix.substr(std::string_view{"section-"}.size());
+		for(std::size_t n = 1; n <= 30; ++n)
 		{
-			const auto  id     = prefix + "-album-remove-" + std::to_string(i);
-			auto* const button = find_by_id<Wt::WPushButton>(root, id);
-			if(button == nullptr)
+			const auto page = admin::make_page_editor(slug, ctx, admin::album_photo_ref{.section = segment, .n = n});
+			if(page == nullptr || text_of(*page, "album-photo-key") != key)
 			{
 				continue;
 			}
-			if(button->attributeValue("aria-label").toUTF8() == "Remove " + key + " from this album")
-			{
-				return id;
-			}
+			click(*page, "album-photo-remove");
+			click(*page, "album-remove-action");
+			return;
 		}
-		FAIL("no remove button for " << key);
-		return {};
+		FAIL("no photo page for " << key);
 	}
 
 	// With JavaScript: the photo popup's Remove from album, then Remove.
@@ -3600,13 +3601,17 @@ TEST_CASE("a drafter's album add and remove are stored with a typed key they may
 	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 	CHECK(find_by_id<Wt::WFormWidget>(*editor, hero_key)->valueText().toUTF8() == "staff.rivera");
 
-	click(*editor, remove_button_for(*editor, prefix, "gallery.kickoff"));
+	remove_on_photo_page(ctx, "home", prefix, "gallery.kickoff");
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 	CHECK(state_removes(*stored_payload(fixture, w.home), "2024", "gallery.kickoff"));
 	CHECK(state_photo(*stored_payload(fixture, w.home), "2024", tray_key) != nullptr);
 
-	click(*editor, "save-draft");
-	CHECK(text_of(*editor, "page-editor-summary") == refusal);
+	// Back in the editor: the copy, the typed key with it.
+	const auto again = admin::make_page_editor("home", ctx);
+	REQUIRE(again != nullptr);
+	CHECK(find_by_id<Wt::WFormWidget>(*again, hero_key)->valueText().toUTF8() == "staff.rivera");
+	click(*again, "save-draft");
+	CHECK(text_of(*again, "page-editor-summary") == refusal);
 	CHECK_FALSE(fixture.drafts.find(admin::entity_kind::page, w.home).has_value());
 }
 
@@ -3650,12 +3655,14 @@ TEST_CASE("without JavaScript a removed photo typed back undoes the removal with
 	editor_fixture   fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
-	auto       ctx  = fixture.context();
-	const auto ed   = open_album_editor(fixture, ctx, "gallery", "2025");
-	auto&      root = *ed.editor;
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "2025");
 
-	click(root, remove_button_for(root, ed.prefix, "robot.tim.hero"));
+	remove_on_photo_page(ctx, "album-page", ed.prefix, "robot.tim.hero");
 	REQUIRE(state_removes(album_draft(fixture), "2025", "robot.tim.hero"));
+	const auto editor = admin::make_page_editor("album-page", ctx);
+	REQUIRE(editor != nullptr);
+	auto& root = *editor;
 
 	find_by_id<Wt::WFormWidget>(root, ed.prefix + "-album-new-key")->setValueText("robot.tim.hero");
 	click(root, ed.prefix + "-album-new-submit");

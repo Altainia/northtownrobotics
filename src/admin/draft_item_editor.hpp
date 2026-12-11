@@ -124,6 +124,11 @@ namespace admin
 		// placed_image_field's mark). The default, for a kind with none:
 		// nothing.
 		virtual void mark_image(const Entry& state, const draft_field_mark& mark);
+		// True while the screen draws a page of its own in the form's place
+		// (a robot's gallery photo without JavaScript): build_fields alone,
+		// under the title, with no banner, bar or "This <kind>" block. The
+		// default: false.
+		virtual bool fields_only() const { return false; }
 
 		// Reads the live item, its draft and this person's working copy. Never
 		// named load(): that is Wt's virtual, which marks the widget loaded.

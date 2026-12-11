@@ -224,7 +224,12 @@ namespace admin
 		class robot_editor_screen final: public draft_item_editor<robot_entry>
 		{
 		public:
-			robot_editor_screen(const robot_entry& robot, const render_context& ctx);
+			robot_editor_screen(const robot_entry& robot, const render_context& ctx,
+			                    std::optional<album_photo_ref> photo = std::nullopt);
+
+			// Without JavaScript, a gallery photo's own page in place of the
+			// form: false when the gallery has no such photo (the 404).
+			bool photo_found() const { return m_photo_found; }
 
 		private:
 			void                   reset_fields() override;
@@ -240,6 +245,9 @@ namespace admin
 			                          std::optional<std::vector<album_state>> album_states) override;
 
 			void build_gallery(Wt::WContainerWidget* parent);
+			bool fields_only() const override { return m_photo.has_value(); }
+			// The gallery's block, the same for the editor and a photo's page.
+			album_block gallery_block() const;
 
 			form_field         m_year;
 			form_field         m_name;
@@ -252,11 +260,16 @@ namespace admin
 			placed_image_field m_hero;
 			// The gallery: the album named by the slug, edited in the draft.
 			std::unique_ptr<album_draft_editor> m_album;
+			// Set: this screen is a gallery photo's own page (no JavaScript).
+			std::optional<album_photo_ref> m_photo;
+			bool                           m_photo_found{true};
 		};
 
-		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
+		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx,
+		                                         std::optional<album_photo_ref> photo):
 		  draft_item_editor{robot.id, ctx, item_words<robot_entry>()},
-		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements}
+		  m_hero{placed_image_words{.where = std::string{traits::image_where}}, m_ctx, m_placements},
+		  m_photo{std::move(photo)}
 		{
 			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
@@ -285,6 +298,15 @@ namespace admin
 
 		void robot_editor_screen::build_fields(Wt::WContainerWidget* parent)
 		{
+			if(m_photo.has_value())
+			{
+				m_photo_found = m_album->build_photo_page(
+				  parent, photo_page{.block     = gallery_block(),
+				                     .n         = m_photo->n,
+				                     .back_path = editor_path(m_id),
+				                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
+				return;
+			}
 			const auto& robot = m_base;
 
 			auto* const group = parent->addNew<Wt::WContainerWidget>();
@@ -365,12 +387,18 @@ namespace admin
 			              "field-help");
 			// The album the robot has now, and the one the draft's changes
 			// name: a draft's new slug takes the album there on publish.
-			m_album->build(
-			  group, album_block{.prefix    = "robot-gallery",
-			                     .names     = [this] { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
-			                     .follow    = nullptr,
-			                     .add_label = {},
-			                     .heading_level = 4});
+			m_album->build(group, gallery_block());
+		}
+
+		album_block robot_editor_screen::gallery_block() const
+		{
+			return album_block{.prefix    = "robot-gallery",
+			                   .names     = [this] { return album_names{.live = m_live->slug, .draft = m_base.slug}; },
+			                   .follow    = nullptr,
+			                   .add_label = {},
+			                   .heading_level = 4,
+			                   .name_missing  = {},
+			                   .photo_path    = [id = m_id](std::size_t n) { return robot_album_photo_path(id, n); }};
 		}
 
 		robot_entry robot_editor_screen::form_state() const
@@ -512,11 +540,23 @@ namespace admin
 
 	std::unique_ptr<Wt::WWidget> make_robot_editor(long long id, const render_context& ctx)
 	{
+		return make_robot_editor(id, ctx, std::nullopt);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_robot_editor(long long id, const render_context& ctx,
+	                                               std::optional<album_photo_ref> photo)
+	{
 		const auto robot = ctx.content.find_robot_by_id(id);
 		if(!robot.has_value())
 		{
 			return nullptr;
 		}
-		return std::make_unique<robot_editor_screen>(*robot, ctx);
+		const bool asked  = photo.has_value();
+		auto       screen = std::make_unique<robot_editor_screen>(*robot, ctx, std::move(photo));
+		if(asked && !screen->photo_found())
+		{
+			return nullptr;
+		}
+		return screen;
 	}
 } // namespace admin

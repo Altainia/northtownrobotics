@@ -612,6 +612,13 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_document_form.mjs
   )
 
+  # album_drag.js's drop slot, the index a dropped photo takes and where its
+  # bar is drawn, without a browser.
+  add_test(
+    NAME    js_album_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_album_drag.mjs
+  )
+
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
   add_test(
     NAME    js_gallery_strip

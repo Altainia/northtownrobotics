@@ -17,6 +17,7 @@
 #include "admin/album_state.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/robot_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -93,12 +94,29 @@ namespace
 			build();
 		}
 
+		admin::album_block block() const
+		{
+			return admin::album_block{
+			  .prefix     = "g",
+			  .names      = [] { return admin::album_names{.live = "2025", .draft = "2025"}; },
+			  .photo_path = [](std::size_t n) { return "/admin/pages/p/album/1/" + std::to_string(n); }};
+		}
+
 		void build()
 		{
 			parent->clear();
-			editor->build(parent, admin::album_block{.prefix = "g", .names = [] {
-				                                         return admin::album_names{.live = "2025", .draft = "2025"};
-			                                         }});
+			editor->build(parent, block());
+		}
+
+		// Photo n's own page in the parent's place: false for the 404.
+		bool page(std::size_t n)
+		{
+			parent->clear();
+			return editor->build_photo_page(parent,
+			                                admin::photo_page{.block     = block(),
+			                                                  .n         = n,
+			                                                  .back_path = "/admin/pages/p",
+			                                                  .go = [this](const std::string& path) { went = path; }});
 		}
 
 		std::vector<std::string> order() const
@@ -129,6 +147,7 @@ namespace
 		int                                        writes{0};
 		std::vector<std::string>                   reports;
 		std::vector<std::string>                   announced;
+		std::string                                went;
 		std::unique_ptr<admin::album_draft_editor> editor;
 	};
 
@@ -497,4 +516,387 @@ TEST_CASE("the page editor builds the album popups, and a move in it stores the 
 	CHECK(photos.at(1).key == "album.a");
 	CHECK(find_by_id<Wt::WWebWidget>(*editor, prefix + "-album-photo-2")->attributeValue("aria-label") ==
 	      "A, photo 2 of 4");
+}
+
+TEST_CASE("a drop moves the photo, redraws the grid, focuses the moved tile and says where it went",
+          "[album-editor][album-drag]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	h.popups.drop.dropped().emit("g", "album.a", 2);
+	CHECK(h.writes == 1);
+	CHECK(h.order() == std::vector<std::string>{"album.b", "album.c", "album.a", "album.d"});
+	CHECK(tile_name(h, 3) == "A, photo 3 of 4");
+	CHECK(h.editor->last_focus() == "g-album-photo-3");
+	REQUIRE_FALSE(h.announced.empty());
+	CHECK(h.announced.back() == "Moved A to position 3 of 4.");
+
+	SECTION("a drop where it already is stores nothing and says nothing")
+	{
+		h.announced.clear();
+		h.popups.drop.dropped().emit("g", "album.a", 2);
+		CHECK(h.writes == 1);
+		CHECK(h.announced.empty());
+	}
+	SECTION("an index past either end is clamped")
+	{
+		h.popups.drop.dropped().emit("g", "album.d", 99);
+		CHECK(h.order() == std::vector<std::string>{"album.b", "album.c", "album.a", "album.d"});
+		CHECK(h.writes == 1);
+		h.popups.drop.dropped().emit("g", "album.d", -1);
+		CHECK(h.order() == std::vector<std::string>{"album.d", "album.b", "album.c", "album.a"});
+		CHECK(h.announced.back() == "Moved D to position 1 of 4.");
+	}
+	SECTION("an unknown grid or a key not in the album is ignored")
+	{
+		h.popups.drop.dropped().emit("zz", "album.a", 0);
+		h.popups.drop.dropped().emit("g", "album.zz", 0);
+		h.popups.drop.dropped().emit("g", "", 0);
+		CHECK(h.writes == 1);
+		CHECK(h.order() == std::vector<std::string>{"album.b", "album.c", "album.a", "album.d"});
+	}
+	SECTION("a refused store moves nothing on screen and says why")
+	{
+		h.answer =
+		  admin::album_write{.saved = admin::draft_save::stale, .refusal = std::string{admin::other_tab_words}};
+		h.popups.drop.dropped().emit("g", "album.b", 3);
+		CHECK(tile_name(h, 1) == "B, photo 1 of 4");
+		REQUIRE_FALSE(h.reports.empty());
+		CHECK(h.reports.back() == admin::other_tab_words);
+	}
+}
+
+TEST_CASE("a viewer who may not change the album gets data-drag off, and a drop is ignored",
+          "[album-editor][album-drag]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	// A student without the drafting grant, over an album a published page
+	// shows (so each photo is one they may see: only the grant is missing).
+	fx.sign_in_as(auth::role::student);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	const auto    page = fx.add_page("home", true);
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 1;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	fx.content.add_section(gallery);
+	harness h{fx};
+	REQUIRE(tile_name(h, 1) == "A, photo 1 of 4");
+
+	auto* const grid = find_by_id<Wt::WContainerWidget>(*h.root, "g-album-photos");
+	REQUIRE(grid != nullptr);
+	CHECK(grid->attributeValue("data-drag") == "off");
+	h.popups.drop.dropped().emit("g", "album.a", 2);
+	CHECK(h.writes == 0);
+}
+
+TEST_CASE("a drafter's drop of a photo they may not see is ignored", "[album-editor][album-drag]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	auto                       doc = four_photos(fx);
+	fx.write_media_file("img/staff.png");
+	asset_entry staff;
+	staff.key  = "staff.secret";
+	staff.path = "img/staff.png";
+	doc.assets.push_back(staff);
+	REQUIRE(fx.seed_manifest(doc).ok);
+	const auto    page = fx.add_page("home", true);
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 1;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	fx.content.add_section(gallery);
+	const auto granter = fx.users.create_user("granter", "Granter", auth::role::admin, auth::actor::system());
+	REQUIRE(granter.has_value());
+	const auto drafter = fx.users.create_user("drafter", "Ava Quill", auth::role::student, auth::actor::system());
+	REQUIRE(drafter.has_value());
+	REQUIRE(fx.users.set_content_drafter(auth::actor::user(granter->user_id), drafter->user_id, true));
+	REQUIRE(sign_in_for_test(fx.users, drafter->user_id, fx.session));
+
+	harness    h{fx};
+	const auto live = admin::album_photos_of(fx.manifest.load().document.media_items, "2025");
+	auto       with = live;
+	with.insert(with.begin() + 1, {.key = "staff.secret", .caption = "A secret caption"});
+	h.states = {{.album = "2025", .base = live, .photos = with}};
+	h.build();
+
+	h.popups.drop.dropped().emit("g", "staff.secret", 4);
+	CHECK(h.writes == 0);
+	// One the drafter sees moves past it, counting it.
+	h.popups.drop.dropped().emit("g", "album.a", 2);
+	CHECK(h.writes == 1);
+	CHECK(h.order() == std::vector<std::string>{"staff.secret", "album.b", "album.a", "album.c", "album.d"});
+
+	// Its own page is the 404 to them, by its place in the album.
+	CHECK_FALSE(h.page(1));
+	CHECK(h.page(2));
+	CHECK(render(*h.parent).find("secret") == std::string::npos);
+}
+
+// ── The photo's own page, without JavaScript ────────────────────────────────
+
+TEST_CASE("without JavaScript each tile is a link to its photo's own page", "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	for(int n = 1; n <= 4; ++n)
+	{
+		INFO(n);
+		const auto html = render(*tile(h, n));
+		INFO(html);
+		CHECK(html.starts_with("<a"));
+		// A page link: relative to the application's root, no session id.
+		CHECK(html.find("href=\"admin/pages/p/album/1/" + std::to_string(n) + "\"") != std::string::npos);
+		CHECK(html.find("wtd") == std::string::npos);
+	}
+	CHECK(tile_name(h, 2) == "B, photo 2 of 4");
+	// No Remove beside a tile: that is the photo page's.
+	CHECK(render(*find_by_id<Wt::WWidget>(*h.root, "g-album-photos")).find("Remove") == std::string::npos);
+}
+
+TEST_CASE("a photo's page shows where it sits, its caption and words, Remove and the way back",
+          "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	REQUIRE(h.page(2));
+	CHECK(text_of(*h.root, "album-photo-heading") == "B");
+	CHECK(text_of(*h.root, "album-photo-key") == "album.b");
+	CHECK(text_of(*h.root, "album-photo-position") == "Position 2 of 4 — after “A”, before “C”");
+	for(const auto* const id: {"album-photo-first", "album-photo-earlier", "album-photo-later", "album-photo-last",
+	                           "album-photo-save", "album-photo-remove"})
+	{
+		INFO(id);
+		CHECK(enabled(h, id));
+	}
+	CHECK(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-caption")->valueText().toUTF8() == "B");
+	CHECK(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-alt")->valueText().toUTF8() == "Photo B");
+	REQUIRE(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-decorative") != nullptr);
+	REQUIRE(find_by_id<Wt::WFormWidget>(*h.root, "album-photo-credit") != nullptr);
+	// No popup's pieces: no Done, and no form stored as typed.
+	CHECK(find_by_id<Wt::WWidget>(*h.root, "album-photo-done") == nullptr);
+	CHECK(render(*find_by_id<Wt::WWidget>(*h.root, "album-photo-page")).find("data-working-copy") ==
+	      std::string::npos);
+	const auto back = render(*find_by_id<Wt::WWidget>(*h.root, "album-photo-back"));
+	CHECK(back.find("Back to the editor") != std::string::npos);
+	CHECK(back.find("href=\"admin/pages/p\"") != std::string::npos);
+	CHECK(h.writes == 0);
+
+	// Past the end, nothing: the screen's 404.
+	CHECK_FALSE(h.page(5));
+	CHECK_FALSE(h.page(0));
+}
+
+TEST_CASE("the photo page's moves store the copy and go to the photo's new place", "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	REQUIRE(h.page(2));
+	click(*h.root, "album-photo-earlier");
+	CHECK(h.order() == std::vector<std::string>{"album.b", "album.a", "album.c", "album.d"});
+	CHECK(h.went == "/admin/pages/p/album/1/1");
+
+	REQUIRE(h.page(1));
+	CHECK_FALSE(enabled(h, "album-photo-first"));
+	CHECK_FALSE(enabled(h, "album-photo-earlier"));
+	click(*h.root, "album-photo-last");
+	CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.d", "album.b"});
+	CHECK(h.went == "/admin/pages/p/album/1/4");
+
+	SECTION("a refused move stays, and says why on the page")
+	{
+		REQUIRE(h.page(4));
+		h.went.clear();
+		h.answer =
+		  admin::album_write{.saved = admin::draft_save::stale, .refusal = std::string{admin::other_tab_words}};
+		click(*h.root, "album-photo-first");
+		CHECK(h.went.empty());
+		CHECK(text_of(*h.root, "album-photo-status") == admin::other_tab_words);
+	}
+}
+
+TEST_CASE("the photo page's Save stores the caption and words", "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	// The host's rebuild draws the page again, as the screen's does.
+	REQUIRE(h.page(3));
+
+	type_into(*h.root, "album-photo-caption", "Cee");
+	type_into(*h.root, "album-photo-alt", "The C photo");
+	click(*h.root, "album-photo-save");
+	REQUIRE(h.states.size() == 1);
+	CHECK(h.states.front().photos.at(2).caption == "Cee");
+	CHECK(h.states.front().photos.at(2).words.alt_text == "The C photo");
+	REQUIRE_FALSE(h.announced.empty());
+	CHECK(h.announced.back() == "Saved.");
+	CHECK(h.went.empty());
+
+	// Saved again with nothing changed: nothing stored.
+	REQUIRE(h.page(3));
+	click(*h.root, "album-photo-save");
+	CHECK(h.writes == 1);
+}
+
+TEST_CASE("the photo page's Remove asks in place, then stores and goes back to the editor",
+          "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+	REQUIRE(h.page(2));
+
+	click(*h.root, "album-photo-remove");
+	CHECK(text_of(*h.root, "album-remove-question") == "Remove B from this album?");
+	CHECK(text_of(*h.root, "album-remove-explanation") == "It stays on the site until the page is published.");
+	CHECK(h.writes == 0);
+
+	SECTION("Keep it takes the question away")
+	{
+		click(*h.root, "album-remove-safe");
+		CHECK(find_by_id<Wt::WWidget>(*h.root, "album-remove-action") == nullptr);
+		CHECK(h.writes == 0);
+	}
+	SECTION("Remove stores and goes back")
+	{
+		click(*h.root, "album-remove-action");
+		CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.d"});
+		CHECK(h.went == "/admin/pages/p");
+		REQUIRE_FALSE(h.announced.empty());
+		CHECK(h.announced.back() ==
+		      "Removed from the album in your changes. It leaves the site when the page is published.");
+	}
+}
+
+TEST_CASE("the page editor draws a gallery photo's own page, and the 404 for anything else",
+          "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	const auto    page = fx.add_page("album-page", true);
+	section_entry gallery;
+	gallery.page_id   = page;
+	gallery.ordinal   = 1;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	const auto    id  = fx.content.add_section(gallery);
+	section_entry text;
+	text.page_id       = page;
+	text.ordinal       = 2;
+	text.type          = "text";
+	text.body          = "Words";
+	const auto text_id = fx.content.add_section(text);
+	const auto seg     = std::to_string(id);
+	auto       ctx     = fx.context();
+
+	// The editor's tiles link to it.
+	{
+		const auto editor = admin::make_page_editor("album-page", ctx);
+		REQUIRE(editor != nullptr);
+		const auto tile_html = render(*find_by_id<Wt::WWidget>(*editor, "section-" + seg + "-album-photo-2"));
+		CHECK(tile_html.find("admin/pages/album-page/album/" + seg + "/2\"") != std::string::npos);
+	}
+
+	const auto screen = admin::make_page_editor("album-page", ctx, admin::album_photo_ref{.section = seg, .n = 2});
+	REQUIRE(screen != nullptr);
+	CHECK(text_of(*screen, "album-photo-position") == "Position 2 of 4 — after “A”, before “C”");
+	// The photo, not the form: no fields of the page's, no bar.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "page-slug") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "save-draft") == nullptr);
+
+	type_into(*screen, "album-photo-caption", "Bee");
+	click(*screen, "album-photo-save");
+	const auto copy = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
+	REQUIRE(copy.has_value());
+	REQUIRE(copy->payload.album_states.size() == 1);
+	CHECK(copy->payload.album_states.front().photos.at(1).caption == "Bee");
+	// The page's own fields are kept as they were.
+	CHECK(copy->payload.snapshot_json.find("\"album-page\"") != std::string::npos);
+
+	CHECK(admin::make_page_editor("album-page", ctx, admin::album_photo_ref{.section = seg, .n = 5}) == nullptr);
+	CHECK(admin::make_page_editor("album-page", ctx,
+	                              admin::album_photo_ref{.section = std::to_string(text_id), .n = 1}) == nullptr);
+	CHECK(admin::make_page_editor("album-page", ctx, admin::album_photo_ref{.section = "999", .n = 1}) == nullptr);
+	CHECK(admin::make_page_editor("album-page", ctx, admin::album_photo_ref{.section = "new-1", .n = 1}) == nullptr);
+	CHECK(admin::make_page_editor("no-such-page", ctx, admin::album_photo_ref{.section = seg, .n = 1}) == nullptr);
+}
+
+TEST_CASE("the robot editor draws a gallery photo's own page, and the 404 past its end",
+          "[album-editor][photo-page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	editor_fixture   fx;
+	fx.sign_in_as(auth::role::coach);
+	auto doc = four_photos(fx);
+	for(auto& item: doc.media_items)
+	{
+		item.album = "tim-2025";
+	}
+	REQUIRE(fx.seed_manifest(doc).ok);
+	robot_entry robot;
+	robot.year = 2025;
+	robot.name = "Tim";
+	robot.slug = "tim-2025";
+	robot.id   = fx.content.add_robot(robot);
+	auto ctx   = fx.context();
+
+	{
+		const auto editor = admin::make_robot_editor(robot.id, ctx);
+		REQUIRE(editor != nullptr);
+		const auto tile_html = render(*find_by_id<Wt::WWidget>(*editor, "robot-gallery-album-photo-3"));
+		CHECK(tile_html.find("admin/robots/" + std::to_string(robot.id) + "/album/3\"") != std::string::npos);
+	}
+
+	const auto screen = admin::make_robot_editor(robot.id, ctx, admin::album_photo_ref{.section = {}, .n = 4});
+	REQUIRE(screen != nullptr);
+	CHECK(text_of(*screen, "album-photo-position") == "Position 4 of 4 — last, after “C”");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "robot-name") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "save-draft") == nullptr);
+	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "album-photo-back"))
+	        .find("admin/robots/" + std::to_string(robot.id) + "\"") != std::string::npos);
+	CHECK(admin::make_robot_editor(robot.id, ctx, admin::album_photo_ref{.section = {}, .n = 5}) == nullptr);
 }

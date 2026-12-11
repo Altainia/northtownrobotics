@@ -328,6 +328,11 @@ namespace admin
 		}
 
 		build_title();
+		if(fields_only())
+		{
+			build_fields(m_body);
+			return;
+		}
 		const auto state = frame_now();
 		m_frame->add_banner(m_body, state);
 		m_frame->add_unsaved_note(m_body, state);

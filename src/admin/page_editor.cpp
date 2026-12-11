@@ -295,7 +295,12 @@ namespace admin
 		class page_editor_screen: public admin_shell
 		{
 		public:
-			page_editor_screen(const page_entry& page, const render_context& ctx);
+			page_editor_screen(const page_entry& page, const render_context& ctx,
+			                   std::optional<album_photo_ref> photo = std::nullopt);
+
+			// Without JavaScript, a gallery photo's own page in place of the
+			// form: false when the page has no such photo (the 404).
+			bool photo_found() const { return m_photo_found; }
 
 			// The live page overlaid with the draft's structure and the
 			// form's values: what Save draft writes and Publish publishes.
@@ -363,6 +368,9 @@ namespace admin
 			// Submit's checks. False: reported, the typing kept.
 			bool submittable(const std::string& refused);
 			void build_title();
+			// The photo page (m_photo) in the form's place: false when the
+			// copy has no such gallery section or photo.
+			bool build_photo_page();
 			// What the shared frame shows: the live row, the draft, and this
 			// session's rights as they are now.
 			frame_state frame_now() const;
@@ -496,9 +504,13 @@ namespace admin
 			// A gallery section's album, edited in the draft
 			// (album_draft_editor.hpp).
 			std::unique_ptr<album_draft_editor> m_album;
+			// Set: this screen is a gallery photo's own page (no JavaScript).
+			std::optional<album_photo_ref> m_photo;
+			bool                           m_photo_found{true};
 		};
 
-		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
+		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx,
+		                                       std::optional<album_photo_ref> photo):
 		  admin_shell{screen::pages, "Edit page", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
@@ -507,7 +519,8 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
 		  m_page_id{page.id},
-		  m_ctx{ctx}
+		  m_ctx{ctx},
+		  m_photo{std::move(photo)}
 		{
 			// The <h1> is the shell's and says only "Edit page"; this says which
 			// page, with its Live / Not on site pill beside it. A title is
@@ -904,6 +917,11 @@ namespace admin
 			}
 
 			build_title();
+			if(m_photo.has_value())
+			{
+				m_photo_found = build_photo_page();
+				return;
+			}
 			const auto state = frame_now();
 			m_frame->add_banner(m_body, state);
 			m_frame->add_unsaved_note(m_body, state);
@@ -920,6 +938,32 @@ namespace admin
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
 			  "Delete the page '" + m_live->slug + "'? It leaves the site at once, with its sections and its draft.");
+		}
+
+		bool page_editor_screen::build_photo_page()
+		{
+			// The section as its placement key spells it: "12", or "new-1"
+			// for the one a draft added with id -1.
+			const auto&                section = m_photo->section;
+			constexpr std::string_view added   = "new-";
+			const auto                 id      = section.starts_with(added) ? -parse_int(section.substr(added.size()), 0)
+			                                                                : static_cast<long long>(parse_int(section, 0));
+			const auto                 found   = std::ranges::find(m_base.sections, id, &section_entry::id);
+			if(id == 0 || found == m_base.sections.end() || found->type != "gallery" || found->asset_key.empty())
+			{
+				return false;
+			}
+			const auto album = found->asset_key;
+			const auto slug  = m_live->slug;
+			return m_album->build_photo_page(
+			  m_body, photo_page{.block = album_block{
+			                       .prefix = section_prefix(id),
+			                       .names  = [album] { return album_names{.live = album, .draft = album}; },
+			                       .photo_path =
+			                         [slug, section](std::size_t n) { return page_album_photo_path(slug, section, n); }},
+			                     .n         = m_photo->n,
+			                     .back_path = editor_path(slug),
+			                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
 		}
 
 		frame_state page_editor_screen::frame_now() const
@@ -1188,21 +1232,27 @@ namespace admin
 						// A refusal for a missing name stays on the Album field
 						// until something is typed there.
 						field->changed().connect([album = fields.asset_key] { clear_field_error(album); });
-						m_album->build(block, album_block{.prefix = prefix,
-						                                  .names =
-						                                    [field] {
-							                                    const auto name = trim(field->valueText().toUTF8());
-							                                    return album_names{.live = name, .draft = name};
-						                                    },
-						                                  .follow    = field,
-						                                  .add_label = "Add image to this album: section " +
-						                                               std::to_string(section.ordinal),
-						                                  .heading_level = 5,
-						                                  .name_missing =
-						                                    [album = fields.asset_key](const std::string& message) {
-							                                    set_field_error(album, message);
-							                                    album.control->setFocus();
-						                                    }});
+						// Without JavaScript a tile links to the photo's own
+						// page, by the section's placement spelling.
+						const auto segment = prefix.substr(std::string_view{"section-"}.size());
+						m_album->build(
+						  block,
+						  album_block{.prefix = prefix,
+						              .names =
+						                [field] {
+							                const auto name = trim(field->valueText().toUTF8());
+							                return album_names{.live = name, .draft = name};
+						                },
+						              .follow        = field,
+						              .add_label     = "Add image to this album: section " + std::to_string(section.ordinal),
+						              .heading_level = 5,
+						              .name_missing =
+						                [album = fields.asset_key](const std::string& message) {
+							                set_field_error(album, message);
+							                album.control->setFocus();
+						                },
+						              .photo_path = [slug = m_live->slug, segment](
+						                              std::size_t n) { return page_album_photo_path(slug, segment, n); }});
 					}
 				}
 
@@ -1914,13 +1964,20 @@ namespace admin
 		return std::make_unique<page_list_screen>(ctx);
 	}
 
-	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx,
+	                                              std::optional<album_photo_ref> photo)
 	{
 		const auto page = ctx.content.find_page(slug);
 		if(!page.has_value())
 		{
 			return nullptr;
 		}
-		return std::make_unique<page_editor_screen>(*page, ctx);
+		const bool asked  = photo.has_value();
+		auto       screen = std::make_unique<page_editor_screen>(*page, ctx, std::move(photo));
+		if(asked && !screen->photo_found())
+		{
+			return nullptr;
+		}
+		return screen;
 	}
 } // namespace admin

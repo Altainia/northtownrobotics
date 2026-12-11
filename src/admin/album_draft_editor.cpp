@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WImage.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
@@ -65,6 +66,22 @@ namespace admin
 	album_drop_bridge::album_drop_bridge()
 	{
 		setStyleClass("album-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void album_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrAlbumDrop=function(e,k,i){" +
+		                                           m_drop.createCall({"e", "k", "i"}) + "};");
+	}
+
+	void album_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
 	}
 
 	album_popups add_album_popups(Wt::WContainerWidget* const body)
@@ -80,6 +97,64 @@ namespace admin
 	  m_ctx{ctx}, m_picker{picker}, m_popups{popups}, m_host{std::move(host)}
 	{
 		m_popups.photo.closed().connect(this, [this] { m_open.reset(); });
+		m_popups.drop.dropped().connect(this, [this](const std::string& prefix, const std::string& key,
+		                                             const int index) { on_drop(prefix, key, index); });
+	}
+
+	void album_draft_editor::on_drop(const std::string& prefix, const std::string& key, const int index)
+	{
+		const auto grid = m_names.find(prefix);
+		if(grid == m_names.end() || key.empty() || !may_draft(m_ctx.session))
+		{
+			return;
+		}
+		// The sign-in first: signed out, the tab is already on /members.
+		if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		if(withheld(visible_keys(), key) || !m_host.may_write("moved"))
+		{
+			return;
+		}
+		const auto loaded = m_ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			m_host.report("The image list could not be read, so nothing was moved.");
+			return;
+		}
+		const auto names  = grid->second;
+		auto       states = m_host.states();
+		auto&      state  = state_for(states, names.draft, live_now(loaded.document, names));
+		const auto at     = std::ranges::find(state.photos, key, &album_photo::key);
+		// A key no longer in the album (moved or removed in another tab, or
+		// never there): nothing to move.
+		if(at == state.photos.end())
+		{
+			return;
+		}
+		const auto from  = static_cast<std::size_t>(at - state.photos.begin());
+		const auto count = state.photos.size();
+		const auto to    = static_cast<std::size_t>(std::clamp(index, 0, static_cast<int>(count) - 1));
+		if(to == from)
+		{
+			return;
+		}
+		const auto photo = *at;
+		move_photo(state.photos, from, to);
+		if(const auto refused =
+		     refusal_of(m_host.write(std::move(states)), "The photo could not be moved. Try again in a moment.");
+		   refused.has_value())
+		{
+			// Nothing moved: the grid still shows what is stored.
+			m_host.report(*refused);
+			return;
+		}
+		m_host.rebuilt();
+		m_last_focus = prefix + "-album-photo-" + std::to_string(to + 1);
+		ui::focus_in_place({m_last_focus, prefix + "-album-photos"});
+		m_host.announce("Moved " + album_photo_name(photo) + " to position " + std::to_string(to + 1) + " of " +
+		                std::to_string(count) + ".");
 	}
 
 	void album_draft_editor::build(Wt::WContainerWidget* const parent, const album_block& block)
@@ -91,7 +166,8 @@ namespace admin
 		auto* const list = album->addNew<Wt::WContainerWidget>();
 		list->setId(block.prefix + "-album-photos");
 		list->setStyleClass("album-editor");
-		m_grids[block.prefix] = list;
+		m_grids[block.prefix]       = list;
+		m_photo_paths[block.prefix] = block.photo_path;
 		render_photos(list, block.prefix, block.names());
 		// The album the field names NOW, so a typed name shows what that
 		// album already holds before anything is added to it. It reads the
@@ -265,97 +341,96 @@ namespace admin
 			// inside a container that is itself new (its subtree goes as
 			// innerHTML), so the Ajax upgrade replaces the whole grid, never a
 			// tile inside a list item it already drew.
-			const auto draw = [this, tiles, prefix, names, may_change](Wt::WContainerWidget* const host,
-			                                                           const bool                  scripted) {
-				auto* const grid = host->addNew<Wt::WContainerWidget>();
-				grid->setHtmlTagName("ul");
-				grid->setStyleClass("album-grid");
-				const auto count   = tiles.size();
-				int        removes = 0;
-				for(std::size_t i = 0; i < count; ++i)
-				{
-					const auto& t      = tiles[i];
-					const auto  number = std::to_string(i + 1);
-					const auto  id     = prefix + "-album-photo-" + number;
-					auto* const li     = grid->addNew<Wt::WContainerWidget>();
-					li->setHtmlTagName("li");
-					if(t.withheld)
-					{
-						auto* const stand_in = li->addNew<Wt::WContainerWidget>();
-						stand_in->setId(id);
-						stand_in->setStyleClass("album-tile album-tile-withheld");
-						ui::add_text(stand_in, number, "album-tile-number");
-						ui::add_text(stand_in, "Photo not shown to you", "album-tile-stand-in");
-						continue;
-					}
+			const auto photo_path = m_photo_paths[prefix];
+			const auto draw       = [this, tiles, prefix, names, photo_path](Wt::WContainerWidget* const host,
+                                                                 const bool                  scripted) {
+        auto* const grid = host->addNew<Wt::WContainerWidget>();
+        grid->setHtmlTagName("ul");
+        grid->setStyleClass("album-grid");
+        const auto count = tiles.size();
+        for(std::size_t i = 0; i < count; ++i)
+        {
+          const auto& t      = tiles[i];
+          const auto  number = std::to_string(i + 1);
+          const auto  id     = prefix + "-album-photo-" + number;
+          auto* const li     = grid->addNew<Wt::WContainerWidget>();
+          li->setHtmlTagName("li");
+          if(t.withheld)
+          {
+            auto* const stand_in = li->addNew<Wt::WContainerWidget>();
+            stand_in->setId(id);
+            stand_in->setStyleClass("album-tile album-tile-withheld");
+            ui::add_text(stand_in, number, "album-tile-number");
+            ui::add_text(stand_in, "Photo not shown to you", "album-tile-stand-in");
+            continue;
+          }
 
-					Wt::WContainerWidget* tile = nullptr;
-					if(scripted)
-					{
-						tile = ui::add_container_button(li, ui::button_family::tile);
-						tile->setAttributeValue("aria-label", Wt::WString::fromUTF8(album_photo_name(t.photo) + ", photo " +
-						                                                            number + " of " + std::to_string(count)));
-						tile->setAttributeValue("aria-haspopup", "dialog");
-						tile->clicked().connect(this,
-						                        [this, prefix, names, key = t.photo.key] { open_popup(prefix, names, key); });
-						m_tiles[{prefix, t.photo.key}] = tile;
-					}
-					else
-					{
-						// A box of its own, never the button: only the box carries the class.
-						auto* const box = li->addNew<Wt::WContainerWidget>();
-						box->setStyleClass("album-tile");
-						tile = box;
-					}
-					tile->setId(id);
-					tile->setAttributeValue("data-album-key", Wt::WString::fromUTF8(t.photo.key));
+          Wt::WContainerWidget* tile = nullptr;
+          if(scripted)
+          {
+            tile = ui::add_container_button(li, ui::button_family::tile);
+            tile->setAttributeValue("aria-label", Wt::WString::fromUTF8(album_photo_name(t.photo) + ", photo " +
+						                                                                  number + " of " + std::to_string(count)));
+            tile->setAttributeValue("aria-haspopup", "dialog");
+            tile->clicked().connect(this,
+						                              [this, prefix, names, key = t.photo.key] { open_popup(prefix, names, key); });
+            m_tiles[{prefix, t.photo.key}] = tile;
+          }
+          else if(photo_path)
+          {
+            // Without JavaScript: a link to the photo's own page,
+            // named as the button is.
+            auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(photo_path(i + 1)));
+            link->setStyleClass("album-tile");
+            link->setAttributeValue("aria-label", Wt::WString::fromUTF8(album_photo_name(t.photo) + ", photo " +
+						                                                                  number + " of " + std::to_string(count)));
+            tile = link;
+          }
+          else
+          {
+            // A box of its own, never the button: only the box carries the class.
+            auto* const box = li->addNew<Wt::WContainerWidget>();
+            box->setStyleClass("album-tile");
+            tile = box;
+          }
+          tile->setId(id);
+          tile->setAttributeValue("data-album-key", Wt::WString::fromUTF8(t.photo.key));
 
-					std::vector<std::string> described;
-					ui::add_text(tile, number, "album-tile-number")->setAttributeValue("aria-hidden", "true");
-					if(!t.url.empty())
-					{
-						// alt="": the caption (or key) is the tile's text beneath.
-						auto* const picture = tile->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, t.url}, "");
-						picture->setStyleClass("album-tile-thumb");
-						picture->setAttributeValue("loading", "lazy");
-					}
-					else
-					{
-						// Words in a picture's place, never a broken image.
-						auto* const blank = tile->addNew<Wt::WContainerWidget>();
-						blank->setStyleClass("album-tile-thumb album-tile-blank");
-						auto* const words =
-						  ui::add_text(blank, t.gone ? "This image was deleted" : "No picture yet", "album-tile-stand-in");
-						if(t.gone)
-						{
-							words->setId(id + "-gone");
-							described.push_back(id + "-gone");
-						}
-					}
-					ui::add_text(tile, album_photo_name(t.photo), "album-tile-caption");
-					if(t.added)
-					{
-						// In words: what is pending is not a colour.
-						ui::add_text(tile, "Added, not on the site yet", "album-change-tag")->setId(id + "-added");
-						described.push_back(id + "-added");
-					}
-					if(scripted && !described.empty())
-					{
-						// What the button's name leaves out: its own visible words, said after it.
-						tile->setAttributeValue("aria-describedby", Wt::WString::fromUTF8(text::join(described, " ")));
-					}
-					// Without JavaScript, until the photo's own page: Remove here.
-					if(!scripted && may_change)
-					{
-						auto* const remove =
-						  ui::add_button(li, "Remove", ui::button_kind::destructive,
-						                 prefix + "-album-remove-" + std::to_string(removes++), ui::button_size::small);
-						remove->setAttributeValue("aria-label",
-						                          Wt::WString::fromUTF8("Remove " + t.photo.key + " from this album"));
-						remove->clicked().connect(
-						  [this, names, prefix, key = t.photo.key] { remove_photo(names, key, prefix); });
-					}
-				}
+          std::vector<std::string> described;
+          ui::add_text(tile, number, "album-tile-number")->setAttributeValue("aria-hidden", "true");
+          if(!t.url.empty())
+          {
+            // alt="": the caption (or key) is the tile's text beneath.
+            auto* const picture = tile->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, t.url}, "");
+            picture->setStyleClass("album-tile-thumb");
+            picture->setAttributeValue("loading", "lazy");
+          }
+          else
+          {
+            // Words in a picture's place, never a broken image.
+            auto* const blank = tile->addNew<Wt::WContainerWidget>();
+            blank->setStyleClass("album-tile-thumb album-tile-blank");
+            auto* const words =
+              ui::add_text(blank, t.gone ? "This image was deleted" : "No picture yet", "album-tile-stand-in");
+            if(t.gone)
+            {
+              words->setId(id + "-gone");
+              described.push_back(id + "-gone");
+            }
+          }
+          ui::add_text(tile, album_photo_name(t.photo), "album-tile-caption");
+          if(t.added)
+          {
+            // In words: what is pending is not a colour.
+            ui::add_text(tile, "Added, not on the site yet", "album-change-tag")->setId(id + "-added");
+            described.push_back(id + "-added");
+          }
+          if((scripted || photo_path) && !described.empty())
+          {
+            // What the name leaves out: its own visible words, said after it.
+            tile->setAttributeValue("aria-describedby", Wt::WString::fromUTF8(text::join(described, " ")));
+          }
+        }
 			};
 			list->addNew<ui::scripted_slot>([draw](Wt::WContainerWidget* const host) { draw(host, true); },
 			                                [draw](Wt::WContainerWidget* const host) { draw(host, false); });
@@ -437,13 +512,31 @@ namespace admin
 
 		auto* const body = content->addNew<Wt::WContainerWidget>();
 		body->setStyleClass("album-photo-popup");
+		draw_photo(body, photo, loaded.document, false);
+		refresh_position(photos);
+		// A form rebuilt: nothing typed in it is waiting.
+		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+		{
+			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.reset('album-photo-form');");
+		}
+	}
+
+	void album_draft_editor::draw_photo(Wt::WContainerWidget* const body, const album_photo& photo,
+	                                    const media::manifest_document& doc, const bool page)
+	{
+		m_position = nullptr;
+		m_strip    = nullptr;
+		m_status   = nullptr;
+		m_caption  = nullptr;
+		m_remove   = nullptr;
+		m_question = nullptr;
+		m_first = m_earlier = m_later = m_last = nullptr;
 
 		// The photo, its key and its file name.
 		auto* const figure = body->addNew<Wt::WContainerWidget>();
 		figure->setStyleClass("album-photo-figure");
-		const auto& doc   = loaded.document;
-		const auto  asset = std::ranges::find(doc.assets, photo.key, &asset_entry::key);
-		const auto  url   = thumb_url(doc, photo.key);
+		const auto asset = std::ranges::find(doc.assets, photo.key, &asset_entry::key);
+		const auto url   = thumb_url(doc, photo.key);
 		if(!url.empty())
 		{
 			auto* const picture = figure->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, url}, "");
@@ -502,15 +595,26 @@ namespace admin
 		m_status->setId("album-photo-status");
 		m_status->setStyleClass("album-photo-status visually-hidden");
 
-		// The caption and the photo's words in this album, stored as typed
-		// (the working copy's usual store): Done and Close lose nothing, so
-		// closing asks nothing (data-dialog-ignore).
-		auto* const form = side->addNew<working_form>();
-		ui::track_working(form, "album-photo-form");
+		Wt::WContainerWidget* form = nullptr;
+		if(page)
+		{
+			// Without JavaScript: plain fields, stored by Save.
+			form = side->addNew<Wt::WContainerWidget>();
+			form->setId("album-photo-form");
+		}
+		else
+		{
+			// The caption and the photo's words in this album, stored as
+			// typed (the working copy's usual store): Done and Close lose
+			// nothing, so closing asks nothing (data-dialog-ignore).
+			auto* const working = side->addNew<working_form>();
+			ui::track_working(working, "album-photo-form");
+			working->setAttributeValue("data-dialog-ignore", "1");
+			working->define_store_function();
+			working->store_requested().connect(this, [this](int seq) { store_from_popup(seq); });
+			form = working;
+		}
 		form->setStyleClass("album-photo-form");
-		form->setAttributeValue("data-dialog-ignore", "1");
-		form->define_store_function();
-		form->store_requested().connect(this, [this](int seq) { store_from_popup(seq); });
 		const auto caption =
 		  add_form_field(form, "album-photo-caption", "Caption", std::make_unique<Wt::WLineEdit>(), false);
 		caption.control->setValueText(Wt::WString::fromUTF8(photo.caption));
@@ -520,21 +624,37 @@ namespace admin
 
 		auto* const actions = side->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("admin-actions album-photo-actions");
+		if(page)
+		{
+			auto* const save = ui::add_button(form, "Save", ui::button_kind::primary, "album-photo-save");
+			save->clicked().connect(this, [this] { save_page_fields(); });
+		}
 		if(may_draft(m_ctx.session))
 		{
 			m_remove = ui::add_button(actions, "Remove from album", ui::button_kind::destructive, "album-photo-remove");
-			m_remove->setAttributeValue("aria-haspopup", "dialog");
-			m_remove->clicked().connect(this, [this] { ask_remove(); });
+			if(page)
+			{
+				m_remove->clicked().connect(this, [this] { ask_remove_in_place(); });
+			}
+			else
+			{
+				m_remove->setAttributeValue("aria-haspopup", "dialog");
+				m_remove->clicked().connect(this, [this] { ask_remove(); });
+			}
+		}
+		if(page)
+		{
+			// The question, in place, under the button that asked it.
+			m_question = side->addNew<Wt::WContainerWidget>();
+			m_question->setStyleClass("album-photo-question");
+			auto* const back = side->addNew<Wt::WAnchor>(ui::page_link(m_page->back_path));
+			back->setId("album-photo-back");
+			back->setStyleClass("album-photo-back");
+			ui::set_plain_text(back->addNew<Wt::WText>(), "Back to the editor");
+			return;
 		}
 		auto* const done = ui::add_button(actions, "Done", ui::button_kind::primary, "album-photo-done");
 		done->setAttributeValue("data-dialog-action", "request-close");
-
-		refresh_position(photos);
-		// A form rebuilt: nothing typed in it is waiting.
-		if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-		{
-			app->doJavaScript("window.ntrWorkingCopy&&ntrWorkingCopy.reset('album-photo-form');");
-		}
 	}
 
 	void album_draft_editor::refresh_position(const std::vector<album_photo>& photos)
@@ -701,6 +821,13 @@ namespace admin
 			popup_says(*refused);
 			return;
 		}
+		if(m_page.has_value())
+		{
+			// The photo's page is its place: the page at its new one.
+			const auto page = *m_page;
+			page.go(page.block.photo_path(to + 1));
+			return;
+		}
 		m_host.rebuilt();
 		return_to_tile();
 		const auto photos = current_photos(m_ctx.manifest.load().document, names);
@@ -828,6 +955,14 @@ namespace admin
 			return;
 		}
 		m_open.reset();
+		if(m_page.has_value())
+		{
+			// Its page is gone with it: back to the editor, which says so.
+			const auto page = *m_page;
+			m_host.announce(message);
+			page.go(page.back_path);
+			return;
+		}
 		m_host.rebuilt();
 		// The tile is gone: this album's Add, else its grid.
 		Wt::WWidget* target = nullptr;
@@ -1193,29 +1328,122 @@ namespace admin
 		return refusal_of(m_host.write(std::move(states)), "The photo could not be removed. Try again in a moment.");
 	}
 
-	void album_draft_editor::remove_photo(const album_names& names, const std::string& key,
-	                                      const std::string& prefix)
+	// ── The photo's own page (without JavaScript) ───────────────────────────
+
+	bool album_draft_editor::build_photo_page(Wt::WContainerWidget* const parent, const photo_page& page)
 	{
-		// The editor's own re-check, the sign-in first.
-		if(!m_host.may_write("removed"))
+		m_open.reset();
+		m_page.reset();
+		const auto names = page.block.names();
+		if(names.draft.empty() || page.n == 0 || !page.block.photo_path)
+		{
+			return false;
+		}
+		const auto loaded = m_ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			ui::add_paragraph(parent,
+			                  "The image list (media/manifest.json) could not be read, so this photo cannot be shown.");
+			return true;
+		}
+		const auto photos = current_photos(loaded.document, names);
+		// Past the end, or a photo the viewer may not see: no such page.
+		if(page.n > photos.size() || withheld(visible_keys(), photos[page.n - 1].key))
+		{
+			return false;
+		}
+		const auto& photo = photos[page.n - 1];
+		m_open            = open_photo{.prefix = page.block.prefix, .names = names, .key = photo.key};
+		m_page            = page;
+
+		auto* const body = parent->addNew<Wt::WContainerWidget>();
+		body->setId("album-photo-page");
+		body->setStyleClass("album-photo-page");
+		ui::add_heading(body, "h3", album_photo_name(photo))->setId("album-photo-heading");
+		auto* const content = body->addNew<Wt::WContainerWidget>();
+		content->setStyleClass("album-photo-popup");
+		draw_photo(content, photo, loaded.document, true);
+		refresh_position(photos);
+		// Said on the page: there is no popup for it to sit behind.
+		m_status->setStyleClass("album-photo-status");
+		return true;
+	}
+
+	void album_draft_editor::save_page_fields()
+	{
+		if(!m_open.has_value() || !m_page.has_value() || m_caption == nullptr || !popup_may_write("saved"))
 		{
 			return;
 		}
-		if(withheld(visible_keys(), key))
+		const auto loaded = m_ctx.manifest.load();
+		if(loaded.parse_failed)
 		{
-			m_host.report("That photo is not one you can remove here.");
+			popup_says("The image list could not be read, so nothing was saved.");
 			return;
 		}
-		std::string message;
-		if(const auto refused = take_out(names, key, message); refused.has_value())
+		const auto names  = m_open->names;
+		auto       states = m_host.states();
+		auto&      state  = state_for(states, names.draft, live_now(loaded.document, names));
+		const auto at     = std::ranges::find(state.photos, m_open->key, &album_photo::key);
+		if(at == state.photos.end())
 		{
-			m_host.report(*refused);
+			popup_says("That photo is no longer in this album.");
 			return;
 		}
+		const auto before = *at;
+		at->caption       = text::trim_copy(m_caption->valueText().toUTF8());
+		at->words         = m_words.get();
+		if(*at == before)
+		{
+			popup_says("Nothing changed.", false);
+			return;
+		}
+		if(const auto refused = refusal_of(m_host.write(std::move(states)), std::string{working_failed_words});
+		   refused.has_value())
+		{
+			popup_says(*refused);
+			return;
+		}
+		// The page again, as stored, and the screen's summary says so.
 		m_host.rebuilt();
-		// The pressed button is gone with the rebuild: this album's Add, else
-		// its list.
-		ui::focus_in_place({prefix + "-album-add", prefix + "-album-photos"});
-		m_host.announce(message);
+		m_host.announce("Saved.");
+	}
+
+	void album_draft_editor::ask_remove_in_place()
+	{
+		if(!m_open.has_value() || m_question == nullptr)
+		{
+			return;
+		}
+		if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+		{
+			return;
+		}
+		const auto loaded = m_ctx.manifest.load();
+		const auto photos = current_photos(loaded.document, m_open->names);
+		const auto at     = std::ranges::find(photos, m_open->key, &album_photo::key);
+		const auto name   = at == photos.end() ? m_open->key : album_photo_name(*at);
+		const auto states = m_host.states();
+		const auto state  = std::ranges::find(states, m_open->names.draft, &album_state::album);
+		const bool on_site =
+		  state == states.end() || std::ranges::contains(state->base, m_open->key, &album_photo::key);
+		m_question->clear();
+		auto* const question = m_question;
+		ui::add_inline_confirmation(question,
+		                            ui::confirmation{.question     = "Remove " + name + " from this album?",
+		                                             .explanation  = on_site ? "It stays on the site until the " +
+                                                                            m_host.kind_noun + " is published."
+		                                                                     : std::string{"It isn't on the site yet."},
+		                                             .safe_label   = "Keep it",
+		                                             .action_label = "Remove",
+		                                             .action_kind  = ui::button_kind::destructive,
+		                                             .id           = "album-remove",
+		                                             .on_confirm = [this](const std::string&) { remove_open_photo(); },
+		                                             .on_cancel =
+		                                               [question] {
+			                                               auto* const holder = question;
+			                                               holder->clear();
+		                                               }},
+		                            ui::inline_focus::safe);
 	}
 } // namespace admin

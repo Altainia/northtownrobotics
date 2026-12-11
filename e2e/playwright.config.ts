@@ -326,6 +326,23 @@ export const dragWebkitCoachCredentials = {
   password: 'northtown-fixture-nine',
 };
 export const dragWebkitCoachStateFile = path.join(TEST_DIR, 'board-drag-webkit-coach-storage-state.json');
+// album-drag.spec.ts's own, one per project (it runs in Chromium and in
+// WebKit at the same time, as board-drag.spec.ts does): each drags photos in
+// its own working copy of the gallery fixture page, which nobody else sees.
+const ALBUM_DRAG_ADMIN_USERNAME = 'e2e-album-drag-admin';
+export const albumDragAdminCredentials = {
+  username: ALBUM_DRAG_ADMIN_USERNAME,
+  password: 'e2e-album-drag-passphrase',
+};
+export const albumDragAdminClaimLinkFile = path.join(TEST_DIR, 'album-drag-admin-claim.txt');
+export const albumDragAdminStateFile = path.join(TEST_DIR, 'album-drag-admin-storage-state.json');
+const ALBUM_DRAG_WEBKIT_ADMIN_USERNAME = 'e2e-album-drag-webkit-admin';
+export const albumDragWebkitAdminCredentials = {
+  username: ALBUM_DRAG_WEBKIT_ADMIN_USERNAME,
+  password: 'e2e-album-drag-webkit-passphrase',
+};
+export const albumDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'album-drag-webkit-admin-claim.txt');
+export const albumDragWebkitAdminStateFile = path.join(TEST_DIR, 'album-drag-webkit-admin-storage-state.json');
 // notifications.spec.ts's own: it creates a fresh student per test, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker. Its saved session, so each test
@@ -522,7 +539,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone',
       testDir: './specs',
-      testMatch: /board-drag\.spec\.ts$/,
+      testMatch: /(board|album)-drag\.spec\.ts$/,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
     },
   ],
@@ -571,6 +588,8 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-webkit-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,

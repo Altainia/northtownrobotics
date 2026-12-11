@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WObject.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WText.h>
@@ -103,12 +104,28 @@ namespace admin
 		std::function<void(const std::string&)> announce;
 	};
 
-	// Where a drag's drop reaches the server (album_drag.js, the album editor
-	// spec): built with the screen's popups. Its signal comes with the drag.
+	// Where a drag's drop reaches the server (resources/js/album_drag.js, the
+	// album editor spec): built with the screen's popups, one per screen.
+	// The browser calls window.ntrAlbumDrop(editorId, key, newIndex), which
+	// this defines in its constructor (a session already running scripts)
+	// and again in enableAjax() (a page load's upgrade), never through a
+	// JSlot; `dropped` carries the grid's prefix, the photo's key and the
+	// 0-based index it takes, and each album_draft_editor on the screen
+	// answers the prefixes it drew.
 	class album_drop_bridge: public Wt::WContainerWidget
 	{
 	public:
 		album_drop_bridge();
+
+		Wt::JSignal<std::string, std::string, int>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, std::string, int> m_drop{this, "albumDrop"};
 	};
 
 	// The popups an album editor uses, built once in its screen's constructor
@@ -129,8 +146,8 @@ namespace admin
 	{
 		// Every id starts with it: <prefix>-album-photos (the grid),
 		// -album-photo-<n> (a tile, 1-based), -album-add, -album-removed (the
-		// removed photos, with -album-undo-<n>), -album-new (the
-		// no-JavaScript fields) and, without JavaScript, -album-remove-<n>.
+		// removed photos, with -album-undo-<n>) and -album-new (the
+		// no-JavaScript fields).
 		std::string                  prefix;
 		std::function<album_names()> names;
 		// Re-draws the list on its changed() (a page's album name field).
@@ -144,6 +161,26 @@ namespace admin
 		// Said when Add is pressed with no album name, where the name is
 		// typed (a page's Album field); empty: said in the screen's summary.
 		std::function<void(const std::string&)> name_missing;
+		// Without JavaScript each tile is a link to its photo's own page:
+		// the address of photo n (1-based) as the copy orders the album.
+		// Empty: the tiles link nowhere.
+		std::function<std::string(std::size_t n)> photo_path;
+	};
+
+	// A photo's own page without JavaScript (the album editor spec): the
+	// photo popup's content as a form, in its editor screen's place.
+	struct photo_page
+	{
+		album_block block;
+		// Photo n (1-based) of the album as the copy (else the draft, else
+		// live) orders it.
+		std::size_t n{0};
+		// "Back to the editor".
+		std::string back_path;
+		// Leaves for another address (the screen's draft_editor_frame::
+		// leave_for: a redirect without JavaScript): a move goes to the
+		// photo's new place, a removal back to the editor.
+		std::function<void(const std::string&)> go;
 	};
 
 	// A WObject so the popup's closed() can name it as the connection's
@@ -159,6 +196,14 @@ namespace admin
 		// The album block, into `parent`, which the editor's build() has
 		// just cleared or made.
 		void build(Wt::WContainerWidget* parent, const album_block& block);
+
+		// The photo's own page, into `parent`: its picture, key and file
+		// name, where it sits (the sentence, the strip and the four moves,
+		// each a post that leaves for the photo's new place), its caption
+		// and words with Save, Remove from album (asked in place) and "Back
+		// to the editor". False, with nothing drawn, when the album has no
+		// such photo or the viewer may not see it: the screen's 404.
+		bool build_photo_page(Wt::WContainerWidget* parent, const photo_page& page);
 
 		// The id the last move asked the browser to focus (ui::focus_in_place),
 		// for a test.
@@ -201,12 +246,27 @@ namespace admin
 		std::string thumb_url(const media::manifest_document& doc, const std::string& key) const;
 		void        open_popup(const std::string& prefix, const album_names& names, const std::string& key);
 		void        fill_popup();
-		void        refresh_position(const std::vector<album_photo>& photos);
-		void        move(move_to where);
-		void        store_from_popup(int seq);
-		void        ask_remove();
-		void        remove_open_photo();
-		void        undo_removal(const std::string& prefix, const album_names& names, const std::string& key);
+		// The photo's pieces, shared by the popup and the page: the figure,
+		// the position block, the caption and words, and the actions (Remove
+		// and Done in the popup; Save, Remove and the place an inline
+		// question goes on the page).
+		void draw_photo(Wt::WContainerWidget* body, const album_photo& photo, const media::manifest_document& doc,
+		                bool page);
+		// The page's Save: the caption and words stored.
+		void save_page_fields();
+		// The page's Remove from album: the question in place.
+		void ask_remove_in_place();
+		void refresh_position(const std::vector<album_photo>& photos);
+		void move(move_to where);
+		void store_from_popup(int seq);
+		void ask_remove();
+		void remove_open_photo();
+		void undo_removal(const std::string& prefix, const album_names& names, const std::string& key);
+		// A drag's drop (album_drop_bridge): the photo `key` of the grid
+		// `prefix` to the 0-based `index`, clamped. An unknown grid or key,
+		// a photo the viewer may not see and a drop where it already is are
+		// ignored.
+		void on_drop(const std::string& prefix, const std::string& key, int index);
 		// The press's re-checks for the popup: false when signed out (the
 		// tab already retired) or refused, said in the popup.
 		bool popup_may_write(const std::string& verb);
@@ -234,8 +294,6 @@ namespace admin
 		// the draft name's when it differs (a robot whose draft changes its
 		// slug), each in album order.
 		std::vector<album_photo> live_now(const media::manifest_document& doc, const album_names& names) const;
-		// Without JavaScript, a row's Remove (until the photo's own page).
-		void remove_photo(const album_names& names, const std::string& key, const std::string& prefix);
 		// Takes `key` out of the copy's album and stores it: the refusal, or
 		// nullopt with `message` what to announce.
 		std::optional<std::string> take_out(const album_names& names, const std::string& key, std::string& message);
@@ -250,6 +308,12 @@ namespace admin
 		album_draft_host  m_host;
 
 		std::optional<open_photo> m_open;
+		// The photo page this editor draws (without JavaScript), if any.
+		std::optional<photo_page> m_page;
+		// The page's inline Remove question goes here.
+		Wt::WContainerWidget* m_question{nullptr};
+		// Each block's photo_path, by prefix.
+		std::map<std::string, std::function<std::string(std::size_t)>> m_photo_paths;
 		// The tiles drawn, by prefix and key: where the popup's close returns.
 		std::map<std::pair<std::string, std::string>, Wt::Core::observing_ptr<Wt::WWidget>> m_tiles;
 		// Each block's grid and Add button: where focus goes after a removal.

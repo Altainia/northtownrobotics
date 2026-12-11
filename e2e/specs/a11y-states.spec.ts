@@ -5173,6 +5173,49 @@ const states: PageState[] = [
     ],
   },
   {
+    // Without JavaScript a tile is a link to the photo's own page
+    // (/admin/pages/<slug>/album/<section>/<n>): the picture, the position
+    // block with its moves, the caption and the place's words with Save,
+    // Remove from album and Back to the editor. Nothing pressed.
+    name: 'gallery photo page without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await expect(tile).toBeVisible();
+      await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
+      await expect(page.locator('#album-photo-page')).toBeVisible();
+    },
+    present: [
+      '#album-photo-page h3#album-photo-heading',
+      '#album-photo-position',
+      '#album-photo-first',
+      'label[for="album-photo-caption"]',
+      '#album-photo-alt',
+      '#album-photo-save',
+      '#album-photo-remove',
+      '#album-photo-back',
+    ],
+  },
+  {
+    // The photo page's Remove from album pressed without JavaScript: the
+    // question in place, Keep it first. Never answered, so nothing is removed.
+    name: 'gallery photo page asking to remove the photo, without JavaScript',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/media');
+      const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await expect(tile).toBeVisible();
+      await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
+      await clickSettled(page, '#album-photo-remove');
+      await expect(page.locator('#album-remove-safe')).toBeVisible();
+    },
+    present: ['#album-remove-question', '#album-remove-safe', '#album-remove-action'],
+  },
+  {
     // The picker's placement step for an album, after Use: the picture, alt
     // text as used here, credit, Caption and Use this image. Never confirmed,
     // so the page has no draft.

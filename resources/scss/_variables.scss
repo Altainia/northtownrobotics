@@ -225,6 +225,14 @@ $dark-chart-bar:         #7f66c2;
 $dark-chart-bar-weekend: #ad95f0;
 $dark-chart-grid:        #6e6a7b;
 
+// The album editor's drop bar (album_drag.js): the orange line between two
+// tiles where a dragged photo will land, drawn on the page. 3:1 there ("ui").
+//
+//   role        light     ratio on page   dark      ratio on page
+//   album-drop  #b85c00   4.6:1           #f0953a   7.8:1
+$album-drop:      #b85c00;
+$dark-album-drop: #f0953a;
+
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
 $font-body:    'Open Sans', system-ui, sans-serif;
@@ -350,6 +358,8 @@ $pair-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $chart-
 $pair-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $chart-bar-weekend, $white);
 $pair-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $chart-grid, $white);
 $pair-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $ink, $white);
+// The album editor's drop bar against the page (3:1, "ui").
+$pair-ui-album-drop:        contrast.ensure-contrast($size-large, false, $album-drop, $white);
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -408,6 +418,7 @@ $pair-dark-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $d
 $pair-dark-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $dark-chart-bar-weekend, $dark-page);
 $pair-dark-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $dark-chart-grid, $dark-page);
 $pair-dark-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $dark-text, $dark-page);
+$pair-dark-ui-album-drop:        contrast.ensure-contrast($size-large, false, $dark-album-drop, $dark-page);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -500,6 +511,7 @@ $roles-light: (
   'chart-bar-weekend': list.nth($pair-ui-chart-bar-weekend, 1),    // a Saturday or Sunday bar
   'chart-grid':        list.nth($pair-ui-chart-grid, 1),           // the gridlines
   'chart-axis':        list.nth($pair-ui-chart-axis, 1),           // the axis line
+  'album-drop':        list.nth($pair-ui-album-drop, 1),           // the album editor's drop bar
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -566,6 +578,7 @@ $roles-dark: (
   'chart-bar-weekend': list.nth($pair-dark-ui-chart-bar-weekend, 1),
   'chart-grid':        list.nth($pair-dark-ui-chart-grid, 1),
   'chart-axis':        list.nth($pair-dark-ui-chart-axis, 1),
+  'album-drop':        list.nth($pair-dark-ui-album-drop, 1),
 );
 
 // Key parity, both directions.
@@ -670,6 +683,7 @@ $contrast-pairs: (
   'ui-chart-bar-weekend': $pair-ui-chart-bar-weekend,
   'ui-chart-grid':     $pair-ui-chart-grid,
   'ui-chart-axis':     $pair-ui-chart-axis,
+  'ui-album-drop':     $pair-ui-album-drop,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -724,6 +738,7 @@ $contrast-pairs: (
   'dark-ui-chart-bar-weekend': $pair-dark-ui-chart-bar-weekend,
   'dark-ui-chart-grid': $pair-dark-ui-chart-grid,
   'dark-ui-chart-axis': $pair-dark-ui-chart-axis,
+  'dark-ui-album-drop': $pair-dark-ui-album-drop,
 );
 
 @mixin emit-contrast-pairs {
