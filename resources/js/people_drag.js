@@ -11,9 +11,10 @@
 // was (.is-drag-origin), a copy follows the pointer (body > .people-drag-copy,
 // aria-hidden and inert, every id stripped), and an orange bar
 // (body > .people-drop-bar) stands between the cards where the person will
-// land. Letting go calls window.ntrPeopleDrop(gridId, from, to): the grid's
+// land. Letting go calls window.ntrPeopleDrop(gridId, from, to, build): the grid's
 // id, the lifted card's place in it (its data-person-index) and the 0-based
-// place it takes, counted with the lifted card taken out; the server checks
+// place it takes, counted with the lifted card taken out, and the build the
+// grid was drawn in (data-people-build); the server checks
 // the grid is still as it drew it, stores the move, redraws, focuses the
 // moved card in place and says where it went. Letting go where the bar is
 // not shown (outside the card's own grid, or where nothing would change),
@@ -125,6 +126,7 @@
       tile: tile,
       grid: grid,
       gridId: grid.getAttribute('data-people-grid'),
+      build: Number(grid.getAttribute('data-people-build')) || 0,
       from: from,
       copy: copy,
       bar: bar,
@@ -224,7 +226,7 @@
       // focus left on the old card would only show a ring on what goes.
       var active = document.activeElement;
       if (active && active !== document.body && current.grid.contains(active) && active.blur) active.blur();
-      window.ntrPeopleDrop(current.gridId, current.from, to);
+      window.ntrPeopleDrop(current.gridId, current.from, to, current.build);
     } else {
       current.tile.classList.remove('is-drag-origin');
     }

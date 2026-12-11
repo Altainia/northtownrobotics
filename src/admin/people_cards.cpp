@@ -65,8 +65,8 @@ namespace admin
 
 	void people_drop_bridge::define_drop_function()
 	{
-		Wt::WApplication::instance()->doJavaScript("window.ntrPeopleDrop=function(g,f,t){" +
-		                                           m_drop.createCall({"g", "f", "t"}) + "};");
+		Wt::WApplication::instance()->doJavaScript("window.ntrPeopleDrop=function(g,f,t,b){" +
+		                                           m_drop.createCall({"g", "f", "t", "b"}) + "};");
 	}
 
 	void people_drop_bridge::enableAjax()
@@ -76,18 +76,20 @@ namespace admin
 	}
 
 	void add_people_grid(Wt::WContainerWidget* parent, const std::string& grid_id,
-	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open)
+	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open,
+	                     unsigned build)
 	{
 		// Escape dismisses a card's tooltip, as every other tooltip's.
 		ui::detail::require_tooltip_script();
 		parent->addNew<ui::scripted_slot>(
-		  [grid_id, cards, open](Wt::WContainerWidget* slot) {
+		  [grid_id, cards, open, build](Wt::WContainerWidget* slot) {
 			  auto* const grid = slot->addNew<Wt::WContainerWidget>();
 			  grid->setHtmlTagName("ul");
 			  grid->setStyleClass("people-grid");
 			  grid->setId(grid_id);
 			  grid->setAttributeValue("data-people-grid", Wt::WString::fromUTF8(grid_id));
 			  grid->setAttributeValue("data-drag", cards.size() >= 2 ? "on" : "off");
+			  grid->setAttributeValue("data-people-build", std::to_string(build));
 			  for(std::size_t position = 0; position < cards.size(); ++position)
 			  {
 				  const auto& person  = cards[position];

@@ -39,17 +39,20 @@ namespace admin
 	// cards, else "off".
 	// Where a drag's drop reaches the server (resources/js/people_drag.js):
 	// built once in the people screen's constructor, outside what build()
-	// clears. The browser calls window.ntrPeopleDrop(gridId, from, to),
+	// clears. The browser calls window.ntrPeopleDrop(gridId, from, to, build),
 	// which this defines in its constructor (a session already running
 	// scripts) and again in enableAjax() (a page load's upgrade), never
 	// through a JSlot; `dropped` carries the grid's id, the lifted card's
-	// place in it (data-person-index) and the 0-based place it takes.
+	// place in it (data-person-index), the 0-based place it takes and the
+	// build the grid was drawn in (data-people-build), so a drop lifted from
+	// a page older than the last redraw is refused rather than read against
+	// the new order.
 	class people_drop_bridge: public Wt::WContainerWidget
 	{
 	public:
 		people_drop_bridge();
 
-		Wt::JSignal<std::string, int, int>& dropped() { return m_drop; }
+		Wt::JSignal<std::string, int, int, int>& dropped() { return m_drop; }
 
 	protected:
 		void enableAjax() override;
@@ -57,9 +60,11 @@ namespace admin
 	private:
 		void define_drop_function();
 
-		Wt::JSignal<std::string, int, int> m_drop{this, "peopleDrop"};
+		Wt::JSignal<std::string, int, int, int> m_drop{this, "peopleDrop"};
 	};
 
+	// `build` is written on the list as data-people-build.
 	void add_people_grid(Wt::WContainerWidget* parent, const std::string& grid_id,
-	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open);
+	                     const std::vector<person_card>& cards, const std::function<void(std::size_t index)>& open,
+	                     unsigned build);
 } // namespace admin

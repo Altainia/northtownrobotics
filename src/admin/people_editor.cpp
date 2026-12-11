@@ -434,7 +434,7 @@ namespace admin
 			// grid `grid_id` as last drawn (m_drawn) taken to `to`, in one
 			// manifest save, refused unless that grid is still exactly as
 			// drawn on a fresh read.
-			void drop_person(const std::string& grid_id, int from, int to);
+			void drop_person(const std::string& grid_id, int from, int to, int build);
 			// A card's press: the person popup, filled for the person at
 			// `index` as the grid was drawn.
 			void open_person(person_kind kind, std::size_t index);
@@ -984,7 +984,9 @@ namespace admin
 			m_alumni_add_dialog = body()->addNew<ui::modal_dialog>("alumni-add-dialog", "Add an alumnus");
 			m_person_dialog     = body()->addNew<ui::modal_dialog>("person-dialog", "Person");
 			body()->addNew<people_drop_bridge>()->dropped().connect(
-			  this, [this](const std::string& grid_id, int from, int to) { drop_person(grid_id, from, to); });
+			  this, [this](const std::string& grid_id, int from, int to, int build) {
+				  drop_person(grid_id, from, to, build);
+			  });
 			// A closed popup is for nobody: what a press says goes back to
 			// the screen, and it holds no one's details. Retired, never
 			// destroyed: a close can come from a button inside it (Delete).
@@ -1159,8 +1161,9 @@ namespace admin
 				}
 				m_drawn[people_grid_id(person_kind::staff, 0)] =
 				  grid_refs(m_document, people_grid_id(person_kind::staff, 0));
-				add_people_grid(m_host, "people-staff-grid", cards,
-				                [this](std::size_t index) { open_person(person_kind::staff, index); });
+				add_people_grid(
+				  m_host, "people-staff-grid", cards,
+				  [this](std::size_t index) { open_person(person_kind::staff, index); }, m_build_serial);
 			}
 
 			add_add_control(person_kind::staff);
@@ -1194,8 +1197,9 @@ namespace admin
 				}
 				const auto grid_id = people_grid_id(person_kind::alumni, group.grad_year);
 				m_drawn[grid_id]   = grid_refs(m_document, grid_id);
-				add_people_grid(m_host, grid_id, cards,
-				                [this](std::size_t index) { open_person(person_kind::alumni, index); });
+				add_people_grid(
+				  m_host, grid_id, cards, [this](std::size_t index) { open_person(person_kind::alumni, index); },
+				  m_build_serial);
 			}
 
 			add_add_control(person_kind::alumni);
@@ -2655,7 +2659,7 @@ namespace admin
 			}
 		}
 
-		void people_editor_screen::drop_person(const std::string& grid_id, int from, int to)
+		void people_editor_screen::drop_person(const std::string& grid_id, int from, int to, int build)
 		{
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
@@ -2664,6 +2668,13 @@ namespace admin
 			if(const auto refusal = content_write_refusal(m_session, "moved"); !refusal.empty())
 			{
 				report(refusal);
+				return;
+			}
+			// Lifted from a grid an earlier build drew (a second drag sent
+			// before the first's redraw arrived): its places are not m_drawn's.
+			if(build != static_cast<int>(m_build_serial))
+			{
+				report(popup_stale_move_sentence);
 				return;
 			}
 			const auto drawn = m_drawn.find(grid_id);

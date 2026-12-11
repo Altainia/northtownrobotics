@@ -159,7 +159,8 @@ of cards and could end up out of year order.
 - Changing an alumnus's year in the popup moves them to the end of the new year's group.
 - "+ Add alumnus" places the new person at the end of their year's group.
 - Before deploying this release, `northtown.db` and `media/` are backed up (the release notes say
-  so); the migration is additive, so the previous image still runs against the migrated database.
+  so). The previous image refuses a database stamped `media` v2, so rolling back means restoring that
+  backup.
 
 ### Without JavaScript
 

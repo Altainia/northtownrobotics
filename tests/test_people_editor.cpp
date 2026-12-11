@@ -4384,13 +4384,27 @@ TEST_CASE("a Delete answered in the person popup with the photo box unticked rem
 
 namespace
 {
+	// The build a grid was drawn in (its data-people-build), as the page
+	// holds it now; 0 for a grid not on the page.
+	int drawn_build(Wt::WWidget& root, const std::string& grid)
+	{
+		auto* const list = find_by_id<Wt::WWidget>(root, grid);
+		return list == nullptr ? 0 : std::stoi(list->attributeValue("data-people-build").toUTF8());
+	}
+
 	// A drag's drop, as people_drag.js reports it: the grid, the lifted
-	// card's place in it and the place it takes.
-	void drop(Wt::WWidget& root, const std::string& grid, int from, int to)
+	// card's place in it, the place it takes and the build the grid was
+	// drawn in.
+	void drop_in(Wt::WWidget& root, const std::string& grid, int from, int to, int build)
 	{
 		auto* const bridge = find_by_id<admin::people_drop_bridge>(root, "people-drop-bridge");
 		REQUIRE(bridge != nullptr);
-		bridge->dropped().emit(grid, from, to);
+		bridge->dropped().emit(grid, from, to, build);
+	}
+
+	void drop(Wt::WWidget& root, const std::string& grid, int from, int to)
+	{
+		drop_in(root, grid, from, to, drawn_build(root, grid));
 	}
 } // namespace
 
@@ -4548,4 +4562,27 @@ TEST_CASE("a drop still lands when another coach's role was edited meanwhile", "
 	drop(*widget, "people-staff-grid", 0, 2);
 	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{3, 1, 2});
 	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+}
+
+TEST_CASE("a drop from a grid drawn before the last move is refused", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-stale-build"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	// Two drags on a slow connection: the second lifted from the page as it
+	// was before the first's redraw arrived.
+	const auto before = drawn_build(*widget, "people-staff-grid");
+	drop_in(*widget, "people-staff-grid", 0, 2, before);
+	const auto after_first = staff_ordinals(fixture.manifest.load().document);
+	REQUIRE(after_first == std::vector<int>{3, 1, 2});
+	drop_in(*widget, "people-staff-grid", 1, 0, before);
+	CHECK(staff_ordinals(fixture.manifest.load().document) == after_first);
+	CHECK(text_of(*widget, "people-editor-summary").find("Nothing was moved.") != std::string::npos);
 }

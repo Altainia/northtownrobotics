@@ -6079,8 +6079,9 @@ test.describe('adding people', () => {
       await expect(page.locator('#people-editor-live')).toHaveText(
         `Added ${name}. They are not on the site until you publish them.`,
       );
-      // The oldest year: the last card of the last group, and focused.
-      const cards = page.locator('[id^="alumni-card-"]:not([id$="-off"])');
+      // The last card of its year's group (a year no other spec uses; older
+      // years, people-drag's 1990 and 1991, follow it), and focused.
+      const cards = page.locator('#people-alumni-grid-2010 [id^="alumni-card-"]:not([id$="-off"])');
       await expect(cards.last()).toHaveAttribute('aria-label', `${name}, Class of 2010`);
       const i = await personIndex(page, 'alumni', name);
       await expect(page.locator(`#alumni-card-${i}`)).toBeFocused();
