@@ -38,6 +38,7 @@ import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { plantLegacyAlbumDraft, plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
+import { gotoPersonPage } from '../people';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -6077,6 +6078,53 @@ test.describe('adding people', () => {
       await expect(page.locator(`#alumni-publish-${i}`)).toBeFocused();
     } finally {
       await deletePerson(page, 'alumni', name);
+      await coach.close();
+    }
+  });
+
+  test('a person page without JavaScript: Move earlier, Save, and Delete asked in place', async ({ browser }) => {
+    const name = 'E2E Page Coach';
+    const { context: coach, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin/media/people/staff/new');
+      await page.locator('#staff-add-name').fill(name);
+      await page.locator('#staff-add-role').fill('E2E page role');
+      await clickSettled(page, '#staff-add-save');
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        `Added ${name}. They are not on the site until you publish them.`,
+      );
+
+      const i = await gotoPersonPage(page, 'staff', name);
+      await expect(page.locator('#person-heading')).toHaveText(name);
+      await expect(page.locator('#person-back')).toHaveText('Back to people');
+      // Added last: the last coach.
+      const position = page.locator('#person-position');
+      await expect(position).toHaveText(/^Position (\d+) of \1 — last, after “.+”$/);
+      const before = /^Position (\d+)/.exec((await position.textContent()) ?? '')![1];
+
+      await clickSettled(page, '#person-earlier');
+      await expect(page.locator('#people-editor-live')).toHaveText(`Position ${Number(before) - 1} of ${before}.`);
+      await expect(position).toHaveText(new RegExp(`^Position ${Number(before) - 1} of ${before} — after “.+”, before “.+”$`));
+      await expect(page.locator('#person-earlier')).toBeFocused();
+
+      await page.locator(`#staff-role-${i}`).fill('E2E changed role');
+      await clickSettled(page, `#staff-save-${i}`);
+      await expect(page.locator('#people-editor-live')).toHaveText('Saved.');
+      await expect(page.locator(`#staff-role-${i}`)).toHaveValue('E2E changed role');
+
+      await clickSettled(page, `#staff-delete-${i}`);
+      // In place, in the person's form, as a row's was.
+      const question = page.locator(`#staff-form-${i} .inline-confirmation`);
+      await expect(question).toBeVisible();
+      await expect(question).toContainText(`Delete ${name}?`);
+      await clickSettled(page, `#staff-delete-confirm-${i}-action`);
+      await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        'Removed. Their details are gone from the site and from every backup.',
+      );
+      await expect(page.locator('#people-staff-heading')).toBeFocused();
+    } finally {
+      await deletePerson(page, 'staff', name);
       await coach.close();
     }
   });

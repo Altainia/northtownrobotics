@@ -394,6 +394,12 @@ namespace admin
 		{
 			return make_people_editor(ctx, people_view::add_alumni);
 		}
+		// A person's own page, by a canonical index (no sign, no leading
+		// zero); make_people_editor answers null for one that names nobody.
+		if(const auto person = people_person_path(path); person.has_value())
+		{
+			return make_people_editor(ctx, person->view, person->index);
+		}
 
 		// The library and everything under it but People and the task
 		// attachments (matched above and below): its chips, sort, paging and

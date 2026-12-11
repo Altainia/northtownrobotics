@@ -1860,8 +1860,10 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 	fixture.sign_in_as(auth::role::admin);
 	auto         document = with_photos_and_a_spare(fixture);
 	alumni_entry second;
-	second.name           = "Another Graduate";
-	second.grad_year      = 2021;
+	second.name = "Another Graduate";
+	// Earlier than the first graduate, so a save (which groups the array
+	// by year) leaves the first at index 0.
+	second.grad_year      = 2019;
 	second.asset_key      = "grad.photo";
 	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
@@ -3397,7 +3399,10 @@ TEST_CASE("a row's graduation year that is not a number is refused, not ignored"
 
 	type_into(*widget, "alumni-year-0", "2017");
 	click(*widget, "alumni-save-0");
-	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 2017);
+	// Grouped by year once saved: 2017 is now the last group.
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.back().name == "Grad One");
+	CHECK(doc.alumni.back().grad_year == 2017);
 }
 
 TEST_CASE("people add: without JavaScript a duplicate keeps the typing and marks the name", "[people_editor][add]")
@@ -3448,8 +3453,11 @@ TEST_CASE("a row with no graduation year shows it blank and saves", "[people_edi
 	type_into(*widget, "alumni-note-0", "A new note");
 	click(*widget, "alumni-save-0");
 	CHECK(text_of(*widget, "people-editor-summary").empty());
-	CHECK(fixture.manifest.load().document.alumni[0].note == "A new note");
-	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 0);
+	// No year is drawn and stored last once the array is grouped.
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.back().name == "Grad One");
+	CHECK(doc.alumni.back().note == "A new note");
+	CHECK(doc.alumni.back().grad_year == 0);
 }
 
 TEST_CASE("staff rows are drawn by ordinal, not array order", "[people_editor][people_order]")
@@ -3498,4 +3506,379 @@ TEST_CASE("alumni rows are drawn grouped by year, newest first, in array order w
 	REQUIRE(one != std::string::npos);
 	CHECK(three < two);
 	CHECK(two < one);
+}
+
+// ── The person page (no JavaScript) ───────────────────────────────────────
+
+namespace
+{
+	// 2020: Grad Three; 2019: Grad Two, Grad Two B, Grad Two C; 2018: Grad One.
+	media::manifest_document with_a_crowded_year()
+	{
+		auto         document = with_three_alumni_newest_first();
+		const auto   at       = document.alumni.begin() + 2;
+		alumni_entry b;
+		b.name         = "Grad Two B";
+		b.grad_year    = 2019;
+		b.published    = true;
+		alumni_entry c = b;
+		c.name         = "Grad Two C";
+		document.alumni.insert(at, {b, c});
+		return document;
+	}
+
+	std::vector<int> staff_ordinals(const media::manifest_document& document)
+	{
+		std::vector<int> ordinals;
+		for(const auto& person: document.staff)
+		{
+			ordinals.push_back(person.ordinal);
+		}
+		return ordinals;
+	}
+
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		return control == nullptr ? std::string{} : control->valueText().toUTF8();
+	}
+} // namespace
+
+TEST_CASE("a coach's page holds only their fields, their position and Back to people",
+          "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-page"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+
+	CHECK(text_of(*widget, "person-heading") == "Bob Mentor");
+	CHECK(value_of(*widget, "staff-name-1") == "Bob Mentor");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-0") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-2") == nullptr);
+	CHECK(text_of(*widget, "person-position") == "Position 2 of 3 \xE2\x80\x94 after \xE2\x80\x9C"
+	                                             "Alice Coach\xE2\x80\x9D, before \xE2\x80\x9C"
+	                                             "Carol Mentor\xE2\x80\x9D");
+	for(const auto* id: {"person-first", "person-earlier", "person-later", "person-last", "staff-save-1",
+	                     "staff-unpublish-1", "staff-delete-1"})
+	{
+		INFO(id);
+		CHECK(find_by_id<Wt::WPushButton>(*widget, id) != nullptr);
+	}
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-back") != nullptr);
+	// Labels are plain: the page is one person's.
+	CHECK(render(*widget).find("for staff row") == std::string::npos);
+}
+
+TEST_CASE("the first coach's page cannot move earlier", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-page-first"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+	REQUIRE(widget != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*widget, "person-first")->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*widget, "person-earlier")->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "person-later")->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "person-last")->isEnabled());
+}
+
+TEST_CASE("a person index past the end is the 404", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-page-404"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::make_people_editor(ctx, admin::people_view::staff_person, 3) == nullptr);
+	CHECK(admin::make_people_editor(ctx, admin::people_view::alumni_person, 0) == nullptr);
+	CHECK(admin::make_people_editor(ctx, admin::people_view::staff_person, 2) != nullptr);
+}
+
+TEST_CASE("the staff form asks no Order", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-no-order"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-ordinal-1") == nullptr);
+	CHECK(render(*widget).find(">Order<") == std::string::npos);
+
+	// A Save keeps the stored order.
+	type_into(*widget, "staff-role-1", "Lead mentor");
+	click(*widget, "staff-save-1");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.staff[1].role == "Lead mentor");
+	CHECK(staff_ordinals(doc) == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("Move earlier on a coach's page renumbers the staff", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-move-staff"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document             = with_three_staff();
+	document.staff[0].ordinal = 5; // drawn: Bob, Carol, Alice; sparse
+	document.staff[1].ordinal = 1;
+	document.staff[2].ordinal = 3;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 2); // Carol, 2 of 3
+	REQUIRE(widget != nullptr);
+	click(*widget, "person-earlier");
+
+	const auto doc = fixture.manifest.load().document;
+	// Carol first, then Bob, then Alice; the array untouched.
+	CHECK(doc.staff[0].name == "Alice Coach");
+	CHECK(staff_ordinals(doc) == std::vector<int>{3, 2, 1});
+	CHECK(text_of(*widget, "people-editor-live") == "Position 1 of 3.");
+	CHECK(text_of(*widget, "person-position") == "Position 1 of 3 \xE2\x80\x94 first, before \xE2\x80\x9C"
+	                                             "Bob Mentor\xE2\x80\x9D");
+
+	click(*widget, "person-last");
+	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{2, 1, 3});
+	CHECK(text_of(*widget, "people-editor-live") == "Position 3 of 3.");
+}
+
+TEST_CASE("Move later on an alumnus's page stays within their year", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-move-alumni"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	std::string carried;
+	std::string carried_focus;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string focus) {
+		carried       = std::move(text);
+		carried_focus = std::move(focus);
+	};
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two, 1 of 3 in 2019
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "person-position") ==
+	      "Position 1 of 3 in Class of 2019 \xE2\x80\x94 first, before \xE2\x80\x9C"
+	      "Grad Two B\xE2\x80\x9D");
+
+	click(*widget, "person-last");
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
+	// Their index changed: the page goes to their new address and says where.
+	CHECK(carried == "Position 3 of 3.");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people/alumni/3");
+
+	// Last again goes nowhere: the last of their year stays before 2018.
+	auto again = admin::make_people_editor(ctx, admin::people_view::alumni_person, 3);
+	REQUIRE(again != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*again, "person-last")->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*again, "person-later")->isEnabled());
+}
+
+TEST_CASE("a changed year on an alumnus's page moves them last in the new year", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-year"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	std::string carried;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string) { carried = std::move(text); };
+	auto widget      = admin::make_people_editor(ctx, admin::people_view::alumni_person, 4); // Grad One, 2018
+	REQUIRE(widget != nullptr);
+	type_into(*widget, "alumni-year-4", "2019");
+	click(*widget, "alumni-save-4");
+
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two", "Grad Two B", "Grad Two C", "Grad One"});
+	// Same index, as it happens: the page stays, and says it saved.
+	CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+
+	// Grad Three (index 0) into 2019: last of 2019 (Grad One now among
+	// them), index 4.
+	auto three = admin::make_people_editor(ctx, admin::people_view::alumni_person, 0);
+	REQUIRE(three != nullptr);
+	type_into(*three, "alumni-year-0", "2019");
+	click(*three, "alumni-save-0");
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Two", "Grad Two B", "Grad Two C", "Grad One", "Grad Three"});
+	CHECK(carried == "Saved.");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people/alumni/4");
+}
+
+TEST_CASE("a post whose index now holds someone else changes nothing and says the list changed",
+          "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1); // Bob
+	REQUIRE(widget != nullptr);
+
+	// Another tab adds someone before Bob in the array.
+	auto        changed = fixture.manifest.load().document;
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+	changed.staff.insert(changed.staff.begin(), dana);
+	REQUIRE(fixture.seed_manifest(changed).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	click(*widget, "person-later");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since the page was opened.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-back") != nullptr);
+	// The form is gone: it was for someone no longer there.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-save-1") == nullptr);
+}
+
+TEST_CASE("a Save on a page whose index now holds someone else changes nothing", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-stale-save"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 0);
+	REQUIRE(widget != nullptr);
+
+	auto changed = fixture.manifest.load().document;
+	changed.alumni.erase(changed.alumni.begin());
+	REQUIRE(fixture.seed_manifest(changed).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	type_into(*widget, "alumni-note-0", "Overwritten");
+	click(*widget, "alumni-save-0");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since the page was opened.");
+}
+
+TEST_CASE("a move on an ambiguous alumnus is refused with the ambiguity message", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-ambiguous"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Jane, 2019
+	REQUIRE(widget != nullptr);
+	click(*widget, "person-earlier");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("Two alumni entries share this name and graduation year") !=
+	      std::string::npos);
+}
+
+TEST_CASE("a demotion between render and a move moves nobody", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-demoted"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	fixture.demote(editor_id, auth::role::student);
+	click(*widget, "person-first");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+}
+
+TEST_CASE("Delete on a person's page is asked in place, then goes back to people", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-delete"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	std::string carried;
+	std::string carried_focus;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string focus) {
+		carried       = std::move(text);
+		carried_focus = std::move(focus);
+	};
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	click(*widget, "staff-delete-1");
+	REQUIRE(find_by_id<Wt::WPushButton>(*widget, "staff-delete-confirm-1-action") != nullptr);
+	CHECK(fixture.manifest.load().document.staff.size() == 3);
+	click(*widget, "staff-delete-confirm-1-action");
+	CHECK(fixture.manifest.load().document.staff.size() == 2);
+	CHECK(carried == "Removed. Their details are gone from the site and from every backup.");
+	CHECK(carried_focus == "people-staff-heading");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people");
+}
+
+TEST_CASE("any alumni write leaves the array grouped", "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-grouped"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok); // 2018, 2019, 2020: out of order
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two
+	REQUIRE(widget != nullptr);
+	click(*widget, "alumni-unpublish-1");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Grad One"});
+	CHECK_FALSE(doc.alumni[1].published);
 }

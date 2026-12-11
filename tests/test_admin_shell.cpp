@@ -184,6 +184,26 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	CHECK(admin::render_admin_screen("/admin/media/people/staff", ctx) == nullptr);
 	CHECK(admin::render_admin_screen("/admin/media/people/staff/new/x", ctx) == nullptr);
 	CHECK(admin::render_admin_screen("/admin/media/people/coaches/new", ctx) == nullptr);
+	// A person's page, by canonical index only; the fixture has nobody, so
+	// even /staff/0 is the 404 here (people_editor's own tests draw one).
+	for(const auto* path:
+	    {"/admin/media/people/staff/0", "/admin/media/people/staff/01", "/admin/media/people/staff/x",
+	     "/admin/media/people/staff/0/extra", "/admin/media/people/alumni/-1", "/admin/media/people/alumni/+1"})
+	{
+		INFO(path);
+		CHECK(admin::render_admin_screen(path, ctx) == nullptr);
+	}
+	{
+		media::manifest_document document;
+		staff_entry              coach;
+		coach.name    = "A Coach";
+		coach.ordinal = 1;
+		document.staff.push_back(coach);
+		REQUIRE(fixture.seed_manifest(document).ok);
+		CHECK(admin::render_admin_screen("/admin/media/people/staff/0", ctx) != nullptr);
+		CHECK(admin::render_admin_screen("/admin/media/people/staff/1", ctx) == nullptr);
+		CHECK(admin::render_admin_screen("/admin/media/people/staff/01", ctx) == nullptr);
+	}
 
 	// The attachment review screen sits beside it under the same rules: an
 	// exact compare ahead of find_screen, and nothing under it.
