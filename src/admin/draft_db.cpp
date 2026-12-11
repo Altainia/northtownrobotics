@@ -258,53 +258,58 @@ namespace admin
 		}
 	} // namespace
 
-	draft_db::draft_db(const std::string& db_path)
+	namespace
 	{
-		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
-		m_conn    = conn.get();
-		db::open_domain(m_dbo, std::move(conn), "draft", [](Wt::Dbo::Session& session) {
-			session.mapClass<draft_record>("content_draft");
-			session.mapClass<unsaved_copy_record>("unsaved_copy");
-			session.mapClass<item_revision_record>("item_revision");
-			session.mapClass<copy_counter_record>("copy_counter");
-		});
+		// Once per thread for each database (db/shared_connection.hpp).
+		void open_draft(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
+		{
+			db::open_domain(session, std::move(conn), "draft", [](Wt::Dbo::Session& session) {
+				session.mapClass<draft_record>("content_draft");
+				session.mapClass<unsaved_copy_record>("unsaved_copy");
+				session.mapClass<item_revision_record>("item_revision");
+				session.mapClass<copy_counter_record>("copy_counter");
+			});
 
-		// One revision row per item, which raise_item_revision_locked's
-		// upsert relies on. Nothing can have written a duplicate (the upsert
-		// is the only writer), so this cannot fail as the copy index can.
-		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_item_revision_item ON item_revision "
-			              "(entity_kind, entity_id)");
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_copy_counter_item ON copy_counter "
-			              "(owner_id, entity_kind, entity_id)");
-			t.commit();
-		}
+			// One revision row per item, which raise_item_revision_locked's
+			// upsert relies on. Nothing can have written a duplicate (the upsert
+			// is the only writer), so this cannot fail as the copy index can.
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_item_revision_item ON item_revision "
+				                "(entity_kind, entity_id)");
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_copy_counter_item ON copy_counter "
+				                "(owner_id, entity_kind, entity_id)");
+				t.commit();
+			}
 
-		// createTables() makes no index of its own: one copy per owner per
-		// item, which store_working relies on. Guarded rather than left to throw,
-		// because draft_db is constructed once per session; it can fail only
-		// on duplicate rows already present.
-		try
-		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_unsaved_copy_owner_item ON unsaved_copy "
-			              "(owner_id, entity_kind, entity_id)");
-			t.commit();
+			// createTables() makes no index of its own: one copy per owner per
+			// item, which store_working relies on. Guarded rather than left to throw,
+			// because draft_db is constructed once per session; it can fail only
+			// on duplicate rows already present.
+			try
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_unsaved_copy_owner_item ON unsaved_copy "
+				                "(owner_id, entity_kind, entity_id)");
+				t.commit();
+			}
+			catch(const Wt::Dbo::Exception& e)
+			{
+				std::cerr << "draft_db: could not create the unsaved_copy uniqueness index -- this database likely "
+				             "already holds duplicate (owner_id, entity_kind, entity_id) rows; delete the duplicates, "
+				             "then restart so the index can be created. Original error: "
+				          << e.what() << "\n";
+			}
 		}
-		catch(const Wt::Dbo::Exception& e)
-		{
-			std::cerr << "draft_db: could not create the unsaved_copy uniqueness index -- this database likely "
-			             "already holds duplicate (owner_id, entity_kind, entity_id) rows; delete the duplicates, "
-			             "then restart so the index can be created. Original error: "
-			          << e.what() << "\n";
-		}
-	}
+	} // namespace
+
+	draft_db::draft_db(const std::string& db_path): m_shared{db_path, "draft", open_draft} {}
 
 	std::optional<draft_entry> draft_db::find(entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           row = m_dbo.find<draft_record>()
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo()
+		                   .find<draft_record>()
 		                   .where("entity_kind = ?")
 		                   .bind(std::string{to_string(kind)})
 		                   .where("entity_id = ?")
@@ -321,7 +326,7 @@ namespace admin
 	                          std::optional<int> expected_version, long long actor, long long based_on_revision,
 	                          const std::set<std::string>& tray_keys)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return draft_save::failed;
@@ -333,7 +338,7 @@ namespace admin
 			// between this read and the write below.
 			for(const auto& key: tray_keys)
 			{
-				const int held = m_dbo.query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(key);
+				const int held = dbo().query<int>("select count(*) from photo_tray").where("photo_key = ?").bind(key);
 				if(held == 0)
 				{
 					guard->rollback();
@@ -342,7 +347,8 @@ namespace admin
 			}
 
 			const std::string kind_name{to_string(kind)};
-			auto              row = m_dbo.find<draft_record>()
+			auto              row = dbo()
+			             .find<draft_record>()
 			             .where("entity_kind = ?")
 			             .bind(kind_name)
 			             .where("entity_id = ?")
@@ -368,8 +374,8 @@ namespace admin
 				fresh->saved_by           = actor;
 				fresh->saved_at           = now;
 				fresh->version            = 1;
-				m_dbo.add(std::move(fresh));
-				m_dbo.flush();
+				dbo().add(std::move(fresh));
+				dbo().flush();
 			}
 			else
 			{
@@ -385,9 +391,9 @@ namespace admin
 				m->saved_by           = actor;
 				m->saved_at           = now;
 				m->version            = *expected_version + 1;
-				m_dbo.flush();
+				dbo().flush();
 			}
-			raise_item_revision_locked(m_dbo, kind, entity_id);
+			raise_item_revision_locked(dbo(), kind, entity_id);
 			guard->commit();
 			return draft_save::saved;
 		}
@@ -403,12 +409,13 @@ namespace admin
 
 	bool draft_db::discard(entity_kind kind, long long entity_id, std::optional<int> only_version)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return false;
 		}
-		auto row = m_dbo.find<draft_record>()
+		auto row = dbo()
+		             .find<draft_record>()
 		             .where("entity_kind = ?")
 		             .bind(std::string{to_string(kind)})
 		             .where("entity_id = ?")
@@ -419,28 +426,28 @@ namespace admin
 			return false;
 		}
 		row.remove();
-		m_dbo.flush();
-		raise_item_revision_locked(m_dbo, kind, entity_id);
+		dbo().flush();
+		raise_item_revision_locked(dbo(), kind, entity_id);
 		guard->commit();
 		return true;
 	}
 
 	long long draft_db::item_revision(entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return revision_of(m_dbo, kind, entity_id);
+		Wt::Dbo::Transaction t{dbo()};
+		return revision_of(dbo(), kind, entity_id);
 	}
 
 	void draft_db::raise_item_revision(entity_kind kind, long long entity_id)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			// A transaction is already open on this session: raise inside it.
-			raise_item_revision_locked(m_dbo, kind, entity_id);
+			raise_item_revision_locked(dbo(), kind, entity_id);
 			return;
 		}
-		raise_item_revision_locked(m_dbo, kind, entity_id);
+		raise_item_revision_locked(dbo(), kind, entity_id);
 		guard->commit();
 	}
 
@@ -489,7 +496,7 @@ namespace admin
 		{
 			// BEGIN IMMEDIATE itself refused (the lock not had in time).
 			std::cerr << "draft_db: storing a working copy failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			forget_unflushed(dbo());
 			return {store_outcome::failed, loaded_copy_version};
 		}
 	}
@@ -498,7 +505,7 @@ namespace admin
 	                                            const draft_payload& payload, const draft_payload& base,
 	                                            int loaded_copy_version)
 	{
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return {store_outcome::failed, loaded_copy_version};
@@ -506,7 +513,8 @@ namespace admin
 		try
 		{
 			const std::string kind_name{to_string(kind)};
-			auto              row = m_dbo.find<unsaved_copy_record>()
+			auto              row = dbo()
+			             .find<unsaved_copy_record>()
 			             .where("owner_id = ?")
 			             .bind(owner)
 			             .where("entity_kind = ?")
@@ -541,7 +549,7 @@ namespace admin
 				if(payload == base)
 				{
 					row.remove();
-					m_dbo.flush();
+					dbo().flush();
 					guard->commit();
 					return {store_outcome::ended, 0};
 				}
@@ -556,7 +564,7 @@ namespace admin
 			{
 				stamp = row->saved_at.addMSecs(1);
 			}
-			const int  version = next_copy_version(m_dbo, owner, kind, entity_id, row ? row->copy_version : 0);
+			const int  version = next_copy_version(dbo(), owner, kind, entity_id, row ? row->copy_version : 0);
 			const auto fill    = [&](unsaved_copy_record& r) {
         r.snapshot_json      = payload.snapshot_json;
         r.placements_json    = placements_to_json(payload.placements);
@@ -578,11 +586,11 @@ namespace admin
 				fresh->owner_id           = owner;
 				fresh->entity_kind_name   = kind_name;
 				fresh->entity_id          = entity_id;
-				fresh->base_item_revision = revision_of(m_dbo, kind, entity_id);
+				fresh->base_item_revision = revision_of(dbo(), kind, entity_id);
 				fill(*fresh);
-				m_dbo.add(std::move(fresh));
+				dbo().add(std::move(fresh));
 			}
-			m_dbo.flush();
+			dbo().flush();
 			guard->commit();
 			return {store_outcome::stored, version};
 		}
@@ -599,8 +607,8 @@ namespace admin
 
 	std::vector<draft_entry> draft_db::all()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           rows = m_dbo.find<draft_record>().orderBy("saved_at desc, id desc").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo().find<draft_record>().orderBy("saved_at desc, id desc").resultList();
 
 		std::vector<draft_entry> out;
 		for(const auto& row: rows)
@@ -643,8 +651,9 @@ namespace admin
 
 	std::optional<unsaved_copy> draft_db::find_unsaved(long long owner, entity_kind kind, long long entity_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           row = m_dbo.find<unsaved_copy_record>()
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo()
+		                   .find<unsaved_copy_record>()
 		                   .where("owner_id = ?")
 		                   .bind(owner)
 		                   .where("entity_kind = ?")
@@ -663,8 +672,9 @@ namespace admin
 	{
 		try
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("delete from unsaved_copy where owner_id = ? and entity_kind = ? and entity_id = ?")
+			Wt::Dbo::Transaction t{dbo()};
+			dbo()
+			  .execute("delete from unsaved_copy where owner_id = ? and entity_kind = ? and entity_id = ?")
 			  .bind(owner)
 			  .bind(std::string{to_string(kind)})
 			  .bind(entity_id);
@@ -674,7 +684,7 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: discarding an unsaved copy failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			forget_unflushed(dbo());
 			return false;
 		}
 	}
@@ -683,8 +693,9 @@ namespace admin
 	{
 		try
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			m_dbo.execute("delete from unsaved_copy where entity_kind = ? and entity_id = ?")
+			Wt::Dbo::Transaction t{dbo()};
+			dbo()
+			  .execute("delete from unsaved_copy where entity_kind = ? and entity_id = ?")
 			  .bind(std::string{to_string(kind)})
 			  .bind(entity_id);
 			t.commit();
@@ -693,7 +704,7 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: discarding a deleted item's unsaved copies failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			forget_unflushed(dbo());
 			return false;
 		}
 	}
@@ -702,15 +713,15 @@ namespace admin
 	{
 		try
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			purge_unsaved_of(owner, m_dbo);
+			Wt::Dbo::Transaction t{dbo()};
+			purge_unsaved_of(owner, dbo());
 			t.commit();
 			return true;
 		}
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: discarding an account's unsaved copies failed: " << e.what() << "\n";
-			forget_unflushed(m_dbo);
+			forget_unflushed(dbo());
 			return false;
 		}
 	}
@@ -721,14 +732,14 @@ namespace admin
 		{
 			return true;
 		}
-		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
 			return false;
 		}
 		try
 		{
-			for(auto row: m_dbo.find<unsaved_copy_record>().resultList())
+			for(auto row: dbo().find<unsaved_copy_record>().resultList())
 			{
 				const auto copy = to_copy(row);
 				if(!copy.has_value() || !image_keys_of(*copy).contains(key))
@@ -745,9 +756,9 @@ namespace admin
 				// Moved on, so an open tab's next store, still holding the
 				// key, is refused (store_outcome::photo_removed) rather than
 				// writing it back.
-				m->copy_version = next_copy_version(m_dbo, row->owner_id, copy->kind, row->entity_id, row->copy_version);
+				m->copy_version = next_copy_version(dbo(), row->owner_id, copy->kind, row->entity_id, row->copy_version);
 			}
-			m_dbo.flush();
+			dbo().flush();
 			guard->commit();
 			return true;
 		}
@@ -764,8 +775,8 @@ namespace admin
 
 	std::vector<unsaved_copy> draft_db::all_unsaved()
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-		const auto           rows = m_dbo.find<unsaved_copy_record>().orderBy("saved_at desc, id desc").resultList();
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo().find<unsaved_copy_record>().orderBy("saved_at desc, id desc").resultList();
 
 		std::vector<unsaved_copy> out;
 		for(const auto& row: rows)
