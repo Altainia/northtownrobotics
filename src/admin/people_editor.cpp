@@ -149,6 +149,55 @@ namespace admin
 			return place;
 		}
 
+		// How a person form's ids and labels are spelled. A row: kind
+		// "staff", index "0", row_label "staff row 1", so id("name") is
+		// "staff-name-0", label("Name") "Name for staff row 1" and
+		// photo_prefix() "staff-photo-0". The Add form: index and row_label
+		// empty, so "staff-add-name", "Name" and "staff-add-photo".
+		struct person_naming
+		{
+			std::string kind;
+			std::string index;
+			std::string row_label;
+
+			[[nodiscard]] std::string id(std::string_view field) const
+			{
+				return index.empty() ? kind + "-add-" + std::string{field} : kind + "-" + std::string{field} + "-" + index;
+			}
+
+			[[nodiscard]] std::string label(std::string_view text) const
+			{
+				return row_label.empty() ? std::string{text} : std::string{text} + " for " + row_label;
+			}
+
+			[[nodiscard]] std::string photo_prefix() const { return id("photo"); }
+		};
+
+		// The controls one person's form holds, the row's and the Add
+		// form's alike.
+		struct staff_controls
+		{
+			form_field       name;
+			Wt::WFormWidget* role{nullptr};
+			Wt::WFormWidget* email{nullptr};
+			// Null when the form asks no order (the Add form).
+			Wt::WFormWidget* ordinal{nullptr};
+			form_field       asset;
+			photo_place      place;
+		};
+
+		struct alumni_controls
+		{
+			form_field name;
+			// A form_field, for the Add form's refusal of a year that is not
+			// one.
+			form_field       year;
+			Wt::WFormWidget* role{nullptr};
+			Wt::WFormWidget* note{nullptr};
+			form_field       asset;
+			photo_place      place;
+		};
+
 		class people_editor_screen: public admin_shell
 		{
 		public:
@@ -158,6 +207,15 @@ namespace admin
 			void build();
 			void build_staff();
 			void build_alumni();
+
+			// One person's fields, from Name through the photo's words: a
+			// row's (with_order: its Order field) and the Add form's, so the
+			// two ask the same questions. `form_id` is the form the picker
+			// marks and the key's change re-checks.
+			staff_controls  add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
+			                                 const staff_entry& person, const std::string& form_id, bool with_order);
+			alumni_controls add_alumni_fields(Wt::WContainerWidget* form, const person_naming& naming,
+			                                  const alumni_entry& person, const std::string& form_id);
 
 			// identity_name/identity_role and identity_name/identity_grad_year
 			// below are the row's identity captured at render time — see the
@@ -341,7 +399,10 @@ namespace admin
 			// so a changed photo never keeps the words of the one before; the
 			// refusal then shows the fields empty, and whatever is typed or
 			// ticked next is the person's own, the same words included.
-			std::optional<media::place_words> photo_words(const photo_place& place, const std::string& asset_key);
+			// `say` reports the refusal: the screen's summary for a row, the
+			// popup's for the Add form.
+			std::optional<media::place_words> photo_words(const photo_place& place, const std::string& asset_key,
+			                                              const std::function<void(const std::string&)>& say);
 
 			media::manifest_writer& m_manifest;
 			auth::user_db&          m_users;
@@ -659,38 +720,11 @@ namespace admin
 
 				add_heading(row, "h3", "Staff row " + std::to_string(i + 1));
 
-				auto name_field = add_form_field(row, "staff-name-" + index_text, "Name for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), true);
-				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
-
-				auto role_field = add_form_field(row, "staff-role-" + index_text, "Role for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				role_field.control->setValueText(Wt::WString::fromUTF8(person.role));
-
-				auto email_field = add_form_field(row, "staff-email-" + index_text, "Email for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				email_field.control->setValueText(Wt::WString::fromUTF8(person.email));
-
-				auto ordinal_field = add_form_field(row, "staff-ordinal-" + index_text, "Order for " + row_label,
-				                                    std::make_unique<Wt::WLineEdit>(), false);
-				ordinal_field.control->setValueText(std::to_string(person.ordinal));
-				// type=number is a native input attribute, so the field
-				// still constrains input with JavaScript off.
-				ordinal_field.control->setAttributeValue("type", "number");
-
-				// The coach's photo, exactly as an alumni row's: the key, the
-				// picker beside it, and the preview that comes with it.
-				auto asset_field = add_form_field(row, "staff-asset-" + index_text, "Photo for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(
-				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				  [this](const std::string& message) { announce(message); }, std::nullopt,
-				  [form_id] { ui::mark_changed(form_id); });
-				// The photo's words on this person's row: the place is the
-				// person, so a change of name or role keeps them.
-				const auto place =
-				  add_photo_place(row, "staff-photo-" + index_text, asset_field.control, person.asset_key, person.words);
+				const auto controls =
+				  add_staff_fields(row, person_naming{"staff", index_text, row_label}, person, form_id, true);
+				const auto& name_field  = controls.name;
+				const auto& asset_field = controls.asset;
+				const auto& place       = controls.place;
 
 				// Both photo boxes delete an image, so they are offered only
 				// where Delete is (see below).
@@ -707,13 +741,9 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "staff-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A key typed and left is judged by the fields, so one typed
-				// back is no change; a picked photo is marked by the picker
-				// itself (above), and stays a change until a save.
-				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
-				auto* const role_control    = role_field.control;
-				auto* const email_control   = email_field.control;
-				auto* const ordinal_control = ordinal_field.control;
+				auto* const role_control    = controls.role;
+				auto* const email_control   = controls.email;
+				auto* const ordinal_control = controls.ordinal;
 				auto* const asset_control   = asset_field.control;
 				save_button->clicked().connect([this, index = i, identity_name, identity_role, name_field, role_control,
 				                                email_control, ordinal_control, asset_control, place, replace_box,
@@ -777,34 +807,11 @@ namespace admin
 
 				add_heading(row, "h3", "Alumni row " + std::to_string(i + 1));
 
-				auto name_field = add_form_field(row, "alumni-name-" + index_text, "Name for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), true);
-				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
-
-				auto year_field = add_form_field(row, "alumni-year-" + index_text, "Graduation year for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				year_field.control->setValueText(std::to_string(person.grad_year));
-				year_field.control->setAttributeValue("type", "number");
-
-				auto role_field = add_form_field(row, "alumni-role-" + index_text, "Team role for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				role_field.control->setValueText(Wt::WString::fromUTF8(person.team_role));
-
-				auto note_field = add_form_field(row, "alumni-note-" + index_text, "Note for " + row_label,
-				                                 std::make_unique<Wt::WLineEdit>(), false);
-				note_field.control->setValueText(Wt::WString::fromUTF8(person.note));
-
-				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Photo for " + row_label,
-				                                  std::make_unique<Wt::WLineEdit>(), false);
-				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(
-				  row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
-				  [this](const std::string& message) { announce(message); }, std::nullopt,
-				  [form_id] { ui::mark_changed(form_id); });
-				// The photo's words on this person's row: the place is the
-				// person, so a change of name or role keeps them.
-				const auto place =
-				  add_photo_place(row, "alumni-photo-" + index_text, asset_field.control, person.asset_key, person.words);
+				const auto controls =
+				  add_alumni_fields(row, person_naming{"alumni", index_text, row_label}, person, form_id);
+				const auto& name_field  = controls.name;
+				const auto& asset_field = controls.asset;
+				const auto& place       = controls.place;
 
 				const bool may_delete = may_edit_content(m_session);
 				const auto choice =
@@ -819,13 +826,9 @@ namespace admin
 				auto* const save_button =
 				  ui::add_button(actions, "Save", ui::button_kind::primary, "alumni-save-" + index_text);
 				ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
-				// A key typed and left is judged by the fields, so one typed
-				// back is no change; a picked photo is marked by the picker
-				// itself (above), and stays a change until a save.
-				asset_field.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
-				auto* const year_control  = year_field.control;
-				auto* const role_control  = role_field.control;
-				auto* const note_control  = note_field.control;
+				auto* const year_control  = controls.year.control;
+				auto* const role_control  = controls.role;
+				auto* const note_control  = controls.note;
 				auto* const asset_control = asset_field.control;
 				save_button->clicked().connect([this, index = i, identity_name, identity_grad_year, name_field,
 				                                year_control, role_control, note_control, asset_control, place,
@@ -863,6 +866,91 @@ namespace admin
 					           });
 				});
 			}
+		}
+
+		staff_controls people_editor_screen::add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
+		                                                      const staff_entry& person, const std::string& form_id,
+		                                                      bool with_order)
+		{
+			staff_controls c;
+			c.name =
+			  add_form_field(form, naming.id("name"), naming.label("Name"), std::make_unique<Wt::WLineEdit>(), true);
+			c.name.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+			c.role =
+			  add_form_field(form, naming.id("role"), naming.label("Role"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.role->setValueText(Wt::WString::fromUTF8(person.role));
+
+			c.email =
+			  add_form_field(form, naming.id("email"), naming.label("Email"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.email->setValueText(Wt::WString::fromUTF8(person.email));
+
+			if(with_order)
+			{
+				c.ordinal = add_form_field(form, naming.id("ordinal"), naming.label("Order"),
+				                           std::make_unique<Wt::WLineEdit>(), false)
+				              .control;
+				c.ordinal->setValueText(std::to_string(person.ordinal));
+				// type=number is a native input attribute, so the field
+				// still constrains input with JavaScript off.
+				c.ordinal->setAttributeValue("type", "number");
+			}
+
+			// The coach's photo, exactly as an alumnus's: the key, the picker
+			// beside it, and the preview that comes with it.
+			c.asset =
+			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
+			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+			add_choose_image_button(
+			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
+			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [form_id] { ui::mark_changed(form_id); });
+			// The photo's words on this person's form: the place is the
+			// person, so a change of name or role keeps them.
+			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
+			// A key typed and left is judged by the fields, so one typed back
+			// is no change; a picked photo is marked by the picker itself
+			// (above), and stays a change until a save.
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
+			return c;
+		}
+
+		alumni_controls people_editor_screen::add_alumni_fields(Wt::WContainerWidget* form,
+		                                                        const person_naming&  naming,
+		                                                        const alumni_entry& person, const std::string& form_id)
+		{
+			alumni_controls c;
+			c.name =
+			  add_form_field(form, naming.id("name"), naming.label("Name"), std::make_unique<Wt::WLineEdit>(), true);
+			c.name.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+			c.year = add_form_field(form, naming.id("year"), naming.label("Graduation year"),
+			                        std::make_unique<Wt::WLineEdit>(), false);
+			c.year.control->setValueText(std::to_string(person.grad_year));
+			c.year.control->setAttributeValue("type", "number");
+
+			c.role = add_form_field(form, naming.id("role"), naming.label("Team role"),
+			                        std::make_unique<Wt::WLineEdit>(), false)
+			           .control;
+			c.role->setValueText(Wt::WString::fromUTF8(person.team_role));
+
+			c.note =
+			  add_form_field(form, naming.id("note"), naming.label("Note"), std::make_unique<Wt::WLineEdit>(), false)
+			    .control;
+			c.note->setValueText(Wt::WString::fromUTF8(person.note));
+
+			c.asset =
+			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
+			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+			add_choose_image_button(
+			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
+			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [form_id] { ui::mark_changed(form_id); });
+			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
+			return c;
 		}
 
 		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
@@ -905,7 +993,7 @@ namespace admin
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 			const auto asset_key    = trim(asset_control->valueText().toUTF8());
-			const auto words        = photo_words(place, asset_key);
+			const auto words        = photo_words(place, asset_key, [this](const std::string& s) { report(s); });
 			if(!words.has_value())
 			{
 				return;
@@ -963,8 +1051,8 @@ namespace admin
 			finish_photo_change(outcome, photo);
 		}
 
-		std::optional<media::place_words> people_editor_screen::photo_words(const photo_place& place,
-		                                                                    const std::string& asset_key)
+		std::optional<media::place_words> people_editor_screen::photo_words(
+		  const photo_place& place, const std::string& asset_key, const std::function<void(const std::string&)>& say)
 		{
 			clear_field_error(place.fields.alt);
 			auto& drawn = *place.drawn;
@@ -996,7 +1084,7 @@ namespace admin
 				// "photo" for the row's own, "image" for one chosen since.
 				const auto sentence = std::string{asset_key == drawn.own_key ? undescribed_photo : undescribed_image};
 				set_field_error(place.fields.alt, sentence);
-				report(sentence);
+				say(sentence);
 				return std::nullopt;
 			}
 			return words;
@@ -1552,7 +1640,7 @@ namespace admin
 			const auto role      = trim(role_control->valueText().toUTF8());
 			const auto note      = trim(note_control->valueText().toUTF8());
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
-			const auto words     = photo_words(place, asset_key);
+			const auto words     = photo_words(place, asset_key, [this](const std::string& s) { report(s); });
 			if(!words.has_value())
 			{
 				return;
