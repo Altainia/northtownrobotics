@@ -38,6 +38,7 @@ import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { plantLegacyAlbumDraft, plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
+import { gotoPersonPage, openPerson, personCard, personIndex } from '../people';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -353,15 +354,6 @@ async function openImagePopup(page: Page, key: string) {
   await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
 }
 
-// The row index /admin/media/people gave the person named `name` on the screen
-// now loaded. Read off the DOM, never assumed: the takedown test removes a
-// staff row in another worker, which moves every staff row after it.
-async function peopleRowIndex(page: Page, kind: 'staff' | 'alumni', name: string): Promise<number> {
-  const input = page.locator(`input[id^="${kind}-name-"][value="${name}"]`);
-  await expect(input).toHaveCount(1);
-  const id = await input.getAttribute('id');
-  return Number(id!.slice(`${kind}-name-`.length));
-}
 
 // Unlisted image files the review tests plant in the server's media tree, and
 // remove again: a real PNG, so the review offers Add to image list.
@@ -2961,16 +2953,17 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  test("the picker fills an alumni row's photo field without saving it", async ({ browser }) => {
+  test("the picker fills an alumnus's photo field without saving it", async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media/people');
-      const field = page.locator('#alumni-asset-0');
+      const i = await openPerson(page, 'alumni', 'Fixture Graduate');
+      const field = page.locator(`#alumni-asset-${i}`);
       const before = await field.inputValue();
-      await clickSettled(page, '#alumni-asset-0-choose');
+      await clickSettled(page, `#alumni-asset-${i}-choose`);
       await chooseInPicker(page, 'fixture.svg');
       await expect(field).toHaveValue('fixture.svg');
-      await gotoSettled(page, '/admin/media/people');
+      await gotoPersonPage(page, 'alumni', 'Fixture Graduate');
       await expect(field).toHaveValue(before);
     } finally {
       await coach.close();
@@ -2999,11 +2992,12 @@ test.describe('the editing cycle', () => {
       await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
 
       await gotoSettled(page, '/admin/media/people');
+      await openPerson(page, 'staff', 'Fixture Coach');
       await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
       const field = page.locator('#staff-asset-0');
-      await expect(page.getByLabel('Photo for staff row 1', { exact: true })).toHaveAttribute('id', 'staff-asset-0');
+      await expect(page.getByLabel('Photo', { exact: true })).toHaveAttribute('id', 'staff-asset-0');
       const open = page.locator('#staff-asset-0-choose');
-      await expect(open).toHaveAccessibleName('Choose image: Photo for staff row 1');
+      await expect(open).toHaveAccessibleName('Choose image: Photo');
       await clickSettled(page, open);
       await chooseInPicker(page, key);
       await expect(field).toHaveValue(key);
@@ -3013,7 +3007,7 @@ test.describe('the editing cycle', () => {
       await page.locator('#staff-photo-0-alt').fill(alt);
       saved = true;
       await clickSettled(page, '#staff-save-0');
-      await expect(page.locator('.form-success')).toContainText('Saved.');
+      await expect(page.locator('#person-status')).toContainText('Saved.');
 
       const visitor = await anonymous.newPage();
       await gotoSettled(visitor, '/frc');
@@ -3026,7 +3020,7 @@ test.describe('the editing cycle', () => {
     } finally {
       try {
         if (saved) {
-          await gotoSettled(page, '/admin/media/people');
+          await gotoPersonPage(page, 'staff', 'Fixture Coach');
           await saveForm(page, [['#staff-asset-0', '']], '#staff-save-0');
         }
         await removeUnusedImage(page, key);
@@ -3061,9 +3055,9 @@ test.describe('the editing cycle', () => {
         await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
       }
 
-      await gotoSettled(page, '/admin/media/people');
+      await gotoPersonPage(page, 'alumni', 'Second Graduate');
       await expect(page.locator('#alumni-name-1')).toHaveValue('Second Graduate');
-      await expect(page.getByLabel('Photo for alumni row 2', { exact: true })).toHaveAttribute('id', 'alumni-asset-1');
+      await expect(page.getByLabel('Photo', { exact: true })).toHaveAttribute('id', 'alumni-asset-1');
       await typePhotoKey(page, '#alumni-asset-1', oldKey, '#alumni-photo-1-alt');
       await saveForm(page, [['#alumni-asset-1', oldKey], ['#alumni-photo-1-alt', PERSON_PHOTO_WORDS]], '#alumni-save-1');
 
@@ -3078,9 +3072,10 @@ test.describe('the editing cycle', () => {
       expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
 
       await gotoSettled(page, '/admin/media/people');
+      await openPerson(page, 'alumni', 'Second Graduate');
       const box = page.locator('#alumni-replace-photo-1');
       await expect(box).toBeChecked();
-      await expect(box).toHaveAccessibleName('Also delete their previous photo if you change it (alumni row 2)');
+      await expect(box).toHaveAccessibleName('Also delete their previous photo if you change it');
       await expect(box).toHaveAccessibleDescription(
         "The previous photo stays in the image list's backups until a takedown purges them.",
       );
@@ -3091,7 +3086,7 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#alumni-photo-1-alt')).toHaveValue('');
       await page.locator('#alumni-photo-1-alt').fill(PERSON_PHOTO_WORDS);
       await clickSettled(page, '#alumni-save-1');
-      await expect(page.locator('.form-success')).toHaveText('Saved. Their previous photo was deleted.');
+      await expect(page.locator('#person-status')).toHaveText('Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
       expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
@@ -3099,7 +3094,7 @@ test.describe('the editing cycle', () => {
       await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
     } finally {
       try {
-        await gotoSettled(page, '/admin/media/people');
+        await gotoPersonPage(page, 'alumni', 'Second Graduate');
         if (
           (await page.locator('#alumni-name-1').inputValue()) === 'Second Graduate' &&
           [oldKey, newKey].includes(await page.locator('#alumni-asset-1').inputValue())
@@ -3138,8 +3133,7 @@ test.describe('the editing cycle', () => {
       const anonymous = await browser.newContext();
       try {
         await uploadImage(page, key);
-        await gotoSettled(page, '/admin/media/people');
-        const i = await peopleRowIndex(page, 'staff', name);
+        const i = await gotoPersonPage(page, 'staff', name);
         await typePhotoKey(page, `#staff-asset-${i}`, key, `#staff-photo-${i}-alt`);
         await saveForm(page, [[`#staff-asset-${i}`, key], [`#staff-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#staff-save-${i}`);
 
@@ -3151,14 +3145,17 @@ test.describe('the editing cycle', () => {
         const photoUrl = new URL(src!, visitor.url()).toString();
         expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
 
+        // In the person's popup, or on their own page without JavaScript.
         await gotoSettled(actor.page, '/admin/media/people');
-        const j = await peopleRowIndex(actor.page, 'staff', name);
+        const j = scripted
+          ? await openPerson(actor.page, 'staff', name)
+          : await gotoPersonPage(actor.page, 'staff', name);
         const box = actor.page.locator(`#staff-delete-photo-${j}`);
         await expect(box).toBeChecked();
         await box.uncheck();
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-${j}`);
-        // Asked first (a popup, or in the row without JavaScript), and
+        // Asked first (a popup, or in place without JavaScript), and
         // unticked, the question does not say the photo goes.
         const question = scripted
           ? actor.page.locator('dialog#people-confirm[open]')
@@ -3166,7 +3163,7 @@ test.describe('the editing cycle', () => {
         await expect(question).toContainText(`Delete ${name}?`);
         await expect(question).not.toContainText('Their photo is deleted too.');
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
-        await expect(actor.page.locator('.form-success')).toHaveText(
+        await expect(actor.page.locator('#people-editor-live')).toHaveText(
           'Removed. Their details are gone from the site and from every backup.',
         );
 
@@ -3182,9 +3179,8 @@ test.describe('the editing cycle', () => {
           // A failure before the Delete leaves the row holding the photo,
           // which keeps it off the Unused list: clear it first.
           await gotoSettled(page, '/admin/media/people');
-          const row = page.locator(`input[id^="staff-name-"][value="${name}"]`);
-          if ((await row.count()) === 1) {
-            const i = await peopleRowIndex(page, 'staff', name);
+          if ((await personCard(page, 'staff', name).count()) === 1) {
+            const i = await gotoPersonPage(page, 'staff', name);
             if ((await page.locator(`#staff-asset-${i}`).inputValue()) === key) {
               await saveForm(page, [[`#staff-asset-${i}`, '']], `#staff-save-${i}`);
             }
@@ -3214,8 +3210,7 @@ test.describe('the editing cycle', () => {
         for (const key of [oldKey, newKey]) {
           await uploadImage(page, key);
         }
-        await gotoSettled(page, '/admin/media/people');
-        const i = await peopleRowIndex(page, 'alumni', name);
+        const i = await gotoPersonPage(page, 'alumni', name);
         await typePhotoKey(page, `#alumni-asset-${i}`, oldKey, `#alumni-photo-${i}-alt`);
         await saveForm(page, [[`#alumni-asset-${i}`, oldKey], [`#alumni-photo-${i}-alt`, PERSON_PHOTO_WORDS]], `#alumni-save-${i}`);
 
@@ -3228,7 +3223,9 @@ test.describe('the editing cycle', () => {
         expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
 
         await gotoSettled(actor.page, '/admin/media/people');
-        const j = await peopleRowIndex(actor.page, 'alumni', name);
+        const j = scripted
+          ? await openPerson(actor.page, 'alumni', name)
+          : await gotoPersonPage(actor.page, 'alumni', name);
         const box = actor.page.locator(`#alumni-replace-photo-${j}`);
         await expect(box).toBeChecked();
         await box.uncheck();
@@ -3237,7 +3234,7 @@ test.describe('the editing cycle', () => {
         // Words for the new photo: the old ones were written for the old one.
         await actor.page.locator(`#alumni-photo-${j}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
         await clickSettled(actor.page, `#alumni-save-${j}`);
-        await expect(actor.page.locator('.form-success')).toHaveText('Saved.');
+        await expect(actor.page.locator(scripted ? '#person-status' : '#people-editor-live')).toHaveText('Saved.');
         await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
 
         expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
@@ -3245,8 +3242,7 @@ test.describe('the editing cycle', () => {
         await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
       } finally {
         try {
-          await gotoSettled(page, '/admin/media/people');
-          const i = await peopleRowIndex(page, 'alumni', name);
+          const i = await gotoPersonPage(page, 'alumni', name);
           if ([oldKey, newKey].includes(await page.locator(`#alumni-asset-${i}`).inputValue())) {
             // The box is ticked on a fresh screen, so clearing the field
             // deletes the row's current photo too.
@@ -3269,7 +3265,7 @@ test.describe('the editing cycle', () => {
   // from their own row by a plain form post, and a visitor's page draws them.
   // (An album photo's words are the album editor's now, through a draft:
   // its photo page without JavaScript, album-editor.spec.ts.)
-  test("with JavaScript off, a person's photo words save from their row", async ({
+  test("with JavaScript off, a person's photo words save from their page", async ({
     browser,
   }) => {
     const key = 'e2e-nojs-person-words';
@@ -3282,8 +3278,7 @@ test.describe('the editing cycle', () => {
       const visitor = await anonymous.newPage();
 
       // A person with no photo: the words are asked for once a photo is.
-      await gotoSettled(page, '/admin/media/people');
-      const i = await peopleRowIndex(page, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
+      const i = await gotoPersonPage(page, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
       await expect(page.locator(`#alumni-photo-${i}-alt`)).toBeHidden();
       await page.locator(`#alumni-asset-${i}`).fill(key);
       await clickSettled(page, `#alumni-save-${i}`);
@@ -3300,8 +3295,8 @@ test.describe('the editing cycle', () => {
         .filter({ has: visitor.getByRole('heading', { name: ALUMNUS_DESCRIBED_UNSCRIPTED }) });
       await expect(card.locator('img')).toHaveAttribute('alt', PERSON_PHOTO_WORDS);
 
-      // The words alone, changed on the row.
-      await gotoSettled(page, '/admin/media/people');
+      // The words alone, changed on their page.
+      await gotoPersonPage(page, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
       await page.locator(`#alumni-photo-${i}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
       await clickSettled(page, `#alumni-save-${i}`);
       await expect(page.locator('.form-success')).toHaveText('Saved.');
@@ -3309,8 +3304,7 @@ test.describe('the editing cycle', () => {
       await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
     } finally {
       try {
-        await gotoSettled(coachPage, '/admin/media/people');
-        const i = await peopleRowIndex(coachPage, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
+        const i = await gotoPersonPage(coachPage, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
         if ((await coachPage.locator(`#alumni-asset-${i}`).inputValue()) === key) {
           // "Also delete their previous photo" is ticked on a fresh screen,
           // so clearing the field deletes the photo too.
@@ -3958,7 +3952,8 @@ test.describe('the editing cycle', () => {
       const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
       await expect(use).toHaveCount(1);
       await expect(use).toContainText(`Alt: ${albumWords}`);
-      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}$`));
+      // It lands on the gallery section showing the album (scroll_to_use.js).
+      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}#section-\\d+$`));
 
       // The words are changed where the album is edited: the photo's popup in
       // the page editor, then Publish.
@@ -4579,7 +4574,7 @@ test.describe('the editing cycle', () => {
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
-      await gotoSettled(page, '/admin/media/people');
+      await gotoPersonPage(page, 'alumni', 'Fixture Graduate');
       await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
       await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
         'Choosing an image needs JavaScript',
@@ -4733,11 +4728,11 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#upload-submit');
       await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible({ timeout: 20_000 });
 
-      await gotoSettled(page, '/admin/media/people');
       // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
       // Mentor, ...] in that order, manifest_document.cpp parses the JSON
       // array in file order, and nothing before this test adds or removes a
       // staff row.
+      await gotoPersonPage(page, 'staff', 'Fixture Mentor');
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
       await typePhotoKey(page, '#staff-asset-1', key, '#staff-photo-1-alt');
       await saveForm(page, [['#staff-asset-1', key], ['#staff-photo-1-alt', PERSON_PHOTO_WORDS]], '#staff-save-1');
@@ -4750,9 +4745,10 @@ test.describe('the editing cycle', () => {
       expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
 
       await gotoSettled(page, '/admin/media/people');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', 'Fixture Mentor');
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
       await expect(page.getByLabel('Also delete their photo').and(page.locator('#staff-delete-photo-1'))).toBeChecked();
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await clickSettled(page, '#staff-delete-1');
       // Asked first, saying the photo goes too; Cancel removes nobody and
       // returns to the Delete that asked.
@@ -4769,8 +4765,11 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#staff-delete-1');
       await clickSettled(page, '#staff-delete-confirm-1-action');
       await expect(question).toHaveCount(0);
-      await expect(page.locator('.form-success')).toHaveText('Removed Fixture Mentor and their photo.');
+      // The person's popup closed with them, and the screen says it.
+      await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
+      await expect(page.locator('#people-editor-live')).toHaveText('Removed Fixture Mentor and their photo.');
       await expect(page.locator('#people-staff-heading')).toBeFocused();
+      await expect(personCard(page, 'staff', 'Fixture Mentor')).toHaveCount(0);
 
       // No restart: the same running server, re-reading the manifest it
       // already reloaded as part of this save. media::scan's survives-a-
@@ -4784,7 +4783,8 @@ test.describe('the editing cycle', () => {
         // which keeps it off the Unused list: clear it first.
         await gotoSettled(page, '/admin/media/people');
         if (
-          (await page.locator('#staff-name-1').inputValue()) === 'Fixture Mentor' &&
+          (await personCard(page, 'staff', 'Fixture Mentor').count()) === 1 &&
+          (await gotoPersonPage(page, 'staff', 'Fixture Mentor')) === 1 &&
           (await page.locator('#staff-asset-1').inputValue()) === key
         ) {
           await saveForm(page, [['#staff-asset-1', '']], '#staff-save-1');
@@ -4829,7 +4829,7 @@ test.describe('the editing cycle', () => {
       // control's no-JS path. Fixture Coach's row (index 0, see the takedown
       // test above for why the index is stable) rather than Fixture Mentor's,
       // so this and the takedown test never touch the same row.
-      await gotoSettled(page, '/admin/media/people');
+      await gotoPersonPage(page, 'staff', 'Fixture Coach');
       await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
       await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
 
@@ -5196,7 +5196,7 @@ test.describe('accessibility across the admin surface', () => {
         await page.keyboard.press('Escape');
         await expect(page.locator('dialog#media-add-dialog[open]')).toHaveCount(0);
       } else if (route === '/admin/media/people') {
-        await expect(page.locator('.people-row')).not.toHaveCount(0);
+        await expect(page.locator('[data-people-grid] .tile-button, .people-grid .person-card')).not.toHaveCount(0);
       } else if (route.startsWith('/admin/media/people/')) {
         await expect(page.locator('#staff-add-form, #alumni-add-form')).toBeVisible();
       } else if (route === '/admin/media/tasks') {
@@ -5525,11 +5525,12 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('a picked image enables a staff row Save with no typing', async ({ browser }) => {
+  test('a picked image enables a coach\'s Save with no typing', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media/people');
-      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', 'Fixture Coach');
       await expectPickedImageEnablesSave(page, '#staff-asset-0-choose', '#staff-asset-0', '#staff-save-0');
     } finally {
       await context.close();
@@ -5543,6 +5544,7 @@ test.describe('Save buttons follow the form', () => {
     try {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', 'Fixture Coach');
       const field = page.locator('#staff-asset-0');
       const save = page.locator('#staff-save-0');
       const loaded = await field.inputValue();
@@ -5572,7 +5574,8 @@ test.describe('Save buttons follow the form', () => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media/people');
-      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', 'Fixture Coach');
       const field = page.locator('#staff-asset-0');
       const save = page.locator('#staff-save-0');
       const loaded = await field.inputValue();
@@ -5589,12 +5592,13 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  // The same rule for the alumni rows' picker, which marks the form too.
+  // The same rule for an alumnus's picker, which marks the form too.
   test('a picked alumni photo typed back stays a change: Save stays enabled', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media/people');
-      await expect(page.locator('#alumni-name-0')).toBeVisible();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'alumni', 'Fixture Graduate');
       const field = page.locator('#alumni-asset-0');
       const save = page.locator('#alumni-save-0');
       const loaded = await field.inputValue();
@@ -5632,17 +5636,15 @@ test.describe('Save buttons follow the form', () => {
     }
   });
 
-  test('a staff row Save follows its own row', async ({ browser }) => {
+  test("a person's Save follows their form in the popup", async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/media/people');
-      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', 'Fixture Coach');
       await expectSaveCycle(page, '#staff-role-0', '#staff-save-0');
-      // Another row's button is untouched by the first one's typing.
-      const others = page.locator('button[id^="staff-save-"]:not(#staff-save-0)');
-      for (let i = 0; i < (await others.count()); i++) {
-        await expect(others.nth(i)).toBeDisabled();
-      }
+      // One person's form at a time: no other Save is on the page.
+      await expect(page.locator('button[id^="staff-save-"]')).toHaveCount(1);
     } finally {
       await context.close();
     }
@@ -5925,7 +5927,10 @@ test.describe('checkboxes beside their labels', () => {
         try {
           await gotoSettled(page, '/admin/media/people');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await expectBesideLabels(page.locator('main'), 2);
+          // A coach with a photo: Also delete their photo, the previous
+          // photo's box and Decorative only.
+          await openPerson(page, 'staff', 'Fixture Assistant');
+          await expectBesideLabels(page.locator('dialog#person-dialog'), 2);
         } finally {
           await context.close();
         }
@@ -5960,22 +5965,22 @@ test.describe('checkboxes beside their labels', () => {
 test.describe('adding people', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
-  // Deletes the person named `name` from its section, answering the question,
-  // and never their photo: the picked one is a fixture's.
+  // Deletes the person named `name` from their own page, answering the
+  // question, and never their photo: the picked one is a fixture's.
   async function deletePerson(page: Page, kind: 'staff' | 'alumni', name: string) {
     await gotoSettled(page, '/admin/media/people');
-    const input = page.locator(`input[id^="${kind}-name-"][value="${name}"]`);
-    if ((await input.count()) === 0) {
+    if ((await personCard(page, kind, name).count()) === 0) {
       return;
     }
-    const i = await peopleRowIndex(page, kind, name);
+    const i = await gotoPersonPage(page, kind, name);
     const photoBox = page.locator(`#${kind}-delete-photo-${i}`);
     if ((await photoBox.count()) > 0 && (await photoBox.isChecked())) {
       await photoBox.uncheck();
     }
     await clickSettled(page, `#${kind}-delete-${i}`);
     await clickSettled(page, `#${kind}-delete-confirm-${i}-action`);
-    await expect(page.locator(`input[id^="${kind}-name-"][value="${name}"]`)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
+    await expect(personCard(page, kind, name)).toHaveCount(0);
   }
 
   test('a coach added through the popup is on the Staff page once published', async ({ browser }) => {
@@ -6023,15 +6028,19 @@ test.describe('adding people', () => {
       await expect(page.locator('#people-editor-live')).toHaveText(
         `Added ${name}. They are not on the site until you publish them.`,
       );
-      const i = await peopleRowIndex(page, 'staff', name);
-      await expect(page.locator(`#staff-publish-${i}`)).toBeFocused();
+      // The new person's card takes the focus.
+      const i = await personIndex(page, 'staff', name);
+      await expect(page.locator(`#staff-card-${i}`)).toBeFocused();
+      await expect(page.locator(`#staff-card-${i}-off`)).toHaveText('Not on site');
 
       const visitor = await anonymous.newPage();
       await gotoSettled(visitor, '/frc');
       await expect(visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) })).toHaveCount(0);
 
+      await openPerson(page, 'staff', name);
       await clickSettled(page, `#staff-publish-${i}`);
       await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await expect(page.locator(`#staff-card-${i}-off`)).toHaveCount(0);
       await gotoSettled(visitor, '/frc');
       const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
       await expect(card).toHaveCount(1);
@@ -6070,12 +6079,245 @@ test.describe('adding people', () => {
       await expect(page.locator('#people-editor-live')).toHaveText(
         `Added ${name}. They are not on the site until you publish them.`,
       );
-      const names = page.locator('input[id^="alumni-name-"]');
-      await expect(names.last()).toHaveValue(name);
-      const i = await peopleRowIndex(page, 'alumni', name);
-      await expect(page.locator(`#alumni-publish-${i}`)).toBeFocused();
+      // The last card of its year's group (a year no other spec uses; older
+      // years, people-drag's 1990 and 1991, follow it), and focused.
+      const cards = page.locator('#people-alumni-grid-2010 [id^="alumni-card-"]:not([id$="-off"])');
+      await expect(cards.last()).toHaveAttribute('aria-label', `${name}, Class of 2010`);
+      const i = await personIndex(page, 'alumni', name);
+      await expect(page.locator(`#alumni-card-${i}`)).toBeFocused();
     } finally {
       await deletePerson(page, 'alumni', name);
+      await coach.close();
+    }
+  });
+
+  // Adds a person through the screen's Add popup, scripted; answers nothing.
+  async function addPerson(page: Page, kind: 'staff' | 'alumni', name: string, year?: string) {
+    await gotoSettled(page, '/admin/media/people');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await clickSettled(page, `#${kind}-add`);
+    await expect(page.locator(`#${kind}-add-name`)).toBeFocused();
+    await page.locator(`#${kind}-add-name`).fill(name);
+    if (year !== undefined) {
+      await page.locator(`#${kind}-add-year`).fill(year);
+    }
+    await clickSettled(page, `#${kind}-add-save`);
+    await expect(page.locator('#people-editor-live')).toHaveText(
+      `Added ${name}. They are not on the site until you publish them.`,
+    );
+  }
+
+  test("a coach's card opens their popup: a role saved there reaches the Staff page, and Close returns to the card", async ({
+    browser,
+  }) => {
+    const name = 'E2E Card Coach';
+    const { context: coach, page } = await coachBrowser(browser);
+    const anonymous = await browser.newContext();
+    try {
+      await addPerson(page, 'staff', name);
+      const i = await openPerson(page, 'staff', name);
+      await expect(page.locator('#person-dialog-title')).toHaveText(name);
+      await expect(page.locator('#person-position')).toHaveText(/^Position (\d+) of \1 — last, after “.+”$/);
+      await page.locator(`#staff-role-${i}`).fill('E2E card role');
+      await clickSettled(page, `#staff-save-${i}`);
+      await expect(page.locator('#person-status')).toHaveText('Saved.');
+      await clickSettled(page, `#staff-publish-${i}`);
+      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
+      await expect(page.locator(`#staff-card-${i}`)).toBeFocused();
+      await expect(page.locator(`#staff-card-${i}-off`)).toHaveCount(0);
+
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/frc');
+      const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
+      await expect(card).toContainText('E2E card role');
+    } finally {
+      try {
+        await deletePerson(page, 'staff', name);
+      } finally {
+        await anonymous.close();
+        await coach.close();
+      }
+    }
+  });
+
+  test("an alumnus's year changed in the popup moves their card to that year's group", async ({ browser }) => {
+    const name = 'E2E Moving Alumnus';
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await addPerson(page, 'alumni', name, '2011');
+      await expect(page.locator('#people-alumni-grid-2011').getByRole('button', { name: `${name}, Class of 2011` })).toBeVisible();
+      const i = await openPerson(page, 'alumni', name);
+      await page.locator(`#alumni-year-${i}`).fill('2012');
+      await clickSettled(page, `#alumni-save-${i}`);
+      await expect(page.locator('#person-status')).toHaveText('Saved.');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
+      await expect(page.locator('#people-alumni-year-2012')).toHaveText('Class of 2012');
+      await expect(page.locator('#people-alumni-grid-2012').getByRole('button', { name: `${name}, Class of 2012` })).toBeVisible();
+      await expect(page.locator('#people-alumni-grid-2011')).toHaveCount(0);
+    } finally {
+      try {
+        await deletePerson(page, 'alumni', name);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test("a long name is cut on its card, whole in the tooltip, and the card keeps its size", async ({ browser }) => {
+    const name = 'E2E Coach With A Very Long Name That Will Not Fit On One Card';
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await addPerson(page, 'staff', name);
+      const i = await personIndex(page, 'staff', name);
+      const card = page.locator(`#staff-card-${i}`);
+      const words = card.locator('.person-card-name');
+      expect(await words.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      const first = page.locator('#staff-card-0');
+      const [mine, theirs] = await Promise.all([card.boundingBox(), first.boundingBox()]);
+      expect(Math.round(mine!.width)).toBe(Math.round(theirs!.width));
+      expect(Math.round(mine!.height)).toBe(Math.round(theirs!.height));
+      await card.focus();
+      const tip = page.locator(`li.person-card-slot:has(#staff-card-${i}) > .icon-tooltip`);
+      await expect(tip).toBeVisible();
+      await expect(tip).toHaveText(name);
+      await page.keyboard.press('Escape');
+      await expect(tip).toBeHidden();
+      await expect(card).toBeFocused();
+    } finally {
+      try {
+        await deletePerson(page, 'staff', name);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test('a person page without JavaScript: Move earlier, Save, and Delete asked in place', async ({ browser }) => {
+    const name = 'E2E Page Coach';
+    const { context: coach, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin/media/people/staff/new');
+      await page.locator('#staff-add-name').fill(name);
+      await page.locator('#staff-add-role').fill('E2E page role');
+      await clickSettled(page, '#staff-add-save');
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        `Added ${name}. They are not on the site until you publish them.`,
+      );
+
+      const i = await gotoPersonPage(page, 'staff', name);
+      await expect(page.locator('#person-heading')).toHaveText(name);
+      await expect(page.locator('#person-back')).toHaveText('Back to people');
+      // Added last: the last coach.
+      const position = page.locator('#person-position');
+      await expect(position).toHaveText(/^Position (\d+) of \1 — last, after “.+”$/);
+      const before = /^Position (\d+)/.exec((await position.textContent()) ?? '')![1];
+
+      await clickSettled(page, '#person-earlier');
+      await expect(page.locator('#people-editor-live')).toHaveText(`Position ${Number(before) - 1} of ${before}.`);
+      await expect(position).toHaveText(new RegExp(`^Position ${Number(before) - 1} of ${before} — after “.+”, before “.+”$`));
+      await expect(page.locator('#person-earlier')).toBeFocused();
+
+      await page.locator(`#staff-role-${i}`).fill('E2E changed role');
+      await clickSettled(page, `#staff-save-${i}`);
+      await expect(page.locator('#people-editor-live')).toHaveText('Saved.');
+      await expect(page.locator(`#staff-role-${i}`)).toHaveValue('E2E changed role');
+
+      await clickSettled(page, `#staff-delete-${i}`);
+      // In place, in the person's form, as a row's was.
+      const question = page.locator(`#staff-form-${i} .inline-confirmation`);
+      await expect(question).toBeVisible();
+      await expect(question).toContainText(`Delete ${name}?`);
+      await clickSettled(page, `#staff-delete-confirm-${i}-action`);
+      await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
+      await expect(page.locator('#people-editor-live')).toHaveText(
+        'Removed. Their details are gone from the site and from every backup.',
+      );
+      await expect(page.locator('#people-staff-heading')).toBeFocused();
+    } finally {
+      await deletePerson(page, 'staff', name);
+      await coach.close();
+    }
+  });
+});
+
+test.describe('Used in lands on the spot', () => {
+  test('a Used in link opens the editor scrolled to the section, highlighted, then not', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      // The FRC page's first section shows frc.about.photo, below the
+      // editor's page fields.
+      const key = 'frc.about.photo';
+      await gotoSettled(page, `/admin/media/find/${key}`);
+      await clickSettled(page, page.locator(`#media-tile-${assetIdPart(key)}`));
+      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+      const link = page.locator('#media-image-uses > li a').filter({ hasText: 'Page: ' }).first();
+      const href = (await link.getAttribute('href')) ?? '';
+      const anchor = /#(section-\d+)$/.exec(href)?.[1];
+      expect(anchor, `the link names its section: ${href}`).toBeTruthy();
+
+      const [editor] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+      await editor.setViewportSize({ width: 1280, height: 600 });
+      const errors: string[] = [];
+      editor.on('pageerror', (e) => errors.push(e.message));
+      const target = editor.locator(`#${anchor}`);
+      await expect(target).toHaveClass(/use-highlight/, { timeout: 10_000 });
+      await editor.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect
+        .poll(async () => (await target.boundingBox())?.y ?? -1, { message: 'the section is at the top of the view' })
+        .toBeLessThan(100);
+      expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+      expect(await editor.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      // The focus is not moved.
+      expect(await editor.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await expect(target).not.toHaveClass(/use-highlight/, { timeout: 5_000 });
+      expect(errors).toEqual([]);
+      const address = editor.url();
+      await editor.close();
+
+      // The highlight in both palettes, wide and narrow, held still (reduced
+      // motion: shown for 2 s, no fade) so the picture shows it.
+      for (const colorScheme of ['light', 'dark'] as const) {
+        for (const width of [1280, 390]) {
+          const look = await coach.newPage();
+          await look.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+          await look.setViewportSize({ width, height: 700 });
+          await look.goto(address);
+          const spot = look.locator(`#${anchor}`);
+          await expect(spot).toHaveClass(/use-highlight/, { timeout: 10_000 });
+          const outline = await spot.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor };
+          });
+          expect(outline.style).toBe('solid');
+          expect(outline.width).toBe('3px');
+          await look.screenshot({ path: test.info().outputPath(`used-in-landing-${colorScheme}-${width}.png`) });
+          // Under reduced motion it goes after 2 s, unfaded.
+          await expect(spot).not.toHaveClass(/use-highlight/, { timeout: 5_000 });
+          await look.close();
+        }
+      }
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('an anchor naming nothing opens the editor at its top', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await gotoSettled(page, '/admin/pages/frc#section-999999');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.waitForTimeout(1_000);
+      await expect(page.locator('.use-highlight')).toHaveCount(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
       await coach.close();
     }
   });

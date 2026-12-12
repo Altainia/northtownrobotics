@@ -883,13 +883,16 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 
 // A photo being dragged (resources/js/album_drag.js): where it was, a dashed
 // outline and nothing faded (as a board card's, _tasks.scss); the copy under
-// the pointer; and the orange bar where it will land, 3:1 on the page.
-.album-grid > li > .is-drag-origin {
+// the pointer; and the orange bar where it will land, 3:1 on the page. A
+// person's card (resources/js/people_drag.js) is dragged the same way.
+.album-grid > li > .is-drag-origin,
+.people-grid > li > .is-drag-origin {
   outline: 2px dashed v.role(border);
   outline-offset: 2px;
 }
 
-.album-drag-copy {
+.album-drag-copy,
+.people-drag-copy {
   position: fixed;
   z-index: 1000;
   margin: 0;
@@ -898,12 +901,14 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .album-drag-copy {
+  .album-drag-copy,
+  .people-drag-copy {
     transform: rotate(-2deg);
   }
 }
 
-.album-drop-bar {
+.album-drop-bar,
+.people-drop-bar {
   position: fixed;
   z-index: 1001;
   width: 4px;
@@ -914,7 +919,9 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 html.album-drag-active,
-html.album-drag-active * {
+html.album-drag-active *,
+html.people-drag-active,
+html.people-drag-active * {
   -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;
@@ -923,13 +930,15 @@ html.album-drag-active * {
 // iOS's callout on a long press would take the hold that lifts a photo, and
 // a pen near the screen (board_drag.js's html.board-pen-near) drags rather
 // than pans.
-[data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+[data-album-editor][data-drag='on'] .album-grid > li > [data-album-key],
+.people-grid[data-drag='on'] > li > [data-person-index] {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-html.board-pen-near [data-album-editor][data-drag='on'] .album-grid > li > [data-album-key] {
+html.board-pen-near [data-album-editor][data-drag='on'] .album-grid > li > [data-album-key],
+html.board-pen-near .people-grid[data-drag='on'] > li > [data-person-index] {
   touch-action: none;
 }
 
@@ -1253,6 +1262,115 @@ a.media-tile:hover {
   color: v.role(danger);
 }
 
+// /admin/media/people's cards (src/admin/people_cards.cpp): a grid per
+// section or graduation year, each card a picture (or the person
+// placeholder) and the name on one line, its whole self in a tooltip beside
+// the card (_icons.scss).
+.people-grid {
+  list-style: none;
+  margin: v.$space-sm 0 v.$space-md;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: v.$space-sm;
+}
+
+.people-grid > li {
+  position: relative;
+  min-width: 0;
+}
+
+// The card's layout: the button (with JavaScript) or the link (without).
+.people-grid > li > button,
+.person-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: v.$space-xs;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  text-align: center;
+}
+
+// Without JavaScript: the card's look on the link.
+.person-card {
+  padding: 0 0 v.$space-xs;
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
+  overflow: hidden;
+  background: v.role(raised);
+  color: v.role(text);
+  text-decoration: none;
+}
+
+a.person-card:hover {
+  border-color: v.role(brand);
+}
+
+.person-card-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+.person-card-placeholder {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: v.role(text-muted);
+}
+
+.person-card-placeholder .icon,
+.person-card-placeholder .icon svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+// One line, cut with an ellipsis: the card keeps its size whatever the name.
+.person-card-name {
+  display: block;
+  margin: 0 v.$space-xs;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+// Over the picture's corner, so a card off the site is the same size as one
+// on it.
+.person-card-off {
+  position: absolute;
+  top: v.$space-xs;
+  left: v.$space-xs;
+  padding: 0 v.$space-xs;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  background: v.role(raised);
+  color: v.role(text-muted);
+}
+
+// The person popup (people_editor.cpp's #person-dialog) and page: where they
+// stand, then their form.
+.person-position {
+  margin: 0 0 v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.person-position-block {
+  margin-bottom: v.$space-md;
+}
+
+.person-back {
+  display: inline-block;
+  margin-top: v.$space-md;
+}
+
 #media-show-more {
   margin-top: v.$space-md;
 }
@@ -1328,4 +1446,26 @@ div.media-image-picture {
 .media-delete-places {
   margin: v.$space-sm 0 0;
   padding-left: 1.25rem;
+}
+
+// The place a "Used in" link lands on (scroll_to_use.js): an outline, so
+// nothing moves, held a second (a smooth scroll may still be arriving) and
+// then faded over 1.5 s. Under reduced motion
+// the script shows it for 2 s and removes it, with no fade. Its colour is
+// measured on the page and on a surface fill (ui-use-highlight,
+// ui-use-highlight-surface).
+.use-highlight {
+  outline: 3px solid v.role(use-highlight);
+  outline-offset: 4px;
+  scroll-margin-top: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .use-highlight {
+    transition: outline-color 1.5s ease-in 1s;
+  }
+}
+
+.use-highlight.use-highlight-fading {
+  outline-color: transparent;
 }

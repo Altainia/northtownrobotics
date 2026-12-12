@@ -2509,10 +2509,12 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 
 	const auto people = admin::make_people_editor(ctx);
 	REQUIRE(people != nullptr);
+	// A person's fields are in the popup their card opens.
+	find_by_id<Wt::WInteractWidget>(*people, "alumni-card-0")->clicked().emit(Wt::WMouseEvent{});
 	CHECK(preview_html(*people, "alumni-asset-0").find("img/sponsor.png") != std::string::npos);
 }
 
-TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose image… and a preview",
+TEST_CASE("a coach's popup on /admin/media/people has a Photo field with Choose image… and a preview",
           "[picker][key-preview]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2533,14 +2535,16 @@ TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose imag
 
 	const auto people = admin::make_people_editor(ctx);
 	REQUIRE(people != nullptr);
+	// A person's fields are in the popup their card opens.
+	find_by_id<Wt::WInteractWidget>(*people, "staff-card-0")->clicked().emit(Wt::WMouseEvent{});
 
 	// The field, labelled, holding the saved key.
 	auto* const field = find_by_id<Wt::WFormWidget>(*people, "staff-asset-0");
 	REQUIRE(field != nullptr);
 	CHECK(field->valueText().toUTF8() == "sponsor.atlas");
 	const auto html = render(*people);
-	CHECK(html.find(">Photo for staff row 1<") != std::string::npos);
-	CHECK(html.find("aria-label=\"Choose image: Photo for staff row 1\"") != std::string::npos);
+	CHECK(html.find(">Photo<") != std::string::npos);
+	CHECK(html.find("aria-label=\"Choose image: Photo\"") != std::string::npos);
 	CHECK(preview_html(*people, "staff-asset-0").find("img/sponsor.png") != std::string::npos);
 
 	// The picker fills it; only Save writes it.
@@ -3257,6 +3261,7 @@ TEST_CASE("a coach's picker with no placement is unchanged", "[picker][drafter]"
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_people_editor(ctx);
 	REQUIRE(editor != nullptr);
+	find_by_id<Wt::WInteractWidget>(*editor, "staff-card-0")->clicked().emit(Wt::WMouseEvent{});
 	REQUIRE(find_by_id<Wt::WFormWidget>(*editor, "staff-asset-0") != nullptr);
 
 	click(*editor, "staff-asset-0-choose");

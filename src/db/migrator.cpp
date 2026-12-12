@@ -85,10 +85,11 @@ namespace db::migrator
 		// migrations for good, so it is refused, loudly, at the first open.
 		if(current > latest)
 		{
-			throw std::runtime_error{"database: the '" + domain + "' schema is at version " + std::to_string(current) +
-			                         ", but this build knows only up to version " + std::to_string(latest) +
-			                         ". This database is from an older development build and must be "
-			                         "recreated: move northtown.db aside and start again."};
+			throw std::runtime_error{
+			  "database: the '" + domain + "' schema is at version " + std::to_string(current) +
+			  ", but this build knows only up to version " + std::to_string(latest) +
+			  ". It was written by a newer release: run that release again, or restore the backup "
+			  "of northtown.db and media/ taken before it was installed."};
 		}
 
 		for(const migration& m: migrations)

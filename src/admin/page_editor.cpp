@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/editor_anchors.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/album_draft_editor.hpp"
 #include "admin/album_state.hpp"
@@ -99,9 +100,11 @@ namespace admin
 		// draft's placements: "section-<id>" for a live section, and
 		// "section-new-<n>" for one a draft added (id -n), which has no row
 		// until the draft is published.
+		// A section's block id, and its fields' prefix: the anchor a Used in
+		// link lands on (editor_anchors.hpp).
 		std::string section_prefix(long long id)
 		{
-			return id < 0 ? "section-new-" + std::to_string(-id) : "section-" + std::to_string(id);
+			return section_anchor(id);
 		}
 
 		// Whether this session may draft: hold draft_content, or
@@ -1067,6 +1070,7 @@ namespace admin
 				auto* const block = group->addNew<Wt::WContainerWidget>();
 				block->setHtmlTagName("section");
 				block->setStyleClass("admin-form section-block");
+				block->setId(prefix);
 
 				auto* const block_heading = block->addNew<Wt::WText>();
 				block_heading->setHtmlTagName("h4");

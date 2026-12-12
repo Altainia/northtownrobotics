@@ -43,6 +43,16 @@ It prints a claim link to open on the site. Then copy the photos into `media/` (
 through `/admin/media`), and do the HTTPS check below. **Back up `data/` and `media/`**: nothing in
 git can rebuild either (see "Tier-1 content seeds only once" in `CLAUDE.md`).
 
+**The release with people as cards changes the database for the first time.** Its first start
+adds an `ordinal` column to the media domain's `alumni` table (the alumni's hand-arranged order
+within a year) and stamps the `media` schema at version 2; every other domain stays at its
+baseline. The change only adds a column, but **an older image refuses a database stamped above what
+it knows** ("from an older development build and must be recreated"), so rolling this release back
+means restoring the backup, not only the previous image. Before deploying it: stop the site, copy
+`data/northtown.db` and `media/` aside, deploy, and check that the site starts (the startup scan
+fills the new column). To roll back: stop the site, put both copies back, and deploy the previous
+release.
+
 Google sign-in and mail stay off until configured: mail through `.env`, Google in
 `data/wt_config.xml` (see their sections below). After changing `.env`, run `docker compose up -d`;
 after changing `wt_config.xml`, `docker compose restart northtown`.
@@ -538,7 +548,7 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | Media | `/admin/media` | The image library: search, filters, sort, each image's popup with where it is used, **Replace file…** and **Delete…**, and image upload; links to `/admin/media/tasks` for every file attached to a task |
-| People | `/admin/media/people` | Staff and alumni, and a coach's photo |
+| People | `/admin/media/people` | Staff and alumni as cards, each opening a popup with that person's fields, photo, Position, Publish and Delete; drag a card to reorder |
 | Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the display name (**Change…**, never on your own) and its **Name history**, the role, attendance number, the attendance editing grant, the two drafting grants, "Changing their own name" and, for a student or mentor, "Creating, assigning and archiving tasks", a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
@@ -553,6 +563,26 @@ popups; "Needs input" lists each marker with a link to its editor. With none, th
 `/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`.
 The overview also has **Drafts waiting for review** when any page, robot, sponsor or event has a saved
 draft, listing each at `/admin/worklists/drafts` with a link to its editor.
+
+### Staff and alumni
+
+`/admin/media/people` shows each person as a card: their photo (or a placeholder) and their name,
+"Not on site" when unpublished. **Staff** are one grid in their order on the site; **alumni** a grid
+per graduation year, newest first, "No year" last. A card opens a popup holding that person alone:
+their fields and photo with Save, **Publish** / **Unpublish**, **Delete…** (the takedown, asked
+first), and a **Position** block ("Position 3 of 7 — after …, before …") with First, Move earlier,
+Move later and Last, each saved at once without touching what is typed. Drag a card to move it
+(a mouse or pen after a short movement, or a long press on a phone; Escape cancels): a coach
+anywhere in Staff, an alumnus only within their year, since each year is its own grid. Changing an
+alumnus's year moves them to the end of that year's group, and the public Alumni section follows
+the same order. Without JavaScript each card is a link to the person's own page,
+`/admin/media/people/staff/<n>` or `/admin/media/people/alumni/<n>` (n their place in the manifest),
+with the same fields, the four moves as buttons and Delete asked in place; a page left open while
+someone else changed the list refuses its post with "This list changed since the page was opened."
+
+In the Media library, an image's **Used in** links open the editor at the place that uses it (a
+page's section or gallery, a robot's photo or gallery, a sponsor's logo, a person's card), scrolled
+there and briefly outlined; an album shown in several galleries has one link per gallery.
 
 ### Drafts, and letting students work on the site
 

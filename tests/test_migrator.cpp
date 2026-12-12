@@ -302,8 +302,11 @@ TEST_CASE("a stored version above the newest migration is refused, naming the do
 		CHECK(what.find("'content'") != std::string::npos);
 		CHECK(what.find("version 2") != std::string::npos);
 		CHECK(what.find("version 1") != std::string::npos);
-		CHECK(what.find("older development build") != std::string::npos);
-		CHECK(what.find("recreated") != std::string::npos);
+		// A rollback after a migration: the operator is sent to the backup,
+		// never told to throw the database away.
+		CHECK(what.find("newer release") != std::string::npos);
+		CHECK(what.find("restore the backup") != std::string::npos);
+		CHECK(what.find("aside") == std::string::npos);
 	}
 	// Nothing was rewritten.
 	CHECK(db::migrator::current_version(*session, "content") == 2);

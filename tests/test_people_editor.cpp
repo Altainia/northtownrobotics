@@ -1,4 +1,5 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WFormWidget.h>
@@ -12,6 +13,7 @@
 #include <unistd.h>
 
 #include "admin/draft_checks.hpp"
+#include "admin/people_cards.hpp"
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
@@ -28,6 +30,14 @@
 
 namespace
 {
+	// A card is a container button: Wt's clicked() on the element itself.
+	void open_card(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const card = find_by_id<Wt::WInteractWidget>(root, id);
+		REQUIRE(card != nullptr);
+		card->clicked().emit(Wt::WMouseEvent{});
+	}
+
 	// A row's Delete asks first: press it, then the question's Delete.
 	// "staff-delete-0" opens "staff-delete-confirm-0".
 	void confirm_delete(Wt::WWidget& root, const std::string& opener)
@@ -331,6 +341,7 @@ TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	click(*widget, "staff-unpublish-0");
 
 	const auto reloaded = fixture.manifest.load();
@@ -356,6 +367,7 @@ TEST_CASE("deleting a person removes them from the manifest and from the store",
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	confirm_delete(*widget, "staff-delete-0");
 
 	// The full takedown sequence: rewrite the manifest without the entry, then
@@ -384,6 +396,7 @@ TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	confirm_delete(*widget, "staff-delete-0");
 
 	// ALL of them. A backup is a copy of the manifest, and a manifest that
@@ -428,7 +441,9 @@ TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	click(*widget, "staff-unpublish-0");
+	open_card(*widget, "alumni-card-0");
 	confirm_delete(*widget, "alumni-delete-0");
 
 	// Tier-2 gets NO revision history. A revision retains what a row used to
@@ -453,6 +468,7 @@ TEST_CASE("editing a staff member saves the whole document, not just the people 
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-role-0", "Assistant coach");
 	click(*widget, "staff-save-0");
 
@@ -483,6 +499,7 @@ TEST_CASE("deleting a staff member saves the whole document, not just the people
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	confirm_delete(*widget, "staff-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
@@ -556,6 +573,7 @@ TEST_CASE("a takedown reports when a manifest backup could not be confirmed purg
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	confirm_delete(*widget, "staff-delete-0");
 
 	CHECK_FALSE(fixture.manifest.backups_dir_is_empty());
@@ -602,6 +620,7 @@ TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a d
 	REQUIRE(fixture.seed_manifest(without_alice).ok);
 
 	// "Staff row 2" as this screen still shows it.
+	open_card(*widget, "staff-card-1");
 	confirm_delete(*widget, "staff-delete-1");
 
 	const auto reloaded = fixture.manifest.load();
@@ -650,6 +669,7 @@ TEST_CASE("a concurrent removal that makes the target index out of range is refu
 
 	// "Staff row 3" as this screen still shows it: index 2, out of range
 	// against the freshly reloaded 2-person document.
+	open_card(*widget, "staff-card-2");
 	confirm_delete(*widget, "staff-delete-2");
 
 	const auto reloaded = fixture.manifest.load();
@@ -693,6 +713,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	// "Alumni row 2" as this screen still shows it: index 1, captured with
 	// Grad Two's identity when it was built. In the freshly reloaded
 	// (2-entry) document, index 1 now belongs to Grad Three.
+	open_card(*widget, "alumni-card-1");
 	type_into(*widget, "alumni-note-1", "A note meant for Grad Two");
 	click(*widget, "alumni-save-1");
 
@@ -703,7 +724,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	CHECK(reloaded.document.alumni[1].name == "Grad Three");
 	CHECK(reloaded.document.alumni[1].note == "Original note for Grad Three");
 
-	const auto summary = text_of(*widget, "people-editor-summary");
+	const auto summary = text_of(*widget, "person-summary");
 	CHECK(summary.find("no longer listed") != std::string::npos);
 }
 
@@ -723,6 +744,7 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-1");
 	type_into(*widget, "staff-role-1", "Assistant coach");
 	click(*widget, "staff-save-1");
 
@@ -731,7 +753,7 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 	CHECK(reloaded.document.staff[1].name == "Bob Mentor");
 	CHECK(reloaded.document.staff[1].role == "Assistant coach");
 
-	const auto summary = text_of(*widget, "people-editor-summary");
+	const auto summary = text_of(*widget, "person-summary");
 	CHECK(summary.empty());
 }
 
@@ -774,6 +796,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 	// "Alumni row 1" as this screen still shows it: index 0, captured with
 	// Jane A's identity — which is ALSO Jane B's identity. In the freshly
 	// reloaded (2-entry) document, index 0 now belongs to Jane B.
+	open_card(*widget, "alumni-card-0");
 	confirm_delete(*widget, "alumni-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
@@ -821,6 +844,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	// "Alumni row 1" as this screen still shows it: index 0, captured with
 	// Jane A's (== Jane B's) identity. In the freshly reloaded document,
 	// index 0 now belongs to Jane B.
+	open_card(*widget, "alumni-card-0");
 	type_into(*widget, "alumni-note-0", "A note meant for Jane A");
 	click(*widget, "alumni-save-0");
 
@@ -832,7 +856,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
 	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
 
-	const auto summary = text_of(*widget, "people-editor-summary");
+	const auto summary = text_of(*widget, "person-summary");
 	CHECK(summary.find("cannot tell them apart") != std::string::npos);
 	CHECK(summary.find("someone else changed") == std::string::npos);
 }
@@ -859,6 +883,7 @@ TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "alumni-card-0");
 	confirm_delete(*widget, "alumni-delete-0");
 
 	const auto reloaded = fixture.manifest.load();
@@ -892,6 +917,7 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "alumni-card-2");
 	confirm_delete(*widget, "alumni-delete-2");
 
 	const auto reloaded = fixture.manifest.load();
@@ -942,6 +968,7 @@ TEST_CASE("a rename whose own rescan comes back incomplete does not silently rep
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-name-0", "Renamed Person");
 	click(*widget, "staff-save-0");
 
@@ -958,9 +985,9 @@ TEST_CASE("a rename whose own rescan comes back incomplete does not silently rep
 
 	// The point of the fix: not a bare "Saved." — the coach is told the
 	// site's own copy may not reflect this yet.
-	const auto summary = text_of(*widget, "people-editor-summary");
+	const auto summary = text_of(*widget, "person-summary");
 	CHECK(summary.find("may not appear") != std::string::npos);
-	const auto live = text_of(*widget, "people-editor-live");
+	const auto live = text_of(*widget, "person-status");
 	CHECK(live.empty());
 }
 
@@ -998,6 +1025,7 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	confirm_delete(*widget, "staff-delete-0");
 
 	// The write is real: the person is gone from the manifest text on disk.
@@ -1043,16 +1071,21 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	// Only the ROW changes: this tab's session struct still says admin.
+	// The popup was opened while the account was still an admin; only the
+	// ROW changes after: this tab's session struct still says admin.
+	open_card(*widget, "staff-card-0");
 	fixture.demote(editor_id, auth::role::student);
 
 	confirm_delete(*widget, "staff-delete-0");
 	CHECK(fixture.manifest.load().document.staff.size() == 1);
 	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
 
-	// The refusal rebuilt the screen from the corrected session, so both
-	// delete controls are gone with it.
+	// The refusal closed the popup and rebuilt the screen, and a card no
+	// longer opens one: both delete controls are gone with it.
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	open_card(*widget, "staff-card-0");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") == nullptr);
+	open_card(*widget, "alumni-card-0");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") == nullptr);
 
 	// The alumni handler, against a render made while the session still said
@@ -1062,6 +1095,9 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	auto ctx2                    = fixture.context();
 	auto widget2                 = admin::make_people_editor(ctx2);
 	REQUIRE(widget2 != nullptr);
+	fixture.demote(editor_id, auth::role::admin);
+	open_card(*widget2, "alumni-card-0");
+	fixture.demote(editor_id, auth::role::student);
 	confirm_delete(*widget2, "alumni-delete-0");
 	CHECK(fixture.manifest.load().document.alumni.size() == 1);
 	CHECK(text_of(*widget2, "people-editor-summary").find("access changed") != std::string::npos);
@@ -1085,7 +1121,9 @@ TEST_CASE("a demotion takes the people delete controls off the next render", "[p
 	{
 		auto ctx    = fixture.context();
 		auto widget = admin::make_people_editor(ctx);
+		open_card(*widget, "staff-card-0");
 		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") != nullptr);
+		open_card(*widget, "alumni-card-0");
 		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") != nullptr);
 	}
 
@@ -1096,9 +1134,14 @@ TEST_CASE("a demotion takes the people delete controls off the next render", "[p
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") == nullptr);
+	open_card(*widget, "alumni-card-0");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") == nullptr);
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-unpublish-0") != nullptr);
+	// Opening a person is itself a press that re-checks administer_site, so
+	// a demoted account opens nobody: Unpublish is not reachable either.
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-unpublish-0") == nullptr);
 }
 
 TEST_CASE("an account removed between the render and the press is signed out of the people screen",
@@ -1115,6 +1158,7 @@ TEST_CASE("an account removed between the render and the press is signed out of 
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	fixture.remove_account(editor_id);
 
 	confirm_delete(*widget, "staff-delete-0");
@@ -1182,6 +1226,12 @@ namespace
 		std::string filename; // under img/
 	};
 
+	// The person page a row's person is edited on without JavaScript.
+	admin::people_view person_view_of(const photo_row& row)
+	{
+		return row.prefix == "staff" ? admin::people_view::staff_person : admin::people_view::alumni_person;
+	}
+
 	const photo_row staff_row{"staff", "A Coach", "coach.photo", "coach.jpg"};
 	const photo_row alumni_row{"alumni", "A Graduate", "grad.photo", "grad.jpg"};
 
@@ -1208,11 +1258,11 @@ TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ti
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	const auto html = render(*widget);
 
 	for(const auto& row: {staff_row, alumni_row})
 	{
 		INFO(row.prefix);
+		open_card(*widget, row.prefix + "-card-0");
 		auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 		REQUIRE(box != nullptr);
 		CHECK(box->isChecked());
@@ -1221,9 +1271,10 @@ TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ti
 		// un-tick is ignored and the photo is deleted anyway.
 		CHECK(dynamic_cast<ui::form_checkbox*>(box) != nullptr);
 		CHECK(find_by_id<ui::form_checkbox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+		const auto html = render(*widget);
+		CHECK(html.find("Also delete their photo") != std::string::npos);
+		CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
 	}
-	CHECK(html.find("Also delete their photo") != std::string::npos);
-	CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
 }
 
 TEST_CASE("a takedown that deletes the photo removes every place's words written for it",
@@ -1249,6 +1300,7 @@ TEST_CASE("a takedown that deletes the photo removes every place's words written
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
 	auto* const box = find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0");
 	REQUIRE(box != nullptr);
 	REQUIRE(box->isChecked());
@@ -1294,13 +1346,16 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 	for(const auto& row: {staff_row, alumni_row})
 	{
 		INFO(row.prefix);
+		open_card(*widget, row.prefix + "-card-0");
 		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") == nullptr);
 		CHECK(text_of(*widget, row.prefix + "-photo-kept-0") ==
 		      "Their photo is also used elsewhere, so it will be kept.");
 	}
+	open_card(*widget, "alumni-card-1");
 	CHECK(text_of(*widget, "alumni-photo-kept-1") == "Their photo is also used elsewhere, so it will be kept.");
 
 	// Removing one of the two graduates keeps the photo they share.
+	open_card(*widget, "alumni-card-0");
 	confirm_delete(*widget, "alumni-delete-0");
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK_FALSE(person_listed(reloaded, alumni_row));
@@ -1324,6 +1379,7 @@ TEST_CASE("a row with no photo shows nothing extra", "[people_editor][person_pho
 
 	for(const std::string prefix: {"staff", "alumni"})
 	{
+		open_card(*widget, prefix + "-card-0");
 		CHECK(find_by_id<Wt::WWidget>(*widget, prefix + "-delete-photo-0") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*widget, prefix + "-photo-kept-0") == nullptr);
 	}
@@ -1355,6 +1411,7 @@ TEST_CASE(
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
+			open_card(*widget, row.prefix + "-card-0");
 			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1392,6 +1449,7 @@ TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_e
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			box->setChecked(false);
@@ -1426,6 +1484,7 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
@@ -1475,6 +1534,7 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 			                             std::filesystem::perm_options::replace);
 			permission_restorer restore{img};
 
+			open_card(*widget, row.prefix + "-card-0");
 			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1515,6 +1575,7 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") != nullptr);
 
 			confirm_delete(*widget, row.prefix + "-delete-0");
@@ -1550,6 +1611,7 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
@@ -1586,42 +1648,27 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 	}
 }
 
-TEST_CASE("each row's Also delete their photo box has its own accessible name", "[people_editor][person_photo]")
+TEST_CASE("a person's Also delete their photo box is named by its words alone", "[people_editor][person_photo]")
 {
+	// One person's fields are on the page at a time (the popup, or their own
+	// page), so the box needs no hidden row label to be told apart.
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-photo-names"};
 	fixture.sign_in_as(auth::role::admin);
-	auto        document = with_photos(fixture);
-	staff_entry second;
-	second.name           = "Second Coach";
-	second.role           = "Mentor";
-	second.ordinal        = 2;
-	second.asset_key      = "second.photo";
-	second.words.alt_text = "Another person's photo";
-	document.staff.push_back(second);
-	fixture.write_media_file("img/second.jpg");
-	asset_entry second_photo;
-	second_photo.key  = "second.photo";
-	second_photo.path = "img/second.jpg";
-	document.assets.push_back(second_photo);
-	REQUIRE(fixture.seed_manifest(document).ok);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-1") != nullptr);
+	open_card(*widget, "staff-card-0");
+	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0") != nullptr);
 	const auto html = render(*widget);
 
-	// The visible words are the same on every row; the hidden row label is
-	// what makes each name its own.
-	for(const std::string label: {"staff row 1", "staff row 2", "alumni row 1"})
-	{
-		INFO(label);
-		CHECK(html.find("Also delete their photo<span class=\"visually-hidden\"> (" + label + ")</span>") !=
-		      std::string::npos);
-	}
+	CHECK(html.find("Also delete their photo") != std::string::npos);
+	CHECK(html.find("staff row 1") == std::string::npos);
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-delete-photo-0") == nullptr);
 }
 
 // ── Changing a person's photo can remove the previous one (sub-project 12, task 3) ──
@@ -1665,17 +1712,17 @@ TEST_CASE(
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	const auto html = render(*widget);
 
 	for(const auto& row: {staff_row, alumni_row})
 	{
 		INFO(row.prefix);
-		const auto  id  = row.prefix + "-replace-photo-0";
-		auto* const box = find_by_id<Wt::WCheckBox>(*widget, id);
+		open_card(*widget, row.prefix + "-card-0");
+		const auto  html = render(*widget);
+		const auto  id   = row.prefix + "-replace-photo-0";
+		auto* const box  = find_by_id<Wt::WCheckBox>(*widget, id);
 		REQUIRE(box != nullptr);
 		CHECK(box->isChecked());
-		CHECK(html.find("Also delete their previous photo if you change it<span class=\"visually-hidden\"> (" +
-		                row.prefix + " row 1)</span>") != std::string::npos);
+		CHECK(html.find("Also delete their previous photo if you change it") != std::string::npos);
 		CHECK(text_of(*widget, id + "-help") == previous_photo_help);
 		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-help") != std::string::npos);
 		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-error") != std::string::npos);
@@ -1694,10 +1741,15 @@ TEST_CASE("an alumni row's photo field is labelled Photo, as a staff row's is", 
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
+	open_card(*widget, "alumni-card-0");
 	const auto html = render(*widget);
 
-	CHECK(html.find("Photo for alumni row 1") != std::string::npos);
-	CHECK(html.find("Asset key for alumni row") == std::string::npos);
+	const auto at = html.find("for=\"alumni-asset-0\"");
+	REQUIRE(at != std::string::npos);
+	const auto label = html.substr(at, html.find("</label>", at) - at);
+	INFO(label);
+	CHECK(label.ends_with(">Photo</span>"));
+	CHECK(html.find("Asset key") == std::string::npos);
 }
 
 TEST_CASE(
@@ -1724,6 +1776,7 @@ TEST_CASE(
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
+			open_card(*widget, row.prefix + "-card-0");
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
@@ -1744,8 +1797,8 @@ TEST_CASE(
 			CHECK(has_asset(reloaded, other.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / other.filename));
 
-			CHECK(text_of(*widget, "people-editor-summary").empty());
-			CHECK(text_of(*widget, "people-editor-live") == "Saved. Their previous photo was deleted.");
+			CHECK(text_of(*widget, "person-summary").empty());
+			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -1767,6 +1820,7 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
+			open_card(*widget, row.prefix + "-card-0");
 			type_into(*widget, row.prefix + "-asset-0", "");
 			click(*widget, row.prefix + "-save-0");
 
@@ -1774,7 +1828,7 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 			CHECK(saved_key(reloaded, row).empty());
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") == "Saved. Their previous photo was deleted.");
+			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -1797,6 +1851,7 @@ TEST_CASE("Save that changes only the name leaves the photo, box or not", "[peop
 				auto ctx    = fixture.context();
 				auto widget = admin::make_people_editor(ctx);
 				REQUIRE(widget != nullptr);
+				open_card(*widget, row.prefix + "-card-0");
 				auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
 				REQUIRE(box != nullptr);
 				box->setChecked(ticked);
@@ -1810,7 +1865,7 @@ TEST_CASE("Save that changes only the name leaves the photo, box or not", "[peop
 				CHECK(saved_key(reloaded, row) == row.key);
 				CHECK(has_asset(reloaded, row.key));
 				CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-				CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+				CHECK(text_of(*widget, "person-status") == "Saved.");
 			}
 		}
 	}
@@ -1832,6 +1887,7 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
 			REQUIRE(box != nullptr);
 			box->setChecked(false);
@@ -1845,7 +1901,7 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+			CHECK(text_of(*widget, "person-status") == "Saved.");
 		}
 	}
 }
@@ -1860,8 +1916,10 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 	fixture.sign_in_as(auth::role::admin);
 	auto         document = with_photos_and_a_spare(fixture);
 	alumni_entry second;
-	second.name           = "Another Graduate";
-	second.grad_year      = 2021;
+	second.name = "Another Graduate";
+	// Earlier than the first graduate, so a save (which groups the array
+	// by year) leaves the first at index 0.
+	second.grad_year      = 2019;
 	second.asset_key      = "grad.photo";
 	second.words.alt_text = "Another person's photo";
 	document.alumni.push_back(second);
@@ -1880,6 +1938,7 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 	for(const auto& row: {staff_row, alumni_row})
 	{
 		INFO(row.prefix);
+		open_card(*widget, row.prefix + "-card-0");
 		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-replace-photo-0-help") == nullptr);
 
@@ -1895,7 +1954,7 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 		// The second row's "Saved." repeats the first's, so status_region
 		// alternates a trailing no-break space to make it a change a screen
 		// reader hears; what a person reads is the same.
-		auto live = text_of(*widget, "people-editor-live");
+		auto live = text_of(*widget, "person-status");
 		if(live.ends_with("\u00a0"))
 		{
 			live.erase(live.size() - std::string{"\u00a0"}.size());
@@ -1921,6 +1980,7 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
 
 			robot_entry robot;
@@ -1939,7 +1999,7 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") ==
+			CHECK(text_of(*widget, "person-status") ==
 			      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
 		}
 	}
@@ -1961,6 +2021,7 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
 
 			// Another tab sets the person's photo to a third image after this
@@ -1984,7 +2045,7 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			CHECK(has_asset(reloaded, "third.photo"));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "third.jpg"));
 			CHECK(has_asset(reloaded, row.key));
-			CHECK(text_of(*widget, "people-editor-live") ==
+			CHECK(text_of(*widget, "person-status") ==
 			      "Saved. Their photo had changed since this page loaded, so none was deleted.");
 		}
 	}
@@ -2012,6 +2073,7 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			                             std::filesystem::perm_options::replace);
 			permission_restorer restore{img};
 
+			open_card(*widget, row.prefix + "-card-0");
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
@@ -2021,10 +2083,10 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(img / row.filename));
-			CHECK(text_of(*widget, "people-editor-summary") ==
+			CHECK(text_of(*widget, "person-summary") ==
 			      "Saved, but their previous photo's file could not be deleted. It is listed on the dashboard under "
 			      "image files not in the image list; delete it there to finish removing it.");
-			CHECK(text_of(*widget, "people-editor-live").empty());
+			CHECK(text_of(*widget, "person-status").empty());
 		}
 	}
 }
@@ -2052,6 +2114,7 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 
+			open_card(*widget, row.prefix + "-card-0");
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
@@ -2061,10 +2124,10 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK(has_asset(reloaded, "twin.key"));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-summary") ==
+			CHECK(text_of(*widget, "person-summary") ==
 			      "Saved, but their previous photo's file is also used by the image twin.key, so it was kept. "
 			      "Delete or replace that image on /admin/media to finish removing it.");
-			CHECK(text_of(*widget, "people-editor-live").empty());
+			CHECK(text_of(*widget, "person-status").empty());
 		}
 	}
 }
@@ -2085,6 +2148,7 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
 
 			fixture.demote(editor_id, auth::role::student);
@@ -2098,8 +2162,8 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 			CHECK(saved_key(reloaded, row) == row.key);
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-summary").find("Nothing was saved") != std::string::npos);
-			CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+			CHECK(text_of(*widget, "person-summary").find("Nothing was saved") != std::string::npos);
+			CHECK(text_of(*widget, "person-summary").find("access changed") != std::string::npos);
 		}
 	}
 }
@@ -2122,6 +2186,7 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			auto ctx    = fixture.context();
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
@@ -2160,6 +2225,7 @@ TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_e
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
+	open_card(*widget, staff_row.prefix + "-card-0");
 	CHECK(find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-delete-photo-0") == nullptr);
 	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
@@ -2211,6 +2277,7 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			// Offered, ticked: a copy does not keep a person's photo.
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
@@ -2267,6 +2334,7 @@ TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	// The draft's label only: the copy is neither named nor counted.
+	open_card(*widget, staff_row.prefix + "-card-0");
 	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
 	// Nothing was detached, so the copy is untouched.
@@ -2292,6 +2360,7 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides a working copy n
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
+	open_card(*widget, staff_row.prefix + "-card-0");
 	auto* const box = find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-replace-photo-0");
 	REQUIRE(box != nullptr);
 	REQUIRE(box->isChecked());
@@ -2329,6 +2398,7 @@ TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_
 			REQUIRE(widget != nullptr);
 
 			const auto confirm_id = row.prefix + "-delete-confirm-0";
+			open_card(*widget, row.prefix + "-card-0");
 			click(*widget, row.prefix + "-delete-0");
 			// Asked, in the screen's popup, and nothing removed yet.
 			CHECK(person_listed(fixture.manifest.load().document, row));
@@ -2359,6 +2429,9 @@ TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_
 			click(*widget, confirm_id + "-action");
 			CHECK_FALSE(person_listed(fixture.manifest.load().document, row));
 			CHECK_FALSE(dialog->is_open());
+			// The person's popup closed before the takedown, so its words are
+			// the screen's.
+			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
 			CHECK(text_of(*widget, "people-editor-live").starts_with("Removed"));
 		}
 	}
@@ -2385,11 +2458,13 @@ TEST_CASE("the question says the photo goes too only when Also delete their phot
 			REQUIRE(dialog != nullptr);
 
 			// Ticked, as it is built.
+			open_card(*widget, row.prefix + "-card-0");
 			click(*widget, row.prefix + "-delete-0");
 			CHECK(render(*dialog).find("cannot be undone. Their photo is deleted too.") != std::string::npos);
 			click(*widget, row.prefix + "-delete-confirm-0-safe");
 
 			// Unticked: nothing said, and the photo kept when confirmed.
+			open_card(*widget, row.prefix + "-card-0");
 			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
 			REQUIRE(box != nullptr);
 			box->setChecked(false);
@@ -2418,7 +2493,7 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
 
 			auto ctx    = fixture.context();
-			auto widget = admin::make_people_editor(ctx);
+			auto widget = admin::make_people_editor(ctx, person_view_of(row), 0);
 			REQUIRE(widget != nullptr);
 
 			const auto confirm_id = row.prefix + "-delete-confirm-0";
@@ -2466,7 +2541,7 @@ TEST_CASE("without JavaScript a photo box changed under the question asks again 
 				REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
 
 				auto ctx    = fixture.context();
-				auto widget = admin::make_people_editor(ctx);
+				auto widget = admin::make_people_editor(ctx, person_view_of(row), 0);
 				REQUIRE(widget != nullptr);
 
 				const auto confirm_id = row.prefix + "-delete-confirm-0";
@@ -2514,7 +2589,7 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	auto ctx    = fixture.context();
-	auto widget = admin::make_people_editor(ctx);
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
 	REQUIRE(widget != nullptr);
 
 	click(*widget, "staff-delete-0");
@@ -2556,11 +2631,14 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	REQUIRE(widget != nullptr);
 
 	// Each row has the three fields, filled from the person's own words.
+	open_card(*widget, "staff-card-0");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().toUTF8() ==
 	      "The head coach at the regional");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-credit")->valueText().toUTF8() == "A parent");
+	open_card(*widget, "alumni-card-0");
 	CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-name-0", "A Renamed Coach");
 	type_into(*widget, "staff-role-0", "Lead mentor");
 	click(*widget, "staff-save-0");
@@ -2576,6 +2654,7 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 	REQUIRE(staff.size() == 1);
 	CHECK(staff[0].words.alt_text == "The head coach at the regional");
 
+	open_card(*widget, "alumni-card-0");
 	type_into(*widget, "alumni-note-0", "Now an engineer");
 	click(*widget, "alumni-save-0");
 	CHECK(fixture.manifest.load().document.alumni[0].words ==
@@ -2599,10 +2678,11 @@ TEST_CASE("a person's photo neither described nor Decorative is refused on its r
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-role-0", "Lead mentor");
 	click(*widget, "staff-save-0");
 
-	CHECK(text_of(*widget, "people-editor-summary") == "Describe this photo, or tick Decorative.");
+	CHECK(text_of(*widget, "person-summary") == "Describe this photo, or tick Decorative.");
 	CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this photo, or tick Decorative.");
 	CHECK(fixture.manifest.load().on_disk_text == before);
 
@@ -2628,6 +2708,7 @@ TEST_CASE("a person with no photo keeps no words, and is never asked for any", "
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-photo-0-alt", "Words for no photo");
 	type_into(*widget, "staff-role-0", "Lead mentor");
 	click(*widget, "staff-save-0");
@@ -2655,15 +2736,17 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 	{
 		INFO(who);
 		const std::string prefix{who};
+		open_card(*widget, prefix + "-card-0");
 		type_into(*widget, prefix + "-asset-0", "spare.photo");
 		click(*widget, prefix + "-save-0");
-		CHECK(text_of(*widget, "people-editor-summary") == "Describe this image, or tick Decorative.");
+		CHECK(text_of(*widget, "person-summary") == "Describe this image, or tick Decorative.");
 		CHECK(text_of(*widget, prefix + "-photo-0-alt-error") == "Describe this image, or tick Decorative.");
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
 
 	SECTION("new words typed are accepted")
 	{
+		open_card(*widget, "staff-card-0");
 		type_into(*widget, "staff-asset-0", "spare.photo");
 		type_into(*widget, "staff-photo-0-alt", "The coach's newer photograph");
 		click(*widget, "staff-save-0");
@@ -2673,6 +2756,7 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 	}
 	SECTION("Decorative ticked is accepted")
 	{
+		open_card(*widget, "alumni-card-0");
 		type_into(*widget, "alumni-asset-0", "spare.photo");
 		find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
 		click(*widget, "alumni-save-0");
@@ -2682,6 +2766,7 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 	}
 	SECTION("a name-only change keeps the photo and its words")
 	{
+		open_card(*widget, "staff-card-0");
 		type_into(*widget, "staff-asset-0", "coach.photo");
 		type_into(*widget, "staff-name-0", "A Renamed Coach");
 		click(*widget, "staff-save-0");
@@ -2714,17 +2799,19 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 
 	SECTION("the same words typed again after the change are accepted")
 	{
+		open_card(*widget, "staff-card-0");
 		change_key("staff-asset-0", "spare.photo");
 		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
 		type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
 		click(*widget, "staff-save-0");
-		CHECK(text_of(*widget, "people-editor-summary").empty());
+		CHECK(text_of(*widget, "person-summary").empty());
 		const auto saved = fixture.manifest.load().document.staff.at(0);
 		CHECK(saved.asset_key == "spare.photo");
 		CHECK(saved.words.alt_text == "The head coach at the 2025 regional");
 	}
 	SECTION("a Decorative photo changed and ticked again stays Decorative")
 	{
+		open_card(*widget, "alumni-card-0");
 		change_key("alumni-asset-0", "spare.photo");
 		CHECK_FALSE(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
 		CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-photo-0-credit")->valueText().empty());
@@ -2736,6 +2823,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("the key put back brings back the row's own words")
 	{
+		open_card(*widget, "alumni-card-0");
 		change_key("alumni-asset-0", "spare.photo");
 		change_key("alumni-asset-0", "grad.photo");
 		CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
@@ -2743,6 +2831,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("words the browser emptied, and typed since, are left as they are")
 	{
+		open_card(*widget, "staff-card-0");
 		// part_toggle.js empties the fields before the change is sent; the
 		// words typed after are the person's own, the same ones included.
 		type_into(*widget, "staff-asset-0", "spare.photo");
@@ -2754,6 +2843,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("the key field names the fields the browser empties, and the key they were drawn for")
 	{
+		open_card(*widget, "staff-card-0");
 		auto* const key = find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0");
 		CHECK(key->attributeValue("data-key-clears") ==
 		      "staff-photo-0-alt staff-photo-0-credit staff-photo-0-decorative");
@@ -2761,6 +2851,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("a pick, like a typed key, empties words typed before it")
 	{
+		open_card(*widget, "staff-card-0");
 		// A typed key's words are emptied by the browser; a pick's by the
 		// server, whatever the fields held.
 		type_into(*widget, "staff-photo-0-alt", "Typed before choosing");
@@ -2769,6 +2860,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("the key the fields were drawn for follows every change the server makes")
 	{
+		open_card(*widget, "alumni-card-0");
 		auto* const key = find_by_id<Wt::WFormWidget>(*widget, "alumni-asset-0");
 		change_key("alumni-asset-0", "spare.photo");
 		CHECK(key->attributeValue("data-drawn-key") == "spare.photo");
@@ -2779,6 +2871,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 	}
 	SECTION("an untouched change is refused with the image's sentence")
 	{
+		open_card(*widget, "staff-card-0");
 		change_key("staff-asset-0", "spare.photo");
 		click(*widget, "staff-save-0");
 		CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this image, or tick Decorative.");
@@ -2804,6 +2897,7 @@ TEST_CASE(
 	REQUIRE(widget != nullptr);
 
 	// No changed(): a plain form post carries the key and the old words.
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-asset-0", "spare.photo");
 	click(*widget, "staff-save-0");
 	CHECK(text_of(*widget, "staff-photo-0-alt-error") == "Describe this image, or tick Decorative.");
@@ -2816,6 +2910,7 @@ TEST_CASE(
 	CHECK(saved.staff.at(0).words.alt_text == "The head coach at the 2025 regional");
 
 	widget = admin::make_people_editor(ctx);
+	open_card(*widget, "alumni-card-0");
 	type_into(*widget, "alumni-asset-0", "spare.photo");
 	click(*widget, "alumni-save-0");
 	CHECK(text_of(*widget, "alumni-photo-0-alt-error") == "Describe this image, or tick Decorative.");
@@ -2843,11 +2938,15 @@ TEST_CASE("a row with no photo hides its words' fields until a key is given", "[
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-photo-0-placement")->isHidden());
+	open_card(*widget, "alumni-card-0");
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "alumni-photo-0-placement")->isHidden());
+
+	open_card(*widget, "staff-card-0");
 	auto* const box = find_by_id<Wt::WWidget>(*widget, "staff-photo-0-placement");
 	REQUIRE(box != nullptr);
 	CHECK(box->isHidden());
-	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "alumni-photo-0-placement")->isHidden());
-
 	auto* const key = find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0");
 	key->setValueText("coach.photo");
 	key->changed().emit();
@@ -2881,9 +2980,10 @@ TEST_CASE("a person's photo whose key the image list lacks needs no words", "[pe
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "staff-card-0");
 	type_into(*widget, "staff-asset-0", "no.such.photo");
 	click(*widget, "staff-save-0");
-	CHECK(text_of(*widget, "people-editor-summary").empty());
+	CHECK(text_of(*widget, "person-summary").empty());
 	const auto saved = fixture.manifest.load().document.staff.at(0);
 	CHECK(saved.asset_key == "no.such.photo");
 	CHECK(saved.words == media::place_words{});
@@ -2918,6 +3018,7 @@ TEST_CASE("people add: a coach with only a name is added unpublished at the end 
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
 	CHECK(text_of(*widget, "people-editor-live") ==
 	      "Added Dana Coach. They are not on the site until you publish them.");
+	open_card(*widget, "staff-card-3");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-publish-3") != nullptr);
 	CHECK(
 	  std::ranges::none_of(fixture.media.load_staff(true), [](const auto& s) { return s.name == "Dana Coach"; }));
@@ -3077,7 +3178,7 @@ TEST_CASE("people add: a demotion between the render and the press adds nobody",
 	CHECK(text_of(*widget, "staff-add-summary").find("access changed") != std::string::npos);
 }
 
-TEST_CASE("people add: the Add control sits after the last staff row", "[people_editor][add]")
+TEST_CASE("people add: the Add control sits after the last staff card", "[people_editor][add]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -3093,7 +3194,7 @@ TEST_CASE("people add: the Add control sits after the last staff row", "[people_
 
 	const auto add = html.find("id=\"staff-add\"");
 	REQUIRE(add != std::string::npos);
-	CHECK(add > html.find("id=\"staff-save-2\""));
+	CHECK(add > html.find("id=\"staff-card-2\""));
 	CHECK(add < html.find("id=\"people-alumni-heading\""));
 }
 
@@ -3146,6 +3247,7 @@ TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_edit
 	CHECK_FALSE(doc.alumni[2].published);
 	CHECK(text_of(*widget, "people-editor-live") ==
 	      "Added Mid Grad. They are not on the site until you publish them.");
+	open_card(*widget, "alumni-card-2");
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-publish-2") != nullptr);
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "alumni-add-dialog")->is_open());
 
@@ -3280,7 +3382,7 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 		CHECK(doc.staff.back().ordinal == 4);
 		// The list says it once the page has gone back to it.
 		CHECK(carried == "Added Page Coach. They are not on the site until you publish them.");
-		CHECK(carried_focus == "staff-publish-3");
+		CHECK(carried_focus == "staff-card-3");
 	}
 	{
 		auto widget = admin::make_people_editor(ctx, admin::people_view::add_alumni);
@@ -3290,7 +3392,7 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 		click(*widget, "alumni-add-save");
 		const auto doc = fixture.manifest.load().document;
 		CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Page Grad", "Grad One"});
-		CHECK(carried_focus == "alumni-publish-2");
+		CHECK(carried_focus == "alumni-card-2");
 	}
 }
 
@@ -3306,13 +3408,13 @@ TEST_CASE("people add: the list says what a page without JavaScript added", "[pe
 
 	auto ctx           = fixture.context();
 	ctx.carried_notice = "Added Carol Mentor. They are not on the site until you publish them.";
-	ctx.carried_focus  = "staff-unpublish-2";
+	ctx.carried_focus  = "staff-card-2";
 	auto widget        = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	CHECK(text_of(*widget, "people-editor-live") == ctx.carried_notice);
-	// Plain HTML: the browser focuses the new row's Publish on load.
+	// Plain HTML: the browser focuses the new person's card on load.
 	const auto html = render(*widget);
-	const auto at   = html.find("id=\"staff-unpublish-2\"");
+	const auto at   = html.find("id=\"staff-card-2\"");
 	REQUIRE(at != std::string::npos);
 	const auto tag = html.substr(html.rfind('<', at), html.find('>', at) - html.rfind('<', at));
 	CHECK(tag.find("autofocus") != std::string::npos);
@@ -3359,11 +3461,19 @@ TEST_CASE("people add: a graduation year is a text field, so what was typed reac
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	click(*widget, "alumni-add");
-
 	for(const auto* const id: {"alumni-add-year", "alumni-year-0"})
 	{
 		CAPTURE(id);
+		// The Add form's year, then a person's own in their popup.
+		if(std::string_view{id} == "alumni-add-year")
+		{
+			click(*widget, "alumni-add");
+		}
+		else
+		{
+			close_dialog_in_browser(*widget, "alumni-add-dialog");
+			open_card(*widget, "alumni-card-0");
+		}
 		auto* const field = find_by_id<Wt::WFormWidget>(*widget, id);
 		REQUIRE(field != nullptr);
 		const auto html = render(*widget);
@@ -3389,15 +3499,19 @@ TEST_CASE("a row's graduation year that is not a number is refused, not ignored"
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "alumni-card-0");
 	type_into(*widget, "alumni-year-0", "twenty");
 	click(*widget, "alumni-save-0");
 	CHECK(text_of(*widget, "alumni-year-0-error") == "Enter the graduation year as a number, like 2024.");
-	CHECK(text_of(*widget, "people-editor-summary") == "Enter the graduation year as a number, like 2024.");
+	CHECK(text_of(*widget, "person-summary") == "Enter the graduation year as a number, like 2024.");
 	CHECK(fixture.manifest.load().on_disk_text == before);
 
 	type_into(*widget, "alumni-year-0", "2017");
 	click(*widget, "alumni-save-0");
-	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 2017);
+	// Grouped by year once saved: 2017 is now the last group.
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.back().name == "Grad One");
+	CHECK(doc.alumni.back().grad_year == 2017);
 }
 
 TEST_CASE("people add: without JavaScript a duplicate keeps the typing and marks the name", "[people_editor][add]")
@@ -3444,10 +3558,1031 @@ TEST_CASE("a row with no graduation year shows it blank and saves", "[people_edi
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
+	open_card(*widget, "alumni-card-0");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-year-0")->valueText().empty());
 	type_into(*widget, "alumni-note-0", "A new note");
 	click(*widget, "alumni-save-0");
-	CHECK(text_of(*widget, "people-editor-summary").empty());
-	CHECK(fixture.manifest.load().document.alumni[0].note == "A new note");
-	CHECK(fixture.manifest.load().document.alumni[0].grad_year == 0);
+	CHECK(text_of(*widget, "person-summary").empty());
+	// No year is drawn and stored last once the array is grouped.
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.alumni.back().name == "Grad One");
+	CHECK(doc.alumni.back().note == "A new note");
+	CHECK(doc.alumni.back().grad_year == 0);
+}
+
+TEST_CASE("staff rows are drawn by ordinal, not array order", "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-staff-order"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document             = with_three_staff();
+	document.staff[0].ordinal = 4; // Alice drawn last
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto alice = html.find("Alice Coach");
+	const auto bob   = html.find("Bob Mentor");
+	const auto carol = html.find("Carol Mentor");
+	REQUIRE(alice != std::string::npos);
+	CHECK(bob < carol);
+	CHECK(carol < alice);
+}
+
+TEST_CASE("alumni rows are drawn grouped by year, newest first, in array order within a year",
+          "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-alumni-order"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_three_alumni(); // 2018, 2019, 2020
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	const auto one   = html.find("Grad One");
+	const auto two   = html.find("Grad Two");
+	const auto three = html.find("Grad Three");
+	REQUIRE(one != std::string::npos);
+	CHECK(three < two);
+	CHECK(two < one);
+}
+
+// ── The person page (no JavaScript) ───────────────────────────────────────
+
+namespace
+{
+	// 2020: Grad Three; 2019: Grad Two, Grad Two B, Grad Two C; 2018: Grad One.
+	media::manifest_document with_a_crowded_year()
+	{
+		auto         document = with_three_alumni_newest_first();
+		const auto   at       = document.alumni.begin() + 2;
+		alumni_entry b;
+		b.name         = "Grad Two B";
+		b.grad_year    = 2019;
+		b.published    = true;
+		alumni_entry c = b;
+		c.name         = "Grad Two C";
+		document.alumni.insert(at, {b, c});
+		return document;
+	}
+
+	std::vector<int> staff_ordinals(const media::manifest_document& document)
+	{
+		std::vector<int> ordinals;
+		for(const auto& person: document.staff)
+		{
+			ordinals.push_back(person.ordinal);
+		}
+		return ordinals;
+	}
+
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		return control == nullptr ? std::string{} : control->valueText().toUTF8();
+	}
+} // namespace
+
+TEST_CASE("a coach's page holds only their fields, their position and Back to people",
+          "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-page"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+
+	CHECK(text_of(*widget, "person-heading") == "Bob Mentor");
+	CHECK(value_of(*widget, "staff-name-1") == "Bob Mentor");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-0") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-2") == nullptr);
+	CHECK(text_of(*widget, "person-position") == "Position 2 of 3 \xE2\x80\x94 after \xE2\x80\x9C"
+	                                             "Alice Coach\xE2\x80\x9D, before \xE2\x80\x9C"
+	                                             "Carol Mentor\xE2\x80\x9D");
+	for(const auto* id: {"person-first", "person-earlier", "person-later", "person-last", "staff-save-1",
+	                     "staff-unpublish-1", "staff-delete-1"})
+	{
+		INFO(id);
+		CHECK(find_by_id<Wt::WPushButton>(*widget, id) != nullptr);
+	}
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-back") != nullptr);
+	// Labels are plain: the page is one person's.
+	CHECK(render(*widget).find("for staff row") == std::string::npos);
+}
+
+TEST_CASE("the first coach's page cannot move earlier", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-page-first"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+	REQUIRE(widget != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*widget, "person-first")->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*widget, "person-earlier")->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "person-later")->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "person-last")->isEnabled());
+}
+
+TEST_CASE("a person index past the end is the 404", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-page-404"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::make_people_editor(ctx, admin::people_view::staff_person, 3) == nullptr);
+	CHECK(admin::make_people_editor(ctx, admin::people_view::alumni_person, 0) == nullptr);
+	CHECK(admin::make_people_editor(ctx, admin::people_view::staff_person, 2) != nullptr);
+}
+
+TEST_CASE("the staff form asks no Order", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-no-order"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-ordinal-1") == nullptr);
+	CHECK(render(*widget).find(">Order<") == std::string::npos);
+
+	// A Save keeps the stored order.
+	type_into(*widget, "staff-role-1", "Lead mentor");
+	click(*widget, "staff-save-1");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.staff[1].role == "Lead mentor");
+	CHECK(staff_ordinals(doc) == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("Move earlier on a coach's page renumbers the staff", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-move-staff"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document             = with_three_staff();
+	document.staff[0].ordinal = 5; // drawn: Bob, Carol, Alice; sparse
+	document.staff[1].ordinal = 1;
+	document.staff[2].ordinal = 3;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 2); // Carol, 2 of 3
+	REQUIRE(widget != nullptr);
+	click(*widget, "person-earlier");
+
+	const auto doc = fixture.manifest.load().document;
+	// Carol first, then Bob, then Alice; the array untouched.
+	CHECK(doc.staff[0].name == "Alice Coach");
+	CHECK(staff_ordinals(doc) == std::vector<int>{3, 2, 1});
+	CHECK(text_of(*widget, "people-editor-live") == "Position 1 of 3.");
+	CHECK(text_of(*widget, "person-position") == "Position 1 of 3 \xE2\x80\x94 first, before \xE2\x80\x9C"
+	                                             "Bob Mentor\xE2\x80\x9D");
+
+	click(*widget, "person-last");
+	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{2, 1, 3});
+	CHECK(text_of(*widget, "people-editor-live") == "Position 3 of 3.");
+}
+
+TEST_CASE("Move later on an alumnus's page stays within their year", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-move-alumni"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	std::string carried;
+	std::string carried_focus;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string focus) {
+		carried       = std::move(text);
+		carried_focus = std::move(focus);
+	};
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two, 1 of 3 in 2019
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "person-position") ==
+	      "Position 1 of 3 in Class of 2019 \xE2\x80\x94 first, before \xE2\x80\x9C"
+	      "Grad Two B\xE2\x80\x9D");
+
+	click(*widget, "person-last");
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
+	// Their index changed: the page goes to their new address and says where.
+	CHECK(carried == "Position 3 of 3.");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people/alumni/3");
+
+	// Last again goes nowhere: the last of their year stays before 2018.
+	auto again = admin::make_people_editor(ctx, admin::people_view::alumni_person, 3);
+	REQUIRE(again != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*again, "person-last")->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*again, "person-later")->isEnabled());
+}
+
+TEST_CASE("a changed year on an alumnus's page moves them last in the new year", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-year"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	std::string carried;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string) { carried = std::move(text); };
+	auto widget      = admin::make_people_editor(ctx, admin::people_view::alumni_person, 4); // Grad One, 2018
+	REQUIRE(widget != nullptr);
+	type_into(*widget, "alumni-year-4", "2019");
+	click(*widget, "alumni-save-4");
+
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two", "Grad Two B", "Grad Two C", "Grad One"});
+	// Same index, as it happens: the page stays, and says it saved.
+	CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+
+	// Grad Three (index 0) into 2019: last of 2019 (Grad One now among
+	// them), index 4.
+	auto three = admin::make_people_editor(ctx, admin::people_view::alumni_person, 0);
+	REQUIRE(three != nullptr);
+	type_into(*three, "alumni-year-0", "2019");
+	click(*three, "alumni-save-0");
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Two", "Grad Two B", "Grad Two C", "Grad One", "Grad Three"});
+	CHECK(carried == "Saved.");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people/alumni/4");
+}
+
+TEST_CASE("a post whose index now holds someone else changes nothing and says the list changed",
+          "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1); // Bob
+	REQUIRE(widget != nullptr);
+
+	// Another tab adds someone before Bob in the array.
+	auto        changed = fixture.manifest.load().document;
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+	changed.staff.insert(changed.staff.begin(), dana);
+	REQUIRE(fixture.seed_manifest(changed).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	click(*widget, "person-later");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since the page was opened.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-back") != nullptr);
+	// The form is gone: it was for someone no longer there.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-save-1") == nullptr);
+}
+
+TEST_CASE("a Save on a page whose index now holds someone else changes nothing", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-stale-save"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 0);
+	REQUIRE(widget != nullptr);
+
+	auto changed = fixture.manifest.load().document;
+	changed.alumni.erase(changed.alumni.begin());
+	REQUIRE(fixture.seed_manifest(changed).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	type_into(*widget, "alumni-note-0", "Overwritten");
+	click(*widget, "alumni-save-0");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since the page was opened.");
+}
+
+TEST_CASE("a move on an ambiguous alumnus is refused with the ambiguity message", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-ambiguous"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Jane, 2019
+	REQUIRE(widget != nullptr);
+	click(*widget, "person-earlier");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("Two alumni entries share this name and graduation year") !=
+	      std::string::npos);
+}
+
+TEST_CASE("a demotion between render and a move moves nobody", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-demoted"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	fixture.demote(editor_id, auth::role::student);
+	click(*widget, "person-first");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+}
+
+TEST_CASE("Delete on a person's page is asked in place, then goes back to people", "[people_editor][person_page]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"person-delete"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	std::string carried;
+	std::string carried_focus;
+	auto        ctx  = fixture.context();
+	ctx.carry_notice = [&](std::string text, std::string focus) {
+		carried       = std::move(text);
+		carried_focus = std::move(focus);
+	};
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
+	REQUIRE(widget != nullptr);
+	click(*widget, "staff-delete-1");
+	REQUIRE(find_by_id<Wt::WPushButton>(*widget, "staff-delete-confirm-1-action") != nullptr);
+	CHECK(fixture.manifest.load().document.staff.size() == 3);
+	click(*widget, "staff-delete-confirm-1-action");
+	CHECK(fixture.manifest.load().document.staff.size() == 2);
+	CHECK(carried == "Removed. Their details are gone from the site and from every backup.");
+	CHECK(carried_focus == "people-staff-heading");
+	CHECK(Wt::WApplication::instance()->internalPath() == "/admin/media/people");
+}
+
+TEST_CASE("any alumni write leaves the array grouped", "[people_editor][people_order]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"person-grouped"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_alumni()).ok); // 2018, 2019, 2020: out of order
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two
+	REQUIRE(widget != nullptr);
+	click(*widget, "alumni-unpublish-1");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Grad One"});
+	CHECK_FALSE(doc.alumni[1].published);
+}
+
+// ── Cards and the person popup ────────────────────────────────────────────
+
+namespace
+{
+	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& name)
+	{
+		auto* const widget = find_by_id<Wt::WWebWidget>(root, id);
+		return widget == nullptr ? std::string{} : widget->attributeValue(name).toUTF8();
+	}
+
+	bool person_popup_open(Wt::WWidget& root)
+	{
+		auto* const dialog = find_by_id<ui::modal_dialog>(root, "person-dialog");
+		return dialog != nullptr && dialog->is_open();
+	}
+} // namespace
+
+TEST_CASE("the people screen draws a card per person and no fields", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document   = with_three_staff();
+	document.alumni = with_three_alumni().alumni;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	for(const auto* id:
+	    {"staff-card-0", "staff-card-1", "staff-card-2", "alumni-card-0", "alumni-card-1", "alumni-card-2"})
+	{
+		INFO(id);
+		CHECK(find_by_id<Wt::WWidget>(*widget, id) != nullptr);
+	}
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-0") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "alumni-save-0") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "people-staff-grid") != nullptr);
+	CHECK_FALSE(person_popup_open(*widget));
+}
+
+TEST_CASE("a card without a photo, or whose key names nothing, draws the person placeholder",
+          "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-placeholder"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.write_media_file("img/coach.jpg");
+	auto        document = with_three_staff();
+	asset_entry asset;
+	asset.key  = "coach.photo";
+	asset.path = "img/coach.jpg";
+	document.assets.push_back(asset);
+	document.staff[0].asset_key      = "coach.photo";
+	document.staff[0].words.alt_text = "Alice at the regional";
+	document.staff[1].asset_key      = "names.nothing";
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto card = [&](const std::string& id) {
+		auto* const w = find_by_id<Wt::WWidget>(*widget, id);
+		REQUIRE(w != nullptr);
+		return render(*w);
+	};
+	const auto alice = card("staff-card-0");
+	CHECK(alice.find("img/coach.jpg") != std::string::npos);
+	CHECK(alice.find("person-card-placeholder") == std::string::npos);
+	CHECK(card("staff-card-1").find("person-card-placeholder") != std::string::npos);
+	CHECK(card("staff-card-2").find("person-card-placeholder") != std::string::npos);
+	CHECK(card("staff-card-1").find("<img") == std::string::npos);
+}
+
+TEST_CASE("a card's name says its position or its class", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-names"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document                = with_three_staff();
+	document.alumni              = with_three_alumni_newest_first().alumni;
+	document.alumni[2].grad_year = 0;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(attribute_of(*widget, "staff-card-1", "aria-label") == "Bob Mentor, position 2 of 3");
+	CHECK(attribute_of(*widget, "alumni-card-1", "aria-label") == "Grad Two, Class of 2019");
+	CHECK(attribute_of(*widget, "alumni-card-2", "aria-label") == "Grad One, no year");
+	CHECK(attribute_of(*widget, "staff-card-1", "aria-haspopup") == "dialog");
+}
+
+TEST_CASE("a person not on the site carries Not on site", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-off"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document               = with_three_staff();
+	document.staff[1].published = false;
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "staff-card-1-off") == "Not on site");
+	CHECK(attribute_of(*widget, "staff-card-1", "aria-describedby") == "staff-card-1-off");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-0-off") == nullptr);
+}
+
+TEST_CASE("alumni cards are grouped newest first with No year last", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-years"};
+	fixture.sign_in_as(auth::role::admin);
+	auto         document = with_three_alumni(); // 2018, 2019, 2020: out of order
+	alumni_entry none;
+	none.name = "No Year Grad";
+	document.alumni.insert(document.alumni.begin(), none);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html    = render(*widget);
+	const auto y20     = html.find("id=\"people-alumni-year-2020\"");
+	const auto y19     = html.find("id=\"people-alumni-year-2019\"");
+	const auto y18     = html.find("id=\"people-alumni-year-2018\"");
+	const auto none_at = html.find("id=\"people-alumni-year-none\"");
+	REQUIRE(none_at != std::string::npos);
+	CHECK(y20 < y19);
+	CHECK(y19 < y18);
+	CHECK(y18 < none_at);
+	CHECK(text_of(*widget, "people-alumni-year-2019") == "Class of 2019");
+	CHECK(text_of(*widget, "people-alumni-year-none") == "No year");
+	// Each card under its own year's grid.
+	auto* const grid = find_by_id<Wt::WWidget>(*widget, "people-alumni-grid-none");
+	REQUIRE(grid != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*grid, "alumni-card-0") != nullptr);
+}
+
+TEST_CASE("an empty section says so", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-empty"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("No coaches yet.") != std::string::npos);
+	CHECK(html.find("No alumni yet.") != std::string::npos);
+}
+
+TEST_CASE("opening a card fills the person popup with that person and their position", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-open"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-1");
+	REQUIRE(person_popup_open(*widget));
+	CHECK(text_of(*widget, "person-dialog-title") == "Bob Mentor");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-name-1")->valueText() == "Bob Mentor");
+	CHECK(text_of(*widget, "person-position") == "Position 2 of 3 \xE2\x80\x94 after \xE2\x80\x9C"
+	                                             "Alice Coach\xE2\x80\x9D, before \xE2\x80\x9C"
+	                                             "Carol Mentor\xE2\x80\x9D");
+
+	// Another card refills it.
+	open_card(*widget, "staff-card-2");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-name-1") == nullptr);
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-name-2")->valueText() == "Carol Mentor");
+}
+
+TEST_CASE("Move later in the popup redraws the grid and the position but keeps typed fields",
+          "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-move"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	type_into(*widget, "staff-role-0", "Typed, not saved");
+	click(*widget, "person-later");
+
+	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{2, 1, 3});
+	CHECK(person_popup_open(*widget));
+	CHECK(text_of(*widget, "person-position") == "Position 2 of 3 \xE2\x80\x94 after \xE2\x80\x9C"
+	                                             "Bob Mentor\xE2\x80\x9D, before \xE2\x80\x9C"
+	                                             "Carol Mentor\xE2\x80\x9D");
+	CHECK(text_of(*widget, "person-status") == "Position 2 of 3.");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-role-0")->valueText() == "Typed, not saved");
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Alice Coach, position 2 of 3");
+
+	// The typed role saves for the same person.
+	click(*widget, "staff-save-0");
+	CHECK(fixture.manifest.load().document.staff[0].role == "Typed, not saved");
+}
+
+TEST_CASE("an alumnus moved in the popup is saved at their new index", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-alumni-move"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "alumni-card-1"); // Grad Two
+	type_into(*widget, "alumni-note-1", "Typed note");
+	click(*widget, "person-last");
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
+	click(*widget, "alumni-save-1");
+	const auto doc = fixture.manifest.load().document;
+	CHECK(doc.alumni[3].note == "Typed note");
+	CHECK(doc.alumni[1].note.empty());
+}
+
+TEST_CASE("a stale move from the popup changes nothing and says so", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-1");
+	auto        changed = fixture.manifest.load().document;
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+	changed.staff.insert(changed.staff.begin(), dana);
+	REQUIRE(fixture.seed_manifest(changed).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	click(*widget, "person-later");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "person-summary") == "This list changed since it was shown. Nothing was moved.");
+	// The grid behind shows the list as it is now.
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Dana New, position 4 of 4");
+}
+
+TEST_CASE("a name with markup is plain text on the card", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-markup"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document          = with_three_staff();
+	document.staff[0].name = "<b>Al</b> & \"Co\"";
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto* const card = find_by_id<Wt::WWidget>(*widget, "staff-card-0");
+	REQUIRE(card != nullptr);
+	const auto html = render(*card);
+	CHECK(html.find("<b>") == std::string::npos);
+	CHECK(html.find("&lt;b&gt;Al&lt;/b&gt;") != std::string::npos);
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "<b>Al</b> & \"Co\", position 1 of 3");
+}
+
+TEST_CASE("Delete in the popup asks over it and closes it", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-delete"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-1");
+	click(*widget, "staff-delete-1");
+	CHECK(person_popup_open(*widget));
+	REQUIRE(find_by_id<ui::modal_dialog>(*widget, "people-confirm")->is_open());
+	CHECK(fixture.manifest.load().document.staff.size() == 3);
+	click(*widget, "staff-delete-confirm-1-action");
+	CHECK(fixture.manifest.load().document.staff.size() == 2);
+	CHECK_FALSE(person_popup_open(*widget));
+	CHECK(text_of(*widget, "people-editor-live") ==
+	      "Removed. Their details are gone from the site and from every backup.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-2") == nullptr);
+}
+
+TEST_CASE("a refusal in the popup is said in the popup", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-cards-refusal"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	type_into(*widget, "staff-name-0", "");
+	click(*widget, "staff-save-0");
+	CHECK(text_of(*widget, "person-summary") == "Not saved: a name is required.");
+	CHECK(person_popup_open(*widget));
+}
+
+TEST_CASE("without JavaScript each card is a link to the person's page", "[people_editor][cards]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-cards-links"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto* const link = find_by_id<Wt::WAnchor>(*widget, "staff-card-1");
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().find("admin/media/people/staff/1") != std::string::npos);
+	CHECK(attribute_of(*widget, "staff-card-1", "aria-label") == "Bob Mentor, position 2 of 3");
+}
+
+TEST_CASE("a Delete answered in the person popup with the photo box unticked removes them and keeps the photo",
+          "[people_editor][cards][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-popup-delete-keep"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	open_card(*widget, "staff-card-0");
+	find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0")->setChecked(false);
+	confirm_delete(*widget, "staff-delete-0");
+
+	const auto document = fixture.manifest.load().document;
+	CHECK(document.staff.empty());
+	CHECK(has_asset(document, staff_row.key));
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-status") == nullptr);
+	CHECK(text_of(*widget, "people-editor-live") ==
+	      "Removed. Their details are gone from the site and from every backup.");
+}
+
+namespace
+{
+	// The build a grid was drawn in (its data-people-build), as the page
+	// holds it now; 0 for a grid not on the page.
+	int drawn_build(Wt::WWidget& root, const std::string& grid)
+	{
+		auto* const list = find_by_id<Wt::WWidget>(root, grid);
+		return list == nullptr ? 0 : std::stoi(list->attributeValue("data-people-build").toUTF8());
+	}
+
+	// A drag's drop, as people_drag.js reports it: the grid, the lifted
+	// card's place in it, the place it takes and the build the grid was
+	// drawn in.
+	void drop_in(Wt::WWidget& root, const std::string& grid, int from, int to, int build)
+	{
+		auto* const bridge = find_by_id<admin::people_drop_bridge>(root, "people-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(grid, from, to, build);
+	}
+
+	void drop(Wt::WWidget& root, const std::string& grid, int from, int to)
+	{
+		drop_in(root, grid, from, to, drawn_build(root, grid));
+	}
+} // namespace
+
+TEST_CASE("a drop renumbers the staff and says where it went", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-staff"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-staff-grid", 0, 2);
+
+	const auto doc = fixture.manifest.load().document;
+	// The array is untouched (a card's index is its address); the order is
+	// the ordinals, renumbered.
+	CHECK(doc.staff[0].name == "Alice Coach");
+	CHECK(staff_ordinals(doc) == std::vector<int>{3, 1, 2});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Alice Coach, position 3 of 3");
+	CHECK(attribute_of(*widget, "staff-card-0", "data-person-index") == "2");
+}
+
+TEST_CASE("a drop inside a year reorders only that year", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-alumni"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-alumni-grid-2019", 0, 2);
+
+	CHECK(alumni_names(fixture.manifest.load().document) ==
+	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Grad Two to position 3 of 3.");
+	// Grad Two is now at index 3, and its card is the third of 2019's.
+	CHECK(attribute_of(*widget, "alumni-card-3", "data-person-index") == "2");
+}
+
+TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+
+	SECTION("someone added before them")
+	{
+		auto changed = seeded;
+		changed.staff.insert(changed.staff.begin(), dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+	SECTION("the person still at their index, but the grid grown")
+	{
+		auto changed = seeded;
+		changed.staff.push_back(dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
+	// Redrawn as the list is now.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-3") != nullptr);
+}
+
+TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-unknown"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_a_crowded_year()).ok);
+	auto        doc = fixture.manifest.load().document;
+	staff_entry alice;
+	alice.name    = "Alice Coach";
+	alice.role    = "Head coach";
+	alice.ordinal = 1;
+	doc.staff.push_back(alice);
+	REQUIRE(fixture.seed_manifest(doc).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	drop(*widget, "people-zz", 0, 1);
+	drop(*widget, "people-staff-grid", 0, 0);
+	drop(*widget, "people-alumni-grid-2019", 5, 0);
+	drop(*widget, "people-alumni-grid-2019", 0, 3);
+	drop(*widget, "people-alumni-grid-2019", -1, 0);
+	drop(*widget, "people-alumni-grid-2019", 0, -1);
+	// A card of another year's grid is not this one's.
+	drop(*widget, "people-alumni-grid-2018", 0, 1);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("a demotion between render and a drop moves nobody", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-demoted"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	fixture.demote(editor_id, auth::role::student);
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+}
+
+TEST_CASE("a drop still lands when another coach's role was edited meanwhile", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-role-edit"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	auto changed          = fixture.manifest.load().document;
+	changed.staff[2].role = "Retitled elsewhere";
+	REQUIRE(fixture.seed_manifest(changed).ok);
+
+	drop(*widget, "people-staff-grid", 0, 2);
+	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{3, 1, 2});
+	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+}
+
+TEST_CASE("a drop from a grid drawn before the last move is refused", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-drop-stale-build"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	// Two drags on a slow connection: the second lifted from the page as it
+	// was before the first's redraw arrived.
+	const auto before = drawn_build(*widget, "people-staff-grid");
+	drop_in(*widget, "people-staff-grid", 0, 2, before);
+	const auto after_first = staff_ordinals(fixture.manifest.load().document);
+	REQUIRE(after_first == std::vector<int>{3, 1, 2});
+	drop_in(*widget, "people-staff-grid", 1, 0, before);
+	CHECK(staff_ordinals(fixture.manifest.load().document) == after_first);
+	CHECK(text_of(*widget, "people-editor-summary").find("Nothing was moved.") != std::string::npos);
 }

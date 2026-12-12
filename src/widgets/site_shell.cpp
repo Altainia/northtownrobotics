@@ -181,6 +181,12 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
 	// Dragging an album photo to a new place (album_drop_bridge's ntrAlbumDrop).
 	app->require("/js/album_drag.js?v=" BUILD_VERSION);
+	// Dragging a person's card within its grid (people_drop_bridge's
+	// ntrPeopleDrop); after album_drag.js, whose geometry it reads.
+	app->require("/js/people_drag.js?v=" BUILD_VERSION);
+	// An editor opened from a "Used in" link scrolled to the use and
+	// highlighted (the fragment names it), with the page for the same reason.
+	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);
 	// An optional part's box clearing its fields (the event editor's All
 	// day, Has an end time and Ends on a later day), with the page for the
 	// same reason.

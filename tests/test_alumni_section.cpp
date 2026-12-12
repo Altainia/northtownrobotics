@@ -153,3 +153,19 @@ TEST_CASE("an alumnus's photo is drawn with the alumnus's own words, and not at 
 	REQUIRE(name != nullptr);
 	CHECK(name->text().toUTF8() == "Bo Grad");
 }
+
+TEST_CASE("alumni in one year are drawn in their stored order", "[alumni_order]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_alumni({.name = "Zed", .grad_year = 2020, .published = true, .ordinal = 0});
+	db.upsert_alumni({.name = "Amy", .grad_year = 2020, .published = true, .ordinal = 1});
+
+	const auto widget = make_alumni_section(heading_section(), db);
+
+	std::vector<std::string> headings;
+	collect_headings(widget.get(), headings);
+	REQUIRE(headings == std::vector<std::string>{"h2=Team Alumni", "h3=Zed", "h3=Amy"});
+}

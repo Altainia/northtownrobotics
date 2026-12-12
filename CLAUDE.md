@@ -762,6 +762,8 @@ page with Show more, and `#media-image-dialog` (`/admin/media/image/<key>` witho
 places it leaves). **Album words, captions and order change only through a draft and Publish**; the library
 edits no words, and an album no page or robot shows has no editor.
 
+People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (album_drag.js's gesture, its geometry through `window.ntrAlbumDrag`), reporting `window.ntrPeopleDrop(grid, from, to)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top; worklist Edit links stay anchorless), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1180,22 +1182,23 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Every domain is at its baseline, because the site has never been deployed.** A fresh database gets
-every table from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is
-stamped at `db::migrator::baseline_version`; each domain passes an empty migration list. **A database
-stamped above what the build knows is refused**: `migrator::run` throws, naming the domain and both
-versions ("from an older development build and must be recreated"), and `main` opens every domain in
-its front-loaded startup block, so the start fails with `fatal: …` and exit 1 rather than a visitor's
-session. A database from an older development build is recreated, never upgraded. Indexes are made in
-each store's opener (once per thread), since `createTables()` makes none: `auth::user_db` builds the unique
+**`media` is at version 2; every other domain is at its baseline.** A fresh database gets every table
+from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
+domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
+`pragma_table_info` guard, and the startup scan fills it. **A database stamped above what the build knows
+is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
+and exit 1. So **rolling back a release that migrated means restoring the backup of `northtown.db` (and
+`media/`) taken before it** (README, Deploying). A later migration also meets a populated `northtown.db`: a
+new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one, and the database is
+backed up first (`docs/known-issues.md`). Indexes are made in each store's opener (once per thread), since
+`createTables()` makes none: `auth::user_db` builds the unique
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
 `idx_place_place`, and `task_db`, `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
-`adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) stays for the first change
-after the site goes live: that migration will meet a populated `northtown.db`, so a new column then
-needs a `pragma_table_info` guard and a new table a `sqlite_master` one, and the database must be backed
-up first (`docs/known-issues.md`). Event JSON without the three flag keys (`content/events.json`, a
+`adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
+migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards
+and a backup first. Event JSON without the three flag keys (`content/events.json`, a
 hand-written fixture) gets its flags from `content::derive_event_flags` through
 `content::read_event_flags` (`content/event_json.hpp`), never false; snapshots, drafts and working
 copies always carry them and `entity_snapshot.cpp` reads them directly. `content::event_end` is when an
@@ -1222,7 +1225,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1272,7 +1275,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-sixth to fifty-eighth, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1968,6 +1971,20 @@ checks**: Submit and Publish ask them (`album_states_refusal`), so an album chan
 (`read_album_json`, `states_from_legacy`), `merge_album_state` (Publish's `apply_album_states` and the
 preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…”, before “…”") and
 `prune_album_states`. A second reading of an album's draft is the copy that disagrees with Publish.
+
+**`src/admin/editor_anchors.hpp` — the id a Used in link lands on.** `section_anchor(id)` (`section-<id>`,
+`section-new-<n>`), `robot_hero_anchor`, `robot_gallery_anchor`, `sponsor_logo_anchor` and
+`person_card_anchor(staff, index)` (an index, never a name). Each editor draws its element under this spelling and
+`use_anchor` links to it, so the two cannot drift.
+
+**`src/admin/picture_url.hpp` — an image's address for a tile or card.** `picture_url(asset, small)`: the public
+path, the 800 px copy when the scan found one, empty for an unfinished upload. The library's tiles and the people
+cards use it.
+
+**`src/admin/people_order.hpp` — the people's order and its sentences.** `staff_order`, `alumni_groups`,
+`group_alumni`, `target_of`, `move_staff` (ordinals only), `move_alumnus` / `move_alumnus_to_year` (within or to
+the end of a year), `alumni_insert_at` and the Position sentences; pure, no Wt. The people screen, its drop and the
+public sections use it.
 
 **`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
 names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled

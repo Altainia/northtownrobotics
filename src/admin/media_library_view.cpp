@@ -23,6 +23,7 @@
 #include "admin/media_editor.hpp"
 #include "admin/media_library.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/picture_url.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "attendance/team_clock.hpp"
@@ -83,26 +84,6 @@ namespace admin
 			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 		}
 
-		// An image's public address, at full size or as its tile draws it (the
-		// 800 px copy when the scan found one); empty for an unfinished upload,
-		// which has none yet.
-		std::string picture_url(const asset_entry& asset, bool small)
-		{
-			if(media::is_pending_path(asset.path))
-			{
-				return {};
-			}
-			auto path = asset.path;
-			if(small && asset.small_copy)
-			{
-				if(const auto copy = media::small_copy_path(path); copy.has_value())
-				{
-					path = *copy;
-				}
-			}
-			return std::string{paths::media_prefix} + path;
-		}
-
 		// "JPEG", "PNG", "WebP", "SVG", from the file's extension: the bytes
 		// were judged when it was listed.
 		std::string type_of(const std::string& path)
@@ -145,6 +126,18 @@ namespace admin
 				return use.edit_path;
 			}
 			return use.kind == reference_kind::draft ? use.view_path : std::string{};
+		}
+
+		// A use's link: its editor, and the spot in it that uses the image
+		// (editor_anchors.hpp) when there is one, for scroll_to_use.js. The
+		// fragment goes after ui::bookmark_url, never on a bare bookmarkUrl.
+		Wt::WLink use_link(const std::string& path, const std::string& anchor)
+		{
+			if(anchor.empty())
+			{
+				return ui::page_link(path);
+			}
+			return Wt::WLink{Wt::LinkType::Url, ui::bookmark_url(path) + "#" + anchor};
 		}
 
 		// "Alt: …", "Decorative" or "No description"; nothing for a draft,
@@ -829,13 +822,14 @@ namespace admin
 				{
 					auto* const list = add_tag(box, "ul", "media-image-uses");
 					list->setId("media-image-uses");
-					for(const auto& use: image.uses)
-					{
-						auto* const item  = add_tag(list, "li", "");
-						const auto  label = use_label(use);
-						if(const auto path = use_path(use); !path.empty())
+					// One entry per place: an album shown by several galleries
+					// is listed once for each, each landing on its own.
+					const auto add_use = [&](const image_reference& use, const std::string& label, const std::string& path,
+					                         const std::string& anchor) {
+						auto* const item = add_tag(list, "li", "");
+						if(!path.empty())
 						{
-							auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
+							auto* const link = item->addNew<Wt::WAnchor>(use_link(path, anchor));
 							if(popup)
 							{
 								// Inside the popup, a link that left the page would
@@ -855,6 +849,18 @@ namespace admin
 						{
 							ui::add_text(item, " — " + words, "media-image-words");
 						}
+					};
+					for(const auto& use: image.uses)
+					{
+						if(use.kind == reference_kind::gallery_entry && !use.homes.empty())
+						{
+							for(const auto& home: use.homes)
+							{
+								add_use(use, use_label(use) + " on " + home.label, home.edit_path, home.anchor);
+							}
+							continue;
+						}
+						add_use(use, use_label(use), use_path(use), use_anchor(use));
 					}
 				}
 

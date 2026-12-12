@@ -274,7 +274,8 @@ a.button {
 // tile's edges, a hairline frame, the words beneath (_admin.scss's
 // .album-grid and .media-grid lay them out).
 .album-grid > li > .tile-button,
-.media-grid > li > .tile-button {
+.media-grid > li > .tile-button,
+.people-grid > li > .tile-button {
   padding: 0 0 v.$space-xs;
   border: 1px solid v.role(divider);
   border-radius: 6px;
@@ -282,7 +283,8 @@ a.button {
 }
 
 .album-grid > li > .tile-button:hover,
-.media-grid > li > .tile-button:hover {
+.media-grid > li > .tile-button:hover,
+.people-grid > li > .tile-button:hover {
   border-color: v.role(brand);
 }
 

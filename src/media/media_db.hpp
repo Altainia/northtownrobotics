@@ -10,7 +10,17 @@
 
 #include "asset.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/migrator.hpp"
 #include "db/shared_connection.hpp"
+
+namespace media
+{
+	// The media domain's schema version: 2 since alumni.ordinal.
+	inline constexpr int media_schema_version = 2;
+
+	// The media domain's migrations, in order.
+	std::vector<db::migrator::migration> media_migrations();
+} // namespace media
 
 class media_db
 {
@@ -77,7 +87,9 @@ public:
 	// Every asset's path, in no particular order. Backs the orphan-file
 	// report: a file under img/ that appears in none of these is served by
 	// nothing and named by nothing.
-	std::vector<std::string>  load_asset_paths();
+	std::vector<std::string> load_asset_paths();
+	// Newest year first (no year, 0, last as the smallest), then each
+	// year in the manifest's order (alumni_entry::ordinal), then by name.
 	std::vector<alumni_entry> load_alumni(bool published_only);
 	std::vector<staff_entry>  load_staff(bool published_only); // ordered by ordinal, name
 

@@ -183,6 +183,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_library.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_library_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_order.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_cards.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
   # The attachments page opens a live task in the quick look.
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
@@ -619,6 +621,18 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_album_drag
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_album_drag.mjs
+  )
+
+  # people_drag.js's final place for a dropped card, without a browser.
+  add_test(
+    NAME    js_people_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_people_drag.mjs
+  )
+
+  # The fragment a "Used in" link lands on: which element it names, pure.
+  add_test(
+    NAME    js_scroll_to_use
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_scroll_to_use.mjs
   )
 
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
@@ -2753,3 +2767,11 @@ add_executable(test_file_types test_file_types.cpp)
 target_include_directories(test_file_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_file_types PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_file_types)
+
+# test_people_order — the people screen's order: staff by ordinal, alumni
+# grouped by year, moves and the position sentences. No database, no Wt.
+add_executable(test_people_order test_people_order.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_order.cpp)
+target_include_directories(test_people_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_people_order PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_people_order)

@@ -976,3 +976,17 @@ TEST_CASE("a removed photo whose image was deleted since cannot be put back", "[
 	REQUIRE_FALSE(h.reports.empty());
 	CHECK(h.reports.back() == "That image was deleted from the site, so it cannot be put back in the album.");
 }
+
+TEST_CASE("the album block carries the id Used in lands on", "[album-editor][anchors]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_manifest(four_photos(fx)).ok);
+	harness h{fx};
+
+	auto* const album = find_by_id<Wt::WContainerWidget>(*h.root, "g-album");
+	REQUIRE(album != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*album, "g-album-photos") != nullptr);
+}

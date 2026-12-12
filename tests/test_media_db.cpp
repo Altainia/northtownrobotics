@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 #include "db/migrator.hpp"
 #include "media/media_db.hpp"
@@ -294,13 +295,13 @@ namespace
 	  "select count(*) from pragma_table_info('staff') where name = 'asset_key'";
 } // namespace
 
-TEST_CASE("a fresh media database is created at the baseline with staff.asset_key", "[media_db]")
+TEST_CASE("a fresh media database is created at the current version with staff.asset_key", "[media_db]")
 {
 	temp_db file{"media-fresh"};
 	{
 		media_db store{file.path()};
 	}
-	CHECK(media_version(file.path()) == db::migrator::baseline_version);
+	CHECK(media_version(file.path()) == media::media_schema_version);
 	CHECK(raw_int(file.path(), asset_key_column) == 1);
 }
 
@@ -468,7 +469,7 @@ TEST_CASE("a fresh media database has the place table and the words columns", "[
 	{
 		media_db store{file};
 	}
-	CHECK(media_version(file) == db::migrator::baseline_version);
+	CHECK(media_version(file) == media::media_schema_version);
 	CHECK(column_count(file, "media_item") == 3);
 	CHECK(column_count(file, "staff") == 3);
 	CHECK(column_count(file, "alumni") == 3);
@@ -551,4 +552,167 @@ TEST_CASE("an image's small_copy flag is false until set, and is stored", "[medi
 	copied.small_copy = true;
 	store.upsert_asset(copied);
 	CHECK(store.find_asset("photo.team")->small_copy);
+}
+
+// ── The media domain's version 2: the alumni order within a year ────────
+
+namespace
+{
+	// The alumni row as the baseline build mapped it, with no ordinal: what
+	// the live site's northtown.db was created from.
+	struct baseline_alumni_record
+	{
+		std::string name;
+		int         grad_year{0};
+		std::string team_role;
+		std::string note;
+		std::string asset_key;
+		bool        published{false};
+		std::string alt_text;
+		std::string credit;
+		bool        decorative{false};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, grad_year, "grad_year");
+			Wt::Dbo::field(a, team_role, "team_role");
+			Wt::Dbo::field(a, note, "note");
+			Wt::Dbo::field(a, asset_key, "asset_key");
+			Wt::Dbo::field(a, published, "published");
+			Wt::Dbo::field(a, alt_text, "alt_text");
+			Wt::Dbo::field(a, credit, "credit");
+			Wt::Dbo::field(a, decorative, "decorative");
+		}
+	};
+
+	// A media database exactly as the baseline build made one: its tables from
+	// createTables() over the baseline mapping, stamped version 1, holding
+	// `names` as alumni (each in 2020 but the last, which has no year).
+	void make_baseline_media_db(const std::string& path, const std::vector<std::string>& names)
+	{
+		Wt::Dbo::Session session;
+		db::open_domain(session, path, "media", [](Wt::Dbo::Session& s) {
+			s.mapClass<asset_record>("asset");
+			s.mapClass<media_item_record>("media_item");
+			s.mapClass<baseline_alumni_record>("alumni");
+			s.mapClass<staff_record>("staff");
+			s.mapClass<place_record>("place");
+		});
+		Wt::Dbo::Transaction t{session};
+		for(std::size_t i = 0; i < names.size(); ++i)
+		{
+			auto r       = std::make_unique<baseline_alumni_record>();
+			r->name      = names[i];
+			r->grad_year = i + 1 == names.size() ? 0 : 2020;
+			r->team_role = "Role " + std::to_string(i);
+			r->published = true;
+			session.add(std::move(r));
+		}
+		t.commit();
+	}
+
+	constexpr const char* alumni_ordinal_column =
+	  "select count(*) from pragma_table_info('alumni') where name = 'ordinal'";
+} // namespace
+
+TEST_CASE("a fresh media database is created at version 2 with alumni.ordinal", "[media_db][alumni_order]")
+{
+	const auto file = test_support::unique_temp_path("media-fresh-ordinal").string();
+	{
+		media_db store{file};
+	}
+	CHECK(media::media_schema_version == 2);
+	CHECK(media_version(file) == media::media_schema_version);
+	CHECK(raw_int(file, alumni_ordinal_column) == 1);
+}
+
+TEST_CASE("a baseline media database gains alumni.ordinal and keeps every row", "[media_db][alumni_order]")
+{
+	const auto file = test_support::unique_temp_path("media-baseline-ordinal").string();
+	make_baseline_media_db(file, {"Zed", "Amy", "Bo", "Cy"});
+	REQUIRE(media_version(file) == db::migrator::baseline_version);
+	REQUIRE(raw_int(file, alumni_ordinal_column) == 0);
+	const auto ids_before = raw_int(file, "select sum(id * id) from alumni");
+
+	{
+		media_db   store{file};
+		const auto all = store.load_alumni(false);
+		REQUIRE(all.size() == 4);
+		std::vector<std::string> names;
+		for(const auto& a: all)
+		{
+			CHECK(a.ordinal == 0);
+			CHECK(a.published);
+			names.push_back(a.name);
+		}
+		// Until a scan numbers them, a year reads by name, as it always has.
+		CHECK(names == std::vector<std::string>{"Amy", "Bo", "Zed", "Cy"});
+	}
+	CHECK(media_version(file) == media::media_schema_version);
+	CHECK(raw_int(file, alumni_ordinal_column) == 1);
+	CHECK(raw_int(file, "select count(*) from alumni") == 4);
+	CHECK(raw_int(file, "select sum(id * id) from alumni") == ids_before);
+	CHECK(raw_int(file, "select count(*) from alumni where team_role like 'Role %'") == 4);
+
+	// Opening it again changes nothing.
+	{
+		media_db again{file};
+		CHECK(again.load_alumni(false).size() == 4);
+	}
+	CHECK(media_version(file) == media::media_schema_version);
+}
+
+TEST_CASE("the alumni migration does nothing when the column is already there", "[media_db][alumni_order]")
+{
+	const auto file = test_support::unique_temp_path("media-ordinal-present").string();
+	{
+		media_db store{file};
+		store.upsert_alumni({.name = "Kept", .grad_year = 2020, .published = true, .ordinal = 5});
+	}
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file));
+		Wt::Dbo::Transaction t{s};
+		s.execute("UPDATE schema_version SET version = 1 WHERE domain = 'media'");
+		t.commit();
+	}
+	// A copy, so this thread opens it afresh (db/shared_connection.hpp keeps
+	// one open per file for the thread's life) and the migration runs.
+	const auto copy = test_support::unique_temp_path("media-ordinal-present-copy").string();
+	std::filesystem::copy_file(file, copy);
+	CHECK(media_version(copy) == db::migrator::baseline_version);
+	{
+		media_db   store{copy};
+		const auto all = store.load_alumni(false);
+		REQUIRE(all.size() == 1);
+		CHECK(all[0].ordinal == 5);
+	}
+	CHECK(media_version(copy) == media::media_schema_version);
+}
+
+TEST_CASE("load_alumni orders a year by ordinal, not by name", "[media_db][alumni_order]")
+{
+	media_db db{":memory:"};
+	db.upsert_alumni({.name = "Zed", .grad_year = 2020, .published = true, .ordinal = 0});
+	db.upsert_alumni({.name = "Amy", .grad_year = 2020, .published = true, .ordinal = 1});
+	db.upsert_alumni({.name = "Bo", .grad_year = 2021, .published = true, .ordinal = 2});
+	db.upsert_alumni({.name = "Cy", .grad_year = 0, .published = true, .ordinal = 3});
+
+	std::vector<std::string> names;
+	for(const auto& a: db.load_alumni(false))
+	{
+		names.push_back(a.name);
+	}
+	CHECK(names == std::vector<std::string>{"Bo", "Zed", "Amy", "Cy"});
+
+	// A changed ordinal is written.
+	db.upsert_alumni({.name = "Zed", .grad_year = 2020, .published = true, .ordinal = 9});
+	names.clear();
+	for(const auto& a: db.load_alumni(false))
+	{
+		names.push_back(a.name);
+	}
+	CHECK(names == std::vector<std::string>{"Bo", "Amy", "Zed", "Cy"});
 }

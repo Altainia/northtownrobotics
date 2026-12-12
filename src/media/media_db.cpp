@@ -113,6 +113,7 @@ namespace
 		e.asset_key = r->asset_key;
 		e.published = r->published;
 		e.words     = words_of(r);
+		e.ordinal   = r->ordinal;
 		return e;
 	}
 
@@ -143,18 +144,43 @@ namespace
 	}
 } // namespace
 
+std::vector<db::migrator::migration> media::media_migrations()
+{
+	// The live site's first schema change. Additive, and guarded: the
+	// column is added only when it is not there, so a database that already
+	// has it (a fresh one, whose createTables() made it, or one a concurrent
+	// first open migrated) is only stamped. Every row keeps its id and its
+	// values; ordinal starts at 0 for all, and the startup scan numbers them
+	// from the manifest's array.
+	return {db::migrator::migration{
+	  .version     = 2,
+	  .description = "alumni.ordinal: the order within a graduation year",
+	  .apply       = [](Wt::Dbo::Session& session) {
+      const auto present =
+        session.query<int>("select count(*) from pragma_table_info('alumni') where name = 'ordinal'")
+          .resultValue();
+      if(present == 0)
+      {
+        session.execute("ALTER TABLE alumni ADD COLUMN ordinal integer not null default 0");
+      }
+	  }}};
+}
+
 namespace
 {
 	// Once per thread for each database (db/shared_connection.hpp).
 	void open_media(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 	{
-		db::open_domain(session, std::move(conn), "media", [](Wt::Dbo::Session& s) {
-			s.mapClass<asset_record>("asset");
-			s.mapClass<media_item_record>("media_item");
-			s.mapClass<alumni_record>("alumni");
-			s.mapClass<staff_record>("staff");
-			s.mapClass<place_record>("place");
-		});
+		db::open_domain(
+		  session, std::move(conn), "media",
+		  [](Wt::Dbo::Session& s) {
+			  s.mapClass<asset_record>("asset");
+			  s.mapClass<media_item_record>("media_item");
+			  s.mapClass<alumni_record>("alumni");
+			  s.mapClass<staff_record>("staff");
+			  s.mapClass<place_record>("place");
+		  },
+		  media::media_migrations());
 		// createTables() builds no index: the place key's is made here.
 		Wt::Dbo::Transaction t{session};
 		session.execute(place_index_sql);
@@ -242,6 +268,7 @@ void media_db::upsert_alumni(const alumni_entry& e)
 	set_if_changed(existing, &alumni_record::note, e.note);
 	set_if_changed(existing, &alumni_record::asset_key, e.asset_key);
 	set_if_changed(existing, &alumni_record::published, e.published);
+	set_if_changed(existing, &alumni_record::ordinal, e.ordinal);
 	set_words(existing, e.words);
 }
 
@@ -388,7 +415,10 @@ std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 	{
 		query.where("published = ?").bind(true);
 	}
-	query.orderBy("grad_year desc, name");
+	// Within a year, the manifest's order (ordinal); then the name, which
+	// is the whole order on a database just migrated, until the startup scan
+	// numbers its alumni.
+	query.orderBy("grad_year desc, ordinal, name");
 
 	return db::collect(query.resultList(), [](const auto& r) { return to_entry(r); });
 }

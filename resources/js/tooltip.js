@@ -12,7 +12,10 @@
 // via WApplication::require(), which loads a given URL once per session
 // however many controls ask for it.
 (function () {
-  var SELECTOR = '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip';
+  // A person card's slot (/admin/media/people) holds its card and, beside it,
+  // the tooltip: the slot is what is hovered, and the focus is within it.
+  var SELECTOR =
+    '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip, .person-card-slot';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button
@@ -35,9 +38,10 @@
     var control = event.currentTarget;
     // On blur, activeElement is already the next element (or body); on
     // mouseleave, :hover is already false.
-    if (control.matches(':hover') || document.activeElement === control) return;
+    if (control.matches(':hover') || control.contains(document.activeElement)) return;
     control.removeAttribute('data-tooltip-dismissed');
     control.removeEventListener('blur', restore);
+    control.removeEventListener('focusout', restore);
     control.removeEventListener('mouseleave', restore);
   }
 
@@ -73,6 +77,8 @@
       var control = controls[i];
       control.setAttribute('data-tooltip-dismissed', '');
       control.addEventListener('blur', restore);
+      // A slot is never focused itself: its card is, within it.
+      control.addEventListener('focusout', restore);
       control.addEventListener('mouseleave', restore);
     }
   });

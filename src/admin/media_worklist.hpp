@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/editor_anchors.hpp"
 #include "content/content_db.hpp"
 #include "display/date_format.hpp"
 #include "media/asset.hpp"
@@ -43,6 +44,17 @@ namespace admin
 		// published. Never re-pointed (repoint_references leaves it alone):
 		// a draft is changed in its own editor.
 		draft,
+	};
+
+	// One place that shows an album: a page's gallery section or a robot.
+	struct album_home
+	{
+		// "Page: Events, section 2", "Robot: Tim (2016)".
+		std::string label;
+		std::string edit_path;
+		std::string view_path;
+		// The gallery's block in that editor (editor_anchors.hpp).
+		std::string anchor;
 	};
 
 	// One place an image key is used, and where to go to see it.
@@ -88,7 +100,20 @@ namespace admin
 		// and a gallery entry's, alumnus's or coach's from its own entry.
 		// Nullopt for a draft, whose words are its placements.
 		std::optional<media::place_words> words{};
+		// A gallery entry's every home: each gallery section (in page order)
+		// and robot showing its album; empty for every other kind, and for
+		// an album nobody shows. edit_path and view_path are the first's.
+		std::vector<album_home> homes{};
+		// A staff or alumni photo's index in the manifest's array, for the
+		// person's card; nullopt for every other kind.
+		std::optional<std::size_t> person_index{};
 	};
+
+	// The id in `use`'s editor that a "Used in" link lands on
+	// (editor_anchors.hpp): a section's block, a robot's hero, a sponsor's
+	// logo, a person's card. Empty for a draft (its editor's top) and for a
+	// gallery entry, whose homes carry one each.
+	std::string use_anchor(const image_reference& use);
 
 	// "Decorative", the alt text, or "No description": how a review or a
 	// list says what a place's words are.

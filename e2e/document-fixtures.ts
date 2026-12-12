@@ -148,3 +148,10 @@ export function removeSuiteDocuments(): string[] {
     return others.map((row) => row.title);
   });
 }
+
+// Rows the server's database holds, for a test that prints what it found when
+// an assertion is about to fail (tasks.spec.ts's 'edited your comment', which
+// has failed under the full parallel run and never alone).
+export function debugRows(sql: string, ...params: (number | string)[]): unknown[] {
+  return withDatabase((db) => db.prepare(sql).all(...params) as unknown[]);
+}

@@ -1544,3 +1544,125 @@ TEST_CASE("a re-point moves each item it changes on, and only those", "[worklist
 	      std::optional<std::string>{"This robot changed since you started editing. Discard your changes to start "
 	                                 "again from the current version."});
 }
+
+// ── Used in names the spot (people cards spec) ──────────────────────────
+
+TEST_CASE("each kind of place has its anchor", "[worklist][anchors]")
+{
+	content_db db{":memory:"};
+	const auto page    = add_page(db, "frc", "FRC", true);
+	const auto section = add_section(db, page, 1, "text", "section.photo");
+
+	robot_entry robot;
+	robot.slug           = "tim";
+	robot.name           = "Tim";
+	robot.year           = 2016;
+	robot.hero_asset_key = "robot.photo";
+	db.add_robot(robot);
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Acme";
+	sponsor.tier           = "gold";
+	sponsor.logo_asset_key = "sponsor.photo";
+	db.add_sponsor(sponsor);
+
+	media::manifest_document doc;
+	for(int i = 0; i < 3; ++i)
+	{
+		staff_entry coach;
+		coach.name      = "Coach " + std::to_string(i);
+		coach.role      = "Coach";
+		coach.asset_key = i == 2 ? "staff.photo" : "";
+		doc.staff.push_back(coach);
+	}
+	alumni_entry first;
+	first.name = "Grad A";
+	doc.alumni.push_back(first);
+	alumni_entry second;
+	second.name      = "Grad B";
+	second.asset_key = "alumni.photo";
+	doc.alumni.push_back(second);
+
+	const auto refs = admin::collect_image_references(db, doc);
+	const auto use  = [&refs](const std::string& key) {
+    const auto found = std::ranges::find(refs, key, &admin::image_reference::key);
+    REQUIRE(found != refs.end());
+    return *found;
+	};
+
+	CHECK(admin::use_anchor(use("section.photo")) == "section-" + std::to_string(section));
+	CHECK(admin::use_anchor(use("robot.photo")) == "robot-hero-image");
+	CHECK(admin::use_anchor(use("sponsor.photo")) == "sponsor-logo-image");
+	CHECK(use("staff.photo").person_index == std::optional<std::size_t>{2});
+	CHECK(admin::use_anchor(use("staff.photo")) == "staff-card-2");
+	CHECK(use("alumni.photo").person_index == std::optional<std::size_t>{1});
+	CHECK(admin::use_anchor(use("alumni.photo")) == "alumni-card-1");
+	// A section's anchor is spelled once, for the editor and the link alike.
+	CHECK(admin::section_anchor(12) == "section-12");
+	CHECK(admin::section_anchor(-1) == "section-new-1");
+	CHECK(admin::person_card_anchor(true, 0) == "staff-card-0");
+	CHECK(admin::person_card_anchor(false, 7) == "alumni-card-7");
+
+	admin::image_reference draft{.kind = admin::reference_kind::draft, .key = "x", .label = "Draft of the FRC page"};
+	CHECK(admin::use_anchor(draft).empty());
+}
+
+TEST_CASE("an album shown by two pages and a robot has three homes, in page order then robots",
+          "[worklist][anchors]")
+{
+	content_db db{":memory:"};
+	const auto events = add_page(db, "events", "Events", true);
+	add_section(db, events, 1, "text", "");
+	const auto events_gallery  = add_section(db, events, 2, "gallery", "tim");
+	const auto history         = add_page(db, "history", "", false);
+	const auto history_gallery = add_section(db, history, 3, "gallery", "tim");
+
+	robot_entry robot;
+	robot.slug          = "tim";
+	robot.name          = "Tim";
+	robot.year          = 2016;
+	const auto robot_id = db.add_robot(robot);
+
+	media::manifest_document doc;
+	doc.assets.push_back(asset("a.photo", "img/a.png"));
+	doc.assets.push_back(asset("b.photo", "img/b.png"));
+	for(const auto* key: {"a.photo", "b.photo"})
+	{
+		media_item_entry item;
+		item.year      = 2016;
+		item.album     = "tim";
+		item.asset_key = key;
+		doc.media_items.push_back(item);
+	}
+
+	const auto refs = admin::collect_image_references(db, doc);
+	// Still one reference per album photo.
+	CHECK(std::ranges::count(refs, admin::reference_kind::gallery_entry, &admin::image_reference::kind) == 2);
+	const auto found = std::ranges::find(refs, std::string{"a.photo"}, &admin::image_reference::key);
+	REQUIRE(found != refs.end());
+	const auto& ref = *found;
+	CHECK(ref.label == "Album tim");
+	CHECK(ref.edit_path == "/admin/pages/events");
+	CHECK(admin::use_anchor(ref).empty());
+	REQUIRE(ref.homes.size() == 3);
+	CHECK(ref.homes[0].label == "Page: Events, section 2");
+	CHECK(ref.homes[0].edit_path == "/admin/pages/events");
+	CHECK(ref.homes[0].view_path == "/events");
+	CHECK(ref.homes[0].anchor == "section-" + std::to_string(events_gallery));
+	CHECK(ref.homes[1].label == "Page: history, section 3");
+	CHECK(ref.homes[1].edit_path == "/admin/pages/history");
+	CHECK(ref.homes[1].anchor == "section-" + std::to_string(history_gallery));
+	CHECK(ref.homes[2].label == "Robot: Tim (2016)");
+	CHECK(ref.homes[2].edit_path == "/admin/robots/" + std::to_string(robot_id));
+	CHECK(ref.homes[2].anchor == "robot-gallery-album");
+
+	// An album nobody shows has no homes.
+	media::manifest_document lonely;
+	media_item_entry         item;
+	item.album     = "nowhere";
+	item.asset_key = "c.photo";
+	lonely.media_items.push_back(item);
+	const auto lonely_refs = admin::collect_image_references(db, lonely);
+	REQUIRE(lonely_refs.size() == 1);
+	CHECK(lonely_refs[0].homes.empty());
+}

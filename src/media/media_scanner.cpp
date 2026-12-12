@@ -91,8 +91,12 @@ namespace media
 				++result.media_items_upserted;
 				seen_media_item_keys.emplace_back(e.asset_key, e.album);
 			}
-			for(const auto& e: accepted.alumni)
+			for(std::size_t i = 0; i < accepted.alumni.size(); ++i)
 			{
+				// Each alumnus's place in the array is their order within
+				// their year (alumni_entry::ordinal).
+				auto e    = accepted.alumni[i];
+				e.ordinal = static_cast<int>(i);
 				db.upsert_alumni(e);
 				++result.alumni_upserted;
 				seen_alumni.emplace_back(e.name, e.grad_year);

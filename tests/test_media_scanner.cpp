@@ -777,3 +777,36 @@ TEST_CASE("a copy-shaped file another entry names is never offered as an image's
 	REQUIRE(media::scan(db, dir).errors.empty());
 	CHECK_FALSE(db.find_asset("x")->small_copy);
 }
+
+TEST_CASE("the scan writes each alumnus's array index as ordinal", "[alumni_order]")
+{
+	const auto dir = make_media_dir("alumni-ordinal");
+	write_file(dir / "manifest.json", R"({
+	  "alumni": [
+	    {"name":"Zed","grad_year":2020,"published":true},
+	    {"name":"Amy","grad_year":2020,"published":true}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	auto all = db.load_alumni(false);
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].name == "Zed");
+	CHECK(all[0].ordinal == 0);
+	CHECK(all[1].name == "Amy");
+	CHECK(all[1].ordinal == 1);
+
+	// Swapped in the array, swapped on the next scan.
+	write_file(dir / "manifest.json", R"({
+	  "alumni": [
+	    {"name":"Amy","grad_year":2020,"published":true},
+	    {"name":"Zed","grad_year":2020,"published":true}
+	  ]
+	})");
+	REQUIRE(media::scan(db, dir).errors.empty());
+	all = db.load_alumni(false);
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].name == "Amy");
+	CHECK(all[1].name == "Zed");
+}

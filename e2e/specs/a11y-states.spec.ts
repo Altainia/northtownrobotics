@@ -19,6 +19,7 @@ import { claimAccount } from '../claim-flow';
 import { useGoogleIdentity } from '../fake-google';
 import { ALUMNUS_WITH_SHARED_PHOTO, GALLERY_PAGE, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
+import { gotoPersonPage, openPerson } from '../people';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
   allowWorkingCopyStores,
@@ -5411,20 +5412,27 @@ const states: PageState[] = [
     present: ['.staff-email:focus-visible'],
   },
   {
-    // A person row whose photo nothing else uses: "Also delete their photo",
-    // ticked, beside Delete (people_editor.cpp's add_photo_choice). Rendered
-    // only on a row with a listed photo, so a route sweep of
-    // /admin/media/people with no such row never had it. global-setup.ts's
-    // Fixture Assistant has one for the whole run; nothing is written.
-    name: 'person row with Also delete their photo',
+    // A person whose photo nothing else uses: their popup, opened from their
+    // card, with "Also delete their photo", ticked, beside Delete
+    // (people_editor.cpp's add_photo_choice), and the Position block.
+    // Rendered only after a card is pressed, so the route sweep of
+    // /admin/media/people never had it. global-setup.ts's Fixture Assistant
+    // has a photo for the whole run; nothing is written.
+    name: 'person popup with Also delete their photo',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
-      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      const box = row.getByLabel(/^Also delete their photo/);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      const box = page.locator('dialog#person-dialog').getByLabel(/^Also delete their photo/);
       await expect(box).toBeChecked();
     },
-    present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],
+    present: [
+      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
+      'dialog#person-dialog[open] label[for^="staff-delete-photo-"]',
+      'dialog#person-dialog[open] #person-position',
+      'dialog#person-dialog[open] [role="group"][aria-labelledby="person-position"]',
+    ],
   },
   {
     // "+ Add coach" opens its popup: the Add form's fields and buttons.
@@ -5492,23 +5500,22 @@ const states: PageState[] = [
     present: ['#people-editor-summary', '#staff-add-name-error', '#staff-add-name'],
   },
   {
-    // A person's photo is described on their own row (alt text per use): Alt
+    // A person's photo is described in their own popup (alt text per use): Alt
     // text with its hint, Credit and Decorative beside the photo. Fixture
     // Assistant again; nothing is written.
-    name: "person row with its photo's words",
+    name: "person popup with its photo's words",
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
-      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      await expect(row.locator('input[id^="staff-photo-"][id$="-alt"]')).toBeVisible();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      await expect(page.locator('dialog#person-dialog input[id^="staff-photo-"][id$="-alt"]')).toBeVisible();
     },
-    // Within that row: a row with no photo hides its words' fields, and the
-    // first row on the page need not be this one.
     present: [
-      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-alt"]`,
-      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-alt-hint"]`,
-      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) label[for^="staff-photo-"][for$="-credit"]`,
-      `.people-row:has(input[value="${STAFF_WITH_PHOTO}"]) [id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]`,
+      'dialog#person-dialog[open] label[for^="staff-photo-"][for$="-alt"]',
+      'dialog#person-dialog[open] [id^="staff-photo-"][id$="-alt-hint"]',
+      'dialog#person-dialog[open] label[for^="staff-photo-"][for$="-credit"]',
+      'dialog#person-dialog[open] [id^="staff-photo-"][id$="-placement"] .place-decorative-box input[type="checkbox"]',
     ],
   },
   {
@@ -5518,24 +5525,26 @@ const states: PageState[] = [
     // photo nothing else uses (people_editor.cpp's add_photo_choice), never
     // shown on a change, so reaching the row is the whole state. Fixture
     // Assistant again; nothing is written.
-    name: 'person row with both photo checkboxes',
+    name: 'person popup with both photo checkboxes',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
-      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      await expect(row.getByLabel(/^Also delete their previous photo if you change it/)).toBeChecked();
-      await expect(row.getByLabel(/^Also delete their photo/)).toBeChecked();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      const popup = page.locator('dialog#person-dialog');
+      await expect(popup.getByLabel(/^Also delete their previous photo if you change it/)).toBeChecked();
+      await expect(popup.getByLabel(/^Also delete their photo/)).toBeChecked();
     },
     present: [
-      'input[type="checkbox"][id^="staff-replace-photo-"]',
-      'label[for^="staff-replace-photo-"]',
-      '[id^="staff-replace-photo-"][id$="-help"]',
-      'input[type="checkbox"][id^="staff-delete-photo-"]',
+      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-replace-photo-"]',
+      'dialog#person-dialog[open] label[for^="staff-replace-photo-"]',
+      'dialog#person-dialog[open] [id^="staff-replace-photo-"][id$="-help"]',
+      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
     ],
   },
   {
-    // A person row's Delete asks first (people_editor.cpp's ask_delete), in
-    // the screen's ui::confirm_popup, and, the box ticked, says the photo
+    // A person's Delete asks first (people_editor.cpp's ask_delete), in the
+    // screen's ui::confirm_popup over the person's popup, and, the box ticked, says the photo
     // goes too. Fixture Assistant again; never confirmed, so nothing is
     // written.
     name: '/admin/media/people, deleting a person asks',
@@ -5543,8 +5552,9 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      await clickSettled(page, row.getByRole('button', { name: 'Delete', exact: true }));
+      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      const popup = page.locator('dialog#person-dialog');
+      await clickSettled(page, popup.getByRole('button', { name: 'Delete', exact: true }));
       const question = page.locator('dialog#people-confirm[open]');
       await expect(question.getByRole('heading', { name: `Delete ${STAFF_WITH_PHOTO}?` })).toBeVisible();
       await expect(question).toContainText('Their photo is deleted too.');
@@ -5557,23 +5567,22 @@ const states: PageState[] = [
     ],
   },
   {
-    // The same Delete without JavaScript: the question in the person's row,
-    // in place of its buttons, with the same ids. Fixture Assistant again;
-    // never answered, so nothing is written.
-    name: '/admin/media/people without JavaScript, deleting a person asks in the row',
+    // The same Delete without JavaScript: the question on the person's own
+    // page, in place of its buttons, with the same ids. Fixture Assistant
+    // again; never answered, so nothing is written.
+    name: 'a person page without JavaScript, deleting a person asks in place',
     session: 'coach',
     scripted: false,
     posted: true,
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media/people');
-      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      await clickSettled(page, row.getByRole('button', { name: 'Delete', exact: true }));
+      await gotoPersonPage(page, 'staff', STAFF_WITH_PHOTO);
+      await clickSettled(page, page.getByRole('button', { name: 'Delete', exact: true }));
       await expect(page.locator('[id^="staff-delete-confirm-"][id$="-question"]')).toHaveText(
         `Delete ${STAFF_WITH_PHOTO}?`,
       );
     },
     present: [
-      '.people-row .inline-confirmation[role="group"][aria-labelledby^="staff-delete-confirm-"]',
+      '[id^="staff-form-"] .inline-confirmation[role="group"][aria-labelledby^="staff-delete-confirm-"]',
       '[id^="staff-delete-confirm-"][id$="-question"]',
       '.inline-confirmation .confirm-explanation',
       '[id^="staff-delete-confirm-"][id$="-safe"]',
@@ -5581,22 +5590,75 @@ const states: PageState[] = [
     ],
   },
   {
-    // A person row whose photo something else also shows: the sentence in
+    // A person whose photo something else also shows: the sentence in
     // place of the checkbox. global-setup.ts's unpublished Shared Photo
     // Graduate names the gallery's image; nothing is written.
-    name: 'person row with the used elsewhere sentence',
+    name: 'person popup with the used elsewhere sentence',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
-      const row = page
-        .locator('.people-row')
-        .filter({ has: page.locator(`input[value="${ALUMNUS_WITH_SHARED_PHOTO}"]`) });
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openPerson(page, 'alumni', ALUMNUS_WITH_SHARED_PHOTO);
+      const row = page.locator('dialog#person-dialog');
       await expect(row.locator('[id^="alumni-photo-kept-"]')).toHaveText(
         'Their photo is also used elsewhere, so it will be kept.',
       );
       await expect(row.locator('[id^="alumni-delete-photo-"]')).toHaveCount(0);
     },
     present: ['[id^="alumni-photo-kept-"]'],
+  },
+  {
+    // A person's own page without JavaScript (/admin/media/people/staff/<n>):
+    // the heading, their fields, the Position block with Move earlier and
+    // Move later, and Back to people. Fixture Assistant; nothing is written.
+    name: 'a person page without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoPersonPage(page, 'staff', STAFF_WITH_PHOTO);
+    },
+    present: [
+      '#person-heading',
+      '#person-position',
+      '[role="group"][aria-labelledby="person-position"]',
+      '#person-back',
+      'input[id^="staff-name-"]',
+    ],
+  },
+  {
+    // An editor opened at a "Used in" address (the library's popup links to
+    // <editor>#section-<id>): scrolled to the section and outlined by
+    // scroll_to_use.js's .use-highlight, which fades after a moment, so only
+    // a page loaded at that address ever shows it. Nothing is written.
+    name: 'an editor scrolled to a highlighted use',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages/frc');
+      const anchor = await page.evaluate(() => {
+        const block = Array.from(document.querySelectorAll('[id^="section-"]')).find((el) => /^section-\d+$/.test(el.id));
+        return block ? block.id : null;
+      });
+      expect(anchor, 'the FRC page editor has a section').toBeTruthy();
+      // Away and back: a hash-only change on the same page is no page load.
+      await gotoSettled(page, '/admin');
+      await gotoSettled(page, `/admin/pages/frc#${anchor}`);
+      await expect(page.locator(`#${anchor}`)).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    },
+    present: ['.use-highlight'],
+  },
+  {
+    // A card's name cut short shows the whole name in its tooltip on focus
+    // (tooltip.js, `.person-card-slot`); only a focus or a hover draws it.
+    name: "a person card's tooltip, shown on focus",
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const card = page.locator('[id^="staff-card-"][aria-label]').first();
+      await card.focus();
+      await expect(page.locator('.person-card-slot:focus-within > .icon-tooltip')).toBeVisible();
+    },
+    present: ['.person-card-slot:focus-within > .icon-tooltip', '[data-people-grid]'],
   },
   {
     // A coach's photo on their staff card (staff_section.cpp), before the

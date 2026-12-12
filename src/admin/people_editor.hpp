@@ -2,7 +2,10 @@
 
 #include <Wt/WWidget.h>
 
+#include <cstddef>
 #include <memory>
+#include <optional>
+#include <string_view>
 
 #include "widgets/render_context.hpp"
 
@@ -59,12 +62,34 @@ namespace admin
 	// pages /admin/media/people/staff/new and /admin/media/people/alumni/new.
 	// A new person starts unpublished, and a duplicate identity is refused
 	// at Add.
+	//
+	// A person's own page: without JavaScript each card is a link to
+	// /admin/media/people/staff/<n> or /admin/media/people/alumni/<n>, n the
+	// person's index in the manifest's array, drawn as the popup's content
+	// (the fields, the Position block's moves, Publish, Delete asked in
+	// place) then "Back to people". The identity rule above holds there too:
+	// a post whose index no longer holds the person the page was drawn for
+	// changes nothing.
 	enum class people_view
 	{
 		list,
 		add_staff,
 		add_alumni,
+		staff_person,
+		alumni_person,
 	};
 
-	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx, people_view view = people_view::list);
+	// /admin/media/people/staff/<n> or /alumni/<n>, n written as
+	// std::to_string writes it; nullopt for anything else.
+	struct person_path_match
+	{
+		people_view view;
+		std::size_t index;
+	};
+
+	std::optional<person_path_match> people_person_path(std::string_view path);
+
+	// Null (the 404) for a person view whose index names nobody.
+	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx, people_view view = people_view::list,
+	                                                std::size_t index = 0);
 } // namespace admin
