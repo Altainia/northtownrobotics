@@ -2799,7 +2799,8 @@ TEST_CASE("every page detail and section field has its help")
 	expect_help(tp + "-body", "The section's text. Use the toolbar for bold, links, lists and headings.");
 	const auto gp = "section-" + std::to_string(gal);
 	CHECK(find_by_id<Wt::WPushButton>(*ed, gp + "-asset-key-help-button") != nullptr);
-	CHECK_FALSE(text_of(*ed, gp + "-asset-key-help-text").empty());
+	CHECK(text_of(*ed, gp + "-asset-key-help-text") ==
+	      "The album's name. This gallery shows its photos, which you add, order and describe below.");
 	// Its visible help paragraph already says the same words: the field is
 	// described once, by the paragraph and its error, never twice.
 	CHECK(attribute_of(*ed, gp + "-asset-key", "aria-describedby") ==
@@ -3327,4 +3328,217 @@ TEST_CASE("after a move the focus stays on the button pressed, or its neighbour 
 	// Reaching the bottom disables Move later and Last.
 	CHECK(section_move_focus("later", 3, 4) == "earlier");
 	CHECK(section_move_focus("last", 3, 4) == "earlier");
+}
+
+TEST_CASE("a section's bar says the type chosen, once redrawn", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = fx.add_section(page, 1, "text");
+	fx.add_section(page, 2, "text");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	CHECK(summary_words(*ed, prefix) == "Text (no heading), Text, section 1 of 2");
+	// A known type has nothing for section_drag.js to say instead of the
+	// first option's label.
+	CHECK_FALSE(html_of(*ed, prefix).find("data-section-unrecognized") != std::string::npos);
+
+	auto* const type = find_by_id<Wt::WComboBox>(*ed, prefix + "-type");
+	REQUIRE(type != nullptr);
+	const auto gallery =
+	  std::ranges::find(content::section_types, std::string_view{"gallery"}, &content::section_type_info::id) -
+	  content::section_types.begin();
+	type->setCurrentIndex(static_cast<int>(gallery));
+	click(*ed, "add-section");
+	CHECK(summary_words(*ed, prefix) == "Gallery (no heading), Gallery, section 1 of 3");
+	CHECK(attribute_of(*ed, prefix, "data-section-untitled") == "Gallery (no heading)");
+}
+
+TEST_CASE("an unrecognized section tells the browser what its first option means", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = fx.add_section(page, 1, "no-such-type");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(attribute_of(*ed, "section-" + std::to_string(section), "data-section-unrecognized") ==
+	      "Unrecognized section");
+}
+
+TEST_CASE("each section says whether it was drawn open", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page   = fx.add_page("frc", true);
+	const auto opened = add_filled_section(fx, page, 1, "Opened");
+	const auto closed = add_filled_section(fx, page, 2, "Closed");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto p = [](long long id) { return "section-" + std::to_string(id); };
+	CHECK(attribute_of(*ed, p(opened), "data-section-open") == "0");
+
+	// What section_drag.js compares a toggle with, so a section the server
+	// drew open is not reported back.
+	bridge_of(*ed).toggled().emit(p(opened), 1);
+	click(*ed, "add-section");
+	CHECK(attribute_of(*ed, p(opened), "data-section-open") == "1");
+	CHECK(attribute_of(*ed, p(closed), "data-section-open") == "0");
+	CHECK(attribute_of(*ed, "section-new-1", "data-section-open") == "1");
+}
+
+TEST_CASE("a new section open before Publish is drawn open under its published id", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Intro");
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "add-section");
+	REQUIRE(drawn_open(*ed, "section-new-1"));
+	type_into(*ed, "section-new-1-heading", "Added and open");
+	store_typing(*ed);
+	click(*ed, "publish-page");
+	click(*ed, "publish-confirm");
+
+	const auto sections = fx.content.load_sections(page);
+	const auto added    = std::ranges::find(sections, std::string{"Added and open"}, &section_entry::heading);
+	REQUIRE(added != sections.end());
+	CHECK(drawn_open(*ed, "section-" + std::to_string(added->id)));
+	CHECK_FALSE(drawn_open(*ed, "section-" + std::to_string(sections.front().id)));
+}
+
+TEST_CASE("the Slug help names the site's own address", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	fx.add_page("frc", true);
+	auto ctx     = fx.context();
+	ctx.site_url = "https://staging.example.org/";
+	auto ed      = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(text_of(*ed, "page-slug-help-text") ==
+	      "The last part of this page's address: staging.example.org/<slug>. Lower-case letters, digits and "
+	      "hyphens. Changing it changes the address, and old links to the page stop working.");
+}
+
+TEST_CASE("without JavaScript a move button's press opens its section", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = fx.add_page("frc", true);
+	const auto intro = add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(intro);
+	CHECK_FALSE(drawn_open(*ed, prefix));
+	click(*ed, prefix + "-later");
+	CHECK(drawn_open(*ed, prefix));
+	CHECK(attribute_of(*ed, prefix, "data-section-index") == "1");
+}
+
+TEST_CASE("the focus after a move in an empty list is still a button's name", "[accordion]")
+{
+	using admin::section_move_focus;
+	CHECK(section_move_focus("later", 0, 0) == "earlier");
+	CHECK(section_move_focus("first", 0, 0) == "later");
+	CHECK(section_move_focus("earlier", 0, 1) == "later");
+}
+
+TEST_CASE("a drop after the sign-in ended puts nothing back", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	(void)queued_js(*ed, "section-list-bridge");
+	const auto build      = build_of(*ed);
+	fx.session.token_hash = "ended-elsewhere";
+	bridge_of(*ed).dropped().emit(0, 1, build);
+	CHECK(fx.signed_out);
+	CHECK(queued_js(*ed, "section-list-bridge").find("is-drag-origin") == std::string::npos);
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+}
+
+TEST_CASE("a drop whose store fails puts the browser's drag back", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto put_back = [&] {
+		const auto js = queued_js(*ed, "section-list-bridge");
+		CHECK(js.find("[data-section-list] > .is-drag-origin > details > summary") != std::string::npos);
+		CHECK(js.find("classList.remove('is-drag-origin')") != std::string::npos);
+	};
+
+	SECTION("the store fails")
+	{
+		(void)queued_js(*ed, "section-list-bridge");
+		{
+			refuse_copies refusing{fx.db_path};
+			bridge_of(*ed).dropped().emit(0, 1, build_of(*ed));
+		}
+		put_back();
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
+	}
+	SECTION("another tab holds the copy")
+	{
+		auto other = admin::make_page_editor("frc", ctx);
+		type_into(*other, "page-title", "From the other tab");
+		store_typing(*other);
+		(void)queued_js(*ed, "section-list-bridge");
+		bridge_of(*ed).dropped().emit(0, 1, build_of(*ed));
+		put_back();
+		CHECK(copy_of(fx, me, page)->page.title == "From the other tab");
+	}
 }

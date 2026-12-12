@@ -13,8 +13,18 @@ import assert from 'node:assert/strict';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name) => readFileSync(resolve(here, `../../resources/js/${name}`), 'utf8');
 const window = { addEventListener() {} };
-const document = { addEventListener() {} };
-const context = { window, document };
+// The document's listeners, by type, so the toggle and change listeners can
+// be driven with fake elements below.
+const listeners = {};
+const byId = {};
+const document = {
+  addEventListener(type, fn) {
+    (listeners[type] = listeners[type] || []).push(fn);
+  },
+  getElementById: (id) => byId[id] || null,
+};
+class HTMLDetailsElement {}
+const context = { window, document, HTMLDetailsElement };
 vm.runInNewContext(read('album_drag.js'), context);
 vm.runInNewContext(read('section_drag.js'), context);
 const d = window.ntrSectionDrag;
@@ -61,5 +71,96 @@ check(d.barAt(g, rects, 4), null, 'no bar outside the list');
 check(d.summaryText('  Our robots ', 'Text (no heading)'), 'Our robots', 'the heading, trimmed');
 check(d.summaryText('   ', 'Text (no heading)'), 'Text (no heading)', 'blank: the type');
 check(d.summaryText('', null), '', 'nothing to say');
+
+// A type change's words (admin::section_untitled, section_summary_suffix).
+check(d.untitledText('Gallery'), 'Gallery (no heading)', 'the untitled words');
+check(d.suffixText(', Text, section 2 of 3', 'Gallery'), ', Gallery, section 2 of 3', 'the suffix names the type');
+check(
+  d.suffixText(', Unrecognized section, section 1 of 1', 'Text'),
+  ', Text, section 1 of 1',
+  'an unrecognized type replaced'
+);
+check(d.suffixText('', 'Text'), '', 'no suffix: left alone');
+
+// A toggle is news only when it changes what was last reported, else what
+// the server drew.
+check(d.toggleIsNews(undefined, 1, 1), false, 'drawn open, arriving open');
+check(d.toggleIsNews(undefined, 0, 1), true, 'drawn closed, opened');
+check(d.toggleIsNews(1, 0, 1), false, 'reported open already');
+check(d.toggleIsNews(1, 1, 0), true, 'closed after being reported open');
+check(d.toggleIsNews(undefined, null, 1), true, 'nothing drawn said: reported');
+
+// The toggle listener itself: what reaches window.ntrSectionToggle.
+const reported = [];
+window.ntrSectionToggle = (id, open) => reported.push([id, open]);
+const fire = (type, target) => listeners[type].forEach((fn) => fn({ target }));
+const wrapper = (id, drawnOpen) => {
+  const attrs = { 'data-section-index': '0', 'data-section-open': drawnOpen };
+  return {
+    id,
+    hasAttribute: (n) => n in attrs,
+    getAttribute: (n) => (n in attrs ? attrs[n] : null),
+    setAttribute: (n, v) => {
+      attrs[n] = String(v);
+    },
+  };
+};
+const details = (parent, open) => Object.assign(new HTMLDetailsElement(), { parentElement: parent, open });
+
+// A rebuild draws section-1 open: its toggle on arrival is not reported.
+const w1 = wrapper('section-1', '1');
+const d1 = details(w1, true);
+fire('toggle', d1);
+check(reported, [], 'a section drawn open is not reported back');
+// Closed by the person: reported; opened again: reported.
+d1.open = false;
+fire('toggle', d1);
+d1.open = true;
+fire('toggle', d1);
+check(reported, [['section-1', 0], ['section-1', 1]], 'the person\'s closes and opens are reported');
+// The next rebuild draws it open again (the server heard): nothing.
+const d1b = details(wrapper('section-1', '1'), true);
+fire('toggle', d1b);
+check(reported.length, 2, 'the redrawn open section is not reported');
+// A section drawn closed that the person opens is reported.
+const d2 = details(wrapper('section-2', '0'), true);
+fire('toggle', d2);
+check(reported[2], ['section-2', 1], 'a closed section opened is reported');
+
+// A Type change: the suffix and the untitled words follow the label.
+const typeWrapper = (() => {
+  const w = wrapper('section-3', '1');
+  const words = { classList: { contains: () => false }, textContent: 'Text (no heading)' };
+  const suffix = { classList: { contains: (c) => c === 'visually-hidden' }, textContent: ', Text, section 2 of 3' };
+  const summary = { children: [words, suffix], querySelector: () => suffix };
+  w.querySelector = () => summary;
+  w.words = words;
+  w.suffix = suffix;
+  return w;
+})();
+const select = {
+  id: 'section-3-type',
+  selectedIndex: 2,
+  options: [{ text: 'Text' }, { text: 'Hero' }, { text: 'Gallery' }],
+  closest: () => typeWrapper,
+};
+byId['section-3-heading'] = { value: '   ' };
+fire('change', select);
+check(typeWrapper.suffix.textContent, ', Gallery, section 2 of 3', 'the suffix says the new type');
+check(typeWrapper.words.textContent, 'Gallery (no heading)', 'a blank heading\'s words say the new type');
+check(typeWrapper.getAttribute('data-section-untitled'), 'Gallery (no heading)', 'the untitled words follow');
+// With a heading typed, the bar keeps it.
+byId['section-3-heading'] = { value: 'Photos' };
+select.selectedIndex = 1;
+fire('change', select);
+check(typeWrapper.words.textContent, 'Photos', 'a heading stays the bar\'s words');
+check(typeWrapper.suffix.textContent, ', Hero, section 2 of 3', 'the suffix still follows');
+// The first option of an unrecognized section says what the server says.
+typeWrapper.setAttribute('data-section-unrecognized', 'Unrecognized section');
+select.options[0] = { text: 'Keep unrecognized type (x)' };
+select.selectedIndex = 0;
+delete byId['section-3-heading'];
+fire('change', select);
+check(typeWrapper.words.textContent, 'Unrecognized section (no heading)', 'kept unrecognized type');
 
 console.log(`section_drag: ${count} checks passed`);

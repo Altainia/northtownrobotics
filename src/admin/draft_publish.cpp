@@ -841,7 +841,9 @@ namespace admin
 		  .albums_failed_lead       = "The page is published, but the gallery was not updated: ",
 		  .published                = "Published. The page on the site now shows this version.",
 		};
-		return run_publish(ctx, entity_kind::page, page_id, expected_version, hooks, ops);
+		auto result           = run_publish(ctx, entity_kind::page, page_id, expected_version, hooks, ops);
+		result.added_sections = ids.added;
+		return result;
 	}
 
 	bool unpublish_page(const render_context& ctx, long long page_id)

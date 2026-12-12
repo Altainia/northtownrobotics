@@ -1288,14 +1288,56 @@ test.describe('the editing cycle', () => {
     // Closed by its summary, it stays closed through the next redraw.
     await details(first).locator(':scope > summary').click();
     await expect(details(first)).toHaveJSProperty('open', false);
+    // The second opened by its summary, then moved down by the third's
+    // Move earlier: moved and redrawn, it stays open.
+    await details(second).locator(':scope > summary').click();
+    await expect(details(second)).toHaveJSProperty('open', true);
     // The section Add made is drawn open.
     const [, , third] = await sectionIds(page);
     await expect(details(third)).toHaveJSProperty('open', true);
     await clickSettled(page, `#${third}-earlier`);
     await expect(page.locator('#page-editor-live')).toHaveText(/^Moved .* to position 2 of 3\.$/);
     await waitForDomQuiet(page);
+    expect(await sectionIds(page)).toEqual([first, third, second]);
     await expect(details(first)).toHaveJSProperty('open', false);
     await expect(details(third)).toHaveJSProperty('open', true);
+    await expect(details(second)).toHaveJSProperty('open', true);
+
+    await context.close();
+  });
+
+  test("a section's bar says its new type as soon as the Type changes", async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    const live = await createPage(page, { slug: 'e2e-cms-bar-type', title: 'E2E Bar Type' });
+    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(1);
+    await gotoSettled(page, `/admin/pages/${live}`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const [id] = await sectionIds(page);
+    await openSection(page, id);
+    const summary = page.locator(`#${id} > details > summary`);
+    // A new section is a Hero, its heading blank.
+    await expect(page.locator(`#${id}-heading`)).toHaveValue('');
+    await expect(summary).toHaveText('Hero (no heading), Hero, section 1 of 1');
+
+    // Chosen, not saved and not redrawn: the bar follows in the browser.
+    await page.locator(`#${id}-type`).selectOption({ label: 'Gallery' });
+    await expect(summary).toHaveText('Gallery (no heading), Gallery, section 1 of 1');
+    await expect(summary.locator('.visually-hidden')).toHaveText(', Gallery, section 1 of 1');
+    await expect(page.locator(`#${id}`)).toHaveAttribute('data-section-untitled', 'Gallery (no heading)');
+    // A heading typed is still the bar's words; the type stays in the suffix.
+    await page.locator(`#${id}-heading`).fill('Our photos');
+    await expect(summary).toHaveText('Our photos, Gallery, section 1 of 1');
+    await page.locator(`#${id}-type`).selectOption({ label: 'Text' });
+    await expect(summary).toHaveText('Our photos, Text, section 1 of 1');
+
+    // And the server draws the same once the list is redrawn.
+    await page.locator(`#${id}-heading`).fill('');
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(2);
+    await waitForDomQuiet(page);
+    await expect(summary).toHaveText('Text (no heading), Text, section 1 of 2');
 
     await context.close();
   });

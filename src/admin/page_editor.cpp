@@ -113,6 +113,26 @@ namespace admin
 			return section_anchor(id);
 		}
 
+		// The site's address as a person reads it: NORTHTOWN_SITE_URL less its
+		// scheme and any trailing slash ("northtownrobotics.com").
+		std::string site_address(std::string_view site_url)
+		{
+			auto address = text::trim(site_url);
+			for(const std::string_view scheme: {"https://", "http://"})
+			{
+				if(text::istarts_with(address, scheme))
+				{
+					address.remove_prefix(scheme.size());
+					break;
+				}
+			}
+			while(!address.empty() && address.back() == '/')
+			{
+				address.remove_suffix(1);
+			}
+			return std::string{address};
+		}
+
 		// Every button inside `root` that already posts also runs `then` when
 		// pressed, after its own handler. A button answered in the browser
 		// alone (the Markdown toolbar and tabs, a help button) is left alone,
@@ -501,7 +521,10 @@ namespace admin
 			// press by an account that has since been REMOVED must end the
 			// session rather than merely refuse — see revocation.hpp.
 			std::function<void()> m_on_signed_out;
-			auth::session_data&   m_session;
+			// The sign-in ended under this screen (m_on_signed_out ran): it is
+			// retired, and queues nothing more for the browser.
+			bool                m_retired{false};
+			auth::session_data& m_session;
 
 			long long m_page_id{0};
 
@@ -550,8 +573,9 @@ namespace admin
 			// (accordion spec §3, open state (d)).
 			std::set<long long> m_open_sections;
 			// Raised by every drawing of the section list, written on it as
-			// data-section-build: a drop from an older list is refused.
-			unsigned m_build_serial{0};
+			// data-section-build: a drop from an older list is refused. The
+			// same type as the drop's build (section_list_bridge::dropped).
+			int m_build_serial{0};
 			// Where the browser's drops and toggles arrive; built once, outside
 			// what a rebuild clears.
 			section_list_bridge* m_bridge = nullptr;
@@ -582,7 +606,14 @@ namespace admin
 		  m_revisions{ctx.revisions},
 		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},
-		  m_on_signed_out{ctx.on_signed_out},
+		  // Retired once called: nothing more goes to the browser from here.
+		  m_on_signed_out{[this, signed_out = ctx.on_signed_out] {
+			  m_retired = true;
+			  if(signed_out)
+			  {
+				  signed_out();
+			  }
+		  }},
 		  m_session{ctx.session},
 		  m_page_id{page.id},
 		  m_ctx{ctx},
@@ -1034,7 +1065,10 @@ namespace admin
 			                         [slug, section](std::size_t n) { return page_album_photo_path(slug, section, n); }},
 			                     .n         = m_photo->n,
 			                     .back_path = editor_path(slug),
-			                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
+			                     // Inside the section's <details>, which a browser
+			                     // opens for a fragment naming something in it.
+			                     .back_anchor = section_prefix(id) + "-album",
+			                     .go          = [this](const std::string& path) { m_frame->leave_for(path); }});
 		}
 
 		frame_state page_editor_screen::frame_now() const
@@ -1092,9 +1126,9 @@ namespace admin
 			m_nav_order =
 			  add_form_field(form, "page-nav-order", "Navigation order", std::make_unique<Wt::WLineEdit>(), false);
 			ui::add_field_help(m_slug, "Slug",
-			                   "The last part of this page's address: northtownrobotics.com/<slug>. Lower-case "
-			                   "letters, digits and hyphens. Changing it changes the address, and old links to the "
-			                   "page stop working.");
+			                   "The last part of this page's address: " + site_address(m_ctx.site_url) +
+			                     "/<slug>. Lower-case letters, digits and hyphens. Changing it changes the address, "
+			                     "and old links to the page stop working.");
 			ui::add_field_help(m_title, "Title",
 			                   "The page's main heading, and the name shown in the browser tab and in search results.");
 			ui::add_field_help(m_nav_label, "Navigation label",
@@ -1171,6 +1205,15 @@ namespace admin
 				// What the summary says once the heading is erased: section_drag.js
 				// keeps the summary in step with the Heading field as it is typed.
 				wrapper->setAttributeValue("data-section-untitled", section_untitled(section.type));
+				// Drawn open or not: section_drag.js reports a toggle only when it
+				// differs, so a section arriving open is not reported back.
+				wrapper->setAttributeValue("data-section-open", m_open_sections.contains(section.id) ? "1" : "0");
+				if(info == nullptr)
+				{
+					// What the Type select's first option ("Keep unrecognized
+					// type (…)") is called in the bar, when chosen again.
+					wrapper->setAttributeValue("data-section-unrecognized", section_type_label(section.type));
+				}
 
 				section_form fields;
 				fields.id    = section.id;
@@ -1855,7 +1898,7 @@ namespace admin
 			}
 			// Lifted from a list an earlier build drew (a second drag sent
 			// before the first's redraw arrived): its places are not these.
-			if(build != static_cast<int>(m_build_serial))
+			if(build != m_build_serial)
 			{
 				report("This list changed since it was shown. Nothing was moved.");
 				put_back_drag();
@@ -1883,6 +1926,10 @@ namespace admin
 
 		void page_editor_screen::put_back_drag()
 		{
+			if(m_retired)
+			{
+				return;
+			}
 			// Nothing was redrawn: the section the browser lifted is still
 			// outlined where it was (section_drag.js leaves the outline for
 			// the redraw to take away). Its summary takes the focus back, then
@@ -2152,6 +2199,15 @@ namespace admin
 				// Published: any copy begun since (another tab's typing over
 				// the draft just published) is over a draft that is gone now.
 				m_frame->end_copy();
+				// A new section drawn open stays open under the id the publish
+				// gave it.
+				for(const auto& [draft_id, live_id]: result.added_sections)
+				{
+					if(m_open_sections.erase(draft_id) != 0)
+					{
+						m_open_sections.insert(live_id);
+					}
+				}
 				rebuilt();
 				if(result.outcome == publish_outcome::published)
 				{

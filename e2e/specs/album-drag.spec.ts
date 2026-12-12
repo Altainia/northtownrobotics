@@ -252,6 +252,29 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('#album-photo-position')).toHaveText(/^Position 1 of 8 — first, before “.+”$/);
     await expect(page.locator('#album-photo-first')).toBeDisabled();
   });
+
+  test('Back to the editor lands in the gallery section, opened', async ({ page }) => {
+    test.skip(onWebkit(), 'Chromium alone: nothing here is a touch');
+    markUnscripted(page.context());
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+    const id = await page.evaluate((album) => {
+      const field = Array.from(document.querySelectorAll<HTMLInputElement>('input[id$="-asset-key"]')).find(
+        (input) => input.value === album,
+      );
+      return field ? field.id.replace(/-asset-key$/, '') : null;
+    }, ALBUM);
+    expect(id, `no gallery section naming ${ALBUM}`).toBeTruthy();
+    // Drawn closed on a fresh load.
+    await expect(page.locator(`#${id} > details`)).toHaveJSProperty('open', false);
+    const section = id!.replace(/^section-/, '');
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}/album/${section}/1`);
+    await expect(page.locator('#album-photo-page')).toBeVisible();
+
+    await clickSettled(page, '#album-photo-back');
+    await expect(page).toHaveURL(new RegExp(`/admin/pages${GALLERY_PAGE}#${id}-album$`));
+    await expect(page.locator(`#${id} > details`)).toHaveJSProperty('open', true);
+    await expect(page.locator(`#${id}-album`)).toBeInViewport();
+  });
 });
 
 // One finger on the screen, as board-drag.spec.ts's `finger`: in Chromium

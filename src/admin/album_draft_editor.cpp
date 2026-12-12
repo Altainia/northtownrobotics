@@ -664,7 +664,9 @@ namespace admin
 			// The question, in place, under the button that asked it.
 			m_question = side->addNew<Wt::WContainerWidget>();
 			m_question->setStyleClass("album-photo-question");
-			auto* const back = side->addNew<Wt::WAnchor>(ui::page_link(m_page->back_path));
+			const auto back_url = ui::bookmark_url(m_page->back_path) +
+			                      (m_page->back_anchor.empty() ? std::string{} : "#" + m_page->back_anchor);
+			auto* const back = side->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, back_url));
 			back->setId("album-photo-back");
 			back->setStyleClass("album-photo-back");
 			ui::set_plain_text(back->addNew<Wt::WText>(), "Back to the editor");
