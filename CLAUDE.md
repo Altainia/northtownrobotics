@@ -795,7 +795,11 @@ refused field. The Order field is gone: "Section N actions" holds First / Move e
 reporting `window.ntrSectionDrop(from, to, build)` against `#section-list`'s `data-section-build`; a stale or
 refused drop puts the bar back and refocuses its summary (`ui::focus_selector_in_place`), and a dropped
 closed section stays closed. The script also holds the one document `toggle` listener and keeps a summary in
-step with its heading as typed. A Used in landing inside a closed section opens it (`scroll_to_use.js`).
+step with its heading and its type as changed, reporting a toggle only when it changes what was last reported.
+A Used in landing inside a closed section opens it (`scroll_to_use.js`). A new section open at Publish stays open
+under the id the publish gave it. **`/admin/pages/<slug>/open/<section id|new-n>`** is the editor with that section
+drawn open by the server (anything else under `/open/` the 404): without JavaScript an album photo page's way back
+and its Remove return there, with `#section-<id>-album`.
 
 ## Project-specific hazards
 
@@ -1413,7 +1417,8 @@ container, so `set_plain_text` has nothing to attach to.
 focus like any tooltip and **pinned open by a press** (a tap on a phone), `aria-expanded` saying which, until
 it is pressed again, Escape (which closes the bubble before any popup), a press elsewhere, the focus leaving
 or another help opening (`tooltip.js`; no server round trip, so nothing on the server connects to its
-`clicked()`); the script places a shown bubble `position: fixed` inside the viewport. Its words are also
+`clicked()`); the script places a shown bubble `position: fixed` inside the viewport, and one with room neither above nor
+below on the roomier side, held to the viewport and scrolling inside. Its words are also
 `<field_id>-help-text`, `aria-hidden`, named in the field's `aria-describedby`, so a screen reader hears them
 with the field. Every page editor field, section field and place field has one, and so does Accounts' Set up
 column header (labelled by its words through `aria-labelledby`). A field's help is this, never a `title` or a
