@@ -327,10 +327,6 @@ a.button {
   display: block;
 }
 
-// A help button (ui::add_help_button): a circled "?" after a label, in the
-// link color, its bubble also shown while a press has pinned it open
-// (aria-expanded, resources/js/tooltip.js). Its 44px box keeps a finger's
-// target; the negative block margins keep the label's line its own height.
 // A gallery strip's Previous and Next (gallery.cpp), drawn over the photos'
 // edges: a solid raised disc, so the icon (text on raised) and the border
 // (ui-border on raised) keep their measured pairs whatever picture is under
@@ -344,6 +340,10 @@ a.button {
   color: v.role(text);
 }
 
+// A help button (ui::add_help_button): a circled "?" after a label, in the
+// link color, its bubble also shown while a press has pinned it open
+// (aria-expanded, resources/js/tooltip.js). Its 44px box keeps a finger's
+// target; the negative block margins keep the label's line its own height.
 .icon-button[data-help-button] {
   margin-block: -10px;
   vertical-align: middle;

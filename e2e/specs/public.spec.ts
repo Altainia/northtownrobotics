@@ -455,6 +455,22 @@ test.describe('galleries at 390px', () => {
     expect(Math.round(height)).toBe(256);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
+
+  test("a strip's Next arrow, focused, keeps its tooltip on screen and the page from scrolling sideways", async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const next = page.getByRole('button', { name: `Next photo in ${GALLERY_SECTIONS.five}` });
+    await next.scrollIntoViewIfNeeded();
+    await next.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+    const tip = next.locator('.icon-tooltip');
+    await expect(tip).toBeVisible();
+    const box = (await tip.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= document.scrollingElement!.clientWidth)).toBe(true);
+  });
 });
 
 test.describe('galleries without JavaScript', () => {

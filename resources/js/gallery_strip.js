@@ -105,23 +105,25 @@
   }
 
   // Whether the photos themselves are wider than the track: measured from
-  // the photos' own boxes, not scrollWidth, which the centring margins on the
-  // first and last photo would always push past the track.
+  // their layout boxes (offsetLeft / offsetWidth), which ignore the
+  // neighbours' scale(0.9) (a drawn rect would shrink the span once centring
+  // is on and flip it off again), and not from scrollWidth, which the
+  // centring margins on the first and last photo would always push past the
+  // track.
   function scrolls(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     if (!items.length) return false;
     var left = Infinity;
     var right = -Infinity;
     for (var i = 0; i < items.length; i++) {
-      var r = items[i].getBoundingClientRect();
-      left = Math.min(left, r.left);
-      right = Math.max(right, r.right);
+      left = Math.min(left, items[i].offsetLeft);
+      right = Math.max(right, items[i].offsetLeft + items[i].offsetWidth);
     }
-    var box = track.getBoundingClientRect();
     var style = window.getComputedStyle ? window.getComputedStyle(track) : null;
     var pad = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
-    return overflows(right - left, box.width - pad);
+    return overflows(right - left, track.clientWidth - pad);
   }
+  window.ntrGalleryStrip.scrolls = scrolls;
 
   // Marks the photo nearest the middle as the current one (only while the
   // track scrolls: a grid, or a strip that fits, has no current photo).
