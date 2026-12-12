@@ -71,9 +71,10 @@ assert.equal(strip.currentIndex([100, 300], 200), 0);
 assert.equal(strip.currentIndex([], 200), -1);
 
 // scrolls(): measured from layout boxes, never from drawn rects, which carry
-// the neighbours' scale(0.9) once the strip is centred. Three 350px photos
-// with 0 gap span 1050 in a 1000px track; their drawn boxes (two scaled)
-// would span less than 1000, flipping centring off and on.
+// the neighbours' scale(0.9) once the strip is centred. Three 340px photos
+// with 0 gap span 1020 in a 1000px track (20 over, past the 1px slack); drawn,
+// the two outer ones are 306 wide and the span is 986, under 1000, which would
+// flip centring off and on.
 const photo = (left, width, scaled) => ({
   offsetLeft: left,
   offsetWidth: width,
@@ -88,7 +89,7 @@ const track = (items, clientWidth) => ({
   querySelectorAll: () => items,
   getBoundingClientRect: () => ({ left: 0, right: clientWidth, width: clientWidth }),
 });
-const band = track([photo(0, 350, true), photo(350, 350, false), photo(700, 350, true)], 1000);
+const band = track([photo(0, 340, true), photo(340, 340, false), photo(680, 340, true)], 1000);
 assert.equal(strip.scrolls(band), true);
 assert.equal(strip.scrolls(track([photo(0, 300, false), photo(300, 300, false)], 1000)), false);
 
