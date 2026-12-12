@@ -83,6 +83,9 @@ namespace admin
 		status_region&       status() { return m_status; }
 		const status_region& status() const { return m_status; }
 
+		// The page's <h1>: a focus target of last resort.
+		Wt::WWidget* heading() { return m_heading; }
+
 	private:
 		Wt::WContainerWidget* m_body{nullptr};
 		Wt::WText*            m_heading{nullptr};

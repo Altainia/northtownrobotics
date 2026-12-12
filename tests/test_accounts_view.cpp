@@ -181,6 +181,10 @@ TEST_CASE("the table has a caption, the spec's columns, and one row per account"
 	// "Set up" explains itself through a help button, never a title attribute.
 	CHECK(html.find("Whether this person has used their claim link to choose a password.") != std::string::npos);
 	CHECK(html.find(R"(id="accounts-set-up-help-button")") != std::string::npos);
+	// Named "Set up" alone: the help button inside the cell ("About Set up")
+	// and its words are never read into the column's name.
+	CHECK(html.find(R"(aria-labelledby="accounts-set-up-name")") != std::string::npos);
+	CHECK(text_of(*screen, "accounts-set-up-name") == "Set up");
 	CHECK(html.find("title=") == std::string::npos);
 	CHECK(html.find(">Signed in<") == std::string::npos);
 }

@@ -1769,7 +1769,7 @@ namespace admin
 				const auto saved = index < m_document.staff.size() ? m_document.staff[index].asset_key : std::string{};
 				if(const auto choices = save_choices(saved, asset_key); choices.any())
 				{
-					ask(choices, identity_name);
+					ask(choices, std::string{name});
 					return;
 				}
 			}
@@ -2323,12 +2323,14 @@ namespace admin
 			}
 			const auto deleted =
 			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.path.has_value(); });
-			// Kept because a draft places it: said per photo, naming the
-			// drafts, as the previous photo's sentence does.
-			const auto for_drafts =
-			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return !p.kept_for_drafts.empty(); });
-			const auto kept = std::ranges::ssize(change.replaced) - deleted - for_drafts;
-			const auto too  = photo.path.has_value() ? std::string{" too"} : std::string{};
+			// Kept because something else uses it. Kept for a draft is said per
+			// photo below, naming the drafts, as the previous photo's sentence
+			// does; one whose entry was gone already (deleted elsewhere since
+			// the question) had nothing left to delete and is not said, as a
+			// previous photo already gone is not.
+			const auto kept =
+			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.kept_in_use; });
+			const auto too = photo.path.has_value() ? std::string{" too"} : std::string{};
 			if(deleted == 1)
 			{
 				said += " The photo you replaced before saving was deleted" + too + ".";
@@ -2488,7 +2490,7 @@ namespace admin
 				const auto saved = index < m_document.alumni.size() ? m_document.alumni[index].asset_key : std::string{};
 				if(const auto choices = save_choices(saved, asset_key); choices.any())
 				{
-					ask(choices, identity_name);
+					ask(choices, std::string{name});
 					return;
 				}
 			}
@@ -3145,7 +3147,11 @@ namespace admin
 							return;
 						}
 					}
-					m_confirm->focus_after(popup_active() ? m_person_status : status(), nullptr);
+					// No summary showing and no Save to go back to: the
+					// popup's heading, or the screen's.
+					Wt::WWidget* const fallback =
+					  popup_active() ? m_person_dialog->findById(m_person_dialog->id() + "-title") : heading();
+					m_confirm->focus_after(popup_active() ? m_person_status : status(), fallback);
 				};
 				m_confirm->ask(std::move(c), *opener);
 				return;

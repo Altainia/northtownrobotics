@@ -3,13 +3,16 @@
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WFormWidget.h>
+#include <Wt/WStringStream.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <vector>
 #include <unistd.h>
 
 #include "admin/draft_checks.hpp"
@@ -3102,44 +3105,88 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	CHECK_FALSE(opener->parent()->isHidden());
 }
 
+namespace
+{
+	// What `widget` has queued for the browser. Read before the markup:
+	// rendering hands the queued script out once.
+	std::string script_of(Wt::WWidget& widget)
+	{
+		std::stringstream html;
+		Wt::WStringStream js;
+		widget.htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
 TEST_CASE("a press for a person who is no longer the one the popup shows closes it and says so on the screen",
           "[people_editor]")
 {
-	// Another tab removed Alice, so the popup's index 1 now names Carol.
-	// Every press would be refused again, so the popup ends, the screen
-	// says why, and nothing is focused by that stale index.
-	for(const std::string press: {"staff-save-1", "staff-unpublish-1", "staff-delete-1"})
+	// Another tab removed the first person, so the popup's index 1 now
+	// names the third. Every press would be refused again, so the popup
+	// ends, the screen says why, and the focus goes to the screen's
+	// summary, never to a card found by that stale index.
+	for(const std::string kind: {"staff", "alumni"})
 	{
-		DYNAMIC_SECTION(press)
+		for(const std::string press:
+		    std::vector<std::string>{kind + "-save-1", kind + "-unpublish-1", kind + "-delete-1", "person-later"})
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
-
-			editor_fixture fixture{"people-stale-popup"};
-			fixture.sign_in_as(auth::role::admin);
-			const auto seeded = with_three_staff();
-			REQUIRE(fixture.seed_manifest(seeded).ok);
-
-			auto ctx    = fixture.context();
-			auto widget = admin::make_people_editor(ctx);
-			REQUIRE(widget != nullptr);
-			open_card(*widget, "staff-card-1");
-			auto without_alice = seeded;
-			without_alice.staff.erase(without_alice.staff.begin());
-			REQUIRE(fixture.seed_manifest(without_alice).ok);
-
-			if(press == "staff-delete-1")
+			DYNAMIC_SECTION(kind << " " << press)
 			{
-				confirm_delete(*widget, press);
-			}
-			else
-			{
-				click(*widget, press);
-			}
+				Wt::Test::WTestEnvironment environment;
+				Wt::WApplication           app{environment};
 
-			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
-			CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
-			CHECK(fixture.manifest.load().document.staff.size() == 2);
+				editor_fixture fixture{"people-stale-popup"};
+				fixture.sign_in_as(auth::role::admin);
+				const bool staff  = kind == "staff";
+				auto       seeded = staff ? with_three_staff() : with_three_alumni();
+				// One class, so an alumnus has places to move to.
+				for(auto& alumnus: seeded.alumni)
+				{
+					alumnus.grad_year = 2019;
+				}
+				REQUIRE(fixture.seed_manifest(seeded).ok);
+
+				auto ctx    = fixture.context();
+				auto widget = admin::make_people_editor(ctx);
+				REQUIRE(widget != nullptr);
+				open_card(*widget, kind + "-card-1");
+				auto without_first = seeded;
+				if(staff)
+				{
+					without_first.staff.erase(without_first.staff.begin());
+				}
+				else
+				{
+					without_first.alumni.erase(without_first.alumni.begin());
+				}
+				REQUIRE(fixture.seed_manifest(without_first).ok);
+
+				if(press == kind + "-delete-1")
+				{
+					confirm_delete(*widget, press);
+				}
+				else
+				{
+					click(*widget, press);
+				}
+
+				auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "person-dialog");
+				CHECK_FALSE(dialog->is_open());
+				const auto script = script_of(*dialog);
+				INFO(script);
+				CHECK(script.find("ntrDialog.close('person-dialog','people-editor-summary')") != std::string::npos);
+				const auto said = text_of(*widget, "people-editor-summary");
+				if(press == "person-later")
+				{
+					CHECK(said == "This list changed since it was shown. Nothing was moved.");
+				}
+				else
+				{
+					CHECK(said.find("no longer listed") != std::string::npos);
+				}
+				const auto now = fixture.manifest.load().document;
+				CHECK((staff ? now.staff.size() : now.alumni.size()) == 2);
+			}
 		}
 	}
 }
@@ -5150,4 +5197,185 @@ TEST_CASE("a drop from a grid drawn before the last move is refused", "[people_e
 	drop_in(*widget, "people-staff-grid", 1, 0, before);
 	CHECK(staff_ordinals(fixture.manifest.load().document) == after_first);
 	CHECK(text_of(*widget, "people-editor-summary").find("Nothing was moved.") != std::string::npos);
+}
+
+namespace
+{
+	// The unlisted tile for `relative` in the person's picker, by its text.
+	std::string unlisted_tile_for(Wt::WWidget& root, const std::string& relative)
+	{
+		for(int i = 0; i < 20; ++i)
+		{
+			const auto  id   = "picker-unlisted-" + std::to_string(i);
+			auto* const tile = find_by_id<Wt::WWidget>(root, id);
+			if(tile == nullptr)
+			{
+				break;
+			}
+			if(render(*tile).find(">" + relative + "<") != std::string::npos)
+			{
+				return id;
+			}
+		}
+		FAIL("no unlisted tile for " << relative);
+		return {};
+	}
+} // namespace
+
+TEST_CASE("a person's page opened afresh starts with no replaced photos, whatever another screen uploaded",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-chain-fresh"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+	auto ctx = fixture.context();
+
+	// The first screen: an upload into the coach's field, never saved.
+	{
+		auto first = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+		REQUIRE(first != nullptr);
+		upload_photo(*first, "staff-asset-0", "upload.one");
+	}
+	REQUIRE(has_asset(fixture.manifest.load().document, "upload.one"));
+
+	// The second, as a navigation without JavaScript makes it: its own chain.
+	environment.setAjax(false);
+	auto second = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+	REQUIRE(second != nullptr);
+	type_into(*second, "staff-asset-0", "spare.photo");
+	type_into(*second, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*second, "staff-save-0");
+	REQUIRE(find_by_id<Wt::WWidget>(*second, "person-save-photo-action") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*second, "person-save-photo-previous") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*second, "person-save-photo-replaced") == nullptr);
+	click(*second, "person-save-photo-action");
+	CHECK(has_asset(fixture.manifest.load().document, "upload.one"));
+}
+
+TEST_CASE("an unlisted file added through the picker, then replaced, is never offered",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-adopt"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+	{
+		const auto    full = fixture.media_root / "img" / "loose-photo.png";
+		std::ofstream out{full, std::ios::binary};
+		out << upload_png();
+	}
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	click(*widget, "staff-asset-0-choose");
+	const auto tile = unlisted_tile_for(*widget, "img/loose-photo.png");
+	find_by_id<Wt::WInteractWidget>(*widget, tile)->clicked().emit(Wt::WMouseEvent{});
+	click(*widget, "picker-adopt-submit");
+	const auto adopted = find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0")->valueText().toUTF8();
+	REQUIRE_FALSE(adopted.empty());
+	REQUIRE(adopted != "coach.photo");
+	REQUIRE(has_asset(fixture.manifest.load().document, adopted));
+	pick_photo(*widget, "staff-asset-0", "other.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+
+	// Asked only about the previous photo: the adopted file was on the
+	// server before this edit.
+	REQUIRE(question_open(*widget));
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") == nullptr);
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
+	click(*widget, "person-save-photo-action");
+	CHECK(has_asset(fixture.manifest.load().document, adopted));
+}
+
+TEST_CASE("a replaced photo that could not be deleted is not said to be used elsewhere",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-replaced-stuck"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	upload_photo(*widget, "staff-asset-0", "upload.one");
+	const auto uploaded = asset_path(fixture.manifest.load().document, "upload.one");
+	REQUIRE_FALSE(uploaded.empty());
+	pick_photo(*widget, "staff-asset-0", "other.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	REQUIRE(question_open(*widget));
+	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") != nullptr);
+
+	SECTION("its file will not go")
+	{
+		// A directory with something in it stands where the file was.
+		const auto stuck = fixture.media_root / uploaded;
+		std::filesystem::remove(stuck);
+		std::filesystem::create_directories(stuck);
+		{
+			std::ofstream inside{stuck / "keep"};
+			inside << "x";
+		}
+		click(*widget, "person-save-photo-action");
+		const auto reloaded = fixture.manifest.load().document;
+		CHECK(reloaded.staff[0].asset_key == "other.photo");
+		CHECK_FALSE(has_asset(reloaded, "upload.one"));
+		CHECK(text_of(*widget, "person-summary") ==
+		      "Saved, but the file of the photo you replaced before saving (upload.one) could not be deleted. It is "
+		      "listed on the dashboard under image files not in the image list; delete it there to finish removing "
+		      "it.");
+		CHECK(text_of(*widget, "person-status").find("used elsewhere") == std::string::npos);
+		std::filesystem::remove_all(stuck);
+	}
+	SECTION("it was deleted from the image list meanwhile")
+	{
+		auto without = fixture.manifest.load().document;
+		std::erase_if(without.assets, [](const asset_entry& a) { return a.key == "upload.one"; });
+		REQUIRE(fixture.seed_manifest(without).ok);
+		std::filesystem::remove(fixture.media_root / uploaded);
+		click(*widget, "person-save-photo-action");
+		CHECK(fixture.manifest.load().document.staff[0].asset_key == "other.photo");
+		// Nothing was left to delete, and nothing else uses it: the previous
+		// photo's sentence alone, as for a previous photo already gone.
+		CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+	}
+}
+
+TEST_CASE("the Save question names the person as this Save names them", "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-name"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			type_into(*widget, row.prefix + "-name-0", "  Samwise  ");
+			put_key(*widget, row.prefix + "-asset-0", "spare.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+			REQUIRE(question_open(*widget));
+			CHECK(text_of(*widget, "people-confirm-title") == "Save Samwise's changes?");
+		}
+	}
 }
