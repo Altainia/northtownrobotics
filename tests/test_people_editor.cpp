@@ -3191,6 +3191,45 @@ TEST_CASE("a press for a person who is no longer the one the popup shows closes 
 	}
 }
 
+TEST_CASE("a photo Save answered after the person changed elsewhere sends the question's focus to the screen's "
+          "summary",
+          "[people_editor][confirm]")
+{
+	// The question was asked; another tab renamed the person before the
+	// answer. The Save is refused as stale, the popup ends, and the
+	// question's focus goes where the screen says why: there is no Save left
+	// to go back to.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-question-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto seeded = with_photos_and_a_spare(fixture);
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, staff_row.prefix + "-card-0");
+	type_into(*widget, staff_row.prefix + "-asset-0", "spare.photo");
+	type_into(*widget, staff_row.prefix + "-photo-0-alt", "Words for the newer photograph");
+	click(*widget, staff_row.prefix + "-save-0");
+	REQUIRE(question_open(*widget));
+
+	auto renamed          = seeded;
+	renamed.staff[0].name = "Someone Else";
+	REQUIRE(fixture.seed_manifest(renamed).ok);
+	click(*widget, "person-save-photo-action");
+
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK_FALSE(question_open(*widget));
+	CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
+	const auto script = script_of(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"));
+	INFO(script);
+	CHECK(script.find("ntrDialog.close('people-confirm','people-editor-summary')") != std::string::npos);
+	CHECK(fixture.manifest.load().document.staff[0].asset_key == staff_row.key);
+}
+
 TEST_CASE("a refused delete that is not about who the person is keeps the popup open", "[people_editor][confirm]")
 {
 	Wt::Test::WTestEnvironment environment;

@@ -3147,11 +3147,12 @@ namespace admin
 							return;
 						}
 					}
-					// No summary showing and no Save to go back to: the
-					// popup's heading, or the screen's.
-					Wt::WWidget* const fallback =
-					  popup_active() ? m_person_dialog->findById(m_person_dialog->id() + "-title") : heading();
-					m_confirm->focus_after(popup_active() ? m_person_status : status(), fallback);
+					// No Save to go back to: the popup ended, because who it
+					// showed is no longer at that index (end_popup_with), and
+					// the screen's summary says so. Every other answer leaves
+					// the popup open on its person's Save, refilled or not, so
+					// the summary is always showing here.
+					m_confirm->focus_after(status(), nullptr);
 				};
 				m_confirm->ask(std::move(c), *opener);
 				return;
