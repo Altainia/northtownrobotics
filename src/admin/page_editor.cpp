@@ -531,7 +531,7 @@ namespace admin
 			// press by an account that has since been REMOVED must end the
 			// session rather than merely refuse — see revocation.hpp.
 			std::function<void()> m_on_signed_out;
-			auth::session_data& m_session;
+			auth::session_data&   m_session;
 
 			long long m_page_id{0};
 
