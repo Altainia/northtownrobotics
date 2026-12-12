@@ -88,7 +88,7 @@
 .tooltip-text:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-group:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .hover-tooltip:hover:not([data-tooltip-dismissed]) .icon-tooltip,
-.person-card-slot:is(:hover, :focus-within):not([data-tooltip-dismissed]) > .icon-tooltip {
+.tooltip-holder:is(:hover, :focus-within):not([data-tooltip-dismissed]) > .icon-tooltip {
   display: block;
 }
 

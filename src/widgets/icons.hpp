@@ -386,4 +386,23 @@ namespace ui
 		detail::require_tooltip_script();
 		return span;
 	}
+
+	// The whole of a name a control shows cut short (a person card's one
+	// line): its tooltip, held by `holder`, the container that holds the
+	// control and, beside it, this tooltip (the control itself clips what
+	// overflows it). Shown while the holder is hovered or has the focus
+	// within it, dismissed with Escape, and aria-hidden, since the control's
+	// own name already says the words. Never a title attribute.
+	inline Wt::WText* add_tooltip_beside(Wt::WContainerWidget* holder, const std::string& text)
+	{
+		holder->addStyleClass("tooltip-holder");
+		auto* const tip = holder->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(text));
+		detail::require_tooltip_script();
+		return tip;
+	}
 } // namespace ui

@@ -453,15 +453,32 @@ namespace admin
 			{
 				if(popup_active())
 				{
+					m_said       = std::string{message};
+					m_said_alert = true;
 					m_person_status.report(message);
 					return;
 				}
 				admin_shell::report(message);
 			}
+			// A refusal because the person the popup shows is no longer the
+			// one at their index (another tab reordered, added or removed
+			// people): apply() then ends the popup rather than leave it on
+			// someone it can no longer act on.
+			void report_stale(std::string_view message)
+			{
+				m_stale = std::string{message};
+				report(message);
+			}
+			// Closes the popup, if open, and says `message` on the screen,
+			// the focus on its summary: never on a card found by an index
+			// that may now name someone else.
+			void end_popup_with(std::string_view message);
 			void announce(std::string_view message)
 			{
 				if(popup_active())
 				{
+					m_said       = std::string{message};
+					m_said_alert = false;
 					m_person_status.announce(message);
 					return;
 				}
@@ -770,6 +787,12 @@ namespace admin
 			// What apply() last announced, for a notice carried to another
 			// address.
 			std::string m_last_announced;
+			// What the popup's status last said, so a close that follows can
+			// say it again on the screen; and a refusal that makes the
+			// popup's person stale (report_stale).
+			std::string                m_said;
+			bool                       m_said_alert = false;
+			std::optional<std::string> m_stale;
 			// Set by go_to: this screen is retired, so nothing more of it
 			// may touch the response.
 			bool m_navigated{false};
@@ -1041,6 +1064,20 @@ namespace admin
 			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
 			       "help — the file itself needs a hand repair before anything here can save again." +
 			       (joined.empty() ? std::string{} : " " + joined));
+		}
+
+		void people_editor_screen::end_popup_with(std::string_view message)
+		{
+			if(popup_active())
+			{
+				if(auto* const summary = findById("people-editor-summary"); summary != nullptr)
+				{
+					m_person_dialog->return_focus_to(*summary);
+				}
+				m_person_dialog->close();
+			}
+			build();
+			admin_shell::report(message);
 		}
 
 		void people_editor_screen::build()
@@ -1665,7 +1702,7 @@ namespace admin
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
-					  report(staff_ambiguous_message());
+					  report_stale(staff_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
 					  // Someone else's edit moved or removed this row between this
@@ -1673,7 +1710,7 @@ namespace admin
 					  // merely by whether the index is still in range, because an
 					  // in-range index can just as easily now belong to a
 					  // different person.
-					  report(mismatch_message("nothing was saved"));
+					  report_stale(mismatch_message("nothing was saved"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -1758,10 +1795,10 @@ namespace admin
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
-					  report(staff_ambiguous_message());
+					  report_stale(staff_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
-					  report(mismatch_message("nothing changed"));
+					  report_stale(mismatch_message("nothing changed"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -1886,8 +1923,7 @@ namespace admin
 				// a refusal rendered beside it reads as though the takedown
 				// both worked and did not. See widgets/status_region.hpp; this
 				// screen used to do the clearing by hand at five sites.
-				build();
-				report(refusal);
+				end_popup_with(refusal);
 				return false;
 			}
 
@@ -1906,10 +1942,10 @@ namespace admin
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
-					  report(staff_ambiguous_message());
+					  report_stale(staff_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
-					  report(mismatch_message("nothing was removed"));
+					  report_stale(mismatch_message("nothing was removed"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -2324,10 +2360,10 @@ namespace admin
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
-					  report(alumni_ambiguous_message());
+					  report_stale(alumni_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
-					  report(mismatch_message("nothing was saved"));
+					  report_stale(mismatch_message("nothing was saved"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -2377,10 +2413,10 @@ namespace admin
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
-					  report(alumni_ambiguous_message());
+					  report_stale(alumni_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
-					  report(mismatch_message("nothing changed"));
+					  report_stale(mismatch_message("nothing changed"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -2408,8 +2444,7 @@ namespace admin
 				// from the site and from every backup." sitting there, and a
 				// refusal rendered beside it reads as though the takedown both
 				// worked and did not. report() below does the clearing.
-				build();
-				report(refusal);
+				end_popup_with(refusal);
 				return false;
 			}
 
@@ -2424,10 +2459,10 @@ namespace admin
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
-					  report(alumni_ambiguous_message());
+					  report_stale(alumni_ambiguous_message());
 					  return false;
 				  case identity_check::mismatch:
-					  report(mismatch_message("nothing was removed"));
+					  report_stale(mismatch_message("nothing was removed"));
 					  return false;
 				  case identity_check::ok:
 					  break;
@@ -2629,10 +2664,10 @@ namespace admin
 				switch(check)
 				{
 				case identity_check::ambiguous:
-					report(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
+					report_stale(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
 					return false;
 				case identity_check::mismatch:
-					report(mismatch_message("nothing was moved", true));
+					report_stale(mismatch_message("nothing was moved", true));
 					return false;
 				case identity_check::ok:
 					break;
@@ -2906,16 +2941,37 @@ namespace admin
 				  const auto r = *m_open;
 				  ask_delete(form, actions, delete_button, kind + "-delete-confirm-" + index_text, r.name, photo_box,
 				             staff, [this, staff, offered_key](bool with_photo) {
-					             const auto who = *m_open;
-					             if(popup_active())
-					             {
-						             // Closed first, so what the takedown says is
-						             // said on the screen, where the person was.
-						             m_person_dialog->close();
-					             }
+					             const auto who    = *m_open;
+					             const auto writes = m_writes;
+					             m_said.clear();
+					             // The popup stays open until the person is gone,
+					             // so a refusal keeps what was typed in it.
 					             const bool clean =
 					               staff ? delete_staff(who.index, who.name, who.role, with_photo, offered_key)
 					                     : delete_alumni(who.index, who.name, who.grad_year, with_photo, offered_key);
+					             if(m_writes != writes && popup_active())
+					             {
+						             // Removed: what the takedown said in the popup
+						             // is said on the screen, where the person was.
+						             const auto said  = m_said;
+						             const auto alert = m_said_alert;
+						             if(auto* const summary = findById("people-editor-summary"); summary != nullptr)
+						             {
+							             m_person_dialog->return_focus_to(*summary);
+						             }
+						             m_person_dialog->close();
+						             if(!said.empty())
+						             {
+							             if(alert)
+							             {
+								             admin_shell::report(said);
+							             }
+							             else
+							             {
+								             admin_shell::announce(said);
+							             }
+						             }
+					             }
 					             if(clean && person_page())
 					             {
 						             go_to("/admin/media/people", m_last_announced,
@@ -2933,6 +2989,7 @@ namespace admin
 			auto       loaded = m_manifest.load();
 			m_next_open.reset();
 			m_last_announced.clear();
+			m_stale.reset();
 			if(!loaded.errors.empty())
 			{
 				// The same failure save() can hit below (unreadable_on_disk),
@@ -2949,6 +3006,15 @@ namespace admin
 				// writing anything: there is nothing honest to save.
 				m_document = std::move(loaded.document);
 				m_next_open.reset();
+				if(m_stale.has_value() && popup_active())
+				{
+					// The popup's person is no longer who it shows: it ends,
+					// and the screen says why.
+					const auto message = std::move(*m_stale);
+					m_stale.reset();
+					end_popup_with(message);
+					return {};
+				}
 				// An Add page holds only its form, with the typing the refusal
 				// keeps: nothing on it to refresh.
 				if(m_view == people_view::list || person_page())

@@ -724,7 +724,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	CHECK(reloaded.document.alumni[1].name == "Grad Three");
 	CHECK(reloaded.document.alumni[1].note == "Original note for Grad Three");
 
-	const auto summary = text_of(*widget, "person-summary");
+	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.find("no longer listed") != std::string::npos);
 }
 
@@ -856,7 +856,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
 	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
 
-	const auto summary = text_of(*widget, "person-summary");
+	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.find("cannot tell them apart") != std::string::npos);
 	CHECK(summary.find("someone else changed") == std::string::npos);
 }
@@ -2610,6 +2610,72 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	CHECK_FALSE(opener->parent()->isHidden());
 }
 
+TEST_CASE("a press for a person who is no longer the one the popup shows closes it and says so on the screen",
+          "[people_editor]")
+{
+	// Another tab removed Alice, so the popup's index 1 now names Carol.
+	// Every press would be refused again, so the popup ends, the screen
+	// says why, and nothing is focused by that stale index.
+	for(const std::string press: {"staff-save-1", "staff-unpublish-1", "staff-delete-1"})
+	{
+		DYNAMIC_SECTION(press)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-stale-popup"};
+			fixture.sign_in_as(auth::role::admin);
+			const auto seeded = with_three_staff();
+			REQUIRE(fixture.seed_manifest(seeded).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, "staff-card-1");
+			auto without_alice = seeded;
+			without_alice.staff.erase(without_alice.staff.begin());
+			REQUIRE(fixture.seed_manifest(without_alice).ok);
+
+			if(press == "staff-delete-1")
+			{
+				confirm_delete(*widget, press);
+			}
+			else
+			{
+				click(*widget, press);
+			}
+
+			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+			CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
+			CHECK(fixture.manifest.load().document.staff.size() == 2);
+		}
+	}
+}
+
+TEST_CASE("a refused delete that is not about who the person is keeps the popup open", "[people_editor][confirm]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-delete-keeps-popup"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	{
+		std::ofstream out{fixture.media_root / "manifest.json", std::ios::trunc};
+		out << "{ not json";
+	}
+	confirm_delete(*widget, "staff-delete-0");
+
+	// Closed only once the delete succeeds: the typing is still there.
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(text_of(*widget, "person-summary").find("cannot be parsed") != std::string::npos);
+}
+
 // ── Alt text per use: a person's photo is described on their row ──────────
 
 TEST_CASE("a person's photo is described on their row, and the words survive a change of name and role",
@@ -4265,7 +4331,7 @@ TEST_CASE("a stale move from the popup changes nothing and says so", "[people_ed
 
 	click(*widget, "person-later");
 	CHECK(fixture.manifest.load().on_disk_text == before);
-	CHECK(text_of(*widget, "person-summary") == "This list changed since it was shown. Nothing was moved.");
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
 	// The grid behind shows the list as it is now.
 	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Dana New, position 4 of 4");
 }
