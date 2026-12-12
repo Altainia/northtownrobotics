@@ -277,6 +277,28 @@ fireDoc('pointerup', pointer(1, 10, 10));
 check(click(), false, 'no click swallowed after a pointercancel');
 check(dropped.length, 1, 'still only the one drop');
 
+// A touchcancel during a touch drag: put back, nothing waited for, so a
+// later touch given the same number (two fingers down, so no fresh press)
+// keeps its click.
+{
+  const touch = (identifier, x, y) => ({ identifier, clientX: x, clientY: y });
+  const t = touch(0, 50, 40);
+  fireDoc('touchstart', { touches: [t], changedTouches: [t], target: kindList.items[0] });
+  const hold = [...timers.keys()].pop();
+  timers.get(hold)();
+  timers.delete(hold);
+  check(kindList.items[0].classList.contains('is-drag-origin'), true, 'a long press lifts');
+  fireDoc('touchcancel', { changedTouches: [t] });
+  check(kindList.items[0].classList.contains('is-drag-origin'), false, 'a touchcancel puts it back');
+  const a = touch(0, 10, 10);
+  const b = touch(1, 20, 20);
+  fireDoc('touchstart', { touches: [a, b], changedTouches: [b], target: element() });
+  const ended = fireDoc('touchend', { changedTouches: [a], cancelable: true });
+  check(ended.prevented, false, 'a later touch with the cancelled one\'s number is its own');
+  check(click(), false, 'and its click is not swallowed');
+  check(dropped.length, 1, 'a touchcancel drops nothing');
+}
+
 // ── Nothing held once the gesture is over ───────────────────────────────
 
 const collected = new Set();

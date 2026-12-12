@@ -495,7 +495,11 @@
     'touchcancel',
     function (event) {
       release.touchCancel(touchIds(event.changedTouches));
-      if (held || (drag && drag.touchId !== undefined)) cancel();
+      if (held || (drag && drag.touchId !== undefined)) {
+        // No release follows a cancelled touch: nothing is waited for.
+        cancel();
+        release.clear();
+      }
     },
     true
   );
