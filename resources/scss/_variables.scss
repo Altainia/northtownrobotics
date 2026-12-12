@@ -248,7 +248,7 @@ $dark-use-highlight: #f0953a;
 // sits on ("ui"), and the mark is 3:1 on its knob.
 $switch-off-edge:      #767676;
 $switch-on-fill:       $brand-purple;
-$switch-knob:          $white;
+$switch-knob:          $white; // measured on the on track: pair-ui-switch-knob
 $switch-knob-mark:     $ink;
 $dark-switch-off-edge: $dark-border;
 $dark-switch-on-fill:  #b8a3e8;
@@ -389,7 +389,9 @@ $pair-ui-use-highlight-surface: contrast.ensure-contrast($size-large, false, $us
 // The switch against the surface it sits on, and its mark on its knob (3:1, "ui").
 $pair-ui-switch-off-edge: contrast.ensure-contrast($size-large, false, $switch-off-edge, $surface);
 $pair-ui-switch-on-fill:  contrast.ensure-contrast($size-large, false, $switch-on-fill, $surface);
-$pair-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $switch-knob-mark, $switch-knob);
+// The on knob against the on track it slides in (the adjusted fill the role holds).
+$pair-ui-switch-knob:     contrast.ensure-contrast($size-large, false, $switch-knob, list.nth($pair-ui-switch-on-fill, 1));
+$pair-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $switch-knob-mark, list.nth($pair-ui-switch-knob, 1));
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -453,7 +455,8 @@ $pair-dark-ui-use-highlight:         contrast.ensure-contrast($size-large, false
 $pair-dark-ui-use-highlight-surface: contrast.ensure-contrast($size-large, false, $dark-use-highlight, $dark-surface);
 $pair-dark-ui-switch-off-edge: contrast.ensure-contrast($size-large, false, $dark-switch-off-edge, $dark-surface);
 $pair-dark-ui-switch-on-fill:  contrast.ensure-contrast($size-large, false, $dark-switch-on-fill, $dark-surface);
-$pair-dark-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $dark-switch-knob-mark, $dark-switch-knob);
+$pair-dark-ui-switch-knob:     contrast.ensure-contrast($size-large, false, $dark-switch-knob, list.nth($pair-dark-ui-switch-on-fill, 1));
+$pair-dark-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $dark-switch-knob-mark, list.nth($pair-dark-ui-switch-knob, 1));
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -550,7 +553,7 @@ $roles-light: (
   'use-highlight':     shared-fg('use-highlight', $pair-ui-use-highlight, $pair-ui-use-highlight-surface), // a Used in landing's outline
   'switch-off-edge':   list.nth($pair-ui-switch-off-edge, 1),       // an off switch's edge and knob
   'switch-on-fill':    list.nth($pair-ui-switch-on-fill, 1),        // an on switch's track
-  'switch-knob':       $switch-knob,                                // an on switch's knob
+  'switch-knob':       list.nth($pair-ui-switch-knob, 1),           // an on switch's knob
   'switch-knob-mark':  list.nth($pair-ui-switch-mark, 1),           // the check on that knob
 );
 
@@ -622,7 +625,7 @@ $roles-dark: (
   'use-highlight':     shared-fg('use-highlight', $pair-dark-ui-use-highlight, $pair-dark-ui-use-highlight-surface),
   'switch-off-edge':   list.nth($pair-dark-ui-switch-off-edge, 1),
   'switch-on-fill':    list.nth($pair-dark-ui-switch-on-fill, 1),
-  'switch-knob':       $dark-switch-knob,
+  'switch-knob':       list.nth($pair-dark-ui-switch-knob, 1),
   'switch-knob-mark':  list.nth($pair-dark-ui-switch-mark, 1),
 );
 
@@ -734,6 +737,7 @@ $contrast-pairs: (
   'ui-switch-off-edge': $pair-ui-switch-off-edge,
   'ui-switch-on-fill': $pair-ui-switch-on-fill,
   'ui-switch-mark':    $pair-ui-switch-mark,
+  'ui-switch-knob':    $pair-ui-switch-knob,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -794,6 +798,7 @@ $contrast-pairs: (
   'dark-ui-switch-off-edge': $pair-dark-ui-switch-off-edge,
   'dark-ui-switch-on-fill': $pair-dark-ui-switch-on-fill,
   'dark-ui-switch-mark': $pair-dark-ui-switch-mark,
+  'dark-ui-switch-knob': $pair-dark-ui-switch-knob,
 );
 
 @mixin emit-contrast-pairs {

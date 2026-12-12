@@ -111,6 +111,7 @@ const LIGHT_PAIRS = [
   'ui-switch-off-edge',
   'ui-switch-on-fill',
   'ui-switch-mark',
+  'ui-switch-knob',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 
