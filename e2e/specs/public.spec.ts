@@ -312,8 +312,8 @@ test.describe('galleries at 1280px', () => {
     const shapes = await region.locator('.gallery-photo img').evaluateAll((all) =>
       all.map((img) => {
         const i = img as HTMLImageElement;
-        const r = i.getBoundingClientRect();
-        return { width: r.width, height: r.height, fit: getComputedStyle(i).objectFit };
+        // Layout size: a neighbour of the current photo is drawn at 90%.
+        return { width: i.offsetWidth, height: i.offsetHeight, fit: getComputedStyle(i).objectFit };
       }),
     );
     expect(shapes).toHaveLength(5);
@@ -382,7 +382,7 @@ test.describe('galleries at 1280px', () => {
     const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
     const panorama = region.locator('li', { has: page.locator('img[alt="A panorama of the arena from the stands"]') });
     // 20rem tall, so at most 50rem (800 px) wide: not the strip's whole width.
-    expect(Math.round((await panorama.boundingBox())!.width)).toBe(800);
+    expect(await panorama.evaluate((li) => (li as HTMLElement).offsetWidth)).toBe(800);
   });
 
   test('Next and Previous move a strip by one photo, and nothing moves by itself', async ({ page }) => {
@@ -398,16 +398,27 @@ test.describe('galleries at 1280px', () => {
     await page.waitForTimeout(1500);
     expect(await region.evaluate((r) => r.scrollLeft)).toBe(before);
 
-    // The second photo's start is where the track starts after Next.
-    const secondStart = await region.evaluate((r) => {
-      const items = r.querySelectorAll('.gallery-items > li');
-      return items[1].getBoundingClientRect().left - items[0].getBoundingClientRect().left;
-    });
+    // The first photo is the current one and sits in the middle of the track.
+    const current = region.locator('li.is-current');
+    await expect(current).toHaveCount(1);
+    const centred = (index: number) =>
+      region.evaluate((r, i) => {
+        const li = r.querySelectorAll('.gallery-items > li')[i];
+        const a = li.getBoundingClientRect();
+        const b = r.getBoundingClientRect();
+        return { off: Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)), current: li.classList.contains('is-current') };
+      }, index);
+    await expect.poll(async () => (await centred(0)).off).toBeLessThan(2);
+    expect((await centred(0)).current).toBe(true);
+
     await next.click();
-    await expect.poll(() => region.evaluate((r) => Math.round(r.scrollLeft))).toBe(Math.round(secondStart));
+    await expect.poll(async () => (await centred(1)).off).toBeLessThan(2);
+    await expect.poll(async () => (await centred(1)).current).toBe(true);
+    expect((await centred(0)).current).toBe(false);
     await expect(previous).not.toHaveAttribute('aria-disabled', 'true');
     await previous.click();
-    await expect.poll(() => region.evaluate((r) => Math.round(r.scrollLeft))).toBe(0);
+    await expect.poll(async () => (await centred(0)).off).toBeLessThan(2);
+    await expect(previous).toHaveAttribute('aria-disabled', 'true');
   });
 
   test('every photo offers its 800 px copy and the original, and the copy is served', async ({ page, request }) => {
@@ -453,6 +464,7 @@ test.describe('galleries without JavaScript', () => {
     await page.goto(GALLERY_PAGE);
     await expect(page.getByRole('heading', { level: 1, name: GALLERY_PAGE_TITLE })).toBeVisible();
     await expect(page.locator('[data-gallery-step]')).toHaveCount(0);
+    await expect(page.locator('.gallery-items > li.is-current')).toHaveCount(0);
     await expect(page.getByRole('region', { name: GALLERY_SECTIONS.strip })).toBeVisible();
     // Without scripts nothing measures: Automatic's five keep their region
     // and tab stop on a wide screen too.

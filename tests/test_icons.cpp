@@ -50,7 +50,7 @@ namespace
 	                                  ui::icon::italic,        ui::icon::link,          ui::icon::heading,
 	                                  ui::icon::bulleted_list, ui::icon::numbered_list, ui::icon::quote,
 	                                  ui::icon::code,          ui::icon::clipboard,     ui::icon::clipboard_check,
-	                                  ui::icon::help};
+	                                  ui::icon::help,          ui::icon::chevron_left,  ui::icon::chevron_right};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")

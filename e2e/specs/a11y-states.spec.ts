@@ -1908,7 +1908,10 @@ const states: PageState[] = [
       await strip.locator('[data-gallery-step="1"]').click();
       await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
     },
-    present: ['.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])'],
+    present: [
+      '.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])',
+      '.gallery[data-display="strip"] .gallery-track li.is-current:nth-child(2)',
+    ],
   },
   {
     // Without JavaScript a strip is the same region, and no Previous or Next.

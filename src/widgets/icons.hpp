@@ -96,6 +96,8 @@ namespace ui
 		clipboard,       // Lucide "clipboard": the claim link's Copy
 		clipboard_check, // Lucide "clipboard-check": the same, once copied
 		help,            // Lucide "circle-help": ui::add_help_button
+		chevron_left,    // Lucide "chevron-left": a gallery strip's Previous
+		chevron_right,   // Lucide "chevron-right": a gallery strip's Next
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -146,6 +148,12 @@ namespace ui
 			return NTR_ICON_SVG_OPEN R"(<circle cx="12" cy="12" r="1" />)"
 			                         R"(<circle cx="19" cy="12" r="1" />)"
 			                         R"(<circle cx="5" cy="12" r="1" />)"
+			                         "</svg>";
+		case icon::chevron_left:
+			return NTR_ICON_SVG_OPEN R"(<path d="m15 18-6-6 6-6" />)"
+			                         "</svg>";
+		case icon::chevron_right:
+			return NTR_ICON_SVG_OPEN R"(<path d="m9 18 6-6-6-6" />)"
 			                         "</svg>";
 		case icon::person:
 			return NTR_ICON_SVG_OPEN R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"

@@ -331,6 +331,19 @@ a.button {
 // link color, its bubble also shown while a press has pinned it open
 // (aria-expanded, resources/js/tooltip.js). Its 44px box keeps a finger's
 // target; the negative block margins keep the label's line its own height.
+// A gallery strip's Previous and Next (gallery.cpp), drawn over the photos'
+// edges: a solid raised disc, so the icon (text on raised) and the border
+// (ui-border on raised) keep their measured pairs whatever picture is under
+// it. The global focus ring is drawn outside a raised ring so it reads
+// against a photo too.
+.icon-button[data-gallery-step] {
+  pointer-events: auto;
+  border-color: v.role(border);
+  border-radius: 50%;
+  background: v.role(raised);
+  color: v.role(text);
+}
+
 .icon-button[data-help-button] {
   margin-block: -10px;
   vertical-align: middle;

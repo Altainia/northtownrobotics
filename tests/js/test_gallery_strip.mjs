@@ -64,3 +64,10 @@ assert.equal(strip.touchesStrips([text, element(true)]), true);
 assert.equal(strip.touchesStrips([element(false, true)]), true);
 
 console.log('gallery_strip: all assertions passed');
+
+// currentIndex: the photo whose centre is nearest the middle; ties go lower.
+assert.equal(strip.currentIndex([100, 400, 700], 390), 1);
+assert.equal(strip.currentIndex([100, 400, 700], 0), 0);
+assert.equal(strip.currentIndex([100, 400, 700], 5000), 2);
+assert.equal(strip.currentIndex([100, 300], 200), 0);
+assert.equal(strip.currentIndex([], 200), -1);
