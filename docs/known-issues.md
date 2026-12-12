@@ -664,6 +664,11 @@ What no automated test can show, checked by a person before a release.
 - **A real phone's long press on the task board.** See "Board drag and drop", below.
 - **A real phone's long press on an album photo.** See "The album editor and the media library",
   below.
+- **A real phone's long press on a page section's bar.** On a real iPhone and an Android phone: a
+  450 ms hold on a section's bar in the page editor lifts it with no text selection or callout, the
+  orange bar shows where it lands, a quick swipe still scrolls the page, and a tap still opens or
+  closes the section. `section-drag.spec.ts` runs in Chromium and, as `webkit-iphone`, in WebKit with
+  synthesised touch, which reaches `section_drag.js`'s logic but not iOS's own gestures.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 

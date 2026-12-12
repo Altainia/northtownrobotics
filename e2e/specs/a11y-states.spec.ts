@@ -302,6 +302,9 @@ async function openRobotEditor(page: Page) {
   await discardMineIfAny(page);
 }
 
+// The gallery fixture page's slug, which has several sections to drag between.
+const GALLERY_SLUG = GALLERY_PAGE.replace(/^\//, '');
+
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
 // The page editor on drafts: a page's editor after a page load, once scripts
@@ -3754,6 +3757,66 @@ const states: PageState[] = [
     ],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A page editor's field help pressed: the Slug field's bubble pinned on
+    // screen, which exists only after a hover, a focus or a press.
+    name: 'page editor, a field help bubble pinned open',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const button = page.locator('[id$="-help-button"]').first();
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: ['[id$="-help-button"][aria-expanded="true"] .icon-tooltip'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A page section mid-drag on a phone: a long press lifts it, the orange
+    // drop bar shows where it would land. The finger stays down (a CDP
+    // session kept for undo) and is lifted over its own place, so nothing
+    // moves.
+    name: 'page editor, a section mid-drag (phone)',
+    session: 'coach',
+    phone: true,
+    reach: async (page) => {
+      await discardUnsavedCopy(page, GALLERY_SLUG);
+      await openPageEditorScripted(page, GALLERY_SLUG);
+      const ids = await sectionIds(page);
+      const bar = page.locator(`#${ids[0]} > details > summary`);
+      await bar.scrollIntoViewIfNeeded();
+      const box = await bar.boundingBox();
+      expect(box, 'no section bar').toBeTruthy();
+      heldFinger = await page.context().newCDPSession(page);
+      const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+      await heldFinger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      await page.waitForTimeout(650);
+      // Over the lower part of the second section's bar: the drop bar
+      // shows only where a drop would change something.
+      const second = await page.locator(`#${ids[1]} > details > summary`).boundingBox();
+      expect(second, 'no second section bar').toBeTruthy();
+      const to = { x: at.x, y: second!.y + second!.height * 0.8 };
+      for (let step = 1; step <= 6; step += 1) {
+        await heldFinger.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: at.x, y: at.y + ((to.y - at.y) * step) / 6 }],
+        });
+      }
+    },
+    present: ['body > .section-drop-bar', '.is-drag-origin'],
+    undo: async (page) => {
+      const finger = heldFinger;
+      heldFinger = null;
+      if (finger) {
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await finger.detach();
+      }
+      await discardUnsavedCopy(page, GALLERY_SLUG);
     },
   },
   {

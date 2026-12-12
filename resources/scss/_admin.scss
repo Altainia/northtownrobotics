@@ -233,6 +233,7 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   padding: v.$space-sm v.$space-md;
   font-weight: 600;
   line-height: 28px;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 

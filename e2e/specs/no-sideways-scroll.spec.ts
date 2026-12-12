@@ -10,7 +10,7 @@ import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContac
 import { GALLERY_PAGE, ROBOT_GALLERY } from '../global-setup';
 import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
-import { openSection } from '../sections';
+import { openSection, sectionIds } from '../sections';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -480,6 +480,16 @@ test.describe.serial('no page scrolls sideways', () => {
           await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
         }
         if (route === '/admin/pages/frc') {
+          // A section whose heading is sixty unbroken characters: its bar
+          // wraps or clips inside itself, never widening the page.
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          const [firstSection] = await sectionIds(page);
+          await openSection(page, firstSection);
+          await setForm(page, [[`#${firstSection}-heading`, 'W'.repeat(60)]]);
+          await expect(page.locator(`#${firstSection} > details > summary`)).toContainText('W'.repeat(60));
+          await check(`${route}, a section with a 60-character heading`);
+          // Put it back, so the preview below is not of a 60-character heading.
+          await setForm(page, [[`#${firstSection}-heading`, '']]);
           // The preview of this person's working copy: its note over the
           // page. The route list's own visit has no copy, so this makes one
           // and discards it again.
