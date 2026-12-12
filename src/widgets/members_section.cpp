@@ -31,7 +31,7 @@
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/focus.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
 #include "widgets/name_form.hpp"
@@ -1162,23 +1162,13 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 
 	auto* const assign_row = section->addNew<Wt::WContainerWidget>();
 	assign_row->setStyleClass("task-preference-row");
-	auto* const assign_box = assign_row->addWidget(std::make_unique<ui::form_checkbox>());
-	assign_box->setId("task-pref-watch-on-assign");
-	assign_box->setChecked(prefs.watch_on_assign);
-	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
-	ui::set_plain_text(assign_label, "Notify me when I am assigned to a task");
-	assign_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	assign_label->setBuddy(assign_box);
+	auto* const assign_box = ui::add_switch(assign_row, "task-pref-watch-on-assign",
+	                                        "Notify me when I am assigned to a task", prefs.watch_on_assign);
 
 	auto* const create_row = section->addNew<Wt::WContainerWidget>();
 	create_row->setStyleClass("task-preference-row");
-	auto* const create_box = create_row->addWidget(std::make_unique<ui::form_checkbox>());
-	create_box->setId("task-pref-watch-on-create");
-	create_box->setChecked(prefs.watch_on_create);
-	auto* const create_label = create_row->addNew<Wt::WLabel>();
-	ui::set_plain_text(create_label, "Notify me when I create a task");
-	create_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	create_label->setBuddy(create_box);
+	auto* const create_box = ui::add_switch(create_row, "task-pref-watch-on-create",
+	                                        "Notify me when I create a task", prefs.watch_on_create);
 
 	// The digest control, and the two ways it can be missing. The watch
 	// checkboxes above are offered in every case: they drive the in-app

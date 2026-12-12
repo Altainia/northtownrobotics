@@ -1345,6 +1345,8 @@ TEST_CASE("both task preferences default to checked")
 	REQUIRE(create_box != nullptr);
 	CHECK(assign_box->isChecked());
 	CHECK(create_box->isChecked());
+	CHECK(assign_box->attributeValue("role").toUTF8() == "switch");
+	CHECK(create_box->attributeValue("role").toUTF8() == "switch");
 }
 
 TEST_CASE("saving a task preference persists it")

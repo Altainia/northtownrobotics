@@ -1001,6 +1001,7 @@ catch_discover_tests(test_user_db_google)
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # Sign in with Google, above the form.
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
@@ -2088,6 +2089,7 @@ catch_discover_tests(test_timeline_layout)
 # display name (and to "a removed member" when it does not resolve), and
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp

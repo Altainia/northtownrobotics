@@ -674,6 +674,8 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	tasks::notifications_view view{db, 99, users, default_formats, live_actor()};
 	auto* const               box = dynamic_cast<ui::form_checkbox*>(find_by_id(&view, "notifications-show-read"));
 	REQUIRE(box != nullptr);
+	CHECK(box->attributeValue("role").toUTF8() == "switch");
+	CHECK(box->hasStyleClass("form-switch"));
 	CHECK_FALSE(box->isChecked());
 	CHECK(render(view).find("You have no unread notifications.") != std::string::npos);
 

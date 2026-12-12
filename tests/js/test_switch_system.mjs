@@ -25,8 +25,6 @@ const MAY_NAME = new Set([
 
 // Callers not yet converted to switches. Tasks 2-4 remove these.
 const TEMPORARY = new Set([
-  'src/tasks/notifications_view.cpp',
-  'src/widgets/members_section.cpp',
 ]);
 
 function* walk(dir) {

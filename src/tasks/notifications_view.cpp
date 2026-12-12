@@ -16,7 +16,7 @@
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/focus.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -181,20 +181,15 @@ namespace tasks
 
 		// "Show read notifications": saved as it changes with JavaScript,
 		// with its own Save without (My account's card pattern,
-		// members_section.cpp's add_card_save). A ui::form_checkbox, so a
+		// members_section.cpp's add_card_save). A ui::form_switch, so a
 		// no-JavaScript untick is an untick.
 		auto* const controls = addNew<Wt::WContainerWidget>();
 		controls->setStyleClass("notifications-controls");
 		auto* const toggle_row = controls->addNew<Wt::WContainerWidget>();
 		toggle_row->setStyleClass("notifications-toggle");
-		m_show_read_box = toggle_row->addWidget(std::make_unique<ui::form_checkbox>());
-		m_show_read_box->setId("notifications-show-read");
-		m_show_read_box->setChecked(m_show_read);
+		m_show_read_box =
+		  ui::add_switch(toggle_row, "notifications-show-read", "Show read notifications", m_show_read);
 		m_show_read_box->changed().connect([this] { save_show_read(false); });
-		auto* const toggle_label = toggle_row->addNew<Wt::WLabel>();
-		ui::set_plain_text(toggle_label, "Show read notifications");
-		toggle_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap
-		toggle_label->setBuddy(m_show_read_box);
 		controls->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
 		                                    [this](Wt::WContainerWidget* slot) {
 			                                    auto* const save =
