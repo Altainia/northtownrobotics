@@ -3542,3 +3542,37 @@ TEST_CASE("a drop whose store fails puts the browser's drag back", "[accordion]"
 		CHECK(copy_of(fx, me, page)->page.title == "From the other tab");
 	}
 }
+
+TEST_CASE("the editor's open address draws that section open, and only that one", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page   = fx.add_page("frc", true);
+	const auto first  = add_filled_section(fx, page, 1, "First");
+	const auto second = add_filled_section(fx, page, 2, "Second");
+	const auto p      = [](long long id) { return "section-" + std::to_string(id); };
+	auto       ctx    = fx.context();
+
+	{
+		auto ed = admin::make_page_editor("frc", ctx, std::nullopt, std::to_string(second));
+		REQUIRE(ed != nullptr);
+		CHECK(drawn_open(*ed, p(second)));
+		CHECK_FALSE(drawn_open(*ed, p(first)));
+		CHECK(attribute_of(*ed, p(second), "data-section-open") == "1");
+	}
+	// A section the page does not have (or no longer has) opens nothing;
+	// the editor is still the editor.
+	for(const auto* missing: {"999", "new-1"})
+	{
+		INFO(missing);
+		auto ed = admin::make_page_editor("frc", ctx, std::nullopt, std::string{missing});
+		REQUIRE(ed != nullptr);
+		CHECK_FALSE(drawn_open(*ed, p(first)));
+		CHECK_FALSE(drawn_open(*ed, p(second)));
+	}
+	CHECK(admin::make_page_editor("no-such-page", ctx, std::nullopt, std::to_string(first)) == nullptr);
+}

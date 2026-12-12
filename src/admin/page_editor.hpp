@@ -31,9 +31,12 @@ namespace admin
 	// routing turns into the site's 404 rather than an empty frame that looks
 	// like a working screen.
 	// With `photo`, a gallery photo's own page (no JavaScript): nullptr when
-	// the page has no such section or photo.
+	// the page has no such section or photo. With `open_section` (as
+	// is_section_ref spells it), the editor with that section drawn open;
+	// one the page no longer has opens nothing.
 	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx,
-	                                              std::optional<album_photo_ref> photo = std::nullopt);
+	                                              std::optional<album_photo_ref> photo        = std::nullopt,
+	                                              std::optional<std::string>     open_section = std::nullopt);
 
 	// The revision summary: which fields a save actually changed.
 	//

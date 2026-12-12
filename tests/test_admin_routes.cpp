@@ -559,3 +559,29 @@ TEST_CASE("an album photo's page path reads back as what it was built from", "[a
 		CHECK_FALSE(admin::parse_album_photo(bad, false).has_value());
 	}
 }
+
+TEST_CASE("may_open lets a drafter open a page's editor with a section open, in its one spelling",
+          "[admin_routes]")
+{
+	using admin::admin_access;
+	using admin::may_open;
+
+	CHECK(admin::page_open_section_path("frc", "12") == "/admin/pages/frc/open/12");
+	CHECK(admin::page_open_section_path("frc", "new-1") == "/admin/pages/frc/open/new-1");
+	for(const auto* path: {"/admin/pages/frc/open/12", "/admin/pages/frc/open/new-1"})
+	{
+		INFO(path);
+		CHECK(may_open(admin_access::drafter, path));
+		CHECK(may_open(admin_access::full, path));
+		CHECK_FALSE(may_open(admin_access::uploader, path));
+		CHECK_FALSE(may_open(admin_access::none, path));
+	}
+	for(const auto* path: {"/admin/pages/frc/open", "/admin/pages/frc/open/", "/admin/pages/frc/open/0",
+	                       "/admin/pages/frc/open/012", "/admin/pages/frc/open/x", "/admin/pages/frc/open/new-",
+	                       "/admin/pages/frc/open/new-0", "/admin/pages/frc/open/12/x", "/admin/pages//open/12",
+	                       "/admin/robots/7/open/1", "/admin/sponsors/4/open/1"})
+	{
+		INFO(path);
+		CHECK_FALSE(may_open(admin_access::drafter, path));
+	}
+}

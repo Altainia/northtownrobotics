@@ -260,8 +260,9 @@ namespace admin
 
 		// Leaves the editor for `path` (Preview, after its store). With
 		// JavaScript this session moves in place (the screen is retired, so
-		// the caller returns at once); without, a redirect.
-		void leave_for(const std::string& path);
+		// the caller returns at once); without, a redirect, to `fragment`
+		// within it when one is given (an element id, for the scroll).
+		void leave_for(const std::string& path, const std::string& fragment = {});
 
 		// The current bar's buttons, or null (no bar, or no Publish for a
 		// drafter).

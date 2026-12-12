@@ -844,7 +844,7 @@ namespace admin
 		{
 			// The photo's page is its place: the page at its new one.
 			const auto page = *m_page;
-			page.go(page.block.photo_path(to + 1));
+			page.go(page.block.photo_path(to + 1), {});
 			return;
 		}
 		m_host.rebuilt();
@@ -976,7 +976,7 @@ namespace admin
 			// Its page is gone with it: back to the editor, which says so.
 			const auto page = *m_page;
 			m_host.announce(message);
-			page.go(page.back_path);
+			page.go(page.back_path, page.back_anchor);
 			return;
 		}
 		m_host.rebuilt();

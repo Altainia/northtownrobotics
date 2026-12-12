@@ -241,6 +241,15 @@ namespace admin
 		}
 	} // namespace detail
 
+	// A page section as an address spells it: "12", or "new-1" for the one a
+	// draft added with id -1. True only for that one spelling.
+	constexpr bool is_section_ref(std::string_view section)
+	{
+		constexpr std::string_view added = "new-";
+		return section.starts_with(added) ? detail::positive(section.substr(added.size())).has_value()
+		                                  : detail::positive(section).has_value();
+	}
+
 	// What follows "/album/": "<section>/<n>" for a page (`with_section`),
 	// "<n>" for a robot. Anything else, nullopt (the ordinary 404).
 	constexpr std::optional<album_photo_ref> parse_album_photo(std::string_view tail, const bool with_section)
@@ -256,12 +265,9 @@ namespace admin
 		{
 			return std::nullopt;
 		}
-		const auto                 section = tail.substr(0, slash);
-		const auto                 n       = detail::positive(tail.substr(slash + 1));
-		constexpr std::string_view added   = "new-";
-		const bool named = section.starts_with(added) ? detail::positive(section.substr(added.size())).has_value()
-		                                              : detail::positive(section).has_value();
-		if(!n.has_value() || !named)
+		const auto section = tail.substr(0, slash);
+		const auto n       = detail::positive(tail.substr(slash + 1));
+		if(!n.has_value() || !is_section_ref(section))
 		{
 			return std::nullopt;
 		}
@@ -276,6 +282,17 @@ namespace admin
 	inline std::string robot_album_photo_path(const long long id, const std::size_t n)
 	{
 		return "/admin/robots/" + std::to_string(id) + "/album/" + std::to_string(n);
+	}
+
+	// A page's editor with one section drawn open: /admin/pages/<slug>/open/
+	// <section>, the way back from a gallery photo's own page, so the
+	// gallery is open without JavaScript too (a browser opening a closed
+	// <details> for a fragment inside it is not relied on). What follows
+	// "/open/" is a section as is_section_ref spells it; anything else is the
+	// ordinary 404.
+	inline std::string page_open_section_path(std::string_view slug, std::string_view section)
+	{
+		return "/admin/pages/" + std::string{slug} + "/open/" + std::string{section};
 	}
 
 	// May this viewer open this /admin path at all? The one table: the route
@@ -343,6 +360,12 @@ namespace admin
 						const bool page = list == "/admin/pages";
 						return (page || list == "/admin/robots") &&
 						       parse_album_photo(tail.substr(album.size()), page).has_value();
+					}
+					// A page's editor with a section drawn open.
+					constexpr std::string_view open = "/open/";
+					if(const auto tail = rest.substr(slash); tail.starts_with(open))
+					{
+						return list == "/admin/pages" && is_section_ref(tail.substr(open.size()));
 					}
 					return rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft";
 				}

@@ -112,11 +112,14 @@ namespace
 		bool page(std::size_t n)
 		{
 			parent->clear();
-			return editor->build_photo_page(parent,
-			                                admin::photo_page{.block     = block(),
-			                                                  .n         = n,
-			                                                  .back_path = "/admin/pages/p",
-			                                                  .go = [this](const std::string& path) { went = path; }});
+			return editor->build_photo_page(
+			  parent, admin::photo_page{.block       = block(),
+			                            .n           = n,
+			                            .back_path   = "/admin/pages/p/open/1",
+			                            .back_anchor = "g-album",
+			                            .go          = [this](const std::string& path, const std::string& fragment) {
+                                    went = fragment.empty() ? path : path + "#" + fragment;
+			                            }});
 		}
 
 		std::vector<std::string> order() const
@@ -702,7 +705,7 @@ TEST_CASE("a photo's page shows where it sits, its caption and words, Remove and
 	      std::string::npos);
 	const auto back = render(*find_by_id<Wt::WWidget>(*h.root, "album-photo-back"));
 	CHECK(back.find("Back to the editor") != std::string::npos);
-	CHECK(back.find("href=\"admin/pages/p\"") != std::string::npos);
+	CHECK(back.find("href=\"admin/pages/p/open/1#g-album\"") != std::string::npos);
 	CHECK(h.writes == 0);
 
 	// Past the end, nothing: the screen's 404.
@@ -799,7 +802,7 @@ TEST_CASE("the photo page's Remove asks in place, then stores and goes back to t
 	{
 		click(*h.root, "album-remove-action");
 		CHECK(h.order() == std::vector<std::string>{"album.a", "album.c", "album.d"});
-		CHECK(h.went == "/admin/pages/p");
+		CHECK(h.went == "/admin/pages/p/open/1#g-album");
 		REQUIRE_FALSE(h.announced.empty());
 		CHECK(h.announced.back() ==
 		      "Removed from the album in your changes. It leaves the site when the page is published.");
@@ -845,6 +848,11 @@ TEST_CASE("the page editor draws a gallery photo's own page, and the 404 for any
 	// The photo, not the form: no fields of the page's, no bar.
 	CHECK(find_by_id<Wt::WWidget>(*screen, "page-slug") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*screen, "save-draft") == nullptr);
+	// Back to the editor with the gallery's section drawn open, scrolled to
+	// its album.
+	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "album-photo-back"))
+	        .find("href=\"admin/pages/album-page/open/" + seg + "#section-" + seg + "-album\"") !=
+	      std::string::npos);
 
 	type_into(*screen, "album-photo-caption", "Bee");
 	click(*screen, "album-photo-save");

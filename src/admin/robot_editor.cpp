@@ -305,7 +305,9 @@ namespace admin
 				  parent, photo_page{.block     = gallery_block(),
 				                     .n         = m_photo->n,
 				                     .back_path = editor_path(m_id),
-				                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
+				                     .go        = [this](const std::string& path, const std::string& fragment) {
+                               m_frame->leave_for(path, fragment);
+				                     }});
 				return;
 			}
 			const auto& robot = m_base;

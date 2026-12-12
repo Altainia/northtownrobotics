@@ -270,10 +270,42 @@ test.describe('without JavaScript', () => {
     await gotoSettled(page, `/admin/pages${GALLERY_PAGE}/album/${section}/1`);
     await expect(page.locator('#album-photo-page')).toBeVisible();
 
+    // The address names the section, so the server draws it open; the
+    // fragment only scrolls.
     await clickSettled(page, '#album-photo-back');
-    await expect(page).toHaveURL(new RegExp(`/admin/pages${GALLERY_PAGE}#${id}-album$`));
-    await expect(page.locator(`#${id} > details`)).toHaveJSProperty('open', true);
+    await expect(page).toHaveURL(new RegExp(`/admin/pages${GALLERY_PAGE}/open/${section}#${id}-album$`));
+    await expect(page.locator(`#${id} > details[open]`)).toHaveCount(1);
     await expect(page.locator(`#${id}-album`)).toBeInViewport();
+  });
+
+  test("Remove goes back to the editor with the gallery section open", async ({ page }) => {
+    test.skip(onWebkit(), 'Chromium alone: nothing here is a touch');
+    markUnscripted(page.context());
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+    const id = await page.evaluate((album) => {
+      const field = Array.from(document.querySelectorAll<HTMLInputElement>('input[id$="-asset-key"]')).find(
+        (input) => input.value === album,
+      );
+      return field ? field.id.replace(/-asset-key$/, '') : null;
+    }, ALBUM);
+    expect(id, `no gallery section naming ${ALBUM}`).toBeTruthy();
+    const section = id!.replace(/^section-/, '');
+    try {
+      await gotoSettled(page, `/admin/pages${GALLERY_PAGE}/album/${section}/1`);
+      await clickSettled(page, '#album-photo-remove');
+      await clickSettled(page, '#album-remove-action');
+      await expect(page).toHaveURL(new RegExp(`/admin/pages${GALLERY_PAGE}/open/${section}#${id}-album$`));
+      await expect(page.locator(`#${id} > details[open]`)).toHaveCount(1);
+      await expect(page.locator(`#${id}-album`)).toBeInViewport();
+    } finally {
+      // The removal is this admin's working copy: put the album back.
+      await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+      if (await page.locator('#discard-mine').isVisible()) {
+        await clickSettled(page, '#discard-mine');
+        await clickSettled(page, '#discard-mine-confirm');
+      }
+      await expect(page.locator('#unsaved-note')).toHaveCount(0);
+    }
   });
 });
 
