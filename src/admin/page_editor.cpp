@@ -1261,6 +1261,10 @@ namespace admin
 					                                            asset_id + "-help " + asset_id + "-error");
 					ui::add_field_help(fields.asset_key, std::string{type_info.asset_key_label},
 					                   std::string{type_info.asset_key_help});
+					// Its help is the paragraph above, word for word: the field
+					// stays described by the paragraph alone, not twice.
+					fields.asset_key.control->setAttributeValue("aria-describedby",
+					                                            asset_id + "-help " + asset_id + "-error");
 
 					// Only where the key names an image: a gallery's is an
 					// album name.

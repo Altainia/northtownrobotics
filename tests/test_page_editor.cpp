@@ -2800,6 +2800,10 @@ TEST_CASE("every page detail and section field has its help")
 	const auto gp = "section-" + std::to_string(gal);
 	CHECK(find_by_id<Wt::WPushButton>(*ed, gp + "-asset-key-help-button") != nullptr);
 	CHECK_FALSE(text_of(*ed, gp + "-asset-key-help-text").empty());
+	// Its visible help paragraph already says the same words: the field is
+	// described once, by the paragraph and its error, never twice.
+	CHECK(attribute_of(*ed, gp + "-asset-key", "aria-describedby") ==
+	      gp + "-asset-key-help " + gp + "-asset-key-error");
 	expect_help(gp + "-display",
 	            "How the gallery's photos are laid out: Automatic picks by how many there are, Grid shows them all, "
 	            "Strip shows one row to scroll through.");
