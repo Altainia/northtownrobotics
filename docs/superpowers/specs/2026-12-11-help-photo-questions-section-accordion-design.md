@@ -1,7 +1,6 @@
 # Help buttons, photo questions, and sections as an accordion
 
-Date: 2026-12-11. Status: approved in conversation ("go ahead with this approach"); this document writes it
-down.
+Date: 2026-12-11. Status: approved 2026-12-11.
 
 Three changes the partner asked for after test-driving people as cards. The three leftover findings from the
 people-cards review are fixed separately (branch `fix/people-review-minors`) and are not part of this design.
@@ -128,6 +127,15 @@ saves at once, as now.
 - Buttons: Cancel (safe, first, focused), then Save (primary, not destructive: it saves either way).
 - Cancel, Escape and Close save nothing and leave the typing in the form.
 - The Save re-runs every check the press runs today, plus the identity check, at the confirm.
+- **The whole chain of replaced photos is offered** (approved 2026-12-11).
+  - The screen remembers every key put in the person's photo field since their popup or page was opened: picked,
+    uploaded or typed.
+  - At Save, every such key that is neither the new key nor the saved key, is listed, and is used by nothing gets
+    its own ticked choice. For one key: "Also delete the photo you replaced before saving (<key>)". For several,
+    one choice: "Also delete the N photos you replaced before saving".
+  - The question is asked whenever any choice applies, even when the saved photo stays.
+  - Each delete is the existing photo takedown (`detach_person_photo`), in the same save.
+  - Uploads abandoned by closing without saving are left to the Unused images list, as today.
 - The key named in the question is the `offered_key` the confirm acts on. If someone else's save has changed
   the person's saved photo since, the delete acts on nothing, as it does today. *(My call.)*
 
