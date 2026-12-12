@@ -1224,18 +1224,24 @@ from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. **A database stamped above what the build knows
 is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
-and exit 1. So **rolling back a release that migrated means restoring the backup of `northtown.db` (and
-`media/`) taken before it** (README, Deploying). A later migration also meets a populated `northtown.db`: a
-new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one, and the database is
-backed up first (`docs/known-issues.md`). Indexes are made in each store's opener (once per thread), since
+and exit 1. So **rolling back a release that migrated means restoring the backup its upgrade wrote**: before the first
+migration (or `adopt_untracked_schema`) that would change a populated database, `migrator::run` calls
+`db::back_up_before_upgrade` (`src/db/upgrade_backup.hpp`), which copies the file with `VACUUM INTO` to
+`<approot>/backups/northtown-<YYYY-MM-DD-HHMMSS>-before-<domain>-v<from>-to-v<to>.db` (0600), once per file per
+process, and says so on stderr; a copy it cannot make throws, so nothing migrates and `main` fails with `fatal: …`.
+None is taken for a fresh or up-to-date database. Roll back by stopping the site, putting that file back as
+`data/northtown.db` and deploying the previous release (README, Deploying); the backups are never pruned. A later
+migration also meets a populated `northtown.db`: a new column needs a `pragma_table_info` guard and a new table a
+`sqlite_master` one, and the migrator's backup is taken first (`docs/known-issues.md`). A test that migrates a
+database file keeps it in a directory of its own, or the backup lands in the shared temp directory's `backups/`. Indexes are made in each store's opener (once per thread), since
 `createTables()` makes none: `auth::user_db` builds the unique
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
 `idx_place_place`, and `task_db`, `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
 `adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
-migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards
-and a backup first. Event JSON without the three flag keys (`content/events.json`, a
+migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards,
+and the migrator backs it up first. Event JSON without the three flag keys (`content/events.json`, a
 hand-written fixture) gets its flags from `content::derive_event_flags` through
 `content::read_event_flags` (`content/event_json.hpp`), never false; snapshots, drafts and working
 copies always carry them and `entity_snapshot.cpp` reads them directly. `content::event_end` is when an
