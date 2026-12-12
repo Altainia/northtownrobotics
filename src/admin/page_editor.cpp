@@ -46,6 +46,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/md_editor.hpp"
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -1026,6 +1027,19 @@ namespace admin
 			                                    std::make_unique<Wt::WTextArea>(), false);
 			m_nav_order =
 			  add_form_field(form, "page-nav-order", "Navigation order", std::make_unique<Wt::WLineEdit>(), false);
+			ui::add_field_help(m_slug, "Slug",
+			                   "The last part of this page's address: northtownrobotics.com/<slug>. Lower-case "
+			                   "letters, digits and hyphens. Changing it changes the address, and old links to the "
+			                   "page stop working.");
+			ui::add_field_help(m_title, "Title",
+			                   "The page's main heading, and the name shown in the browser tab and in search results.");
+			ui::add_field_help(m_nav_label, "Navigation label",
+			                   "The page's name in the site's menu. Leave it blank to use the title.");
+			ui::add_field_help(m_meta_description, "Meta description",
+			                   "One or two sentences that search engines may show under the page's name in their "
+			                   "results. Visitors don't see it on the page.");
+			ui::add_field_help(m_nav_order, "Navigation order",
+			                   "Where the page sits in the site's menu: lower numbers come first.");
 			// type=number is a native input attribute, so the field still
 			// constrains input with JavaScript off; nothing here depends on a
 			// script to validate it.
@@ -1121,6 +1135,9 @@ namespace admin
 				picker->setCurrentIndex(info != nullptr ? static_cast<int>(known) : 0);
 				fields.type       = add_form_field(block, prefix + "-type", "Type", std::move(picker), true);
 				fields.type_known = info != nullptr;
+				ui::add_field_help(fields.type, "Type",
+				                   "What kind of section this is. The type decides which fields it has and how it "
+				                   "looks on the page.");
 
 				// Only the fields this type actually edits. A staff section
 				// offered a body field invites a coach to type copy that
@@ -1134,12 +1151,18 @@ namespace admin
 					fields.heading =
 					  add_form_field(block, prefix + "-heading", "Heading", std::make_unique<Wt::WLineEdit>(), false);
 					fields.heading.control->setValueText(Wt::WString::fromUTF8(section.heading));
+					ui::add_field_help(fields.heading, "Heading",
+					                   "The section's heading on the page. Leave it blank for a section that needs "
+					                   "none. It also names the section in this list.");
 				}
 
 				if(info != nullptr && content::uses_field(type_info, content::section_field::body))
 				{
 					fields.body = add_form_field(block, prefix + "-body", "Body", std::make_unique<Wt::WTextArea>(), false);
 					fields.body.control->setValueText(Wt::WString::fromUTF8(section.body));
+					// Before the wrap, which moves the field out of its group.
+					ui::add_field_help(fields.body, "Body",
+					                   "The section's text. Use the toolbar for bold, links, lists and headings.");
 					auto* const area = dynamic_cast<Wt::WTextArea*>(fields.body.control);
 					ui::add_md_editor(area, prefix + "-body", m_ctx.site_url);
 				}
@@ -1160,6 +1183,8 @@ namespace admin
 					// help text silently unnames the error.
 					fields.asset_key.control->setAttributeValue("aria-describedby",
 					                                            asset_id + "-help " + asset_id + "-error");
+					ui::add_field_help(fields.asset_key, std::string{type_info.asset_key_label},
+					                   std::string{type_info.asset_key_help});
 
 					// Only where the key names an image: a gallery's is an
 					// album name.
@@ -1223,17 +1248,11 @@ namespace admin
 							display->addItem(std::string{option.label});
 						}
 						display->setCurrentIndex(static_cast<int>(content::gallery_display_of(section.gallery_display)));
-						const auto display_id    = prefix + "-display";
-						fields.display           = add_form_field(block, display_id, "Display", std::move(display), false);
-						auto* const display_help = add_paragraph(
-						  block,
-						  "Grid shows every photo in the same frame. Strip shows one row that slides sideways, "
-						  "each photo whole. Automatic shows a grid, or a strip when there are more than 6 photos "
-						  "on a wide screen or more than 3 on a phone.",
-						  "field-help");
-						display_help->setId(display_id + "-help");
-						fields.display.control->setAttributeValue("aria-describedby",
-						                                          display_id + "-help " + display_id + "-error");
+						const auto display_id = prefix + "-display";
+						fields.display        = add_form_field(block, display_id, "Display", std::move(display), false);
+						ui::add_field_help(fields.display, "Display",
+						                   "How the gallery's photos are laid out: Automatic picks by how many there "
+						                   "are, Grid shows them all, Strip shows one row to scroll through.");
 
 						auto* const field = fields.asset_key.control;
 						// A refusal for a missing name stays on the Album field

@@ -7,7 +7,8 @@ import {
   helpButtonAdminStateFile,
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { gotoSettled, submitForm } from '../wt-helpers';
+import { GALLERY_PAGE } from '../global-setup';
+import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
 
 // The help button (ui::add_help_button, resources/js/tooltip.js): a circled
 // "?" whose bubble shows on hover and keyboard focus, is pinned by a press,
@@ -145,3 +146,49 @@ for (const width of [1280, 390]) {
     });
   });
 }
+
+test.describe('the page editor and the place fields', () => {
+  test.use({ storageState: helpButtonAdminStateFile, viewport: { width: 1280, height: 900 } });
+
+  test('Slug has its help, pinned by a press and named in its description', async ({ page }) => {
+    await gotoSettled(page, '/admin/pages/frc');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const button = page.locator('#page-slug-help-button');
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAccessibleName('About Slug');
+    await expect(page.locator('#page-slug')).toHaveAccessibleDescription(/Lower-case letters, digits and hyphens/);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(button.locator('.icon-tooltip')).toBeVisible();
+    await expect(button.locator('.icon-tooltip')).toContainText('northtownrobotics.com/<slug>');
+    await page.keyboard.press('Escape');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('focus leaving a pinned help button closes it, so the next Escape is not swallowed', async ({ page }) => {
+    await gotoSettled(page, '/admin/pages/frc');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const button = page.locator('#page-slug-help-button');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Tab');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('in the photo popup, Escape closes the pinned Alt text help first, then the popup', async ({ page }) => {
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await clickSettled(page, page.locator('ul.album-grid > li > button[data-album-key]').first());
+    const dialog = page.locator('dialog#album-photo-dialog[open]');
+    await expect(dialog).toBeVisible();
+    const button = dialog.locator('[id$="-alt-help-button"]');
+    await expect(button).toBeVisible();
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+  });
+});

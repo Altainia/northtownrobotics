@@ -2671,8 +2671,8 @@ TEST_CASE("a gallery section's Display select is stored with the copy, submitted
 		CHECK(display->itemText(1).toUTF8() == "Grid");
 		CHECK(display->itemText(2).toUTF8() == "Strip");
 		CHECK(display->currentIndex() == 0);
-		// Its help says what Automatic chooses.
-		CHECK(text_of(*ed, prefix + "-display-help").find("more than 6") != std::string::npos);
+		// Its help button says what Automatic chooses.
+		CHECK(text_of(*ed, prefix + "-display-help-text").find("Automatic picks by how many") != std::string::npos);
 		// Only a gallery has one.
 		CHECK(find_by_id<Wt::WComboBox>(*ed, "section-" + std::to_string(hero) + "-display") == nullptr);
 
@@ -2749,4 +2749,57 @@ TEST_CASE("each section block carries the id Used in lands on", "[anchors]")
 	REQUIRE(block != nullptr);
 	CHECK(block->htmlTagName() == "section");
 	CHECK(find_by_id<Wt::WWidget>(*block, "section-" + std::to_string(section) + "-body") != nullptr);
+}
+
+TEST_CASE("every page detail and section field has its help")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page = fx.add_page("frc", true);
+	const auto     text = fx.add_section(page, 1, "text");
+	const auto     gal  = fx.add_section(page, 2, "gallery");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto expect_help = [&](const std::string& id, const std::string& words) {
+		INFO(id);
+		CHECK(find_by_id<Wt::WPushButton>(*ed, id + "-help-button") != nullptr);
+		CHECK(text_of(*ed, id + "-help-text") == words);
+		CHECK(attribute_of(*ed, id, "aria-describedby").find(id + "-help-text") != std::string::npos);
+	};
+	expect_help("page-slug",
+	            "The last part of this page's address: northtownrobotics.com/<slug>. Lower-case letters, "
+	            "digits and hyphens. Changing it changes the address, and old links to the page stop working.");
+	expect_help("page-title",
+	            "The page's main heading, and the name shown in the browser tab and in search results.");
+	expect_help("page-nav-label", "The page's name in the site's menu. Leave it blank to use the title.");
+	expect_help("page-meta-description",
+	            "One or two sentences that search engines may show under the page's name in their results. "
+	            "Visitors don't see it on the page.");
+	expect_help("page-nav-order", "Where the page sits in the site's menu: lower numbers come first.");
+
+	for(const auto id: {text, gal})
+	{
+		const auto p = "section-" + std::to_string(id);
+		expect_help(
+		  p + "-type",
+		  "What kind of section this is. The type decides which fields it has and how it looks on the page.");
+		expect_help(p + "-heading",
+		            "The section's heading on the page. Leave it blank for a section that needs none. It also names "
+		            "the section in this list.");
+		CHECK(find_by_id<Wt::WPushButton>(*ed, p + "-ordinal-help-button") == nullptr);
+	}
+	const auto tp = "section-" + std::to_string(text);
+	expect_help(tp + "-body", "The section's text. Use the toolbar for bold, links, lists and headings.");
+	const auto gp = "section-" + std::to_string(gal);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, gp + "-asset-key-help-button") != nullptr);
+	CHECK_FALSE(text_of(*ed, gp + "-asset-key-help-text").empty());
+	expect_help(gp + "-display",
+	            "How the gallery's photos are laid out: Automatic picks by how many there are, Grid shows them all, "
+	            "Strip shows one row to scroll through.");
+	CHECK(find_by_id<Wt::WWidget>(*ed, gp + "-display-help") == nullptr);
 }

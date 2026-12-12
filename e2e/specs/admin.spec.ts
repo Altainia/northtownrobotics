@@ -5872,7 +5872,8 @@ test.describe('checkboxes beside their labels', () => {
           expect(order.every((i) => i >= 0)).toBe(true);
           expect([...order].sort((a, b) => a - b)).toEqual(order);
           const box = fields.getByRole('checkbox', { name: 'Decorative only' });
-          await expect(box).toHaveAccessibleDescription('Screen readers skip this image here.');
+          // The visible hint, then the help button's text (ui::add_field_help).
+          await expect(box).toHaveAccessibleDescription(/^Screen readers skip this image here\. Tick this when the image is only decoration/);
 
           // Ticked, Alt text and its hint go from under the box, which stays
           // where it was; Credit, outside that group, closes up under it.

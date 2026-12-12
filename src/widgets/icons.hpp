@@ -39,6 +39,8 @@
 #include <Wt/WString.h>
 #include <Wt/WText.h>
 
+#include <cassert>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -407,6 +409,9 @@ namespace ui
 		auto* const group = dynamic_cast<Wt::WContainerWidget*>(field.control->parent());
 		if(group == nullptr)
 		{
+			// A missing button would go unnoticed: say so, loudly.
+			std::cerr << "add_field_help: the control " << field.control->id() << " has no container parent\n";
+			assert(false && "add_field_help: the control has no container parent");
 			return nullptr;
 		}
 		int after = -1;

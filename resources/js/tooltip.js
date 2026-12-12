@@ -143,6 +143,17 @@
     else pin(button);
   });
 
+  // Keyboard focus leaving the pinned button for anywhere but the bubble
+  // closes it too, so a bubble nobody can see the button of is never left
+  // swallowing the next Escape. (Escape while the button has focus is the
+  // capture-phase handler below.)
+  document.addEventListener('focusout', function (event) {
+    if (!pinned || event.target !== pinned) return;
+    var next = event.relatedTarget;
+    if (next && pinned.contains(next)) return;
+    unpin(true);
+  });
+
   // A press anywhere but the pinned button closes it (a press on the button
   // is its click's to answer). Capture, so a handler that stops the event
   // cannot keep the bubble open.

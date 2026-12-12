@@ -315,7 +315,10 @@ namespace admin
 				// the claim link has been used, not whether anyone is signed in.
 				auto* const set_up = add_tag(header, "th", "");
 				set_up->setAttributeValue("scope", "col");
-				ui::add_text(set_up, "Set up");
+				// Named by its words alone: the help button's own name ("About
+				// Set up") is inside the cell and would otherwise be read into it.
+				ui::add_text(set_up, "Set up")->setId("accounts-set-up-name");
+				set_up->setAttributeValue("aria-labelledby", "accounts-set-up-name");
 				ui::add_help_button(set_up, "accounts-set-up", "Set up",
 				                    "Whether this person has used their claim link to choose a password.");
 				ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");

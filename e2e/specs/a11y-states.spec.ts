@@ -1869,7 +1869,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
     },
-    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help"]'],
+    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help-button"]'],
   },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it

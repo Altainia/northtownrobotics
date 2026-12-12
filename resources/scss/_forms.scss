@@ -52,7 +52,19 @@
 
 .field:has(> input[type='checkbox']) > .field-error,
 .field:has(> input[type='checkbox']) > .field-help {
-  grid-column: 2;
+  grid-column: 2 / -1;
+}
+
+// A help button after the label (ui::add_field_help): a third column, so the
+// box's own column keeps the box's width, and the "?" sits right after the words.
+.field:has(> input[type='checkbox']):has(> [data-help-button]) {
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+.field:has(> input[type='checkbox']) > [data-help-button] {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: start;
 }
 
 .field:has(> input[type='checkbox']) > .field-help {
