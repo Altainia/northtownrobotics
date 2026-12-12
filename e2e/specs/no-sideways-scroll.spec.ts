@@ -171,12 +171,6 @@ async function overflow(page: Page) {
   });
 }
 
-// Every box that does scroll sideways on this page — the wide thing the page
-// itself must not scroll for — is a region a keyboard can reach and a screen
-// reader can name: role="region", tabindex="0" (axe's
-// scrollable-region-focusable), and aria-labelledby naming an element with
-// text. A row of navigation links (the admin tabs) is reached through its
-// links and is not one; nor is a form field holding a long value.
 // Ends this person's working copy of /admin/pages/frc, whatever state the
 // page was left in: lets a store still in flight land (so leaving raises no
 // question), then opens the editor afresh and presses Discard my changes when
@@ -204,6 +198,12 @@ async function discardMyCopy(page: Page) {
   await expect(page.locator('#unsaved-note')).toHaveCount(0);
 }
 
+// Every box that does scroll sideways on this page — the wide thing the page
+// itself must not scroll for — is a region a keyboard can reach and a screen
+// reader can name: role="region", tabindex="0" (axe's
+// scrollable-region-focusable), and aria-labelledby naming an element with
+// text. A row of navigation links (the admin tabs) is reached through its
+// links and is not one; nor is a form field holding a long value.
 async function unlabelledScrollers(page: Page) {
   return page.evaluate(() => {
     const out: string[] = [];
