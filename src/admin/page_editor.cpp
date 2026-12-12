@@ -113,11 +113,14 @@ namespace admin
 			return section_anchor(id);
 		}
 
-		// Every button inside `root` also runs `then` when pressed, after its
-		// own handler.
+		// Every button inside `root` that already posts also runs `then` when
+		// pressed, after its own handler. A button answered in the browser
+		// alone (the Markdown toolbar and tabs, a help button) is left alone,
+		// so it still makes no round trip.
 		void open_on_press(Wt::WWidget* root, const std::function<void()>& then)
 		{
-			if(auto* const button = dynamic_cast<Wt::WPushButton*>(root); button != nullptr)
+			if(auto* const button = dynamic_cast<Wt::WPushButton*>(root);
+			   button != nullptr && button->clicked().isConnected())
 			{
 				button->clicked().connect(then);
 			}
@@ -1353,10 +1356,10 @@ namespace admin
 					const auto  number = std::to_string(position + 1);
 					auto* const row    = block->addNew<Wt::WContainerWidget>();
 					row->setStyleClass("admin-actions section-moves");
-					// One group per section, so its four buttons are told
-					// apart from every other section's.
+					// One group per section (its moves and Delete), so its
+					// buttons are told apart from every other section's.
 					row->setAttributeValue("role", "group");
-					row->setAttributeValue("aria-label", "Move section " + number);
+					row->setAttributeValue("aria-label", "Section " + number + " actions");
 					const auto last = count - 1;
 					struct move_button
 					{
@@ -1827,17 +1830,7 @@ namespace admin
 			}
 			// The focus stays on the button pressed, unless the move put
 			// the section at the end that disables it.
-			const auto last = m_sections.empty() ? 0 : m_sections.size() - 1;
-			auto       keep = pressed;
-			if((pressed == "first" || pressed == "earlier") && to == 0)
-			{
-				keep = "later";
-			}
-			else if((pressed == "later" || pressed == "last") && to >= last)
-			{
-				keep = "earlier";
-			}
-			ui::focus_in_place({prefix + "-" + keep});
+			ui::focus_in_place({prefix + "-" + section_move_focus(pressed, to, m_sections.size())});
 		}
 
 		void page_editor_screen::drop_section(int from, int to, int build)

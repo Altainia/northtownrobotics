@@ -494,9 +494,16 @@ async function publishedPageNamingImage(
 // has already saved goes through this rather than carrying on with the form in
 // front of it — see createPage for why a rebuilt form is not a settled one,
 // and gotoSettled for why arriving at one is not either.
+//
+// A fresh load draws every section closed; each is then opened by its
+// summary, as a person would before typing into it. Only on arriving: a
+// section a redraw closes later is a regression these tests should see.
 async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
   await gotoSettled(page, `/admin/pages/${slug}`);
   await expect(page.locator('#page-title')).toHaveValue(expectedTitle);
+  for (const id of await sectionIds(page)) {
+    await openSection(page, id);
+  }
 }
 
 // Creates an event through the CMS and returns once it is saved.
@@ -1246,6 +1253,49 @@ test.describe('the editing cycle', () => {
 
     await gotoSettled(page, `/admin/pages/${live}/preview`);
     await expect(headings).toHaveText(['Beta Section', 'Alpha Section']);
+
+    await context.close();
+  });
+
+  test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });
+    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(1);
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(2);
+    // A fresh load: both sections drawn closed.
+    await gotoSettled(page, `/admin/pages/${live}`);
+    await expect(page.locator('#page-title')).toHaveValue('E2E Accordion');
+    const [first, second] = await sectionIds(page);
+    const details = (id: string) => page.locator(`#${id} > details`);
+    await expect(details(first)).toHaveJSProperty('open', false);
+    await expect(details(second)).toHaveJSProperty('open', false);
+
+    // Opened by its summary, as a person does; the second left closed.
+    await details(first).locator(':scope > summary').click();
+    await expect(details(first)).toHaveJSProperty('open', true);
+
+    // Add section redraws every section: the one opened stays open, and
+    // nothing here opens it again.
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(3);
+    await waitForDomQuiet(page);
+    await expect(details(first)).toHaveJSProperty('open', true);
+    await expect(details(second)).toHaveJSProperty('open', false);
+
+    // Closed by its summary, it stays closed through the next redraw.
+    await details(first).locator(':scope > summary').click();
+    await expect(details(first)).toHaveJSProperty('open', false);
+    // The section Add made is drawn open.
+    const [, , third] = await sectionIds(page);
+    await expect(details(third)).toHaveJSProperty('open', true);
+    await clickSettled(page, `#${third}-earlier`);
+    await expect(page.locator('#page-editor-live')).toHaveText(/^Moved .* to position 2 of 3\.$/);
+    await waitForDomQuiet(page);
+    await expect(details(first)).toHaveJSProperty('open', false);
+    await expect(details(third)).toHaveJSProperty('open', true);
 
     await context.close();
   });
@@ -4093,6 +4143,8 @@ test.describe('the editing cycle', () => {
           await clickSettled(page, '#preview-draft');
           await clickSettled(page, '#preview-back');
           await expect(photos).toContainText(key);
+          // A new editor, its sections drawn closed: opened again.
+          await openSection(page, prefix);
         }
       }
       await expect(photos.getByText('Added, not on the site yet')).toHaveCount(2);
@@ -4146,13 +4198,8 @@ test.describe('the editing cycle', () => {
       await openSection(page, prefix);
       await page.locator(`#${prefix}-type`).selectOption({ label: 'Gallery' });
       await clickSettled(page, '#save-draft');
-      // The save redraws the form, the section closed again (until the
-      // browser reports its toggles): opened once the redraw has landed.
-      await expect(async () => {
-        await waitForDomQuiet(page);
-        await openSection(page, prefix);
-        await expect(page.locator(`#${prefix}-album-add`)).toBeVisible({ timeout: 1_000 });
-      }).toPass({ timeout: 20_000 });
+      // The save redraws the form, the section still open.
+      await expect(page.locator(`#${prefix}-album-add`)).toBeVisible();
 
       // No album name: said on the Album field, which takes the focus.
       await clickSettled(page, `#${prefix}-album-add`);
@@ -4301,6 +4348,7 @@ test.describe('the editing cycle', () => {
 
       // Move later twice: the sentence and the outlined square follow, and
       // the focus stays on Move later.
+      await openSection(page, prefix);
       await clickSettled(page, tiles.nth(0));
       const popup = page.locator('dialog#album-photo-dialog[open]');
       await expect(popup).toBeVisible();
@@ -4327,8 +4375,6 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#album-photo-done');
       await expect(popup).toHaveCount(0);
       await expect.poll(order).toEqual([keys[1], keys[2], keys[0], keys[3]]);
-      // The album's change redrew the form, its section closed again.
-      await openSection(page, prefix);
       await expect(tiles.nth(2)).toHaveAccessibleName(`Renamed ${stamp}, photo 3 of 4`);
 
       // Preview is the public renderer over the copy.
@@ -4341,6 +4387,7 @@ test.describe('the editing cycle', () => {
 
       // Remove from album asks, the photo leaves the grid, and Undo puts it back.
       await openPageEditor(page, slug, title);
+      await openSection(page, prefix);
       await clickSettled(page, tiles.nth(3));
       await expect(popup).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -4351,7 +4398,6 @@ test.describe('the editing cycle', () => {
       await expect(tiles).toHaveCount(3);
       const removed = page.locator(`#${prefix}-album-removed`);
       await expect(removed).toContainText('1 photo removed, still on the site until published');
-      await openSection(page, prefix);
       await removed.locator('summary').click();
       await expect(removed.locator('.album-removed-name')).toHaveText(names[3]);
       await clickSettled(page, `#${prefix}-album-undo-1`);

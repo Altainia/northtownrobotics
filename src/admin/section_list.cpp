@@ -55,4 +55,17 @@ namespace admin
 		Wt::WContainerWidget::enableAjax();
 		define_functions();
 	}
+	std::string section_move_focus(std::string_view which, std::size_t to, std::size_t count)
+	{
+		const auto last = count == 0 ? 0 : count - 1;
+		if((which == "first" || which == "earlier") && to == 0)
+		{
+			return "later";
+		}
+		if((which == "later" || which == "last") && to >= last)
+		{
+			return "earlier";
+		}
+		return std::string{which};
+	}
 } // namespace admin

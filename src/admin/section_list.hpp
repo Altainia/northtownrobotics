@@ -4,6 +4,7 @@
 #include <Wt/WJavaScript.h>
 
 #include <string>
+#include <string_view>
 
 #include "content/page.hpp"
 
@@ -18,6 +19,12 @@ namespace admin
 	std::string section_type_label(const std::string& type);
 	// Read after the summary, never shown: ", Text, section 1 of 2".
 	std::string section_summary_suffix(const section_entry& s, std::size_t position, std::size_t count);
+
+	// Which of a section's move buttons ("first", "earlier", "later",
+	// "last") holds the focus after `which` moved it to position `to` (from
+	// 0) of `count`: the one pressed, or its neighbour when the move left it
+	// disabled at an end.
+	std::string section_move_focus(std::string_view which, std::size_t to, std::size_t count);
 
 	// Where the page editor's section list reaches the server from the
 	// browser (resources/js/section_drag.js): built once in the editor's

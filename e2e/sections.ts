@@ -29,7 +29,7 @@ export async function sectionIds(page: Page): Promise<string[]> {
 // A control inside a closed section is on the page but cannot be pressed or
 // typed into: its section is opened first. Nothing for a control outside the
 // sections, or one not on the page within a moment (the caller's own wait
-// then says so). setForm and clickSettled call this for every control.
+// then says so). For a test's first look at a section, on a fresh load.
 export async function revealSection(page: Page, target: string | Locator) {
   const section = await (typeof target === 'string' ? page.locator(target) : target)
     .first()

@@ -857,6 +857,8 @@ async function addDraftSection(page: Page, slug: string): Promise<string> {
   await expect(added).toBeVisible();
   const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
   await openPageEditorScripted(page, slug);
+  // Drawn closed on the fresh load: opened, as a person would.
+  await openSection(page, prefix);
   return prefix;
 }
 
@@ -5136,6 +5138,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
     },
@@ -5159,6 +5162,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -5176,6 +5180,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -5184,8 +5189,6 @@ const states: PageState[] = [
       await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
       const removed = photos.locator('[id$="-album-removed"]');
       await expect(removed).toContainText('1 photo removed, still on the site until published');
-      // The removal redrew the form, its section closed again.
-      await revealSection(page, removed);
       await removed.locator('summary').click();
       await expect(removed.locator('button[id*="-album-undo-"]')).toBeVisible();
     },

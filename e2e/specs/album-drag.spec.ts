@@ -43,8 +43,6 @@ function accounts() {
 type Point = { x: number; y: number };
 
 async function centre(target: Locator): Promise<Point> {
-  // A redraw draws the gallery's section closed again: opened first.
-  await revealSection(target.page(), target);
   await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   expect(box, 'nothing to drag to or from').toBeTruthy();
@@ -63,6 +61,7 @@ async function openAlbum(page: Page): Promise<Locator> {
   expect(id, `no gallery section naming ${ALBUM}`).toBeTruthy();
   const grid = page.locator(`#${id}`);
   await expect(grid).toHaveAttribute('data-drag', 'on');
+  // Its section, drawn closed on this fresh load, opened.
   await revealSection(page, grid);
   await expect(grid.locator('ul.album-grid > li > button[data-album-key]')).toHaveCount(8);
   await page.waitForFunction(() => typeof (window as unknown as { ntrAlbumDrop?: unknown }).ntrAlbumDrop === 'function');
@@ -95,7 +94,6 @@ function moved(keys: string[], from: number, to: number): string[] {
 
 // A point in the right-hand quarter of a tile: a drop there lands after it.
 async function afterTile(target: Locator): Promise<Point> {
-  await revealSection(target.page(), target);
   const box = await target.boundingBox();
   expect(box, 'no tile to drop after').toBeTruthy();
   return { x: box!.x + box!.width * 0.8, y: box!.y + box!.height / 2 };

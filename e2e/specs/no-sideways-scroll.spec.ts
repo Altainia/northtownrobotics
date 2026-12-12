@@ -10,6 +10,7 @@ import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContac
 import { GALLERY_PAGE, ROBOT_GALLERY } from '../global-setup';
 import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { openSection } from '../sections';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -471,6 +472,7 @@ test.describe.serial('no page scrolls sideways', () => {
           // An album photo's popup, its strip of the whole album inside it.
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
           const grid = page.locator(`#section-${gallerySection}-album-photos`);
+          await openSection(page, `section-${gallerySection}`);
           await clickSettled(page, grid.locator('ul.album-grid > li > button[data-album-key]').nth(1));
           await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
           await check(`/admin/pages${GALLERY_PAGE}, an album photo's popup open`);

@@ -114,6 +114,8 @@ async function emptyImageField(page: Page): Promise<string> {
     return inputs.find((input) => input.value === '' && document.getElementById(`${input.id}-preview`))?.id ?? '';
   });
   expect(id, 'frc has an image section with no key').not.toBe('');
+  // Its section, drawn closed on the editor's load, opened.
+  await revealSection(page, `#${id}`);
   return id;
 }
 
@@ -130,6 +132,7 @@ async function publishGalleryPage(page: Page, fields: { slug: string; title: str
   await expect(page.locator('#section-new-1-type')).toBeVisible();
   await gotoSettled(page, `/admin/pages/${live}`);
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await openSection(page, 'section-new-1');
   await setForm(page, [
     ['#page-slug', fields.slug],
     ['#page-title', fields.title],
@@ -420,6 +423,7 @@ test.describe('Page drafts', () => {
       const keyId = await key.getAttribute('id');
       const loaded = await key.inputValue();
       expect(loaded).not.toBe('fixture.svg');
+      await revealSection(page, key);
       await clickSettled(page, `#${keyId}-choose`);
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
@@ -454,6 +458,7 @@ test.describe('Page drafts', () => {
       const added = page.locator('select[id^="section-new-"][id$="-type"]');
       const before = await added.count();
 
+      await revealSection(page, body);
       await setForm(page, [[`#${bodyId}`, 'Typed into a section, not yet saved']]);
       await clickSettled(page, '#add-section');
       await expect(page.locator('#page-editor-live')).toContainText('Added a section.');
@@ -694,6 +699,7 @@ test.describe('Page drafts', () => {
       await expect(drafterPage.locator('#section-new-1-type')).toBeVisible();
       await gotoSettled(drafterPage, `/admin/pages/${live}`);
       await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openSection(drafterPage, 'section-new-1');
       await setForm(drafterPage, [
         ['#page-slug', slug],
         ['#page-title', title],
@@ -966,6 +972,7 @@ test.describe('Page drafts', () => {
       await expect(photos).toHaveText('No photos in this album yet.');
       // /admin/media is a coach's.
       await expect(section.locator('[id$="-album-edit-link"]')).toHaveCount(0);
+      await openSection(drafterPage, sectionId);
       await clickSettled(drafterPage, section.locator('[id$="-album-add"]'));
       const picker = drafterPage.locator('dialog#picker-dialog[open]');
       await expect(picker).toBeVisible();
@@ -984,8 +991,6 @@ test.describe('Page drafts', () => {
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
       const added = photos.locator(`li button[data-album-key="${photo.key}"]`);
-      // The add redrew the form, its section closed again.
-      await openSection(drafterPage, sectionId);
       await expect(added).toHaveAccessibleName(new RegExp(`^${caption}, photo \\d+ of \\d+$`));
       await expect(added.locator('img')).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
       // Its words in this album are the photo popup's.
@@ -994,7 +999,6 @@ test.describe('Page drafts', () => {
       await expect(drafterPage.locator('#album-photo-alt')).toHaveValue(alt);
       await clickSettled(drafterPage, '#album-photo-done');
       await expect(drafterPage.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
-      await openSection(drafterPage, sectionId);
       await expectAlbumTagLayout(drafterPage, photos, 'Added, not on the site yet');
       await scanBothSchemes(drafterPage, "a gallery section's album with a photo added in the draft");
 
@@ -1228,6 +1232,7 @@ test.describe('Page drafts', () => {
         await expect(page.locator('#section-new-1-type')).toBeVisible();
         await gotoSettled(page, `/admin/pages/${live}`);
         await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await openSection(page, 'section-new-1');
         await setForm(page, [
           ['#page-slug', target.slug],
           ['#page-title', target.title],

@@ -1,5 +1,4 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { revealSection } from './sections';
 
 // Waiting for Wt to hold still, in one place.
 //
@@ -144,7 +143,6 @@ async function settle(page: Page) {
 // the exact window it just closed.
 export async function clickSettled(page: Page, target: string | Locator) {
   await waitForDomQuiet(page);
-  await revealSection(page, target);
   await (typeof target === 'string' ? page.locator(target) : target).click();
 }
 
@@ -210,15 +208,10 @@ async function verifyValue(page: Page, selector: string, value: FieldValue) {
 // in flight by then. Anything a form carries is now set and verified together.
 export async function setForm(page: Page, entries: FormEntry[]) {
   for (const [selector] of entries) {
-    await revealSection(page, selector);
     await expect(page.locator(selector)).toBeVisible();
   }
   await expect(async () => {
     await waitForDomQuiet(page);
-    // Again: a redraw may have drawn a section closed meanwhile.
-    for (const [selector] of entries) {
-      await revealSection(page, selector);
-    }
     for (const [selector, value] of entries) {
       await applyValue(page, selector, value);
     }

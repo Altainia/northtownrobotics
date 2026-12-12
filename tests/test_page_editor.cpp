@@ -3154,3 +3154,64 @@ TEST_CASE("a closed section's typing is stored", "[accordion]")
 	REQUIRE(copy.has_value());
 	CHECK(copy->sections.front().heading == "Typed while closed");
 }
+
+TEST_CASE("with JavaScript a section's client-only buttons make no round trip", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_filled_section(fx, page, 1, "Intro");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto p = "section-" + std::to_string(section);
+	// The Markdown toolbar, its tabs and the help buttons are answered in
+	// the browser alone: nothing on the server listens to them.
+	for(const auto& id: {p + "-body-bold", p + "-body-write-tab", p + "-body-preview-tab",
+	                     p + "-heading-help-button", p + "-type-help-button"})
+	{
+		INFO(id);
+		auto* const button = find_by_id<Wt::WPushButton>(*ed, id);
+		REQUIRE(button != nullptr);
+		CHECK_FALSE(button->clicked().isConnected());
+	}
+	// A press that posts still keeps its section open.
+	CHECK(find_by_id<Wt::WPushButton>(*ed, p + "-later") != nullptr);
+}
+
+TEST_CASE("a section's actions are one group named by its number", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = fx.add_page("frc", true);
+	const auto intro = add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = html_of(*ed, "section-" + std::to_string(intro));
+	CHECK(html.find(R"(aria-label="Section 1 actions")") != std::string::npos);
+	CHECK(html.find("Move section 1") == std::string::npos);
+}
+
+TEST_CASE("after a move the focus stays on the button pressed, or its neighbour at an end", "[accordion]")
+{
+	using admin::section_move_focus;
+	// In the middle of a list of four, every button stays enabled.
+	CHECK(section_move_focus("earlier", 1, 4) == "earlier");
+	CHECK(section_move_focus("later", 2, 4) == "later");
+	// Reaching the top disables First and Move earlier.
+	CHECK(section_move_focus("first", 0, 4) == "later");
+	CHECK(section_move_focus("earlier", 0, 4) == "later");
+	// Reaching the bottom disables Move later and Last.
+	CHECK(section_move_focus("later", 3, 4) == "earlier");
+	CHECK(section_move_focus("last", 3, 4) == "earlier");
+}
