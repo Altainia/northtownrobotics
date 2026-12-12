@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 // album_drag.js's geometry, given each box with its axes swapped), and what
 // a section's bar says for its Heading field. The rest of both files is
 // listeners; they are loaded with a document and a window that record
-// nothing, album_drag.js first, as site_shell requires them.
+// nothing, drag_gesture.js and album_drag.js first, as site_shell requires
+// them.
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name) => readFileSync(resolve(here, `../../resources/js/${name}`), 'utf8');
 const window = { addEventListener() {} };
@@ -25,6 +26,7 @@ const document = {
 };
 class HTMLDetailsElement {}
 const context = { window, document, HTMLDetailsElement };
+vm.runInNewContext(read('drag_gesture.js'), context);
 vm.runInNewContext(read('album_drag.js'), context);
 vm.runInNewContext(read('section_drag.js'), context);
 const d = window.ntrSectionDrag;

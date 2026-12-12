@@ -3,30 +3,23 @@
 // accordion-design.md, §3): dragging a bar to reorder, every open and close
 // reported to the server, and the bar's words following the Heading field.
 //
-// Dragging. The gesture is people_drag.js's (album_drag.js's), copied rather
-// than shared, as those copied board_drag.js's; only the pure geometry is
-// shared: window.ntrAlbumDrag.slotAt and barBetween (album_drag.js is
-// required first), given each section's box with its axes swapped, so that a
-// one-column list reads as one row and "before or after" is the top or bottom
-// half of a section. A primary-button press on a section's summary (mouse or
-// pen) that then moves more than DRAG_THRESHOLD pixels lifts it, and so does a
-// touch held HOLD_MS without moving more than TOUCH_SLOP pixels (moving sooner
-// is a scroll). The lifted section is outlined where it was (.is-drag-origin),
-// a copy of its bar follows the pointer (body > .section-drag-copy,
-// aria-hidden and inert), and an orange bar (body > .section-drop-bar) lies
-// across the list where it will land. Letting go calls
-// window.ntrSectionDrop(from, to, build): the lifted section's place in the
-// list (its data-section-index), the 0-based place it takes, counted with it
-// taken out, and the build the list was drawn in (data-section-build); the
-// server refuses a drop from an older build, stores the move in the working
-// copy, redraws, focuses the moved section's summary and says where it went.
-// Letting go where the bar is not shown (outside the list, or where nothing
-// would change), within TOUCH_SLOP pixels of the lift, Escape, the window
-// losing focus, the page being hidden, a pointercancel for a mouse or pen drag
-// or a touchcancel for a touch one puts everything back and sends nothing. The
-// click that ends a lift is swallowed, so a drag never opens or closes the
-// section: after a drop at once, after a cancel with the pointer still down
-// at that pointer's release, however late.
+// Dragging. The gesture is drag_gesture.js's (window.ntrDragGesture, required
+// first), with album_drag.js's geometry given each section's box with its axes
+// swapped, so that a one-column list reads as one row and "before or after" is
+// the top or bottom half of a section. A primary-button press on a section's
+// summary (mouse or pen) moved more than 6 px, or a touch held 450 ms, lifts
+// it. The lifted section is outlined where it was (.is-drag-origin), a copy of
+// its bar follows the pointer (body > .section-drag-copy, aria-hidden and
+// inert), and an orange bar (body > .section-drop-bar) lies across the list
+// where it will land. Letting go calls window.ntrSectionDrop(from, to, build):
+// the lifted section's place in the list (its data-section-index), the 0-based
+// place it takes, counted with it taken out, and the build the list was drawn
+// in (data-section-build); the server refuses a drop from an older build,
+// stores the move in the working copy, redraws, focuses the moved section's
+// summary and says where it went. Anything else puts everything back and sends
+// nothing. The click that ends a lift is swallowed, so a drag never opens or
+// closes the section: after a drop at once, after a cancel with the pointer
+// still down at that pointer's release, however late (drag_gesture.js).
 //
 // Only a section marked data-drag="on" (two or more sections, with scripts,
 // and the viewer may draft) is touched, and nothing happens until
@@ -51,24 +44,13 @@
 // re-attached.
 (function () {
   if (window.ntrSectionDrag) return;
-
-  var DRAG_THRESHOLD = 6;
-  var HOLD_MS = 450;
-  var TOUCH_SLOP = 8;
-  var EDGE_BAND = 48;
-  var EDGE_SPEED = 16;
+  var gesture = window.ntrDragGesture;
 
   // ── The pure half (tests/js/test_section_drag.mjs) ─────────────────────
 
   // The 0-based place the section lifted from `from` takes with a drop at
-  // the insertion slot `slot` (i before section i), counted with the section
-  // taken out; null when nothing is under the pointer or it would stay
-  // where it is.
-  function finalIndex(from, slot) {
-    if (slot === null || slot === undefined) return null;
-    var to = slot > from ? slot - 1 : slot;
-    return to === from ? null : to;
-  }
+  // the insertion slot `slot`, or null: drag_gesture.js's finalIndex.
+  var finalIndex = gesture.finalIndex;
 
   // A box with its axes swapped: a column read as a row.
   function flip(r) {
@@ -126,10 +108,6 @@
     toggleIsNews: toggleIsNews,
   };
 
-  function geometry() {
-    return window.ntrAlbumDrag || null;
-  }
-
   // ── Open and closed ────────────────────────────────────────────────────
 
   // Opens and closes made before window.ntrSectionToggle existed (a Used in
@@ -155,11 +133,11 @@
     });
   };
 
-  // By wrapper id, the <details> last seen there and the state last
-  // reported for it. A <details open> arriving in the server's HTML fires a
-  // toggle too: one the server drew that way (the wrapper's
-  // data-section-open) is not reported back.
-  var known = {};
+  // By <details>, the state last reported for it. A <details open> arriving
+  // in the server's HTML fires a toggle too: one the server drew that way
+  // (the wrapper's data-section-open) is not reported back. Weak, so a list
+  // Wt has removed is not kept alive by it.
+  var known = new WeakMap();
 
   document.addEventListener(
     'toggle',
@@ -169,11 +147,10 @@
       var wrapper = details.parentElement;
       if (!wrapper || !wrapper.hasAttribute('data-section-index')) return;
       var open = details.open ? 1 : 0;
-      var seen = known[wrapper.id];
-      var last = seen && seen.details === details ? seen.open : undefined;
+      var last = known.get(details);
       var drawnAttr = wrapper.getAttribute('data-section-open');
       var drawn = drawnAttr === '1' ? 1 : drawnAttr === '0' ? 0 : null;
-      known[wrapper.id] = { details: details, open: open };
+      known.set(details, open);
       if (toggleIsNews(last, drawn, open)) report(wrapper.id, open);
     },
     true
@@ -231,22 +208,19 @@
     true
   );
 
-  // ── The gesture ─────────────────────────────────────────────────────────
+  // ── Dragging ───────────────────────────────────────────────────────────
 
-  // The mouse or pen press that may become a drag: {wrapper, x, y, pointerId}.
-  var armed = null;
-  // The touch that may become a drag: {wrapper, id, x, y, timer}.
-  var held = null;
-  // The section lifted, while a drag is under way.
-  var drag = null;
-  // True between the end of a lift and the click that follows it.
-  var ended = false;
-  // True from a lift cancelled with the pointer still down (Escape, the
-  // window losing focus) until that pointer's release, however late: the
-  // click that release makes is the lift's, and is swallowed too.
-  var awaitingRelease = false;
-  var endedTimer = 0;
-  var scrollFrame = 0;
+  var SUMMARY = '[data-section-list] > [data-section-index] > details > summary';
+
+  // The section, its bar and the list, for a press on `target` when the
+  // section may be lifted; else null.
+  function liftable(target) {
+    var summary = target.closest(SUMMARY);
+    if (!summary) return null;
+    var wrapper = summary.parentElement.parentElement;
+    if (wrapper.getAttribute('data-drag') !== 'on' || !wrapper.parentElement) return null;
+    return { origin: wrapper, list: wrapper.parentElement };
+  }
 
   // The sections of `list`, in order.
   function items(list) {
@@ -255,368 +229,38 @@
     });
   }
 
-  function boxes(list) {
-    return list.map(function (el) {
-      var b = el.getBoundingClientRect();
-      return { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
-    });
-  }
-
-  function markEnded() {
-    ended = true;
-    window.clearTimeout(endedTimer);
-    // A click that never comes must not eat a later one.
-    endedTimer = window.setTimeout(function () {
-      ended = false;
-    }, 500);
-  }
-
-  function lift(wrapper, x, y, source) {
-    var list = wrapper.parentElement;
-    if (!list || !geometry()) return false;
-    var from = items(list).indexOf(wrapper);
-    var summary = wrapper.querySelector(':scope > details > summary');
-    if (from < 0 || !summary) return false;
-    var box = summary.getBoundingClientRect();
-    var words = summaryWords(wrapper);
-    var copy = document.createElement('div');
-    copy.className = 'section-drag-copy';
-    copy.setAttribute('aria-hidden', 'true');
-    copy.setAttribute('inert', '');
-    copy.textContent = words ? words.textContent : summary.textContent;
-    copy.style.width = box.width + 'px';
-    copy.style.height = box.height + 'px';
-    document.body.appendChild(copy);
-
-    var bar = document.createElement('div');
-    bar.className = 'section-drop-bar';
-    bar.setAttribute('aria-hidden', 'true');
-    bar.hidden = true;
-    document.body.appendChild(bar);
-
-    drag = {
-      wrapper: wrapper,
-      list: list,
-      build: Number(list.getAttribute('data-section-build')) || 0,
-      from: from,
-      copy: copy,
-      bar: bar,
-      dx: x - box.left,
-      dy: y - box.top,
-      liftX: x,
-      liftY: y,
-      travelled: false,
-      slot: null,
-      pointerId: source && source.pointerId,
-      touchId: source && source.touchId,
-    };
-    wrapper.classList.add('is-drag-origin');
-    document.documentElement.classList.add('section-drag-active');
-    var selection = window.getSelection && window.getSelection();
-    if (selection) selection.removeAllRanges();
-    moveTo(x, y);
-    scrollFrame = window.requestAnimationFrame(autoScroll);
-    return true;
-  }
-
-  function scrollStep(y) {
-    if (y < EDGE_BAND) return -Math.ceil((EDGE_SPEED * Math.min(EDGE_BAND, EDGE_BAND - y)) / EDGE_BAND);
-    var bottom = window.innerHeight;
-    if (y > bottom - EDGE_BAND) return Math.ceil((EDGE_SPEED * Math.min(EDGE_BAND, y - (bottom - EDGE_BAND))) / EDGE_BAND);
-    return 0;
-  }
-
-  function autoScroll() {
-    scrollFrame = 0;
-    if (!drag) return;
-    // A touch's events go to the element it began on: once Wt has replaced
-    // the section, its touchend never reaches the document.
-    if (drag.touchId !== undefined && !drag.wrapper.isConnected) {
-      cancel();
-      return;
-    }
-    var step = scrollStep(drag.y);
-    if (step) {
-      var before = window.scrollY;
-      window.scrollBy(0, step);
-      if (window.scrollY !== before) moveTo(drag.x, drag.y);
-    }
-    scrollFrame = window.requestAnimationFrame(autoScroll);
-  }
-
-  // The slot the drop would take, or null: nothing until the pointer has
-  // travelled, nothing over a list Wt has since replaced, nothing outside
-  // the list, nothing where the section would stay where it is.
-  function slotNow(x, y) {
-    if (!drag || !drag.list.isConnected || !drag.travelled) return null;
-    var slot = slotIn(geometry(), boxes(items(drag.list)), x, y);
-    return finalIndex(drag.from, slot) === null ? null : slot;
-  }
-
-  function moveTo(x, y) {
-    if (!drag) return;
-    if (!drag.travelled) {
-      var fromX = x - drag.liftX;
-      var fromY = y - drag.liftY;
-      drag.travelled = fromX * fromX + fromY * fromY > TOUCH_SLOP * TOUCH_SLOP;
-    }
-    drag.copy.style.left = x - drag.dx + 'px';
-    drag.copy.style.top = y - drag.dy + 'px';
-    drag.x = x;
-    drag.y = y;
-    drag.slot = slotNow(x, y);
-    var at = drag.slot === null ? null : barAt(geometry(), boxes(items(drag.list)), drag.slot);
-    if (!at) {
-      drag.bar.hidden = true;
-      return;
-    }
-    drag.bar.hidden = false;
-    drag.bar.style.left = at.left + 'px';
-    drag.bar.style.top = at.top + 'px';
-    drag.bar.style.width = at.width + 'px';
-  }
-
-  // Ends the drag. With `drop` true and a slot under the pointer, the move
-  // is sent and the section keeps its outline until the server's rebuild
-  // replaces it (or, when the server does not move it, its answer takes the
-  // outline away); otherwise everything is put back. `released` says the
-  // pointer is up: else the click its later release makes is awaited.
-  function finish(drop, released) {
-    if (!drag) return;
-    var slot = drop ? slotNow(drag.x, drag.y) : null;
-    var current = drag;
-    drag = null;
-    if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
-    scrollFrame = 0;
-    if (current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
-    if (current.bar.parentNode) current.bar.parentNode.removeChild(current.bar);
-    document.documentElement.classList.remove('section-drag-active');
-    if (released) {
-      markEnded();
-    } else {
-      awaitingRelease = true;
-    }
-
-    var to = slot === null ? null : finalIndex(current.from, slot);
-    if (to !== null && typeof window.ntrSectionDrop === 'function') {
-      // The server focuses the moved section's summary in the same update; a
-      // focus left in the old list would only show a ring on what goes.
-      var active = document.activeElement;
-      if (active && active !== document.body && current.list.contains(active) && active.blur) active.blur();
-      window.ntrSectionDrop(current.from, to, current.build);
-    } else {
-      current.wrapper.classList.remove('is-drag-origin');
-    }
-  }
-
-  function cancel() {
-    armed = null;
-    disarmTouch();
-    finish(false);
-  }
-
-  // ── Touch ───────────────────────────────────────────────────────────────
-
-  function disarmTouch() {
-    if (held) window.clearTimeout(held.timer);
-    held = null;
-  }
-
-  function touchById(list, id) {
-    for (var i = 0; i < list.length; i += 1) {
-      if (list[i].identifier === id) return list[i];
-    }
-    return null;
-  }
-
-  // The section whose summary a press on `node` is on, when it may be
-  // lifted; else null.
-  function liftable(node) {
-    if (typeof window.ntrSectionDrop !== 'function') return null;
-    var target = node && node.closest ? node : node && node.parentElement;
-    if (!target) return null;
-    if (target.closest('dialog[open]')) return null;
-    var summary = target.closest('[data-section-list] > [data-section-index] > details > summary');
-    if (!summary) return null;
-    var wrapper = summary.parentElement.parentElement;
-    return wrapper.getAttribute('data-drag') === 'on' ? wrapper : null;
-  }
-
-  document.addEventListener(
-    'touchstart',
-    function (event) {
-      if (drag) finish(false, true);
-      disarmTouch();
-      if (event.touches.length !== 1) return;
-      ended = false;
-      awaitingRelease = false;
-      window.clearTimeout(endedTimer);
-      var wrapper = liftable(event.target);
-      if (!wrapper) return;
-      var touch = event.changedTouches[0];
-      held = { wrapper: wrapper, id: touch.identifier, x: touch.clientX, y: touch.clientY };
-      held.timer = window.setTimeout(function () {
-        var press = held;
-        held = null;
-        if (!press || !press.wrapper.isConnected) return;
-        if (!lift(press.wrapper, press.x, press.y, { touchId: press.id })) return;
-        if (navigator.vibrate) {
-          try {
-            navigator.vibrate(10);
-          } catch (e) {
-            // Refused without a user activation; the lift is what matters.
-          }
-        }
-      }, HOLD_MS);
+  gesture.register({
+    name: 'section',
+    ready: function () {
+      return typeof window.ntrSectionDrop === 'function';
     },
-    { capture: true, passive: true }
-  );
-
-  // Non-passive, so a lifted section's moves can stop the page scrolling;
-  // the default is prevented only while a section is lifted.
-  document.addEventListener(
-    'touchmove',
-    function (event) {
-      if (drag && drag.touchId !== undefined) {
-        var moved = touchById(event.changedTouches, drag.touchId);
-        if (event.cancelable) event.preventDefault();
-        if (moved) moveTo(moved.clientX, moved.clientY);
-        return;
-      }
-      if (!held) return;
-      var touch = touchById(event.changedTouches, held.id);
-      if (!touch) return;
-      var dx = touch.clientX - held.x;
-      var dy = touch.clientY - held.y;
-      if (dx * dx + dy * dy > TOUCH_SLOP * TOUCH_SLOP) disarmTouch();
+    find: liftable,
+    items: items,
+    itemOf: function (wrapper) {
+      return wrapper;
     },
-    { capture: true, passive: false }
-  );
-
-  document.addEventListener(
-    'touchend',
-    function (event) {
-      if (awaitingRelease) {
-        // The release of a cancelled lift: no click after it.
-        awaitingRelease = false;
-        if (event.cancelable) event.preventDefault();
-      }
-      if (held && touchById(event.changedTouches, held.id)) disarmTouch();
-      if (!drag || drag.touchId === undefined) return;
-      var lifted = touchById(event.changedTouches, drag.touchId);
-      if (!lifted) return;
-      // No click after it: the section would open or close.
-      if (event.cancelable) event.preventDefault();
-      moveTo(lifted.clientX, lifted.clientY);
-      finish(true, true);
+    // A copy of the bar's words, sized as the bar.
+    copy: function (wrapper) {
+      var summary = wrapper.querySelector(':scope > details > summary');
+      if (!summary) return null;
+      var words = summaryWords(wrapper);
+      var node = document.createElement('div');
+      node.textContent = words ? words.textContent : summary.textContent;
+      return { node: node, box: summary };
     },
-    true
-  );
-
-  document.addEventListener(
-    'touchcancel',
-    function () {
-      if (held || (drag && drag.touchId !== undefined)) cancel();
+    copyHeight: true,
+    slotAt: function (rects, x, y) {
+      return slotIn(gesture, rects, x, y);
     },
-    true
-  );
-
-  // The long press's own menu, on a section about to lift or lifted.
-  document.addEventListener(
-    'contextmenu',
-    function (event) {
-      if (!held && !drag) return;
-      var target = event.target && event.target.closest ? event.target : null;
-      if (target && target.closest('[data-section-list] > [data-section-index] > details > summary')) {
-        event.preventDefault();
-      }
+    barAt: function (rects, slot) {
+      return barAt(gesture, rects, slot);
     },
-    true
-  );
-
-  // ── Mouse and pen ───────────────────────────────────────────────────────
-
-  document.addEventListener(
-    'pointerdown',
-    function (event) {
-      if (drag) finish(false, true);
-      ended = false;
-      awaitingRelease = false;
-      window.clearTimeout(endedTimer);
-      armed = null;
-      if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return;
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      var wrapper = liftable(event.target);
-      if (!wrapper) return;
-      armed = { wrapper: wrapper, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    menuSelector: SUMMARY,
+    describe: function (wrapper, list) {
+      return { build: Number(list.getAttribute('data-section-build')) || 0 };
     },
-    true
-  );
-
-  document.addEventListener('pointermove', function (event) {
-    if (drag) {
-      if (event.pointerId === drag.pointerId) moveTo(event.clientX, event.clientY);
-      return;
-    }
-    if (!armed || event.pointerId !== armed.pointerId) return;
-    if (!armed.wrapper.isConnected) {
-      armed = null;
-      return;
-    }
-    var dx = event.clientX - armed.x;
-    var dy = event.clientY - armed.y;
-    if (dx * dx + dy * dy <= DRAG_THRESHOLD * DRAG_THRESHOLD) return;
-    var wrapper = armed.wrapper;
-    armed = null;
-    lift(wrapper, event.clientX, event.clientY, { pointerId: event.pointerId });
+    drop: function (described, from, to) {
+      window.ntrSectionDrop(from, to, described.build);
+    },
   });
-
-  document.addEventListener('pointerup', function (event) {
-    armed = null;
-    if (awaitingRelease && !drag) {
-      // The release of a cancelled lift: the click it makes is swallowed.
-      awaitingRelease = false;
-      markEnded();
-      return;
-    }
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    moveTo(event.clientX, event.clientY);
-    finish(true, true);
-  });
-
-  // A touch's pointer is cancelled whenever the browser takes the gesture
-  // for a scroll; a touch drag ends on touchcancel instead.
-  document.addEventListener('pointercancel', function (event) {
-    if (armed && event.pointerId === armed.pointerId) armed = null;
-    if (drag && event.pointerId === drag.pointerId) cancel();
-  });
-  window.addEventListener('blur', cancel);
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) cancel();
-  });
-  document.addEventListener(
-    'keydown',
-    function (event) {
-      if (event.key !== 'Escape' || !drag) return;
-      // Ours alone: nothing underneath closes on this Escape.
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-    },
-    true
-  );
-
-  // The click that follows a pointer-up which ended a lift: the section
-  // neither opens nor closes for it.
-  window.addEventListener(
-    'click',
-    function (event) {
-      if (!ended) return;
-      ended = false;
-      window.clearTimeout(endedTimer);
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    },
-    true
-  );
 })();

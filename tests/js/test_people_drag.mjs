@@ -11,10 +11,13 @@ import assert from 'node:assert/strict';
 // the file is listeners; it is loaded with a document and a window that
 // record nothing.
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../../resources/js/people_drag.js'), 'utf8');
+const read = (name) => readFileSync(resolve(here, `../../resources/js/${name}`), 'utf8');
 const window = { addEventListener() {} };
 const document = { addEventListener() {} };
-vm.runInNewContext(source, { window, document });
+// drag_gesture.js first, as site_shell requires them.
+const context = { window, document };
+vm.runInNewContext(read('drag_gesture.js'), context);
+vm.runInNewContext(read('people_drag.js'), context);
 const d = window.ntrPeopleDrag;
 assert.ok(d, 'people_drag.js defines window.ntrPeopleDrag');
 

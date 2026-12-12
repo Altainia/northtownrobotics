@@ -617,6 +617,16 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_document_form.mjs
   )
 
+  # drag_gesture.js, the gesture album_drag.js, people_drag.js and
+  # section_drag.js share: its thresholds, scroll step, final place and the
+  # wait for a cancelled lift's release, and its listeners over a fake page
+  # (the click a lift swallows, nothing held once a gesture is over), without
+  # a browser.
+  add_test(
+    NAME    js_drag_gesture
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_drag_gesture.mjs
+  )
+
   # album_drag.js's drop slot, the index a dropped photo takes and where its
   # bar is drawn, without a browser.
   add_test(

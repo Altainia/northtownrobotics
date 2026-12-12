@@ -668,7 +668,7 @@ What no automated test can show, checked by a person before a release.
   450 ms hold on a section's bar in the page editor lifts it with no text selection or callout, the
   orange bar shows where it lands, a quick swipe still scrolls the page, and a tap still opens or
   closes the section. `section-drag.spec.ts` runs in Chromium and, as `webkit-iphone`, in WebKit with
-  synthesised touch, which reaches `section_drag.js`'s logic but not iOS's own gestures.
+  synthesised touch, which reaches `drag_gesture.js`'s logic but not iOS's own gestures.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 
@@ -4198,8 +4198,8 @@ not words.
 
 - **A real phone's long press on an album photo is a hand check before release**, as the task
   board's is (Board drag and drop, below): `album-drag.spec.ts` runs in Chromium and, as
-  `webkit-iphone`, in WebKit with the same synthesised `finger`, which reaches `album_drag.js`'s
-  touch logic but not iOS's own gestures. On a real iPhone and an Android phone: a 450 ms hold on a
+  `webkit-iphone`, in WebKit with the same synthesised `finger`, which reaches `drag_gesture.js`'s
+  touch logic (shared with the people cards and the page sections) but not iOS's own gestures. On a real iPhone and an Android phone: a 450 ms hold on a
   tile lifts it with no text selection or callout, the orange bar shows where it lands, a quick
   swipe still scrolls the page, and a tap still opens the photo's popup.
 - **An urgent fix to an album photo's words waits for Publish.** The old `/admin/media` rows wrote a
