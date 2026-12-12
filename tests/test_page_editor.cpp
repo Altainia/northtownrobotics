@@ -3018,6 +3018,57 @@ TEST_CASE("the open sections stay open across a rebuild", "[accordion]")
 	CHECK(drawn_open(*ed, "section-new-1"));
 }
 
+TEST_CASE("a drop the server does not act on puts the browser's drag back", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "Middle");
+	add_filled_section(fx, page, 3, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// What the browser is told: the lifted section (still outlined) takes the
+	// focus back on its summary, and its outline goes. Read once per drop:
+	// rendering hands the statements over.
+	const auto put_back = [&] {
+		const auto js = queued_js(*ed, "section-list-bridge");
+		CHECK(js.find("[data-section-list] > .is-drag-origin > details > summary") != std::string::npos);
+		CHECK(js.find("preventScroll:true") != std::string::npos);
+		CHECK(js.find("classList.remove('is-drag-origin')") != std::string::npos);
+	};
+
+	SECTION("a drop from an older list")
+	{
+		const auto old_build = build_of(*ed);
+		click(*ed, "add-section");
+		REQUIRE(build_of(*ed) != old_build);
+		(void)queued_js(*ed, "section-list-bridge");
+		bridge_of(*ed).dropped().emit(0, 2, old_build);
+		CHECK(text_of(*ed, "page-editor-summary") == "This list changed since it was shown. Nothing was moved.");
+		put_back();
+	}
+	SECTION("a place outside the list")
+	{
+		(void)queued_js(*ed, "section-list-bridge");
+		bridge_of(*ed).dropped().emit(0, 9, build_of(*ed));
+		put_back();
+		CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
+	}
+	SECTION("a drop onto its own place")
+	{
+		(void)queued_js(*ed, "section-list-bridge");
+		bridge_of(*ed).dropped().emit(1, 1, build_of(*ed));
+		put_back();
+	}
+}
+
 TEST_CASE("a stale drop is refused", "[accordion]")
 {
 	Wt::Test::WTestEnvironment env;

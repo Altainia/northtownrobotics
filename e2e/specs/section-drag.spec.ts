@@ -205,6 +205,22 @@ test.describe('dragging a section', () => {
     await expect(page.locator(LEFTOVERS)).toHaveCount(0);
     expect(await isOpen(page, ids[1])).toBe(false);
     await expect(page.locator('#discard-mine')).toBeHidden();
+
+    // Escape, then a release long after, back over the bar that was pressed:
+    // the click that ends the cancelled lift still neither opens nor closes it.
+    const pressed = await centre(summary(page, ids[0]));
+    await page.mouse.move(pressed.x, pressed.y);
+    await page.mouse.down();
+    await page.mouse.move(pressed.x, pressed.y + 60, { steps: 6 });
+    await expect(page.locator('body > .section-drag-copy')).toHaveCount(1);
+    await page.mouse.move(pressed.x, pressed.y, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.section-drop-bar, .section-drag-copy')).toHaveCount(0);
+    await page.waitForTimeout(900);
+    await page.mouse.up();
+    await waitForDomQuiet(page);
+    expect(await isOpen(page, ids[0])).toBe(false);
+    expect(await sectionIds(page)).toEqual(ids);
   });
 
   test('a click on a bar still opens and closes its section, and the bar follows the heading typed', async ({
@@ -288,7 +304,25 @@ test.describe('dragging a section', () => {
     await expect
       .poll(async () => (await target.boundingBox())?.y ?? -1, { message: 'the section is at the top of the view' })
       .toBeLessThan(100);
-    await editor.close();
+
+    // The server heard the landing's opening: a press that redraws the form
+    // (Add section, which stores a working copy, discarded below) draws the
+    // landed section open, without anyone opening it again. Pressed once
+    // scroll_to_use.js has stopped watching (5 s), so it cannot be the one
+    // opening the redrawn section.
+    await editor.waitForTimeout(5_500);
+    try {
+      await clickSettled(editor, '#add-section');
+      await expect(editor.locator('[id^="section-new-"]').first()).toBeVisible();
+      await expect(editor.locator(`#${anchor} > details`)).toHaveJSProperty('open', true);
+    } finally {
+      if (await editor.locator('#discard-mine').isVisible()) {
+        await clickSettled(editor, '#discard-mine');
+        await clickSettled(editor, '#discard-mine-confirm');
+        await expect(editor.locator('#discard-mine')).toBeHidden();
+      }
+      await editor.close();
+    }
   });
 });
 

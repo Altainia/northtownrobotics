@@ -40,8 +40,8 @@ is(undefined, null);
 is(null, null);
 
 // The closed <details> opened before the scroll.
-const node = (tagName, open, children = []) => {
-  const n = { tagName, open, children, parentElement: null };
+const node = (tagName, open, children = [], attributes = []) => {
+  const n = { tagName, open, children, parentElement: null, hasAttribute: (a) => attributes.includes(a) };
   for (const c of children) c.parentElement = n;
   return n;
 };
@@ -51,7 +51,7 @@ const names = (list) => Array.from(list, (n) => n.name);
 {
   const details = node('DETAILS', false);
   details.name = 'section';
-  const wrapper = node('DIV', false, [details]);
+  const wrapper = node('DIV', false, [details], ['data-section-index']);
   assert.deepEqual(names(s.closedDetails(wrapper)), ['section']);
   details.open = true;
   assert.equal(s.closedDetails(wrapper).length, 0);
@@ -69,6 +69,14 @@ const names = (list) => Array.from(list, (n) => n.name);
   outer.open = true;
   assert.deepEqual(names(s.closedDetails(spot)), ['inner']);
   count += 2;
+}
+// An element that only happens to hold one closed <details> is not a
+// section: nothing is opened for it.
+{
+  const holder = node('DIV', false, [node('DETAILS', false)]);
+  node('MAIN', false, [holder]);
+  assert.equal(s.closedDetails(holder).length, 0);
+  count += 1;
 }
 // Nothing closed around a plain element, or one with several children.
 {

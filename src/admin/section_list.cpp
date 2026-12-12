@@ -44,7 +44,10 @@ namespace admin
 	{
 		Wt::WApplication::instance()->doJavaScript(
 		  "window.ntrSectionDrop=function(f,t,b){" + m_drop.createCall({"f", "t", "b"}) +
-		  "};window.ntrSectionToggle=function(i,o){" + m_toggle.createCall({"i", "o"}) + "};");
+		  "};window.ntrSectionToggle=function(i,o){" + m_toggle.createCall({"i", "o"}) + "};" +
+		  // Opens and closes made before this ran (a Used in landing on the
+		  // first, plain render), held by section_drag.js until now.
+		  "if(window.ntrSectionFlush){window.ntrSectionFlush();}");
 	}
 
 	void section_list_bridge::enableAjax()

@@ -36,17 +36,19 @@
   }
 
   // The closed <details> that hide `el`, which are opened before it is
-  // scrolled to: the disclosure `el` wraps (a page section's wrapper,
-  // section-<id>, whose one child is its <details>), `el` itself, and every
-  // one it is inside. Read through tagName, open, children and parentElement
-  // only.
+  // scrolled to: a page section's own, when `el` is the section's wrapper
+  // (section-<id>, data-section-index, whose one child is its <details>), and
+  // every one `el` is inside. Read through tagName, open, children,
+  // parentElement and hasAttribute only.
   function closedDetails(el) {
     var out = [];
     var isClosed = function (node) {
       return !!node && node.tagName === 'DETAILS' && !node.open;
     };
-    if (el && el.children && el.children.length === 1 && isClosed(el.children[0])) out.push(el.children[0]);
-    for (var node = el; node; node = node.parentElement) {
+    if (!el) return out;
+    var section = typeof el.hasAttribute === 'function' && el.hasAttribute('data-section-index');
+    if (section && el.children && el.children.length === 1 && isClosed(el.children[0])) out.push(el.children[0]);
+    for (var node = el.parentElement; node; node = node.parentElement) {
       if (isClosed(node)) out.push(node);
     }
     return out;

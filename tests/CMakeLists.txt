@@ -2113,6 +2113,13 @@ target_include_directories(test_member_area_focus PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_member_area_focus PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_member_area_focus)
 
+# test_focus — ui::focus_selector_in_place: the focus moved in the update
+# that drew its target, without scrolling, the selector a string literal.
+add_executable(test_focus test_focus.cpp)
+target_include_directories(test_focus PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_focus PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_focus)
+
 # test_notification_badge — Task 11's header control: the accessible name
 # carrying the unread count as words, the disclosure (collapsed until
 # pressed, aria-expanded tracking, Escape closing the panel and restoring

@@ -25,7 +25,8 @@
 // losing focus, the page being hidden, a pointercancel for a mouse or pen drag
 // or a touchcancel for a touch one puts everything back and sends nothing. The
 // click that ends a lift is swallowed, so a drag never opens or closes the
-// section.
+// section: after a drop at once, after a cancel with the pointer still down
+// at that pointer's release, however late.
 //
 // Only a section marked data-drag="on" (two or more sections, with scripts,
 // and the viewer may draft) is touched, and nothing happens until
@@ -104,6 +105,29 @@
 
   // ── Open and closed ────────────────────────────────────────────────────
 
+  // Opens and closes made before window.ntrSectionToggle existed (a Used in
+  // landing, scroll_to_use.js, on the page's first, plain render), by wrapper
+  // id, the last state each reached. section_list_bridge calls
+  // window.ntrSectionFlush once it has defined ntrSectionToggle.
+  var pending = {};
+
+  function report(id, open) {
+    if (typeof window.ntrSectionToggle === 'function') {
+      window.ntrSectionToggle(id, open);
+    } else {
+      pending[id] = open;
+    }
+  }
+
+  window.ntrSectionFlush = function () {
+    if (typeof window.ntrSectionToggle !== 'function') return;
+    var held = pending;
+    pending = {};
+    Object.keys(held).forEach(function (id) {
+      window.ntrSectionToggle(id, held[id]);
+    });
+  };
+
   document.addEventListener(
     'toggle',
     function (event) {
@@ -111,7 +135,7 @@
       if (typeof HTMLDetailsElement === 'undefined' || !(details instanceof HTMLDetailsElement)) return;
       var wrapper = details.parentElement;
       if (!wrapper || !wrapper.hasAttribute('data-section-index')) return;
-      if (typeof window.ntrSectionToggle === 'function') window.ntrSectionToggle(wrapper.id, details.open ? 1 : 0);
+      report(wrapper.id, details.open ? 1 : 0);
     },
     true
   );
@@ -151,6 +175,10 @@
   var drag = null;
   // True between the end of a lift and the click that follows it.
   var ended = false;
+  // True from a lift cancelled with the pointer still down (Escape, the
+  // window losing focus) until that pointer's release, however late: the
+  // click that release makes is the lift's, and is swallowed too.
+  var awaitingRelease = false;
   var endedTimer = 0;
   var scrollFrame = 0;
 
@@ -284,8 +312,10 @@
 
   // Ends the drag. With `drop` true and a slot under the pointer, the move
   // is sent and the section keeps its outline until the server's rebuild
-  // replaces it; otherwise everything is put back.
-  function finish(drop) {
+  // replaces it (or, when the server does not move it, its answer takes the
+  // outline away); otherwise everything is put back. `released` says the
+  // pointer is up: else the click its later release makes is awaited.
+  function finish(drop, released) {
     if (!drag) return;
     var slot = drop ? slotNow(drag.x, drag.y) : null;
     var current = drag;
@@ -295,7 +325,11 @@
     if (current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
     if (current.bar.parentNode) current.bar.parentNode.removeChild(current.bar);
     document.documentElement.classList.remove('section-drag-active');
-    markEnded();
+    if (released) {
+      markEnded();
+    } else {
+      awaitingRelease = true;
+    }
 
     var to = slot === null ? null : finalIndex(current.from, slot);
     if (to !== null && typeof window.ntrSectionDrop === 'function') {
@@ -345,10 +379,11 @@
   document.addEventListener(
     'touchstart',
     function (event) {
-      if (drag) finish(false);
+      if (drag) finish(false, true);
       disarmTouch();
       if (event.touches.length !== 1) return;
       ended = false;
+      awaitingRelease = false;
       window.clearTimeout(endedTimer);
       var wrapper = liftable(event.target);
       if (!wrapper) return;
@@ -395,6 +430,11 @@
   document.addEventListener(
     'touchend',
     function (event) {
+      if (awaitingRelease) {
+        // The release of a cancelled lift: no click after it.
+        awaitingRelease = false;
+        if (event.cancelable) event.preventDefault();
+      }
       if (held && touchById(event.changedTouches, held.id)) disarmTouch();
       if (!drag || drag.touchId === undefined) return;
       var lifted = touchById(event.changedTouches, drag.touchId);
@@ -402,7 +442,7 @@
       // No click after it: the section would open or close.
       if (event.cancelable) event.preventDefault();
       moveTo(lifted.clientX, lifted.clientY);
-      finish(true);
+      finish(true, true);
     },
     true
   );
@@ -433,8 +473,9 @@
   document.addEventListener(
     'pointerdown',
     function (event) {
-      if (drag) finish(false);
+      if (drag) finish(false, true);
       ended = false;
+      awaitingRelease = false;
       window.clearTimeout(endedTimer);
       armed = null;
       if (event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return;
@@ -466,9 +507,15 @@
 
   document.addEventListener('pointerup', function (event) {
     armed = null;
+    if (awaitingRelease && !drag) {
+      // The release of a cancelled lift: the click it makes is swallowed.
+      awaitingRelease = false;
+      markEnded();
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointerId) return;
     moveTo(event.clientX, event.clientY);
-    finish(true);
+    finish(true, true);
   });
 
   // A touch's pointer is cancelled whenever the browser takes the gesture

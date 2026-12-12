@@ -433,6 +433,8 @@ namespace admin
 			// A drag's drop (section_list_bridge): refused unless the list was
 			// drawn by the current build.
 			void drop_section(int from, int to, int build);
+			// A drop not acted on: the browser's lifted section put back.
+			void put_back_drag();
 			// The browser's open or close of the section wrapper `wrapper`.
 			void section_toggled(const std::string& wrapper, int open);
 			// Section `id` drawn open from now on, and opened now: a refusal
@@ -550,6 +552,9 @@ namespace admin
 			// Raised by every drawing of the section list, written on it as
 			// data-section-build: a drop from an older list is refused.
 			unsigned m_build_serial{0};
+			// Where the browser's drops and toggles arrive; built once, outside
+			// what a rebuild clears.
+			section_list_bridge* m_bridge = nullptr;
 
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
@@ -607,10 +612,10 @@ namespace admin
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			// The section list's drop and toggle, like the picker outside
 			// m_body.
-			auto* const bridge = body()->addNew<section_list_bridge>();
-			bridge->dropped().connect(this, [this](int from, int to, int build) { drop_section(from, to, build); });
-			bridge->toggled().connect(this,
-			                          [this](const std::string& wrapper, int open) { section_toggled(wrapper, open); });
+			m_bridge = body()->addNew<section_list_bridge>();
+			m_bridge->dropped().connect(this, [this](int from, int to, int build) { drop_section(from, to, build); });
+			m_bridge->toggled().connect(
+			  this, [this](const std::string& wrapper, int open) { section_toggled(wrapper, open); });
 			// The confirmation popup, like the picker outside m_body.
 			auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 			m_frame            = std::make_unique<draft_editor_frame>(
@@ -1849,27 +1854,39 @@ namespace admin
 			if(build != static_cast<int>(m_build_serial))
 			{
 				report("This list changed since it was shown. Nothing was moved.");
+				put_back_drag();
 				return;
 			}
 			if(from < 0 || to < 0 || from == to || static_cast<std::size_t>(from) >= m_sections.size() ||
 			   static_cast<std::size_t>(to) >= m_sections.size())
 			{
+				put_back_drag();
 				return;
 			}
 			const auto id = m_sections[static_cast<std::size_t>(from)].id;
 			if(!move_section(id, static_cast<std::size_t>(to)))
 			{
+				put_back_drag();
 				return;
 			}
 			// The bar the drag lifted was rebuilt under the focus: its summary
-			// takes it again in the same update, without scrolling (as
-			// ui::focus_in_place, which needs an id a <summary> in template
-			// markup cannot keep).
+			// takes it again in the same update, without scrolling.
 			if(auto* const form = section_form_for(id); form != nullptr && form->block != nullptr)
 			{
-				form->block->parent()->doJavaScript("{const s=document.querySelector('#" + section_prefix(id) +
-				                                    " > details > summary');if(s){s.focus({preventScroll:true});}}");
+				ui::focus_selector_in_place("#" + section_prefix(id) + " > details > summary", form->block->parent());
 			}
+		}
+
+		void page_editor_screen::put_back_drag()
+		{
+			// Nothing was redrawn: the section the browser lifted is still
+			// outlined where it was (section_drag.js leaves the outline for
+			// the redraw to take away). Its summary takes the focus back, then
+			// the outline goes. A list redrawn since holds no outline, and
+			// nothing is focused.
+			ui::focus_selector_in_place("[data-section-list] > .is-drag-origin > details > summary", m_bridge);
+			m_bridge->doJavaScript("document.querySelectorAll('[data-section-list] > .is-drag-origin')"
+			                       ".forEach(function(e){e.classList.remove('is-drag-origin');});");
 		}
 
 		void page_editor_screen::section_toggled(const std::string& wrapper, int open)
