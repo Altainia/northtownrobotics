@@ -175,19 +175,46 @@
     true,
   );
 
+  // Where a bubble `height` tall goes up and down a viewport `viewHeight`
+  // tall, for a button from `ownTop` to `ownBottom`: {top, maxHeight}. Below
+  // the button when it fits, else above it when it fits there (maxHeight
+  // null: its own height). When it fits neither, on the side with more room,
+  // held EDGE pixels inside the viewport, and maxHeight the room left there:
+  // the bubble then scrolls (a landscape phone, a long help text). Pure:
+  // tests/js/test_tooltip_place.mjs.
+  var GAP = 4;
+  function vertical(ownTop, ownBottom, height, viewHeight) {
+    var below = ownBottom + GAP;
+    var roomBelow = viewHeight - EDGE - below;
+    var roomAbove = ownTop - GAP - EDGE;
+    if (height <= roomBelow) return { top: below, maxHeight: null };
+    if (height <= roomAbove) return { top: ownTop - GAP - height, maxHeight: null };
+    var top = roomBelow >= roomAbove ? below : EDGE;
+    var room = roomBelow >= roomAbove ? roomBelow : roomAbove;
+    top = Math.max(EDGE, Math.min(top, viewHeight - EDGE));
+    room = Math.max(0, Math.min(room, viewHeight - EDGE - top));
+    return { top: top, maxHeight: room };
+  }
+  window.ntrTooltipPlace = { vertical: vertical };
+
   // The bubble is placed position: fixed under the button (above it when
-  // there is no room below), centred on it and held EDGE pixels inside the
-  // viewport, so a scrolling box (the Accounts table's region) neither clips
-  // it nor scrolls because of it. Fixed is measured from the viewport only
-  // when no ancestor makes a containing block of its own (a popup's body is a
-  // size container, which does), so the bubble is first put at 0, 0 and the
-  // offset that lands it at is taken away.
+  // there is no room below; see vertical() for when neither has room),
+  // centred on it and held EDGE pixels inside the viewport, so a scrolling
+  // box (the Accounts table's region) neither clips it nor scrolls because
+  // of it. Fixed is measured from the viewport only when no ancestor makes a
+  // containing block of its own (a popup's body is a size container, which
+  // does), so the bubble is first put at 0, 0 and the offset that lands it
+  // at is taken away. A bubble held to a max-height scrolls, with no tab stop
+  // of its own: its words are also in the field's aria-describedby.
   function place(button) {
     var tip = button.querySelector('.icon-tooltip');
     if (!tip || getComputedStyle(tip).display === 'none') return;
     tip.style.position = 'fixed';
     tip.style.transform = 'none';
     tip.style.marginLeft = '';
+    tip.style.maxHeight = '';
+    tip.style.overflowY = '';
+    tip.style.pointerEvents = '';
     tip.style.left = '0px';
     tip.style.top = '0px';
     var origin = tip.getBoundingClientRect();
@@ -196,12 +223,16 @@
     var height = document.documentElement.clientHeight;
     var left = own.left + own.width / 2 - origin.width / 2;
     left = Math.max(EDGE, Math.min(left, width - EDGE - origin.width));
-    var top = own.bottom + 4;
-    if (top + origin.height > height - EDGE && own.top - 4 - origin.height >= EDGE) {
-      top = own.top - 4 - origin.height;
+    var at = vertical(own.top, own.bottom, origin.height, height);
+    if (at.maxHeight !== null) {
+      tip.style.maxHeight = at.maxHeight + 'px';
+      tip.style.overflowY = 'auto';
+      // Else a finger or a wheel over it could not scroll it (the
+      // stylesheet's tooltips take no pointer events).
+      tip.style.pointerEvents = 'auto';
     }
     tip.style.left = left - origin.left + 'px';
-    tip.style.top = top - origin.top + 'px';
+    tip.style.top = at.top - origin.top + 'px';
   }
 
   function placeHelpFrom(event) {

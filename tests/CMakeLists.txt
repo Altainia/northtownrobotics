@@ -635,6 +635,13 @@ if(NODE_EXECUTABLE)
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_section_drag.mjs
   )
 
+  # tooltip.js's place for a help button's bubble up and down the viewport,
+  # pure.
+  add_test(
+    NAME    js_tooltip_place
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_tooltip_place.mjs
+  )
+
   # The fragment a "Used in" link lands on: which element it names, pure.
   add_test(
     NAME    js_scroll_to_use
