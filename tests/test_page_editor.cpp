@@ -3520,7 +3520,9 @@ TEST_CASE("the focus after a move in an empty list is still a button's name", "[
 	CHECK(section_move_focus("earlier", 0, 1) == "later");
 }
 
-TEST_CASE("a drop after the sign-in ended puts nothing back", "[accordion]")
+// The drop's own re-check, before anything else: without it the move's store
+// would find the sign-in ended and the put-back would still be sent.
+TEST_CASE("a drop after the sign-in ended is refused at its own re-check, putting nothing back", "[accordion]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};

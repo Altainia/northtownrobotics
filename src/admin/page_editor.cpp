@@ -531,9 +531,6 @@ namespace admin
 			// press by an account that has since been REMOVED must end the
 			// session rather than merely refuse — see revocation.hpp.
 			std::function<void()> m_on_signed_out;
-			// The sign-in ended under this screen (m_on_signed_out ran): it is
-			// retired, and queues nothing more for the browser.
-			bool                m_retired{false};
 			auth::session_data& m_session;
 
 			long long m_page_id{0};
@@ -617,14 +614,7 @@ namespace admin
 		  m_revisions{ctx.revisions},
 		  m_drafts{ctx.drafts},
 		  m_users{ctx.users},
-		  // Retired once called: nothing more goes to the browser from here.
-		  m_on_signed_out{[this, signed_out = ctx.on_signed_out] {
-			  m_retired = true;
-			  if(signed_out)
-			  {
-				  signed_out();
-			  }
-		  }},
+		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
 		  m_page_id{page.id},
 		  m_ctx{ctx},
@@ -1943,10 +1933,6 @@ namespace admin
 
 		void page_editor_screen::put_back_drag()
 		{
-			if(m_retired)
-			{
-				return;
-			}
 			// Nothing was redrawn: the section the browser lifted is still
 			// outlined where it was (section_drag.js leaves the outline for
 			// the redraw to take away). Its summary takes the focus back, then
