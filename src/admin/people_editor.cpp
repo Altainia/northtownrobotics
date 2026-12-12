@@ -541,15 +541,16 @@ namespace admin
 			// row's (with_order: its Order field) and the Add form's, so the
 			// two ask the same questions. `form_id` is the form the picker
 			// marks and the key's change re-checks.
-			// `took_key`, for a person's own form: told every key the Photo
-			// field takes (picked, uploaded or typed), for the Save question's
-			// chain. The Add form passes none.
+			// `uploaded`, for a person's own form: told every key the Photo
+			// field takes from an upload through its picker, for the Save
+			// question's chain (a library pick or a typed key is never
+			// offered for deletion). The Add form passes none.
 			staff_controls  add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
 			                                 const staff_entry& person, const std::string& form_id,
-			                                 std::function<void(const std::string&)> took_key = {});
+			                                 std::function<void(const std::string&)> uploaded = {});
 			alumni_controls add_alumni_fields(Wt::WContainerWidget* form, const person_naming& naming,
 			                                  const alumni_entry& person, const std::string& form_id,
-			                                  std::function<void(const std::string&)> took_key = {});
+			                                  std::function<void(const std::string&)> uploaded = {});
 
 			// identity_name/identity_role and identity_name/identity_grad_year
 			// below are the row's identity captured at render time — see the
@@ -644,13 +645,13 @@ namespace admin
 			// Whether Delete offers "Also delete their photo" for `key`: listed,
 			// and used by nothing but the person, on a fresh read.
 			bool delete_offers_photo(const std::string& key);
-			// The keys the person's Photo field took since their popup or page
-			// was opened (or their last save), in order.
+			// The keys uploaded into the person's Photo field through its
+			// picker since their popup or page was opened (or their last
+			// save), in order. A new screen, and so an empty chain, for every
+			// navigation (render_admin_screen); a page without JavaScript
+			// never adds to it, having no picker.
 			std::vector<std::string> m_chain;
 			void                     remember_key(const std::string& key);
-			// The open person's Photo field as it stands: what a post without
-			// JavaScript carried.
-			void remember_typed_key();
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
 			bool delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year, bool with_photo,
@@ -762,7 +763,7 @@ namespace admin
 			                                     const std::string& new_key, bool with_photo,
 			                                     const std::string& offered_key);
 
-			// A photo the person's field took and replaced before saving: as
+			// A photo uploaded into the person's field and replaced before saving: as
 			// detach_person_photo, expecting no use at all (nothing saved
 			// names it), in the same save.
 			photo_takedown detach_unused_photo(media::manifest_document& document, const std::string& key);
@@ -1640,7 +1641,7 @@ namespace admin
 
 		staff_controls people_editor_screen::add_staff_fields(Wt::WContainerWidget* form, const person_naming& naming,
 		                                                      const staff_entry& person, const std::string& form_id,
-		                                                      std::function<void(const std::string&)> took_key)
+		                                                      std::function<void(const std::string&)> uploaded)
 		{
 			staff_controls c;
 			c.name =
@@ -1665,39 +1666,26 @@ namespace admin
 			c.asset =
 			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
 			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-			auto* const asset = c.asset.control;
-			// Picked or uploaded through the picker (which puts the key in the
-			// field first), or typed and left: the chain hears each.
-			const auto took = [asset, took_key] {
-				if(took_key)
-				{
-					took_key(asset->valueText().toUTF8());
-				}
-			};
+			// An upload through the picker (which puts the key in the field
+			// first) is what the chain hears.
 			add_choose_image_button(
 			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
 			  [this](const std::string& message) { announce(message); }, std::nullopt,
-			  [form_id, took] {
-				  ui::mark_changed(form_id);
-				  took();
-			  });
+			  [form_id] { ui::mark_changed(form_id); }, uploaded);
 			// The photo's words on this person's form: the place is the
 			// person, so a change of name or role keeps them.
 			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
 			// A key typed and left is judged by the fields, so one typed back
 			// is no change; a picked photo is marked by the picker itself
 			// (above), and stays a change until a save.
-			c.asset.control->changed().connect(this, [form_id, took] {
-				ui::recheck_dirty(form_id);
-				took();
-			});
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 			return c;
 		}
 
 		alumni_controls people_editor_screen::add_alumni_fields(Wt::WContainerWidget* form,
 		                                                        const person_naming&  naming,
 		                                                        const alumni_entry& person, const std::string& form_id,
-		                                                        std::function<void(const std::string&)> took_key)
+		                                                        std::function<void(const std::string&)> uploaded)
 		{
 			alumni_controls c;
 			c.name =
@@ -1727,25 +1715,12 @@ namespace admin
 			c.asset =
 			  add_form_field(form, naming.id("asset"), naming.label("Photo"), std::make_unique<Wt::WLineEdit>(), false);
 			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-			auto* const asset = c.asset.control;
-			const auto  took  = [asset, took_key] {
-        if(took_key)
-        {
-          took_key(asset->valueText().toUTF8());
-        }
-			};
 			add_choose_image_button(
 			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
 			  [this](const std::string& message) { announce(message); }, std::nullopt,
-			  [form_id, took] {
-				  ui::mark_changed(form_id);
-				  took();
-			  });
+			  [form_id] { ui::mark_changed(form_id); }, uploaded);
 			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
-			c.asset.control->changed().connect(this, [form_id, took] {
-				ui::recheck_dirty(form_id);
-				took();
-			});
+			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });
 			return c;
 		}
 
@@ -2348,7 +2323,11 @@ namespace admin
 			}
 			const auto deleted =
 			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.path.has_value(); });
-			const auto kept = std::ranges::ssize(change.replaced) - deleted;
+			// Kept because a draft places it: said per photo, naming the
+			// drafts, as the previous photo's sentence does.
+			const auto for_drafts =
+			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return !p.kept_for_drafts.empty(); });
+			const auto kept = std::ranges::ssize(change.replaced) - deleted - for_drafts;
 			const auto too  = photo.path.has_value() ? std::string{" too"} : std::string{};
 			if(deleted == 1)
 			{
@@ -2370,6 +2349,18 @@ namespace admin
 			{
 				said += " " + std::to_string(kept) +
 				        " of the photos you replaced before saving are now used elsewhere, so they were kept.";
+			}
+			for(const auto& replaced: change.replaced)
+			{
+				if(replaced.kept_for_drafts.empty())
+				{
+					continue;
+				}
+				const auto which = change.replaced.size() == 1
+				                     ? std::string{"The photo you replaced before saving"}
+				                     : "The photo you replaced before saving, " + replaced.key + ",";
+				said +=
+				  " " + which + " was kept because a draft uses it: " + text::join(replaced.kept_for_drafts, "; ") + ".";
 			}
 			return said;
 		}
@@ -2800,7 +2791,6 @@ namespace admin
 
 		void people_editor_screen::move_person(move_to move, const std::string& pressed_id)
 		{
-			remember_typed_key();
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
 				return;
@@ -3018,19 +3008,6 @@ namespace admin
 			m_chain.push_back(trimmed);
 		}
 
-		void people_editor_screen::remember_typed_key()
-		{
-			if(!m_open.has_value())
-			{
-				return;
-			}
-			const auto id = std::string{kind_text(m_open->kind)} + "-asset-" + std::to_string(m_open->index);
-			if(auto* const field = dynamic_cast<Wt::WFormWidget*>(findById(id)); field != nullptr)
-			{
-				remember_key(field->valueText().toUTF8());
-			}
-		}
-
 		photo_save_choices people_editor_screen::save_choices(const std::string& saved_key, const std::string& new_key)
 		{
 			const auto loaded = m_manifest.load();
@@ -3215,12 +3192,12 @@ namespace admin
 			const bool published =
 			  staff ? m_document.staff[ref.index].published : m_document.alumni[ref.index].published;
 
-			// Every key the Photo field takes, for the Save question.
-			const auto took_key = [this](const std::string& key) { remember_key(key); };
+			// Every key uploaded into the Photo field, for the Save question.
+			const auto uploaded = [this](const std::string& key) { remember_key(key); };
 			form_save  save;
 			if(staff)
 			{
-				const auto controls = add_staff_fields(form, naming, m_document.staff[ref.index], form_id, took_key);
+				const auto controls = add_staff_fields(form, naming, m_document.staff[ref.index], form_id, uploaded);
 				save                = [this, controls](std::optional<photo_deletes> decided, const save_asker& ask) {
           const auto r = *m_open;
           save_staff(r.index, r.name, r.role, controls.name, controls.role, controls.email, controls.asset.control,
@@ -3229,7 +3206,7 @@ namespace admin
 			}
 			else
 			{
-				const auto controls = add_alumni_fields(form, naming, m_document.alumni[ref.index], form_id, took_key);
+				const auto controls = add_alumni_fields(form, naming, m_document.alumni[ref.index], form_id, uploaded);
 				save                = [this, controls](std::optional<photo_deletes> decided, const save_asker& ask) {
           const auto r = *m_open;
           save_alumni(r.index, r.name, r.grad_year, controls.name, controls.year, controls.role, controls.note,
@@ -3247,7 +3224,6 @@ namespace admin
 			  ui::add_button(actions, "Save", ui::button_kind::primary, kind + "-save-" + index_text);
 			ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
 			save_button->clicked().connect(this, [this, save, kind, form, actions, save_button] {
-				remember_typed_key();
 				run_save(save, kind, form, actions, save_button, std::nullopt);
 			});
 
@@ -3255,7 +3231,6 @@ namespace admin
 			  ui::add_button(actions, published ? "Unpublish" : "Publish", ui::button_kind::secondary,
 			                 (published ? kind + "-unpublish-" : kind + "-publish-") + index_text);
 			publish_button->clicked().connect(this, [this, staff, next = !published, kind] {
-				remember_typed_key();
 				const auto r      = *m_open;
 				const auto writes = m_writes;
 				if(staff)

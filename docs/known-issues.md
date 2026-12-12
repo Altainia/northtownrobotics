@@ -3557,12 +3557,16 @@ never the live region:
 **A photo change keeps the backups until the next takedown purge.** A Save that changes or clears
 the photo asks first, "Save <name>'s changes?", when the saved photo is listed and nothing else uses
 it (**Also delete their previous photo**, `person-save-photo-previous`, ticked, its key named in the
-explanation) or when a photo put in the field since the person was opened (picked, uploaded or
-typed, and on the page without JavaScript the key each post carried) was replaced again before
-saving and is listed and unused (`person-save-photo-replaced`, one box for all of them, ticked;
-`admin::choices_for_save`, `src/admin/photo_choices.hpp`). Cancel saves nothing and keeps the
-typing; a Save that puts the saved key back asks nothing, and a photo abandoned on the way is left
-to the Unused list. Without JavaScript the question is asked in place on the person's page. The
+explanation) or when a photo uploaded into the field through its picker since the person was
+opened was replaced again before saving and is listed and unused (`person-save-photo-replaced`, one
+box for all of them, ticked; `admin::choices_for_save`, `src/admin/photo_choices.hpp`; the picker's
+`picker_options::on_uploaded` says which keys were uploads). **Only uploads are offered**: a library
+photo picked and replaced, or a key typed, is never offered, because a ticked default would delete
+an image that existed before the edit; it is left to the Unused list. A Save that puts the saved key
+back has no previous photo but still offers the uploads replaced on the way. One kept because a
+draft has since placed it is named with the draft. Cancel saves nothing and keeps the typing.
+Without JavaScript there is no picker, so only the previous photo is asked about, in place on the
+person's page. The
 new key and the old entries' removal go in one save, then the old files are deleted, with the same
 re-check and the same "Saved, but …" reporting as a takedown. **There is no backup purge**: this
 is an edit, so `media/backups/` keeps a copy of the manifest naming the old entry (alt text,

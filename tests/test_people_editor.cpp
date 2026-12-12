@@ -13,12 +13,14 @@
 #include <unistd.h>
 
 #include "admin/draft_checks.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/people_cards.hpp"
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "png_fixtures.hpp"
 #include "put_copy.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
@@ -1198,6 +1200,13 @@ namespace
 		return std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
 	}
 
+	// The file an image-list entry names, "" for none.
+	std::string asset_path(const media::manifest_document& document, const std::string& key)
+	{
+		const auto found = std::ranges::find(document.assets, key, &asset_entry::key);
+		return found == document.assets.end() ? std::string{} : found->path;
+	}
+
 	// Every byte of every file under backups/, so a test can say none of them
 	// still holds a name or a key.
 	std::string all_backup_text(const std::filesystem::path& directory)
@@ -2301,6 +2310,52 @@ namespace
 		field->changed().emit();
 	}
 
+	// A one-pixel PNG the upload path accepts.
+	std::string upload_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+
+	// A photo uploaded through the person's picker (its Add tab) under `key`.
+	void upload_photo(Wt::WWidget& root, const std::string& field_id, const std::string& key)
+	{
+		click(root, field_id + "-choose");
+		click(root, "picker-tab-add");
+		type_into(root, "picker-upload-key", key);
+		auto* const picker = find_by_id<admin::image_picker>(root, "image-picker");
+		REQUIRE(picker != nullptr);
+		picker->receive_upload(upload_png());
+		REQUIRE(find_by_id<Wt::WFormWidget>(root, field_id)->valueText().toUTF8() == key);
+	}
+
+	// A photo already in the library, picked through the person's picker.
+	void pick_photo(Wt::WWidget& root, const std::string& field_id, const std::string& key)
+	{
+		click(root, field_id + "-choose");
+		std::string tile;
+		for(int i = 0; i < 20 && tile.empty(); ++i)
+		{
+			const auto  id     = "picker-tile-" + std::to_string(i);
+			auto* const widget = find_by_id<Wt::WWidget>(root, id);
+			if(widget == nullptr)
+			{
+				break;
+			}
+			if(render(*widget).find(">" + key + "<") != std::string::npos)
+			{
+				tile = id;
+			}
+		}
+		REQUIRE_FALSE(tile.empty());
+		find_by_id<Wt::WInteractWidget>(root, tile)->clicked().emit(Wt::WMouseEvent{});
+		click(root, "picker-use");
+		REQUIRE(find_by_id<Wt::WFormWidget>(root, field_id)->valueText().toUTF8() == key);
+	}
+
 	bool question_open(Wt::WWidget& root)
 	{
 		auto* const dialog = find_by_id<ui::modal_dialog>(root, "people-confirm");
@@ -2524,9 +2579,11 @@ TEST_CASE("a photo replaced before saving is offered and deleted with the previo
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			// B, then C.
-			put_key(*widget, row.prefix + "-asset-0", "spare.photo");
-			put_key(*widget, row.prefix + "-asset-0", "other.photo");
+			// B uploaded in this edit, then C from the library.
+			upload_photo(*widget, row.prefix + "-asset-0", "upload.one");
+			const auto uploaded = asset_path(fixture.manifest.load().document, "upload.one");
+			REQUIRE_FALSE(uploaded.empty());
+			pick_photo(*widget, row.prefix + "-asset-0", "other.photo");
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
 
@@ -2535,14 +2592,14 @@ TEST_CASE("a photo replaced before saving is offered and deleted with the previo
 			REQUIRE(replaced != nullptr);
 			CHECK(replaced->isChecked());
 			CHECK(render(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"))
-			        .find("Also delete the photo you replaced before saving (spare.photo)") != std::string::npos);
+			        .find("Also delete the photo you replaced before saving (upload.one)") != std::string::npos);
 			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
 
 			click(*widget, "person-save-photo-action");
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "other.photo");
-			CHECK_FALSE(has_asset(reloaded, "spare.photo"));
-			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "spare.jpg"));
+			CHECK_FALSE(has_asset(reloaded, "upload.one"));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / uploaded));
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
 			CHECK(has_asset(reloaded, "other.photo"));
@@ -2550,6 +2607,126 @@ TEST_CASE("a photo replaced before saving is offered and deleted with the previo
 			      "Saved. Their previous photo was deleted. The photo you replaced before saving was deleted too.");
 		}
 	}
+}
+
+TEST_CASE("a library photo picked, or a key typed, then replaced is never offered",
+          "[people_editor][photo_questions]")
+{
+	for(const bool typed: {false, true})
+	{
+		DYNAMIC_SECTION((typed ? "typed" : "picked"))
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-library"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, "staff-card-0");
+			// spare.photo tried out, then other.photo kept.
+			if(typed)
+			{
+				put_key(*widget, "staff-asset-0", "spare.photo");
+				put_key(*widget, "staff-asset-0", "other.photo");
+			}
+			else
+			{
+				pick_photo(*widget, "staff-asset-0", "spare.photo");
+				pick_photo(*widget, "staff-asset-0", "other.photo");
+			}
+			type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+			click(*widget, "staff-save-0");
+
+			// Asked only about the previous photo.
+			REQUIRE(question_open(*widget));
+			CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") == nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
+			click(*widget, "person-save-photo-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(reloaded.staff[0].asset_key == "other.photo");
+			CHECK(has_asset(reloaded, "spare.photo"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / "spare.jpg"));
+			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+		}
+	}
+}
+
+TEST_CASE("the saved photo put back after an upload asks about the upload alone",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-put-back"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			// A, then B uploaded, then A again.
+			upload_photo(*widget, row.prefix + "-asset-0", "upload.one");
+			pick_photo(*widget, row.prefix + "-asset-0", row.key);
+			click(*widget, row.prefix + "-save-0");
+
+			REQUIRE(question_open(*widget));
+			CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") == nullptr);
+			CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-explanation") == nullptr);
+			auto* const replaced = find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced");
+			REQUIRE(replaced != nullptr);
+			CHECK(replaced->isChecked());
+			click(*widget, "person-save-photo-action");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == row.key);
+			CHECK(has_asset(reloaded, row.key));
+			CHECK_FALSE(has_asset(reloaded, "upload.one"));
+			CHECK(text_of(*widget, "person-status") == "Saved. The photo you replaced before saving was deleted.");
+		}
+	}
+}
+
+TEST_CASE("a replaced photo a draft has taken up is kept, naming the draft", "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-replaced-draft"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+	const auto page = fixture.add_page("frc", true);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	upload_photo(*widget, "staff-asset-0", "upload.one");
+	pick_photo(*widget, "staff-asset-0", "other.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	REQUIRE(question_open(*widget));
+	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") != nullptr);
+
+	// A draft places the upload while the question is open.
+	save_page_draft(fixture, page, {},
+	                {{.where = "section:new-1", .key = "upload.one", .alt_text = "A photo", .from_tray = false}});
+
+	click(*widget, "person-save-photo-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff[0].asset_key == "other.photo");
+	CHECK(has_asset(reloaded, "upload.one"));
+	CHECK(text_of(*widget, "person-status") ==
+	      "Saved. Their previous photo was deleted. The photo you replaced before saving was kept because a draft "
+	      "uses it: Draft of the Title frc page.");
 }
 
 TEST_CASE("several replaced photos are one choice, and a person with no photo is asked about them",
@@ -2568,10 +2745,11 @@ TEST_CASE("several replaced photos are one choice, and a person with no photo is
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	open_card(*widget, "staff-card-0");
-	put_key(*widget, "staff-asset-0", "spare.photo");
-	put_key(*widget, "staff-asset-0", "coach.photo");
-	put_key(*widget, "staff-asset-0", "spare.photo");
-	put_key(*widget, "staff-asset-0", "other.photo");
+	// Two uploads, a library photo between them: only the uploads count.
+	upload_photo(*widget, "staff-asset-0", "upload.one");
+	pick_photo(*widget, "staff-asset-0", "coach.photo");
+	upload_photo(*widget, "staff-asset-0", "upload.two");
+	pick_photo(*widget, "staff-asset-0", "other.photo");
 	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
 	click(*widget, "staff-save-0");
 
@@ -2583,7 +2761,8 @@ TEST_CASE("several replaced photos are one choice, and a person with no photo is
 	find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced")->setChecked(false);
 	click(*widget, "person-save-photo-action");
 	const auto reloaded = fixture.manifest.load().document;
-	CHECK(has_asset(reloaded, "spare.photo"));
+	CHECK(has_asset(reloaded, "upload.one"));
+	CHECK(has_asset(reloaded, "upload.two"));
 	CHECK(has_asset(reloaded, "coach.photo"));
 	CHECK(has_asset(reloaded, "other.photo"));
 	CHECK(text_of(*widget, "person-status") == "Saved.");
@@ -2703,7 +2882,8 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 			auto widget = admin::make_people_editor(ctx, person_view_of(row), 0);
 			REQUIRE(widget != nullptr);
 
-			// A post carrying B, then the Save's post carrying C.
+			// A post carrying B, then the Save's post carrying C: a typed key
+			// is never offered, so only the previous photo is asked about.
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 			click(*widget, row.prefix + "-unpublish-0");
 			type_into(*widget, row.prefix + "-asset-0", "other.photo");
@@ -2716,9 +2896,8 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 			REQUIRE(form != nullptr);
 			CHECK(text_of(*form, "person-save-photo-question") == "Save " + row.name + "'s changes?");
 			auto* const previous = find_by_id<Wt::WCheckBox>(*form, "person-save-photo-previous");
-			auto* const replaced = find_by_id<Wt::WCheckBox>(*form, "person-save-photo-replaced");
 			REQUIRE(previous != nullptr);
-			REQUIRE(replaced != nullptr);
+			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-save-photo-replaced") == nullptr);
 			CHECK(previous->isChecked());
 			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->isHidden());
 
@@ -2729,7 +2908,7 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 			CHECK(saved_key(reloaded, row) == "other.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK_FALSE(has_asset(reloaded, "spare.photo"));
+			CHECK(has_asset(reloaded, "spare.photo"));
 			CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-action") == nullptr);
 		}
 	}

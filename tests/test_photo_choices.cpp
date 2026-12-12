@@ -47,15 +47,18 @@ TEST_CASE("a photo replaced before saving is offered beside the previous one", "
 	CHECK(c.replaced == std::vector<std::string>{"B"});
 }
 
-TEST_CASE("the saved photo put back asks nothing", "[photo_choices]")
+TEST_CASE("the saved photo put back asks only about the photos replaced on the way", "[photo_choices]")
 {
 	const site s{.uses = {{"A", 1}}, .unlisted = {}};
-	// A change undone is no change: B, picked and then replaced by the
-	// saved photo again, is left to the Unused list as an abandoned pick is.
+	// The saved photo stays, so there is no previous photo; B, uploaded and
+	// then replaced by the saved photo again, is still a choice (spec §2:
+	// the question is asked whenever any choice applies).
 	const auto c = s.choose("A", "A", {"B", "A"});
 	CHECK_FALSE(c.previous.has_value());
-	CHECK(c.replaced.empty());
-	CHECK_FALSE(c.any());
+	CHECK(c.replaced == std::vector<std::string>{"B"});
+	CHECK(c.any());
+	// With nothing replaced on the way, an unchanged photo asks nothing.
+	CHECK_FALSE(s.choose("A", "A", {}).any());
 }
 
 TEST_CASE("a key taken twice is offered once, in pick order", "[photo_choices]")

@@ -109,6 +109,7 @@ namespace admin
 	  m_review_step{options.review},
 	  m_finish_step{options.finish_step},
 	  m_on_adopted{options.on_adopted},
+	  m_on_uploaded{options.on_uploaded},
 	  m_prefill_key{options.prefill_key},
 	  m_removed{options.removed}
 	{
@@ -131,6 +132,10 @@ namespace admin
 			if(!m_finished_removed.empty() && m_removed)
 			{
 				m_removed(m_finished_removed);
+			}
+			if(m_finished_uploaded && m_on_uploaded)
+			{
+				m_on_uploaded(*m_finished_key);
 			}
 			if(m_finished_adopted && m_on_adopted)
 			{
@@ -754,7 +759,8 @@ namespace admin
 
 	void image_picker::complete(const std::string& key, route how, bool inside_step)
 	{
-		m_finished_adopted = how == route::adopt;
+		m_finished_adopted  = how == route::adopt;
+		m_finished_uploaded = how == route::upload;
 		if(how == route::use)
 		{
 			// Nothing was written, so nothing was removed: notes left by an
@@ -1055,7 +1061,8 @@ namespace admin
 	                                         const render_context& ctx, const form_field& field, std::string title,
 	                                         std::function<void(const std::string&)> announce,
 	                                         std::optional<placement_hook>           placements,
-	                                         std::function<void()>                   on_picked)
+	                                         std::function<void()>                   on_picked,
+	                                         std::function<void(const std::string&)> on_uploaded)
 	{
 		auto* const control = field.control;
 
@@ -1092,7 +1099,8 @@ namespace admin
 		});
 
 		auto slot = std::make_unique<ui::scripted_slot>(
-		  [&dialog, ctx, control, title, announce, placements, on_picked](Wt::WContainerWidget* const host) {
+		  [&dialog, ctx, control, title, announce, placements, on_picked,
+		   on_uploaded](Wt::WContainerWidget* const host) {
 			  auto* const button =
 			    ui::add_button(host, "Choose image…", ui::button_kind::secondary, control->id() + "-choose");
 			  button->addStyleClass("picker-open");
@@ -1100,13 +1108,16 @@ namespace admin
 			  // The visible words first (WCAG 2.5.3), then which field, so
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);
-			  button->clicked().connect([&dialog, ctx, control, title, announce, placements, on_picked] {
+			  button->clicked().connect([&dialog, ctx, control, title, announce, placements, on_picked, on_uploaded] {
 				  // What an upload's or adopt's cleaner removed: set inside the
 				  // close just before chosen(), which says it with the key.
-				  auto           removed = std::make_shared<std::string>();
+				  auto removed = std::make_shared<std::string>();
+				  // Whether the key chosen() is given was uploaded just now.
+				  auto           uploaded = std::make_shared<bool>(false);
 				  picker_options options{.title       = title,
 				                         .prefill_key = control->valueText().toUTF8(),
-				                         .removed     = [removed](const std::string& sentence) { *removed = sentence; }};
+				                         .removed     = [removed](const std::string& sentence) { *removed = sentence; },
+				                         .on_uploaded = [uploaded](const std::string&) { *uploaded = true; }};
 				  if(placements.has_value())
 				  {
 					  // Every route ends in the placement step: Use, an
@@ -1116,28 +1127,33 @@ namespace admin
 						  build_placement_step(step, ctx, hook, key);
 					  };
 				  }
-				  open_image_picker(dialog, ctx, options,
-				                    [&dialog, control, announce, removed, on_picked](const std::string& key) {
-					                    // Either route put the image in the list, so one
-					                    // wording fits both an upload and an adopt.
-					                    if(!removed->empty() && announce)
-					                    {
-						                    announce("Added " + key + " to the image list. " + *removed);
-					                    }
-					                    // Only the field. The editor's own Save is what
-					                    // stores it, so every other unsaved edit in the
-					                    // form is exactly as it was.
-					                    control->setValueText(Wt::WString::fromUTF8(key));
-					                    control->changed().emit();
-					                    // A pick is the host's server mark: it stays
-					                    // a change whatever the field then holds, so
-					                    // no press the browser missed can lose it.
-					                    if(on_picked)
-					                    {
-						                    on_picked();
-					                    }
-					                    dialog.return_focus_to(*control);
-				                    });
+				  open_image_picker(
+				    dialog, ctx, options,
+				    [&dialog, control, announce, removed, uploaded, on_picked, on_uploaded](const std::string& key) {
+					    // Either route put the image in the list, so one
+					    // wording fits both an upload and an adopt.
+					    if(!removed->empty() && announce)
+					    {
+						    announce("Added " + key + " to the image list. " + *removed);
+					    }
+					    // Only the field. The editor's own Save is what
+					    // stores it, so every other unsaved edit in the
+					    // form is exactly as it was.
+					    control->setValueText(Wt::WString::fromUTF8(key));
+					    control->changed().emit();
+					    // A pick is the host's server mark: it stays
+					    // a change whatever the field then holds, so
+					    // no press the browser missed can lose it.
+					    if(on_picked)
+					    {
+						    on_picked();
+					    }
+					    if(*uploaded && on_uploaded)
+					    {
+						    on_uploaded(key);
+					    }
+					    dialog.return_focus_to(*control);
+				    });
 			  });
 		  },
 		  [](Wt::WContainerWidget* const host) {
