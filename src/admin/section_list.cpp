@@ -14,10 +14,15 @@ namespace admin
 		return info != nullptr ? std::string{info->label} : std::string{"Unrecognized section"};
 	}
 
+	std::string section_untitled(const std::string& type)
+	{
+		return section_type_label(type) + " (no heading)";
+	}
+
 	std::string section_summary(const section_entry& s)
 	{
 		const auto heading = text::trim_copy(s.heading);
-		return heading.empty() ? section_type_label(s.type) + " (no heading)" : heading;
+		return heading.empty() ? section_untitled(s.type) : heading;
 	}
 
 	std::string section_summary_suffix(const section_entry& s, std::size_t position, std::size_t count)
@@ -39,15 +44,7 @@ namespace admin
 	{
 		Wt::WApplication::instance()->doJavaScript(
 		  "window.ntrSectionDrop=function(f,t,b){" + m_drop.createCall({"f", "t", "b"}) +
-		  "};window.ntrSectionToggle=function(i,o){" + m_toggle.createCall({"i", "o"}) + "};" +
-		  // Every section's open and close, reported so a rebuild draws the
-		  // same ones open: one listener for the document, in the capture
-		  // phase (toggle does not bubble), added once however often this
-		  // runs. A section's <details> is its wrapper's only child.
-		  "if(!window.ntrSectionToggleBound){window.ntrSectionToggleBound=true;"
-		  "document.addEventListener('toggle',function(e){var d=e.target,w=d&&d.parentElement;"
-		  "if(d instanceof HTMLDetailsElement&&w&&w.hasAttribute('data-section-index')&&"
-		  "window.ntrSectionToggle){window.ntrSectionToggle(w.id,d.open?1:0);}},true);}");
+		  "};window.ntrSectionToggle=function(i,o){" + m_toggle.createCall({"i", "o"}) + "};");
 	}
 
 	void section_list_bridge::enableAjax()

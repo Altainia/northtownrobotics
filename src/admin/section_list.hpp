@@ -14,6 +14,8 @@ namespace admin
 	// (trimmed), else its type's label and " (no heading)"; a type this
 	// build does not know is "Unrecognized section".
 	std::string section_summary(const section_entry& s);
+	// The summary of a section with no heading: "<Type> (no heading)".
+	std::string section_untitled(const std::string& type);
 	// The label of a section's type, "Unrecognized section" for one this
 	// build does not know.
 	std::string section_type_label(const std::string& type);
@@ -36,8 +38,8 @@ namespace admin
 	// list (data-section-index), the 0-based place it takes and the build the
 	// list was drawn in (data-section-build), so a drop lifted from a list
 	// older than the last redraw is refused. `toggled` carries a section
-	// wrapper's id (section-<id>) and 1 when it opened, 0 when it closed;
-	// the bridge itself reports every section's toggle event through it.
+	// wrapper's id (section-<id>) and 1 when it opened, 0 when it closed:
+	// section_drag.js reports every section's toggle event through it.
 	class section_list_bridge: public Wt::WContainerWidget
 	{
 	public:

@@ -361,6 +361,23 @@ export const peopleDragWebkitAdminCredentials = {
 };
 export const peopleDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'people-drag-webkit-admin-claim.txt');
 export const peopleDragWebkitAdminStateFile = path.join(TEST_DIR, 'people-drag-webkit-admin-storage-state.json');
+// section-drag.spec.ts's own, one per project (it runs in Chromium and in
+// WebKit at the same time): each drags sections in its own working copy of
+// the gallery fixture page, which nobody else sees.
+const SECTION_DRAG_ADMIN_USERNAME = 'e2e-section-drag-admin';
+export const sectionDragAdminCredentials = {
+  username: SECTION_DRAG_ADMIN_USERNAME,
+  password: 'e2e-section-drag-passphrase',
+};
+export const sectionDragAdminClaimLinkFile = path.join(TEST_DIR, 'section-drag-admin-claim.txt');
+export const sectionDragAdminStateFile = path.join(TEST_DIR, 'section-drag-admin-storage-state.json');
+const SECTION_DRAG_WEBKIT_ADMIN_USERNAME = 'e2e-section-drag-webkit-admin';
+export const sectionDragWebkitAdminCredentials = {
+  username: SECTION_DRAG_WEBKIT_ADMIN_USERNAME,
+  password: 'e2e-section-drag-webkit-passphrase',
+};
+export const sectionDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'section-drag-webkit-admin-claim.txt');
+export const sectionDragWebkitAdminStateFile = path.join(TEST_DIR, 'section-drag-webkit-admin-storage-state.json');
 // help-button.spec.ts's own: it reads /admin/accounts' Set up help, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker.
@@ -557,9 +574,9 @@ export default defineConfig({
   projects: dialogEngine() ? dialogEngineProjects() : [
     { name: 'main', testDir: './specs' },
     { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['main'] },
-    // board-drag.spec.ts again in WebKit, Safari's engine, as the nearest
-    // automatic stand-in for an iPhone (no Safari or iOS runs here). Its touch
-    // is synthesised in the page (see that spec's `finger`), so it checks the
+    // board-drag.spec.ts (and the album, people and section drags) again in
+    // WebKit, Safari's engine, as the nearest automatic stand-in for an iPhone
+    // (no Safari or iOS runs here). Its touch is synthesised in the page (see that spec's `finger`), so it checks the
     // script's touch logic and WebKit's CSS and pointer events, not iOS's own
     // gesture handling: the real-iPhone hand check in docs/known-issues.md
     // stays. Needs `npx playwright install webkit` and its system libraries.
@@ -567,7 +584,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone',
       testDir: './specs',
-      testMatch: /(board|album|people)-drag\.spec\.ts$/,
+      testMatch: /(board|album|people|section)-drag\.spec\.ts$/,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
     },
   ],
@@ -620,6 +637,8 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PEOPLE_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/people-drag-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PEOPLE_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/people-drag-webkit-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${SECTION_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/section-drag-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${SECTION_DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/section-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${NOTIFICATIONS_ADMIN_USERNAME} > ${TEST_DIR}/notifications-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${REMOVE_EMAIL_ADMIN_USERNAME} > ${TEST_DIR}/remove-email-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,

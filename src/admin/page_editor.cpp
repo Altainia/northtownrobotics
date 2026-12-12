@@ -1163,6 +1163,9 @@ namespace admin
 				block->setStyleClass("admin-form section-block-body");
 				auto* const wrapper = block->parent();
 				wrapper->setAttributeValue("data-section-index", std::to_string(position));
+				// What the summary says once the heading is erased: section_drag.js
+				// keeps the summary in step with the Heading field as it is typed.
+				wrapper->setAttributeValue("data-section-untitled", section_untitled(section.type));
 
 				section_form fields;
 				fields.id    = section.id;
@@ -1810,7 +1813,9 @@ namespace admin
 			{
 				return false;
 			}
-			m_open_sections.insert(id);
+			// Open or closed as it was: a move button's press, from inside the
+			// section, has already put it in the open set, and a drop of a
+			// closed bar leaves it closed.
 			rebuilt();
 			announce("Moved " + section_summary(moved) + " to position " + std::to_string(to + 1) + " of " +
 			         std::to_string(count) + ".");
@@ -1851,7 +1856,20 @@ namespace admin
 			{
 				return;
 			}
-			move_section(m_sections[static_cast<std::size_t>(from)].id, static_cast<std::size_t>(to));
+			const auto id = m_sections[static_cast<std::size_t>(from)].id;
+			if(!move_section(id, static_cast<std::size_t>(to)))
+			{
+				return;
+			}
+			// The bar the drag lifted was rebuilt under the focus: its summary
+			// takes it again in the same update, without scrolling (as
+			// ui::focus_in_place, which needs an id a <summary> in template
+			// markup cannot keep).
+			if(auto* const form = section_form_for(id); form != nullptr && form->block != nullptr)
+			{
+				form->block->parent()->doJavaScript("{const s=document.querySelector('#" + section_prefix(id) +
+				                                    " > details > summary');if(s){s.focus({preventScroll:true});}}");
+			}
 		}
 
 		void page_editor_screen::section_toggled(const std::string& wrapper, int open)

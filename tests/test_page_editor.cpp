@@ -3053,6 +3053,64 @@ TEST_CASE("a stale drop is refused", "[accordion]")
 	CHECK(dropped->sections[2].heading == "Middle");
 }
 
+TEST_CASE("a drop moves the section and refocuses its summary", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page   = fx.add_page("frc", true);
+	const auto intro  = add_filled_section(fx, page, 1, "Intro");
+	const auto middle = add_filled_section(fx, page, 2, "Middle");
+	const auto end    = add_filled_section(fx, page, 3, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Intro lifted from the top and dropped last.
+	bridge_of(*ed).dropped().emit(0, 2, build_of(*ed));
+	const auto copy = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(copy.has_value());
+	REQUIRE(copy->sections.size() == 3);
+	CHECK(copy->sections[0].id == middle);
+	CHECK(copy->sections[1].id == end);
+	CHECK(copy->sections[2].id == intro);
+	CHECK(copy->sections[2].ordinal == 3);
+	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 3 of 3.");
+	const auto prefix = "section-" + std::to_string(intro);
+	CHECK(attribute_of(*ed, prefix, "data-section-index") == "2");
+	// The focus goes to the moved section's summary, in place: the bar the
+	// drag lifted was rebuilt under it. (Read once, before anything else
+	// renders: rendering hands the statements over.)
+	const auto js = queued_js(*ed, prefix);
+	CHECK(js.find("summary") != std::string::npos);
+	CHECK(js.find("preventScroll:true") != std::string::npos);
+	// Dragged by its closed bar, it stays closed.
+	CHECK_FALSE(drawn_open(*ed, prefix));
+}
+
+TEST_CASE("a section's summary follows its heading field in the browser", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto intro   = add_filled_section(fx, page, 1, "Intro");
+	const auto gallery = fx.add_section(page, 2, "gallery");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	// What section_drag.js shows once the heading is erased.
+	CHECK(attribute_of(*ed, "section-" + std::to_string(intro), "data-section-untitled") == "Text (no heading)");
+	CHECK(attribute_of(*ed, "section-" + std::to_string(gallery), "data-section-untitled") ==
+	      "Gallery (no heading)");
+}
+
 TEST_CASE("a refusal opens its section", "[accordion]")
 {
 	Wt::Test::WTestEnvironment env;

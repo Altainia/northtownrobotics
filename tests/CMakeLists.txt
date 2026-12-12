@@ -629,6 +629,11 @@ if(NODE_EXECUTABLE)
     NAME    js_people_drag
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_people_drag.mjs
   )
+  # section_drag.js's slot, bar and summary words, without a browser.
+  add_test(
+    NAME    js_section_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_section_drag.mjs
+  )
 
   # The fragment a "Used in" link lands on: which element it names, pure.
   add_test(
