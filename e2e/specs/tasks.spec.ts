@@ -28,6 +28,7 @@ import {
 import { accountId, createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { freshMembers, newContext } from '../fresh-member';
 import { claimAccount } from '../claim-flow';
+import { debugRows } from '../document-fixtures';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
@@ -4516,9 +4517,23 @@ test.describe('an edited comment tells its author', () => {
       } finally {
         await coach.close();
       }
+      const diag = () =>
+        JSON.stringify({
+          comment: debugRows('select id, task_id, author_id, version from task_comment where id = ?', Number(ownId)),
+          rows: debugRows('select * from task_notification where comment_id = ?', Number(ownId)),
+          author: debugRows('select id, role_name, display_name from auth_user where username = ?', author.username),
+          events: debugRows('select id, actor_id, event_type, occurred_at from task_comment_event where comment_id = ?', Number(ownId)),
+        });
+      // What the edit wrote, kept for the failure below: under the full
+      // parallel run this test has twice found no unread row, and the rows
+      // say whether it was never written or read since.
+      const afterEdit = diag();
 
       await gotoSettled(member, '/notifications');
       const group = member.locator('.notification-group', { hasText: taskTitle });
+      if ((await group.count()) === 0) {
+        console.log(`edited-comment rows after the edit: ${afterEdit}\nand now: ${diag()}`);
+      }
       await expect(group).toContainText('edited your comment');
       await expect(member.locator('#notification-toggle')).toHaveAccessibleName(`Notifications: ${before + 1} unread`);
 
