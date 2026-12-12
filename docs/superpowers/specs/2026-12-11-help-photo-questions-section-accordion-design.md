@@ -128,8 +128,9 @@ saves at once, as now.
 - Cancel, Escape and Close save nothing and leave the typing in the form.
 - The Save re-runs every check the press runs today, plus the identity check, at the confirm.
 - **The whole chain of replaced photos is offered** (approved 2026-12-11).
-  - The screen remembers every key put in the person's photo field since their popup or page was opened: picked,
-    uploaded or typed.
+  - The screen remembers every photo uploaded into the person's photo field since their popup or page was opened.
+    A library photo picked or a key typed is never offered: the choice is ticked, and deleting an image someone
+    merely tried would lose one that was already wanted. *(My call, 2026-12-11.)*
   - At Save, every such key that is neither the new key nor the saved key, is listed, and is used by nothing gets
     its own ticked choice. For one key: "Also delete the photo you replaced before saving (<key>)". For several,
     one choice: "Also delete the N photos you replaced before saving".
