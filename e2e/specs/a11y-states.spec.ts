@@ -648,6 +648,10 @@ function permissionStudent(scheme: Scheme): string {
   return `e2e-a11y-perm-${scheme}`;
 }
 
+function draftingStudent(scheme: Scheme): string {
+  return `e2e-a11y-drafting-${scheme}`;
+}
+
 function noNameStudent(scheme: Scheme): string {
   return `e2e-a11y-noname-${scheme}`;
 }
@@ -971,6 +975,27 @@ const states: PageState[] = [
       `${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`,
       `${ACCOUNT_DIALOG} [id^="task-creator-switch-"]`,
     ],
+  },
+  {
+    // Drafting turned on for a student of its own: uploading photos follows,
+    // checked and disabled, with its reason beside it.
+    name: '/admin/accounts, Manage, drafting on and uploading included with it',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const username = draftingStudent(scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      await clickSettled(page, `#content-drafter-switch-${id}`);
+      await expect(page.locator(`#photo-uploader-switch-${id}`)).toBeDisabled();
+    },
+    present: [
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-included-"]`,
+    ],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, draftingStudent(scheme))),
   },
   {
     // A permission switch pressed in a Manage popup that is out of date: another

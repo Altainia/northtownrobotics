@@ -483,11 +483,24 @@ namespace admin
 			}
 			void report(std::string_view message)
 			{
+				// A refusal of the On the site switch is said without moving
+				// the focus: report() would send it to the summary on a later
+				// timer, over the switch's own refocus.
 				if(popup_active())
 				{
 					m_said       = std::string{message};
 					m_said_alert = true;
+					if(m_keep_focus)
+					{
+						m_person_status.alert(message);
+						return;
+					}
 					m_person_status.report(message);
+					return;
+				}
+				if(m_keep_focus)
+				{
+					status().alert(message);
 					return;
 				}
 				admin_shell::report(message);
@@ -498,7 +511,9 @@ namespace admin
 			// someone it can no longer act on.
 			void report_stale(std::string_view message)
 			{
-				m_stale = std::string{message};
+				// The popup ends: the summary takes the focus.
+				m_keep_focus = false;
+				m_stale      = std::string{message};
 				report(message);
 			}
 			// Closes the popup, if open, and says `message` on the screen,
@@ -873,6 +888,9 @@ namespace admin
 			std::string                m_said;
 			bool                       m_said_alert = false;
 			std::optional<std::string> m_stale;
+			// Set while the On the site switch's press runs: a refusal is said
+			// as an alert, and the switch keeps the focus.
+			bool m_keep_focus{false};
 			// Set by go_to: this screen is retired, so nothing more of it
 			// may touch the response.
 			bool m_navigated{false};
@@ -3290,20 +3308,39 @@ namespace admin
 				  const auto serial   = m_build_serial;
 				  const auto focus_id = sw->id();
 				  sw->changed().connect(this, [this, set_published, sw, serial, focus_id, published] {
+					  // The sign-in first: signed out, this screen is retired and
+					  // nothing app-level may follow.
+					  if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+					  {
+						  return;
+					  }
 					  const bool next  = sw->isChecked();
 					  const bool popup = popup_active();
-					  if(set_published(next))
+					  m_keep_focus     = true;
+					  const bool wrote = set_published(next);
+					  m_keep_focus     = false;
+					  if(wrote)
 					  {
 						  after_person_write(m_last_announced, focus_id);
 						  return;
 					  }
 					  // Refused or nothing written: put it back, as stored,
 					  // unless the refusal already rebuilt the screen or ended
-					  // the popup holding it.
+					  // the popup holding it. Then the summary takes the focus,
+					  // which never lands on nothing.
 					  if(!m_navigated && m_open.has_value() && m_build_serial == serial && popup_active() == popup)
 					  {
 						  sw->setChecked(published);
 						  ui::focus_in_place({focus_id});
+						  return;
+					  }
+					  if(!m_navigated)
+					  {
+						  auto* const summary = popup_active() ? m_person_status.summary() : status().summary();
+						  if(summary != nullptr && !summary->isHidden())
+						  {
+							  summary->setFocus();
+						  }
 					  }
 				  });
 			  },

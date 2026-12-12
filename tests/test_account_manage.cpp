@@ -2389,3 +2389,50 @@ TEST_CASE("a refused flip leaves the other switches as stored and says why")
 	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("task-creator-", id)) == nullptr);
 	CHECK(checked(*f.widget, switch_id("name-self-service-", id)));
 }
+
+namespace
+{
+	// What the summary has queued for the browser: a setFocus on it would be
+	// here.
+	std::string summary_script(Wt::WWidget& root)
+	{
+		auto* const summary = find_by_id<Wt::WText>(root, "account-manage-summary");
+		REQUIRE(summary != nullptr);
+		std::stringstream html;
+		Wt::WStringStream js;
+		summary->htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
+TEST_CASE("a refusal that leaves the pressed switch drawn says it as an alert and leaves the focus alone")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	// A write that cannot start (another is open on the connection) refuses
+	// the press while the rebuilt screen still draws the same switch.
+	f.db.in_one_write([&] {
+		flip(*f.widget, switch_id("name-self-service-", id), false);
+		return false;
+	});
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can change their own name.");
+	const auto sw = switch_id("name-self-service-", id);
+	REQUIRE(find_by_id<ui::form_switch>(*f.widget, sw) != nullptr);
+	CHECK(checked(*f.widget, sw));
+	// report() would have focused the summary; the switch gets the focus.
+	CHECK(summary_script(*f.widget).find("focus") == std::string::npos);
+}
+
+TEST_CASE("a refusal that drops the pressed switch focuses the summary, so the focus never lands on nothing")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	REQUIRE(f.db.change_role(id, auth::role::parent, auth::actor::user(f.admin_id)) == auth::admin_error::none);
+
+	flip(*f.widget, switch_id("task-creator-", id), true);
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("task-creator-", id)) == nullptr);
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can create, assign and archive tasks.");
+	CHECK(summary_script(*f.widget).find("focus") != std::string::npos);
+}

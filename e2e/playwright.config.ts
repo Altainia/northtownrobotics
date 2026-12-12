@@ -106,6 +106,13 @@ export const revokedCoachCredentials = {
   password: 'northtown-fixture-six',
 };
 
+// Role `coach`, demoted once (to Mentor) by admin.spec.ts's "On the site refused"
+// test, with a person's popup open. Its own account, for the same reason.
+export const switchRefusedCoachCredentials = {
+  username: 'e2e-switch-refused-coach',
+  password: 'northtown-fixture-switch',
+};
+
 // Role `coach`, demoted twice by admin.spec.ts's header-focus test (to
 // Mentor, then to Parent) while the focus is in the member area. Its own
 // account for revokedCoachCredentials' reason: the demotions are permanent.

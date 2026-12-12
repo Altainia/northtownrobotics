@@ -959,8 +959,7 @@ namespace admin
 		// One sentence for every other refusal: the viewer is no longer an
 		// admin, or the account is no longer a coach or admin. The rebuild
 		// shows which.
-		m_status.report("You cannot change attendance editing for '" + m_label + "'.");
-		refresh(grant_focus_id("attendance-editor-"));
+		refuse_grant("You cannot change attendance editing for '" + m_label + "'.", "attendance-editor-");
 	}
 
 	void account_manage::build_content_grants(Wt::WContainerWidget* parent, const auth::user_entry& user)
@@ -1028,8 +1027,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report(std::string{"You cannot change "} + topic + " for '" + m_label + "'.");
-		refresh(grant_focus_id(control));
+		refuse_grant(std::string{"You cannot change "} + topic + " for '" + m_label + "'.", control);
 	}
 
 	namespace
@@ -1108,8 +1106,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report("You cannot change whether '" + m_label + "' can " + words.can + ".");
-		refresh();
+		refuse_grant("You cannot change whether '" + m_label + "' can " + words.can + ".", words.control);
 	}
 
 	void account_manage::build_links(Wt::WContainerWidget* parent, const auth::user_entry& user)
@@ -1518,11 +1515,11 @@ namespace admin
 		return m_body->findById(switch_id) != nullptr ? switch_id : stem + id;
 	}
 
-	void account_manage::refresh(const std::string& focus_id)
+	bool account_manage::refresh(const std::string& focus_id)
 	{
 		if(!build())
 		{
-			return;
+			return false;
 		}
 		if(m_on.changed)
 		{
@@ -1540,6 +1537,26 @@ namespace admin
 			}
 		}
 		point_confirm_focus(target);
+		return true;
+	}
+
+	void account_manage::refuse_grant(const std::string& sentence, const std::string& stem)
+	{
+		// Nothing after a false: a popup's body is destroyed by the account
+		// vanishing.
+		if(!refresh())
+		{
+			return;
+		}
+		const auto switch_id = stem + "switch-" + std::to_string(m_user_id);
+		if(m_body->findById(switch_id) != nullptr)
+		{
+			// report() would take the focus for the summary on a later timer.
+			m_status.alert(sentence);
+			ui::focus_in_place({switch_id});
+			return;
+		}
+		m_status.report(sentence);
 	}
 
 	void account_manage::account_vanished()

@@ -5611,6 +5611,20 @@ TEST_CASE("turning On the site off unpublishes and says so, and on publishes aga
 	CHECK(text_of(*widget, "person-status").find("Published.") != std::string::npos);
 }
 
+namespace
+{
+	// What the summary has queued for the browser: a setFocus on it is here.
+	std::string summary_script(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const summary = find_by_id<Wt::WText>(root, id);
+		REQUIRE(summary != nullptr);
+		std::stringstream html;
+		Wt::WStringStream js;
+		summary->htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
 TEST_CASE("a refused On the site flip puts the switch back as stored", "[people_editor][switch]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -5632,6 +5646,8 @@ TEST_CASE("a refused On the site flip puts the switch back as stored", "[people_
 	auto* const sw = find_by_id<ui::form_switch>(*widget, "staff-on-site-0");
 	REQUIRE(sw != nullptr);
 	CHECK(sw->isChecked());
+	// Said as an alert; the focus is the switch's, not the summary's.
+	CHECK(summary_script(*widget, "person-summary").find("focus") == std::string::npos);
 }
 
 TEST_CASE("an On the site flip for a person no longer listed closes the popup and says so",
@@ -5656,4 +5672,6 @@ TEST_CASE("an On the site flip for a person no longer listed closes the popup an
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
 	CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
 	CHECK(fixture.manifest.load().document.staff.size() == 2);
+	// The popup ended: the screen's summary takes the focus.
+	CHECK(summary_script(*widget, "people-editor-summary").find("focus") != std::string::npos);
 }

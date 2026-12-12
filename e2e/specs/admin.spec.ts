@@ -11,6 +11,7 @@ import {
   mediaDir,
   mentorCredentials,
   revokedCoachCredentials,
+  switchRefusedCoachCredentials,
   focusDemotedCoachCredentials,
   documentsFocusCoachCredentials,
 } from '../playwright.config';
@@ -800,6 +801,40 @@ test.describe('the authorization boundary, revoked mid-session', () => {
   // retries: 0 is not inherited decoration here, it is required: this test
   // mints an account through a single-use claim link and then permanently
   // demotes it, so a second attempt would find the username taken.
+  // The On the site switch pressed after the person lost the right: the press
+  // is refused and said as an alert, the switch is put back, and the focus is
+  // the switch's, not the summary's. Mints and demotes an account of its own.
+  test('a refused On the site switch is put back and keeps the focus', async ({ browser }) => {
+    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
+    const victim = switchRefusedCoachCredentials;
+    const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
+    const victimContext = await browser.newContext();
+    const victimPage = await victimContext.newPage();
+    await claimAccount(victimPage, claimPath, victim.password);
+    await signIn(victimPage, victim);
+
+    await gotoSettled(victimPage, '/admin/media/people');
+    await victimPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const card = victimPage.locator('[id^="staff-card-"]:not([id$="-off"])').first();
+    const i = Number((await card.getAttribute('id'))!.slice('staff-card-'.length));
+    await card.click();
+    await expect(victimPage.locator('dialog#person-dialog[open]')).toBeVisible();
+    const onSite = victimPage.locator(`#staff-on-site-${i}`);
+    const stored = await onSite.isChecked();
+
+    const userId = await openManagePage(demoterPage, victim.username);
+    await submitForm(demoterPage, [[`#role-select-${userId}`, { option: 'Mentor' }]], `#apply-role-${userId}`);
+    await expect(manageStatus(demoterPage)).toContainText(`Changed the role for '${victim.username}' to Mentor.`);
+
+    await clickSettled(victimPage, onSite);
+    await expect(victimPage.locator('#person-summary')).toBeVisible();
+    await expect(onSite).toBeChecked({ checked: stored });
+    await expect(onSite).toBeFocused();
+
+    await victimContext.close();
+    await demoter.close();
+  });
+
   test('a coach demoted mid-session gets the 404 on the next internal navigation', async ({
     browser,
   }) => {
