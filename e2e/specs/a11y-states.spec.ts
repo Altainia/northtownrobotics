@@ -644,6 +644,10 @@ function renamedStudent(scheme: Scheme): string {
 }
 
 // The student whose name permission the admin removed, one per scheme.
+function permissionStudent(scheme: Scheme): string {
+  return `e2e-a11y-perm-${scheme}`;
+}
+
 function noNameStudent(scheme: Scheme): string {
   return `e2e-a11y-noname-${scheme}`;
 }
@@ -926,7 +930,7 @@ const states: PageState[] = [
     name: '/admin/accounts, the Manage popup with the attendance-editor control',
     session: 'admin',
     reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
-    present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
+    present: [`${ACCOUNT_DIALOG} [id^="attendance-editor-switch-"]`],
   },
   {
     // The upload_photos and draft_content grant rows (drafts spec §1): for a
@@ -936,9 +940,8 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
-      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
-      `${ACCOUNT_DIALOG} [id^="content-drafter-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
     ],
   },
   {
@@ -952,9 +955,8 @@ const states: PageState[] = [
     present: [
       `${ACCOUNT_DIALOG} .account-manage-controls h3`,
       `${ACCOUNT_DIALOG} input.attendance-number`,
-      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
-      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
-      `${ACCOUNT_DIALOG} [id^="photo-uploader-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
     ],
   },
   {
@@ -966,11 +968,36 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `${ACCOUNT_DIALOG} button[id^="name-self-service-"]`,
-      `${ACCOUNT_DIALOG} [id^="name-self-service-state-"]`,
-      `${ACCOUNT_DIALOG} button[id^="task-creator-"]`,
-      `${ACCOUNT_DIALOG} [id^="task-creator-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="task-creator-switch-"]`,
     ],
+  },
+  {
+    // A permission switch pressed in a Manage popup that is out of date: another
+    // browser made the student a parent, so the task grant cannot be held. The
+    // press is refused, the summary says so, and the switches that remain
+    // (their own name) stand as stored.
+    name: '/admin/accounts, Manage, a permission switch refused and put back',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const username = permissionStudent(scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      await asAdmin(page, async (admin) => {
+        await openManagePage(admin, username);
+        await admin.locator(`#role-select-${id}`).focus();
+        await setForm(admin, [[`#role-select-${id}`, { option: 'Parent' }]]);
+        await clickSettled(admin, `#apply-role-${id}`);
+        await expect(manageStatus(admin)).toContainText('Parent');
+      });
+      await clickSettled(page, `#task-creator-switch-${id}`);
+      await expect(page.locator('#account-manage-summary')).toContainText('You cannot change whether');
+      await expect(page.locator(`#name-self-service-switch-${id}`)).toBeChecked();
+    },
+    present: [`${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`, `${ACCOUNT_DIALOG} #account-manage-summary`],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, permissionStudent(scheme))),
   },
   {
     // Delete account… pressed: "Delete this account?" open over Manage (two
@@ -2274,8 +2301,8 @@ const states: PageState[] = [
         await deleteAccountIfPresent(admin, username);
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
-        await clickSettled(admin, `#name-self-service-${id}`);
-        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
       await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
@@ -2338,8 +2365,8 @@ const states: PageState[] = [
         await deleteAccountIfPresent(admin, username);
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
-        await clickSettled(admin, `#name-self-service-${id}`);
-        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
       await gotoSettled(page, claim);

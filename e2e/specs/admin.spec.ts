@@ -6184,8 +6184,9 @@ test.describe('adding people', () => {
       await expect(visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) })).toHaveCount(0);
 
       await openPerson(page, 'staff', name);
-      await clickSettled(page, `#staff-publish-${i}`);
-      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await expect(page.locator(`#staff-on-site-${i}`)).not.toBeChecked();
+      await clickSettled(page, `#staff-on-site-${i}`);
+      await expect(page.locator(`#staff-on-site-${i}`)).toBeChecked();
       await expect(page.locator(`#staff-card-${i}-off`)).toHaveCount(0);
       await gotoSettled(visitor, '/frc');
       const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
@@ -6267,8 +6268,9 @@ test.describe('adding people', () => {
       await page.locator(`#staff-role-${i}`).fill('E2E card role');
       await clickSettled(page, `#staff-save-${i}`);
       await expect(page.locator('#person-status')).toHaveText('Saved.');
-      await clickSettled(page, `#staff-publish-${i}`);
-      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await expect(page.locator(`#staff-on-site-${i}`)).not.toBeChecked();
+      await clickSettled(page, `#staff-on-site-${i}`);
+      await expect(page.locator(`#staff-on-site-${i}`)).toBeChecked();
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
       await expect(page.locator(`#staff-card-${i}`)).toBeFocused();

@@ -45,6 +45,7 @@
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/status_region.hpp"
 
@@ -3264,10 +3265,10 @@ namespace admin
 				run_save(save, kind, form, actions, save_button, std::nullopt);
 			});
 
-			auto* const publish_button =
-			  ui::add_button(actions, published ? "Unpublish" : "Publish", ui::button_kind::secondary,
-			                 (published ? kind + "-unpublish-" : kind + "-publish-") + index_text);
-			publish_button->clicked().connect(this, [this, staff, next = !published, kind] {
+			// Publish / Unpublish: with JavaScript one "On the site" switch,
+			// without, the button it replaced. Both run the same write; the
+			// answer says whether it changed the manifest.
+			const auto set_published = [this, staff](bool next) {
 				const auto r      = *m_open;
 				const auto writes = m_writes;
 				if(staff)
@@ -3278,12 +3279,46 @@ namespace admin
 				{
 					set_alumni_published(r.index, r.name, r.grad_year, next);
 				}
-				if(m_writes != writes && m_open.has_value())
-				{
-					after_person_write(m_last_announced,
-					                   kind + (next ? "-unpublish-" : "-publish-") + std::to_string(m_open->index));
-				}
-			});
+				return m_writes != writes && m_open.has_value();
+			};
+			actions->addNew<ui::scripted_slot>(
+			  [this, set_published, kind, index_text, published](Wt::WContainerWidget* slot) {
+				  auto* const sw = ui::add_switch(slot, kind + "-on-site-" + index_text, "On the site", published);
+				  // It acts at once, so it is no unsaved work for the form or the popup.
+				  sw->setAttributeValue("data-dirty-ignore", "");
+				  sw->setAttributeValue("data-dialog-ignore", "");
+				  const auto serial   = m_build_serial;
+				  const auto focus_id = sw->id();
+				  sw->changed().connect(this, [this, set_published, sw, serial, focus_id, published] {
+					  const bool next  = sw->isChecked();
+					  const bool popup = popup_active();
+					  if(set_published(next))
+					  {
+						  after_person_write(m_last_announced, focus_id);
+						  return;
+					  }
+					  // Refused or nothing written: put it back, as stored,
+					  // unless the refusal already rebuilt the screen or ended
+					  // the popup holding it.
+					  if(!m_navigated && m_open.has_value() && m_build_serial == serial && popup_active() == popup)
+					  {
+						  sw->setChecked(published);
+						  ui::focus_in_place({focus_id});
+					  }
+				  });
+			  },
+			  [this, set_published, kind, index_text, published](Wt::WContainerWidget* slot) {
+				  auto* const publish_button =
+				    ui::add_button(slot, published ? "Unpublish" : "Publish", ui::button_kind::secondary,
+				                   (published ? kind + "-unpublish-" : kind + "-publish-") + index_text);
+				  publish_button->clicked().connect(this, [this, set_published, next = !published, kind] {
+					  if(set_published(next))
+					  {
+						  after_person_write(m_last_announced,
+						                     kind + (next ? "-unpublish-" : "-publish-") + std::to_string(m_open->index));
+					  }
+				  });
+			  });
 
 			if(!may_delete)
 			{

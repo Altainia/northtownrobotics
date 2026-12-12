@@ -631,6 +631,20 @@ html.board-pen-near .section-list > [data-drag='on'] > details > summary {
   display: contents;
 }
 
+// A grant row's content: today's three cells without JavaScript, laid on the
+// grid as the row's own children; one switch across the grid with it.
+.account-manage-slot {
+  display: contents;
+
+  > .switch-row {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: v.$space-xs v.$space-md;
+  }
+}
+
 .account-manage-label {
   font-weight: 600;
 }

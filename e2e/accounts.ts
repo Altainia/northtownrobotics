@@ -89,7 +89,7 @@ export async function deleteAccountIfPresent(page: Page, username: string) {
 // An admin grants the account attendance editing, from its Manage page.
 export async function allowAttendanceEditing(page: Page, username: string) {
   const id = await openManagePage(page, username);
-  await clickSettled(page, `#attendance-editor-${id}`);
+  await clickSettled(page, `#attendance-editor-switch-${id}`);
   await expect(manageStatus(page)).toContainText(`'${username}' can now edit attendance.`);
 }
 
@@ -104,7 +104,7 @@ export async function setAttendanceNumber(page: Page, username: string, number: 
 // ...and takes it away again.
 export async function removeAttendanceEditing(page: Page, username: string) {
   const id = await openManagePage(page, username);
-  await clickSettled(page, `#attendance-editor-${id}`);
+  await clickSettled(page, `#attendance-editor-switch-${id}`);
   await expect(manageStatus(page)).toContainText(`'${username}' can no longer edit attendance.`);
 }
 

@@ -1064,6 +1064,8 @@ add_executable(test_account_manage test_account_manage.cpp
   # history's dates.
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  # The grant rows' switches.
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)

@@ -135,7 +135,7 @@ test.describe('Event drafts', () => {
     const admin = await members.adminPage(browser);
     try {
       const id = await openManagePage(admin.page, drafter.username);
-      await clickSettled(admin.page, `#content-drafter-${id}`);
+      await clickSettled(admin.page, `#content-drafter-switch-${id}`);
       await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
     } finally {
       await admin.context.close();

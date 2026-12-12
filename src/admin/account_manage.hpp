@@ -198,6 +198,10 @@ namespace admin
 		void save_number(const std::string& typed);
 		// refresh(focus_id) after a saved number, its Save reading "Saved ✓".
 		void refresh_saved_number(const std::string& focus_id);
+
+		// The switch a scripted visitor pressed, else the button, by id.
+		std::string grant_focus_id(const std::string& stem) const;
+
 		void toggle_grant(bool granted);
 		// The photo and drafting grants (drafts spec §1); `drafting` picks which.
 		void toggle_content_grant(bool drafting, bool granted);
