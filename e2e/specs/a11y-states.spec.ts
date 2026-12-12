@@ -3835,7 +3835,7 @@ const states: PageState[] = [
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
       await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
-      await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
+      await expect(fields.getByRole('switch', { name: 'Decorative only' })).not.toBeChecked();
       await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
     },
     present: [

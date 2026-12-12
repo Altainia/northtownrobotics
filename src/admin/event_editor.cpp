@@ -4,6 +4,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WDate.h>
 #include <Wt/WDateTime.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
@@ -31,7 +32,7 @@
 #include "paths.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/button.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
@@ -296,18 +297,18 @@ namespace admin
 			bool end_time_on() const { return !all_day() && m_has_end_time->isChecked(); }
 			bool end_date_on() const { return m_ends_later_day->isChecked(); }
 
-			form_field         m_title;
-			form_field         m_date;
-			ui::form_checkbox* m_all_day{nullptr};
-			form_field         m_start_time;
-			ui::form_checkbox* m_has_end_time{nullptr};
-			form_field         m_end_time;
-			ui::form_checkbox* m_ends_later_day{nullptr};
-			form_field         m_end_date;
-			form_field         m_location;
-			form_field         m_description;
-			form_field         m_season;
-			form_field         m_kind;
+			form_field       m_title;
+			form_field       m_date;
+			ui::form_switch* m_all_day{nullptr};
+			form_field       m_start_time;
+			ui::form_switch* m_has_end_time{nullptr};
+			form_field       m_end_time;
+			ui::form_switch* m_ends_later_day{nullptr};
+			form_field       m_end_date;
+			form_field       m_location;
+			form_field       m_description;
+			form_field       m_season;
+			form_field       m_kind;
 		};
 
 		event_editor_screen::event_editor_screen(const event_entry& event, const render_context& ctx):
@@ -379,9 +380,14 @@ namespace admin
 				{
 					row->setAttributeValue("data-part-clears-when", "checked");
 				}
-				auto* const box = row->addNew<ui::form_checkbox>(Wt::WString::fromUTF8(label));
+				// The switch with no text of its own and a <label for> beside it.
+				auto* const box = row->addNew<ui::form_switch>();
 				box->setId(id);
 				box->setChecked(checked);
+				auto* const name = row->addNew<Wt::WLabel>();
+				ui::set_plain_text(name, label);
+				name->setWordWrap(true);
+				name->setBuddy(box);
 				return box;
 			};
 

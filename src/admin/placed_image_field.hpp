@@ -14,7 +14,7 @@
 namespace ui
 {
 	class modal_dialog;
-	class form_checkbox;
+	class form_switch;
 }
 
 namespace admin
@@ -23,7 +23,7 @@ namespace admin
 
 	// The three fields a place's image is described with (alt text per use),
 	// in a box <box_id> (by default <prefix>-placement), in this order:
-	// "Decorative only" (<prefix>-decorative, a ui::form_checkbox with a
+	// "Decorative only" (<prefix>-decorative, a ui::form_switch with a
 	// <label for> beside it) and its hint "Screen readers skip this image
 	// here." (<prefix>-decorative-hint, its aria-describedby); "Alt text"
 	// (<prefix>-alt) with its hint "Describe what this image shows here."
@@ -39,7 +39,7 @@ namespace admin
 		Wt::WContainerWidget* box{nullptr};
 		form_field            alt;
 		form_field            credit;
-		ui::form_checkbox*    decorative{nullptr};
+		ui::form_switch*      decorative{nullptr};
 
 		// Fills the fields from `words`.
 		void set(const media::place_words& words) const;
@@ -56,8 +56,8 @@ namespace admin
 	// a form that lays out its own alt text field (the picker's placement
 	// step), which puts it first as add_place_fields does: its row clears
 	// `alt_id` when ticked and marks it aria-required while unticked.
-	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
-	                                      const std::string& alt_id);
+	ui::form_switch* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
+	                                    const std::string& alt_id);
 
 	// What one item's image field is called (drafts Part B): a robot's hero,
 	// a sponsor's logo.

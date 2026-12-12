@@ -9,7 +9,7 @@
 #include "admin/draft_checks.hpp"
 #include "admin/placed_image_field.hpp"
 #include "text.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"

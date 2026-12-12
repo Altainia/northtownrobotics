@@ -36,7 +36,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/focus.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
@@ -501,7 +501,7 @@ namespace admin
 			// them; without scripts the server reads it as all five.
 			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
 			row->setStyleClass("documents-role-option");
-			m_everyone = row->addWidget(std::make_unique<ui::form_checkbox>());
+			m_everyone = row->addWidget(std::make_unique<ui::form_switch>());
 			m_everyone->setId("documents-role-everyone");
 			m_everyone->setAttributeValue("data-roles-everyone", "true");
 			// Never drawn ticked: a form posted without scripts would put
@@ -515,7 +515,7 @@ namespace admin
 		{
 			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
 			row->setStyleClass("documents-role-option");
-			auto* const box = row->addWidget(std::make_unique<ui::form_checkbox>());
+			auto* const box = row->addWidget(std::make_unique<ui::form_switch>());
 			box->setId("documents-role-" + std::string{auth::to_string(r)});
 			box->setChecked(editing.has_value() && (editing->roles & documents::role_bit(r)) != 0);
 			auto* const label = row->addNew<Wt::WLabel>();

@@ -25,13 +25,7 @@ const MAY_NAME = new Set([
 
 // Callers not yet converted to switches. Tasks 2-4 remove these.
 const TEMPORARY = new Set([
-  'src/admin/documents_admin.cpp',
-  'src/admin/event_editor.cpp',
-  'src/admin/placed_image_field.cpp',
-  'src/admin/placed_image_field.hpp',
-  'src/admin/placement_form.cpp',
   'src/tasks/notifications_view.cpp',
-  'src/tasks/settings_view.cpp',
   'src/widgets/members_section.cpp',
 ]);
 

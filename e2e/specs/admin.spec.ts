@@ -5951,7 +5951,7 @@ test.describe('the task attachments page', () => {
 // 2rem, and its vertical center within the first line of its label's words.
 async function expectBesideLabels(scope: Locator, atLeast: number) {
   const found = await scope.evaluate((root) => {
-    const out: { id: string; width: number; center: number; top: number; bottom: number }[] = [];
+    const out: { id: string; isSwitch: boolean; width: number; center: number; top: number; bottom: number }[] = [];
     for (const box of root.querySelectorAll<HTMLInputElement>('.field input[type="checkbox"]')) {
       const r = box.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue;
@@ -5966,6 +5966,7 @@ async function expectBesideLabels(scope: Locator, atLeast: number) {
       const first = range.getClientRects()[0] ?? words.getBoundingClientRect();
       out.push({
         id: box.id,
+        isSwitch: box.getAttribute('role') === 'switch',
         width: r.width,
         center: r.top + r.height / 2,
         top: first.top,
@@ -5977,7 +5978,9 @@ async function expectBesideLabels(scope: Locator, atLeast: number) {
   expect(found.length, 'checkboxes found').toBeGreaterThanOrEqual(atLeast);
   const rem = await scope.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
   for (const f of found) {
-    expect(f.width, `${f.id}: the box is narrower than 2rem`).toBeLessThan(2 * rem);
+    // A switch (2.75rem) is wider than a box, never a full-width input.
+    const limit = f.isSwitch ? 3 : 2;
+    expect(f.width, `${f.id}: the box is narrower than ${limit}rem`).toBeLessThan(limit * rem);
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeGreaterThanOrEqual(f.top);
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeLessThanOrEqual(f.bottom);
   }
@@ -6009,7 +6012,7 @@ test.describe('checkboxes beside their labels', () => {
           const order = ['decorative', 'decorative-hint', 'alt', 'alt-hint', 'credit'].map((id) => ids.indexOf(id));
           expect(order.every((i) => i >= 0)).toBe(true);
           expect([...order].sort((a, b) => a - b)).toEqual(order);
-          const box = fields.getByRole('checkbox', { name: 'Decorative only' });
+          const box = fields.getByRole('switch', { name: 'Decorative only' });
           // The visible hint, then the help button's text (ui::add_field_help).
           await expect(box).toHaveAccessibleDescription(/^Screen readers skip this image here\. Tick this when the image is only decoration/);
 

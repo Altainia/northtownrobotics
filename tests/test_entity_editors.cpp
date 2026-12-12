@@ -1,3 +1,4 @@
+#include <regex>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
@@ -20,7 +21,7 @@
 #include "admin_test_fixture.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
 #include "media/manifest_document.hpp"
@@ -258,7 +259,7 @@ TEST_CASE("the event editor accepts an event with no end time")
 	CHECK_FALSE(ticked(*ed, "event-ends-later-day"));
 }
 
-TEST_CASE("the event editor's pickers are native date and time inputs, and its boxes form_checkboxes")
+TEST_CASE("the event editor's pickers are native date and time inputs, and its boxes switches")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -280,8 +281,13 @@ TEST_CASE("the event editor's pickers are native date and time inputs, and its b
 	for(const auto* const id: {"event-all-day", "event-has-end-time", "event-ends-later-day"})
 	{
 		INFO(id);
-		CHECK(dynamic_cast<ui::form_checkbox*>(find_by_id<Wt::WCheckBox>(*ed, id)) != nullptr);
+		CHECK(dynamic_cast<ui::form_switch*>(find_by_id<Wt::WCheckBox>(*ed, id)) != nullptr);
+		CHECK(std::regex_search(html, std::regex{std::string{"<input[^>]*id=\""} + id + "\"[^>]*role=\"switch\""}));
 	}
+	// The words are a <label for> beside the switch, not a label around it.
+	CHECK(std::regex_search(html, std::regex{"<label[^>]*for=\"event-all-day\"[^>]*>(<span[^>]*>)?All day<"}));
+	CHECK(std::regex_search(
+	  html, std::regex{"<label[^>]*for=\"event-has-end-time\"[^>]*>(<span[^>]*>)?Has an end time<"}));
 	// The script's hooks: which fields each box clears.
 	CHECK(html.find("data-part-clears=\"event-start-time event-has-end-time event-end-time\"") != std::string::npos);
 	CHECK(html.find("data-part-clears=\"event-end-time\"") != std::string::npos);
