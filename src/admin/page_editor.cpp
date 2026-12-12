@@ -12,12 +12,14 @@
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,7 @@
 #include "admin/placed_image_field.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
+#include "admin/section_list.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/user_db.hpp"
 #include "content/gallery_display.hpp"
@@ -44,7 +47,9 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/md_editor.hpp"
@@ -106,6 +111,23 @@ namespace admin
 		std::string section_prefix(long long id)
 		{
 			return section_anchor(id);
+		}
+
+		// Every button inside `root` also runs `then` when pressed, after its
+		// own handler.
+		void open_on_press(Wt::WWidget* root, const std::function<void()>& then)
+		{
+			if(auto* const button = dynamic_cast<Wt::WPushButton*>(root); button != nullptr)
+			{
+				button->clicked().connect(then);
+			}
+			for(auto* const child: root->children())
+			{
+				if(child != nullptr)
+				{
+					open_on_press(child, then);
+				}
+			}
 		}
 
 		// Whether this session may draft: hold draft_content, or
@@ -308,9 +330,19 @@ namespace admin
 
 			// The live page overlaid with the draft's structure and the
 			// form's values: what Save draft writes and Publish publishes.
-			// Sections in ordinal order, renumbered 1..n; a section the draft
-			// added keeps its negative id.
+			// Sections in the order the list draws them, numbered 1..n; a
+			// section the draft added keeps its negative id.
 			page_snapshot form_state() const;
+
+			// The one move, for the move buttons and a drag's drop: section
+			// `id` stored at 0-based place `to` in this person's working copy
+			// with whatever is typed, the form rebuilt and the move announced.
+			// False when nothing moved (refused and said, or already there).
+			bool move_section(long long id, std::size_t to);
+
+		protected:
+			// A page load's upgrade: the sections become draggable.
+			void enableAjax() override;
 
 		private:
 			// One section's controls. The three content fields are present only
@@ -325,7 +357,6 @@ namespace admin
 				// form_state() shifts by one and keeps the type when that entry
 				// is still selected.
 				bool       type_known{true};
-				form_field ordinal;
 				form_field type;
 				form_field heading;
 				form_field body;
@@ -340,6 +371,9 @@ namespace admin
 				// (`place_key`) only.
 				place_fields place;
 				std::string  place_key;
+				// The disclosure's content (ui::add_disclosure), whose parent
+				// is the wrapper section-<id>.
+				Wt::WContainerWidget* block{nullptr};
 			};
 
 			// Reads the live item, its draft and this person's working copy. Never
@@ -390,6 +424,20 @@ namespace admin
 			void save_draft();
 			void add_section();
 			void remove_section(long long section_id);
+			// A move button's press: the move, then the focus on the pressed
+			// button, or its neighbour when that one is now disabled.
+			void move_pressed(long long id, std::size_t to, std::string_view which);
+			// A drag's drop (section_list_bridge): refused unless the list was
+			// drawn by the current build.
+			void drop_section(int from, int to, int build);
+			// The browser's open or close of the section wrapper `wrapper`.
+			void section_toggled(const std::string& wrapper, int open);
+			// Section `id` drawn open from now on, and opened now: a refusal
+			// marking a field in it, or a press inside it.
+			void open_section(long long id);
+			// data-drag on each section's wrapper: "on" with scripts, two or
+			// more sections and the right to move them.
+			void mark_draggable(bool scripted);
 			// Discards the draft only while it is still `version`.
 			void discard_draft(int version);
 			void remove_page();
@@ -493,6 +541,12 @@ namespace admin
 			form_field                m_meta_description;
 			form_field                m_nav_order;
 			std::vector<section_form> m_sections;
+			// The sections drawn open, by id: kept across every rebuild
+			// (accordion spec §3, open state (d)).
+			std::set<long long> m_open_sections;
+			// Raised by every drawing of the section list, written on it as
+			// data-section-build: a drop from an older list is refused.
+			unsigned m_build_serial{0};
 
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// the image picker's handlers fire long after the render that
@@ -548,6 +602,12 @@ namespace admin
 			m_body = body()->addNew<working_form>();
 			m_body->setStyleClass("page-editor-form");
 			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
+			// The section list's drop and toggle, like the picker outside
+			// m_body.
+			auto* const bridge = body()->addNew<section_list_bridge>();
+			bridge->dropped().connect(this, [this](int from, int to, int build) { drop_section(from, to, build); });
+			bridge->toggled().connect(this,
+			                          [this](const std::string& wrapper, int open) { section_toggled(wrapper, open); });
 			// The confirmation popup, like the picker outside m_body.
 			auto* const dialog = body()->addNew<ui::modal_dialog>("editor-dialog", "Confirm");
 			m_frame            = std::make_unique<draft_editor_frame>(
@@ -830,7 +890,6 @@ namespace admin
 				entry.id            = fields.id;
 				// The editor knows which page it is editing. Never the form.
 				entry.page_id = m_page_id;
-				entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
 
 				// An unrecognised type's picker carries its own "keep it" entry
 				// at index 0, so a registry index here is one lower. Leaving the
@@ -866,10 +925,7 @@ namespace admin
 				}
 				sections.push_back(std::move(entry));
 			}
-			// Ordinals are typed by hand, so they leave gaps and ties behind.
-			// Renumbering to 1..n keeps the next round's arithmetic
-			// predictable, as the live save always did.
-			std::ranges::stable_sort(sections, {}, &section_entry::ordinal);
+			// The order is the list's: the ordinals are its places, 1..n.
 			int ordinal = 0;
 			for(auto& section: sections)
 			{
@@ -1067,38 +1123,47 @@ namespace admin
 			const auto visible = may_edit_content(m_session) ? std::optional<std::set<std::string>>{}
 			                                                 : std::optional{drafter_visible_keys(m_ctx)};
 
-			for(const auto& section: m_base.sections)
+			// The list the sections are drawn in, in order: what a drag lifts
+			// from (section_drag.js) and the build a drop names.
+			++m_build_serial;
+			auto* const list = group->addNew<Wt::WContainerWidget>();
+			list->setId("section-list");
+			list->setStyleClass("section-list");
+			list->setAttributeValue("data-section-list", "");
+			list->setAttributeValue("data-section-build", std::to_string(m_build_serial));
+
+			// In the order the list shows, which is the ordinals' (they were
+			// written 1..n from it).
+			auto ordered = m_base.sections;
+			std::ranges::stable_sort(ordered, {}, &section_entry::ordinal);
+			const auto count = ordered.size();
+			for(std::size_t position = 0; position < count; ++position)
 			{
-				const auto* const info  = content::find_section_type(section.type);
-				const auto        known = type_index(section.type);
+				const auto&       section = ordered[position];
+				const auto* const info    = content::find_section_type(section.type);
+				const auto        known   = type_index(section.type);
 
 				// Keyed on the row id (or, for a section the draft added, its
-				// draft-only id), not on the ordinal. The ordinal is what a
-				// person types into the reorder field, so ordinal-keyed ids
-				// move from one section to another on every reorder — which
+				// draft-only id), never on its place in the list, which every
+				// move changes: an id that moved from one section to another
 				// would leave an e2e selector, or a <label for>, quietly
 				// addressing a different section than the one it was written
 				// against.
 				const auto prefix = section_prefix(section.id);
 
-				auto* const block = group->addNew<Wt::WContainerWidget>();
-				block->setHtmlTagName("section");
-				block->setStyleClass("admin-form section-block");
-				block->setId(prefix);
-
-				auto* const block_heading = block->addNew<Wt::WText>();
-				block_heading->setHtmlTagName("h4");
-				block_heading->setInline(false);
-				set_plain_text(block_heading, "Section " + std::to_string(section.ordinal) + " — " +
-				                                (info != nullptr ? std::string{info->label} : "type not recognized"));
+				// A disclosure (accordion spec §3): closed unless it is in the
+				// open set. The group is new in every rebuild, so the <details>
+				// is written as part of its innerHTML, never created alone.
+				auto* const block = ui::add_disclosure(list, prefix, "section-block", section_summary(section),
+				                                       m_open_sections.contains(section.id),
+				                                       section_summary_suffix(section, position + 1, count));
+				block->setStyleClass("admin-form section-block-body");
+				auto* const wrapper = block->parent();
+				wrapper->setAttributeValue("data-section-index", std::to_string(position));
 
 				section_form fields;
-				fields.id = section.id;
-
-				fields.ordinal =
-				  add_form_field(block, prefix + "-ordinal", "Order", std::make_unique<Wt::WLineEdit>(), false);
-				fields.ordinal.control->setAttributeValue("type", "number");
-				fields.ordinal.control->setValueText(std::to_string(section.ordinal));
+				fields.id    = section.id;
+				fields.block = block;
 
 				auto picker = std::make_unique<Wt::WComboBox>();
 				if(info == nullptr)
@@ -1195,7 +1260,7 @@ namespace admin
 						const auto where = placement_where(section.id);
 						add_choose_image_button(
 						  block, *m_picker, m_ctx, fields.asset_key,
-						  "Image for section " + std::to_string(section.ordinal) + " of " + m_title_text->text().toUTF8(),
+						  "Image for section " + std::to_string(position + 1) + " of " + m_title_text->text().toUTF8(),
 						  [this](const std::string& message) { announce(message); },
 						  placement_hook{.where   = where,
 						                 .current = [this, where]() -> std::optional<placement> {
@@ -1270,10 +1335,11 @@ namespace admin
 							                return album_names{.live = name, .draft = name};
 						                },
 						              .follow        = field,
-						              .add_label     = "Add image to this album: section " + std::to_string(section.ordinal),
-						              .heading_level = 5,
+						              .add_label     = "Add image to this album: section " + std::to_string(position + 1),
+						              .heading_level = 4,
 						              .name_missing =
-						                [album = fields.asset_key](const std::string& message) {
+						                [this, id = section.id, album = fields.asset_key](const std::string& message) {
+							                open_section(id);
 							                set_field_error(album, message);
 							                album.control->setFocus();
 						                },
@@ -1284,13 +1350,43 @@ namespace admin
 
 				if(drafting)
 				{
+					const auto  number = std::to_string(position + 1);
+					auto* const row    = block->addNew<Wt::WContainerWidget>();
+					row->setStyleClass("admin-actions section-moves");
+					// One group per section, so its four buttons are told
+					// apart from every other section's.
+					row->setAttributeValue("role", "group");
+					row->setAttributeValue("aria-label", "Move section " + number);
+					const auto last = count - 1;
+					struct move_button
+					{
+						std::string_view which;
+						std::string_view label;
+						std::size_t      to;
+						bool             enabled;
+					};
+					const std::array<move_button, 4> moves{{
+					  {"first", "First", 0, position > 0},
+					  {"earlier", "Move earlier", position > 0 ? position - 1 : 0, position > 0},
+					  {"later", "Move later", position < last ? position + 1 : last, position < last},
+					  {"last", "Last", last, position < last},
+					}};
+					for(const auto& move: moves)
+					{
+						auto* const button = ui::add_button(row, std::string{move.label}, ui::button_kind::secondary,
+						                                    prefix + "-" + std::string{move.which}, ui::button_size::small);
+						button->setDisabled(!move.enabled);
+						button->clicked().connect(
+						  [this, id = section.id, to = move.to, which = move.which] { move_pressed(id, to, which); });
+					}
+
 					auto* const remove =
-					  ui::add_button(block, "Delete section…", ui::button_kind::destructive, prefix + "-delete");
+					  ui::add_button(row, "Delete section…", ui::button_kind::destructive, prefix + "-delete");
 					// Every section's button would otherwise share one
 					// accessible name.
-					remove->setAttributeValue("aria-label", "Delete section " + std::to_string(section.ordinal) + "…");
+					remove->setAttributeValue("aria-label", "Delete section " + number + "…");
 					const auto target  = section.id;
-					const auto ordinal = section.ordinal;
+					const auto ordinal = static_cast<int>(position + 1);
 					remove->clicked().connect([this, target, ordinal, prefix] {
 						m_frame->ask({.title    = "Delete section " + std::to_string(ordinal),
 						              .question = "Delete section " + std::to_string(ordinal) +
@@ -1301,8 +1397,16 @@ namespace admin
 					});
 				}
 
+				// A press inside a section keeps it open (accordion spec §3):
+				// without JavaScript the page comes back from every press
+				// drawn by the server, and with it the next rebuild draws the
+				// open set. (A control built later, on the Ajax upgrade, is
+				// not hooked; the browser's own toggle report covers it.)
+				open_on_press(block, [this, id = section.id] { open_section(id); });
+
 				m_sections.push_back(fields);
 			}
+			mark_draggable(Wt::WApplication::instance()->environment().ajax());
 
 			auto* const add_block = group->addNew<Wt::WContainerWidget>();
 			add_block->setStyleClass("admin-actions");
@@ -1399,6 +1503,8 @@ namespace admin
 					{
 						continue;
 					}
+					// A closed section's field cannot take the focus.
+					open_section(fields.id);
 					const auto section = std::ranges::find(state.sections, fields.id, &section_entry::id);
 					if(mark.needs_alt_text && section != state.sections.end() && fields.place.box != nullptr)
 					{
@@ -1629,6 +1735,8 @@ namespace admin
 			{
 				return;
 			}
+			// A new section is drawn open: its type is the first thing asked.
+			m_open_sections.insert(created.id);
 			rebuilt();
 			announce("Added a section. Choose its type.");
 		}
@@ -1662,6 +1770,154 @@ namespace admin
 			}
 			rebuilt();
 			announce("Deleted section " + std::to_string(ordinal) + ".");
+		}
+
+		bool page_editor_screen::move_section(long long id, std::size_t to)
+		{
+			if(!may_write_draft("moved"))
+			{
+				return false;
+			}
+			auto       state = form_state();
+			const auto found = std::ranges::find(state.sections, id, &section_entry::id);
+			if(found == state.sections.end())
+			{
+				report("That section is no longer here.");
+				return false;
+			}
+			const auto count = state.sections.size();
+			const auto from  = static_cast<std::size_t>(found - state.sections.begin());
+			to               = std::min(to, count - 1);
+			if(from == to)
+			{
+				return false;
+			}
+			auto moved = std::move(*found);
+			state.sections.erase(found);
+			state.sections.insert(state.sections.begin() + static_cast<std::ptrdiff_t>(to), moved);
+			int ordinal = 0;
+			for(auto& section: state.sections)
+			{
+				section.ordinal = ++ordinal;
+			}
+			// A store of the working copy with whatever is typed, as Add
+			// section is (accordion spec §3: every move is a store).
+			const auto outcome = m_frame->store_now(payload_of(state, placements_for(state)), false, "moved");
+			if(!outcome.has_value() || *outcome == store_outcome::failed || *outcome == store_outcome::other_tab)
+			{
+				return false;
+			}
+			m_open_sections.insert(id);
+			rebuilt();
+			announce("Moved " + section_summary(moved) + " to position " + std::to_string(to + 1) + " of " +
+			         std::to_string(count) + ".");
+			return true;
+		}
+
+		void page_editor_screen::move_pressed(long long id, std::size_t to, std::string_view which)
+		{
+			// The press came from inside the section: it stays open whatever
+			// the move's outcome.
+			m_open_sections.insert(id);
+			const std::string pressed{which};
+			const auto        prefix = section_prefix(id);
+			if(!move_section(id, to))
+			{
+				return;
+			}
+			// The focus stays on the button pressed, unless the move put
+			// the section at the end that disables it.
+			const auto last = m_sections.empty() ? 0 : m_sections.size() - 1;
+			auto       keep = pressed;
+			if((pressed == "first" || pressed == "earlier") && to == 0)
+			{
+				keep = "later";
+			}
+			else if((pressed == "later" || pressed == "last") && to >= last)
+			{
+				keep = "earlier";
+			}
+			ui::focus_in_place({prefix + "-" + keep});
+		}
+
+		void page_editor_screen::drop_section(int from, int to, int build)
+		{
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			// Lifted from a list an earlier build drew (a second drag sent
+			// before the first's redraw arrived): its places are not these.
+			if(build != static_cast<int>(m_build_serial))
+			{
+				report("This list changed since it was shown. Nothing was moved.");
+				return;
+			}
+			if(from < 0 || to < 0 || from == to || static_cast<std::size_t>(from) >= m_sections.size() ||
+			   static_cast<std::size_t>(to) >= m_sections.size())
+			{
+				return;
+			}
+			move_section(m_sections[static_cast<std::size_t>(from)].id, static_cast<std::size_t>(to));
+		}
+
+		void page_editor_screen::section_toggled(const std::string& wrapper, int open)
+		{
+			// Only a section this list draws: anything else the browser
+			// sends is nobody's.
+			const auto found = std::ranges::find_if(
+			  m_sections, [&wrapper](const section_form& form) { return section_prefix(form.id) == wrapper; });
+			if(found == m_sections.end())
+			{
+				return;
+			}
+			if(open != 0)
+			{
+				m_open_sections.insert(found->id);
+			}
+			else
+			{
+				m_open_sections.erase(found->id);
+			}
+		}
+
+		void page_editor_screen::open_section(long long id)
+		{
+			m_open_sections.insert(id);
+			auto* const form = section_form_for(id);
+			if(form == nullptr || form->block == nullptr)
+			{
+				return;
+			}
+			if(Wt::WApplication::instance()->environment().ajax())
+			{
+				// Opened in the browser, so nothing typed or chosen inside it
+				// is redrawn.
+				form->block->parent()->doJavaScript("{const d=document.querySelector('#" + section_prefix(id) +
+				                                    " details');if(d){d.open=true;}}");
+			}
+			else
+			{
+				ui::set_disclosure_open(form->block, true);
+			}
+		}
+
+		void page_editor_screen::mark_draggable(bool scripted)
+		{
+			const bool on = scripted && m_sections.size() >= 2 && may_draft(m_session);
+			for(const auto& form: m_sections)
+			{
+				if(form.block != nullptr)
+				{
+					form.block->parent()->setAttributeValue("data-drag", on ? "on" : "off");
+				}
+			}
+		}
+
+		void page_editor_screen::enableAjax()
+		{
+			admin_shell::enableAjax();
+			mark_draggable(true);
 		}
 
 		void page_editor_screen::discard_draft(int version)

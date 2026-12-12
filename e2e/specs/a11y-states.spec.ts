@@ -35,6 +35,7 @@ import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { openSection, revealSection, sectionIds } from '../sections';
 import {
   ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
@@ -461,7 +462,8 @@ async function deleteA11yEvent(page: Page, title: string) {
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
 async function openAlbumSection(page: Page) {
   await gotoSettled(page, '/admin/pages/media');
-  const section = page.locator('section.section-block').filter({ has: page.locator('img.album-tile-thumb') }).first();
+  const section = page.locator('[data-section-list] > [data-section-index]').filter({ has: page.locator('img.album-tile-thumb') }).first();
+  await openSection(page, (await section.getAttribute('id'))!);
   await expect(section).toBeVisible();
   return section;
 }
@@ -1868,6 +1870,7 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
+      await revealSection(page, 'select[id$="-display"][aria-describedby]');
     },
     present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help-button"]'],
   },
@@ -3730,6 +3733,28 @@ const states: PageState[] = [
     },
   },
   {
+    // A page section open (accordion spec §3): its summary bar, its fields,
+    // and the move buttons with First and Move earlier disabled on the first
+    // section. On ftc-1; nothing is saved.
+    name: 'page editor, a section open',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const [first] = await sectionIds(page);
+      await openSection(page, first);
+      await expect(page.locator(`#${first}-first`)).toBeDisabled();
+    },
+    present: [
+      '[data-section-list] > [data-section-index="0"] > details[open] > summary',
+      '[data-section-index="0"] [id$="-type"]',
+      '[data-section-index="0"] [id$="-later"]',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
     // A section image's place fields (alt text per use) as they open:
     // "Decorative only" first, unticked, with its hint, then Alt text and its
     // hint, then Credit. On ftc-1's seeded image section; nothing is saved.
@@ -3739,6 +3764,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
       await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
       await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
@@ -3764,6 +3790,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
       await fields.locator('input[type="checkbox"]').check();
       await expect(fields.locator('input[id$="-alt"]')).toBeHidden();
@@ -3786,6 +3813,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const alt = page.locator('[id^="section-"][id$="-placement"] input[id$="-alt"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await setForm(page, [[`#${await alt.getAttribute('id')}`, '']]);
       await clickSettled(page, '#save-draft');
       await expect(page.locator('[id^="section-"][id$="-alt-error"]').first()).toHaveText(
@@ -5156,6 +5184,8 @@ const states: PageState[] = [
       await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
       const removed = photos.locator('[id$="-album-removed"]');
       await expect(removed).toContainText('1 photo removed, still on the site until published');
+      // The removal redrew the form, its section closed again.
+      await revealSection(page, removed);
       await removed.locator('summary').click();
       await expect(removed.locator('button[id*="-album-undo-"]')).toBeVisible();
     },
@@ -5173,10 +5203,11 @@ const states: PageState[] = [
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
+      await revealSection(page, '[id$="-album-new"]');
       await expect(page.locator('[id$="-album-new"]').first()).toBeVisible();
     },
     present: [
-      '[id$="-album-new"] h6',
+      '[id$="-album-new"] h5',
       'label[for$="-album-new-key"]',
       'label[for$="-album-new-alt"]',
       'label[for$="-album-new-credit"]',
@@ -5195,6 +5226,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
       const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await revealSection(page, tile);
       await expect(tile).toBeVisible();
       await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
       await expect(page.locator('#album-photo-page')).toBeVisible();
@@ -5220,6 +5252,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
       const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await revealSection(page, tile);
       await expect(tile).toBeVisible();
       await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
       await clickSettled(page, '#album-photo-remove');

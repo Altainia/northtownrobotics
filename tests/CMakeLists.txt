@@ -198,6 +198,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/section_list.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish_steps.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_draft_editor.cpp

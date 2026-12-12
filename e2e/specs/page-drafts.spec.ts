@@ -12,6 +12,7 @@ import {
 import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
+import { openSection, revealSection } from '../sections';
 import {
   answerWorkingLeave,
   clickSettled,
@@ -325,6 +326,7 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const body = page.locator('textarea[id^="section-"][id$="-body"]').first();
       const loaded = await body.inputValue();
+      await revealSection(page, body);
       await body.click();
       await body.press('ControlOrMeta+End');
       await body.press('x');
@@ -341,6 +343,7 @@ test.describe('Page drafts', () => {
       const mailBody = page.locator('textarea[id^="section-"][id$="-body"]', { hasText: 'Team e-mail' }).first();
       const id = await mailBody.getAttribute('id');
       const mailLoaded = await mailBody.inputValue();
+      await revealSection(page, mailBody);
       await expect(page.locator(`#${id}-toolbar[role="toolbar"] button[data-md-action]`)).toHaveCount(8);
 
       await mailBody.focus();
@@ -383,6 +386,7 @@ test.describe('Page drafts', () => {
       await openEditor(page);
       const key = page.locator('input[id^="section-"][id$="-asset-key"]').first();
       const loaded = await key.inputValue();
+      await revealSection(page, key);
       await key.click();
       await key.press('End');
       await key.press('x');
@@ -939,7 +943,7 @@ test.describe('Page drafts', () => {
       }
     };
     const gallerySection = (page: Page) =>
-      page.locator('section.section-block').filter({ has: page.locator('[id$="-album-photos"]') });
+      page.locator('[data-section-list] > [data-section-index]').filter({ has: page.locator('[id$="-album-photos"]') });
 
     try {
       // The coach: a live page whose one section is a gallery naming an
@@ -957,6 +961,7 @@ test.describe('Page drafts', () => {
       await gotoSettled(drafterPage, `/admin/pages/${slug}`);
       await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const section = gallerySection(drafterPage);
+      const sectionId = (await section.getAttribute('id'))!;
       const photos = section.locator('[id$="-album-photos"]');
       await expect(photos).toHaveText('No photos in this album yet.');
       // /admin/media is a coach's.
@@ -979,6 +984,8 @@ test.describe('Page drafts', () => {
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
       const added = photos.locator(`li button[data-album-key="${photo.key}"]`);
+      // The add redrew the form, its section closed again.
+      await openSection(drafterPage, sectionId);
       await expect(added).toHaveAccessibleName(new RegExp(`^${caption}, photo \\d+ of \\d+$`));
       await expect(added.locator('img')).toHaveAttribute('src', new RegExp(`/unlisted/tray/${photo.file}$`));
       // Its words in this album are the photo popup's.
@@ -987,6 +994,7 @@ test.describe('Page drafts', () => {
       await expect(drafterPage.locator('#album-photo-alt')).toHaveValue(alt);
       await clickSettled(drafterPage, '#album-photo-done');
       await expect(drafterPage.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      await openSection(drafterPage, sectionId);
       await expectAlbumTagLayout(drafterPage, photos, 'Added, not on the site yet');
       await scanBothSchemes(drafterPage, "a gallery section's album with a photo added in the draft");
 
@@ -1063,6 +1071,7 @@ test.describe('Page drafts', () => {
       const list = page.locator('[id$="-album-photos"]');
       const prefix = (await list.getAttribute('id'))!.replace(/-album-photos$/, '');
       await expect(page.locator(`#${prefix}-album-add`)).toHaveCount(0);
+      await openSection(page, prefix);
       await expect(page.locator(`#${prefix}-album-new`)).toBeVisible();
 
       // No description and not Decorative: refused, on the alt field.
@@ -1235,6 +1244,7 @@ test.describe('Page drafts', () => {
         // is the page's address only once it is published.)
         await gotoSettled(page, `/admin/pages/${live}`);
         await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await openSection(page, 'section-new-1');
         await page.locator('#section-new-1-asset-key').fill(image);
         await page.locator('#section-new-1-asset-key').press('Tab');
         await waitForDomQuiet(page);

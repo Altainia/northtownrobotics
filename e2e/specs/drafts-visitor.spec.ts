@@ -145,7 +145,7 @@ async function placeFromTray(page: Page, key: string, words: { alt: string; capt
 }
 
 const gallerySection = (page: Page) =>
-  page.locator('section.section-block').filter({ has: page.locator('[id$="-album-photos"]') });
+  page.locator('[data-section-list] > [data-section-index]').filter({ has: page.locator('[id$="-album-photos"]') });
 
 // Deletes the page at `slug` through its editor (its draft with it), when it is there.
 async function deletePageAt(page: Page, slug: string) {

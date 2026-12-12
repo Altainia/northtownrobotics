@@ -11,6 +11,7 @@
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/section_list.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
 #include "admin/history_view.hpp"
@@ -463,7 +464,7 @@ TEST_CASE("Add section keeps typed text")
 	CHECK(value_of(*ed, body_id) == "Typed and not yet saved");
 	// The new section, named by its draft-only id.
 	CHECK(find_by_id<Wt::WFormWidget>(*ed, "section-new-1-type") != nullptr);
-	CHECK(find_by_id<Wt::WContainerWidget>(*ed, "section-new-1") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "section-new-1") != nullptr);
 
 	// Into this person's working copy, with the typing; no draft yet.
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
@@ -2745,9 +2746,10 @@ TEST_CASE("each section block carries the id Used in lands on", "[anchors]")
 	auto ctx = fx.context();
 	auto ed  = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
-	auto* const block = find_by_id<Wt::WContainerWidget>(*ed, "section-" + std::to_string(section));
+	// The disclosure's wrapper (accordion spec §3), its fields inside.
+	auto* const block = find_by_id<Wt::WWidget>(*ed, "section-" + std::to_string(section));
 	REQUIRE(block != nullptr);
-	CHECK(block->htmlTagName() == "section");
+	CHECK(render(*block).find("<details") != std::string::npos);
 	CHECK(find_by_id<Wt::WWidget>(*block, "section-" + std::to_string(section) + "-body") != nullptr);
 }
 
@@ -2802,4 +2804,353 @@ TEST_CASE("every page detail and section field has its help")
 	            "How the gallery's photos are laid out: Automatic picks by how many there are, Grid shows them all, "
 	            "Strip shows one row to scroll through.");
 	CHECK(find_by_id<Wt::WWidget>(*ed, gp + "-display-help") == nullptr);
+}
+
+// ── Sections as an accordion (accordion spec §3) ─────────────────────────────
+
+namespace
+{
+	// The words a section's <summary> holds, tags removed: the heading (or
+	// type) and the hidden suffix after it.
+	std::string summary_words(Wt::WWidget& root, const std::string& wrapper)
+	{
+		const auto html  = html_of(root, wrapper);
+		const auto open  = html.find("<summary");
+		const auto close = html.find("</summary>");
+		REQUIRE(open != std::string::npos);
+		REQUIRE(close != std::string::npos);
+		const auto  inner = html.substr(html.find('>', open) + 1, close - html.find('>', open) - 1);
+		std::string words;
+		bool        in_tag = false;
+		for(const char c: inner)
+		{
+			if(c == '<')
+			{
+				in_tag = true;
+			}
+			else if(c == '>')
+			{
+				in_tag = false;
+			}
+			else if(!in_tag)
+			{
+				words += c;
+			}
+		}
+		return words;
+	}
+
+	bool drawn_open(Wt::WWidget& root, const std::string& wrapper)
+	{
+		return html_of(root, wrapper).find(R"(<details class="section-block" open="open">)") != std::string::npos;
+	}
+
+	// What a widget has queued for the browser.
+	std::string queued_js(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const widget = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		std::stringstream html;
+		Wt::WStringStream js;
+		widget->htmlText(html, js);
+		return js.str();
+	}
+
+	admin::section_list_bridge& bridge_of(Wt::WWidget& root)
+	{
+		auto* const bridge = find_by_id<admin::section_list_bridge>(root, "section-list-bridge");
+		REQUIRE(bridge != nullptr);
+		return *bridge;
+	}
+
+	int build_of(Wt::WWidget& root)
+	{
+		return std::stoi(attribute_of(root, "section-list", "data-section-build"));
+	}
+} // namespace
+
+TEST_CASE("a section is a closed disclosure named by its heading", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto intro   = add_filled_section(fx, page, 1, "Intro");
+	const auto gallery = fx.add_section(page, 2, "gallery");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto first = "section-" + std::to_string(intro);
+	CHECK(html_of(*ed, first).find(R"(<details class="section-block">)") != std::string::npos);
+	CHECK_FALSE(drawn_open(*ed, first));
+	CHECK(summary_words(*ed, first) == "Intro, Text, section 1 of 2");
+	CHECK(html_of(*ed, first).find(R"(class="visually-hidden")") != std::string::npos);
+	CHECK(attribute_of(*ed, first, "data-section-index") == "0");
+	CHECK(attribute_of(*ed, first, "data-drag") == "on");
+	CHECK(summary_words(*ed, "section-" + std::to_string(gallery)) ==
+	      "Gallery (no heading), Gallery, section 2 of 2");
+	CHECK(html_of(*ed, "section-list").find("data-section-list") != std::string::npos);
+	CHECK_FALSE(attribute_of(*ed, "section-list", "data-section-build").empty());
+
+	// The Order field is gone: the list's order is the order.
+	CHECK(find_by_id<Wt::WWidget>(*ed, first + "-ordinal") == nullptr);
+	CHECK(render(*ed).find("-ordinal") == std::string::npos);
+}
+
+TEST_CASE("a section's summary is text, and an unknown type says so", "[accordion]")
+{
+	section_entry s;
+	s.type    = "text";
+	s.heading = "  <b>x</b>  ";
+	CHECK(admin::section_summary(s) == "<b>x</b>");
+	s.heading = "";
+	s.type    = "gallery";
+	CHECK(admin::section_summary(s) == "Gallery (no heading)");
+	s.type = "no-such-type";
+	CHECK(admin::section_summary(s) == "Unrecognized section (no heading)");
+	CHECK(admin::section_summary_suffix(s, 2, 3) == ", Unrecognized section, section 2 of 3");
+
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx;
+	const auto                 page    = fx.add_page("frc", true);
+	const auto                 section = add_filled_section(fx, page, 1, "<b>x</b>");
+	auto                       ctx     = fx.context();
+	auto                       ed      = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = html_of(*ed, "section-" + std::to_string(section));
+	CHECK(html.find("&lt;b&gt;x&lt;/b&gt;") != std::string::npos);
+	CHECK(html.find("<b>x</b>") == std::string::npos);
+}
+
+TEST_CASE("moves reorder through the working copy", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page   = fx.add_page("frc", true);
+	const auto intro  = add_filled_section(fx, page, 1, "Intro");
+	const auto middle = add_filled_section(fx, page, 2, "Middle");
+	const auto end    = add_filled_section(fx, page, 3, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto p        = [](long long id) { return "section-" + std::to_string(id); };
+	const auto disabled = [&](const std::string& id) {
+		auto* const button = find_by_id<Wt::WPushButton>(*ed, id);
+		REQUIRE(button != nullptr);
+		return button->isDisabled();
+	};
+	CHECK(disabled(p(intro) + "-first"));
+	CHECK(disabled(p(intro) + "-earlier"));
+	CHECK_FALSE(disabled(p(intro) + "-later"));
+	CHECK_FALSE(disabled(p(intro) + "-last"));
+	CHECK_FALSE(disabled(p(end) + "-first"));
+	CHECK_FALSE(disabled(p(end) + "-earlier"));
+	CHECK(disabled(p(end) + "-later"));
+	CHECK(disabled(p(end) + "-last"));
+
+	// What is typed goes with the move.
+	type_into(*ed, p(middle) + "-heading", "Middle, typed");
+	click(*ed, p(intro) + "-later");
+	const auto copy = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(copy.has_value());
+	REQUIRE(copy->sections.size() == 3);
+	CHECK(copy->sections[0].id == middle);
+	CHECK(copy->sections[0].heading == "Middle, typed");
+	CHECK(copy->sections[1].id == intro);
+	CHECK(copy->sections[1].ordinal == 2);
+	CHECK(copy->sections[2].id == end);
+	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 2 of 3.");
+	// Redrawn in the new order, the moved section open.
+	CHECK(attribute_of(*ed, p(intro), "data-section-index") == "1");
+	CHECK(summary_words(*ed, p(intro)) == "Intro, Text, section 2 of 3");
+	CHECK(drawn_open(*ed, p(intro)));
+	CHECK_FALSE(drawn_open(*ed, p(end)));
+	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
+
+	click(*ed, p(intro) + "-last");
+	const auto last = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(last.has_value());
+	CHECK(last->sections[2].id == intro);
+	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 3 of 3.");
+
+	click(*ed, p(intro) + "-first");
+	const auto back = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(back.has_value());
+	CHECK(back->sections[0].id == intro);
+}
+
+TEST_CASE("the open sections stay open across a rebuild", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page   = fx.add_page("frc", true);
+	const auto opened = add_filled_section(fx, page, 1, "Opened");
+	const auto closed = add_filled_section(fx, page, 2, "Closed");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto p = [](long long id) { return "section-" + std::to_string(id); };
+	bridge_of(*ed).toggled().emit(p(opened), 1);
+	bridge_of(*ed).toggled().emit(p(closed), 1);
+	bridge_of(*ed).toggled().emit(p(closed), 0);
+	// Not a section of this list: nothing.
+	bridge_of(*ed).toggled().emit("section-999999", 1);
+	click(*ed, "add-section");
+
+	CHECK(drawn_open(*ed, p(opened)));
+	CHECK_FALSE(drawn_open(*ed, p(closed)));
+	// A new section is open too.
+	CHECK(drawn_open(*ed, "section-new-1"));
+}
+
+TEST_CASE("a stale drop is refused", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page  = fx.add_page("frc", true);
+	const auto intro = add_filled_section(fx, page, 1, "Intro");
+	add_filled_section(fx, page, 2, "Middle");
+	add_filled_section(fx, page, 3, "End");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	const auto old_build = build_of(*ed);
+	click(*ed, "section-" + std::to_string(intro) + "-later");
+	const auto stored = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
+	REQUIRE(stored.has_value());
+	CHECK(build_of(*ed) != old_build);
+
+	bridge_of(*ed).dropped().emit(0, 2, old_build);
+	const auto after = fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page);
+	REQUIRE(after.has_value());
+	CHECK(after->payload.snapshot_json == stored->payload.snapshot_json);
+	CHECK(text_of(*ed, "page-editor-summary") == "This list changed since it was shown. Nothing was moved.");
+
+	// The current build's drop moves.
+	bridge_of(*ed).dropped().emit(0, 2, build_of(*ed));
+	const auto dropped = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(dropped.has_value());
+	CHECK(dropped->sections[2].heading == "Middle");
+}
+
+TEST_CASE("a refusal opens its section", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_described({"frc.hero"}).ok);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+
+	type_into(*ed, "page-title", "FRC, drafted");
+	click(*ed, "save-draft");
+	REQUIRE(text_of(*ed, prefix + "-alt-error") == "Describe this image, or tick Decorative.");
+	// Read once: rendering hands the statements over.
+	const auto js = queued_js(*ed, prefix);
+	CHECK(js.find("#" + prefix + " details") != std::string::npos);
+	CHECK(js.find("open=true") != std::string::npos);
+
+	// And it is in the open set: the next rebuild draws it open.
+	click(*ed, "add-section");
+	CHECK(drawn_open(*ed, prefix));
+}
+
+TEST_CASE("without JavaScript a refusal draws its section open", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	REQUIRE(fx.seed_described({"frc.hero"}).ok);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_image_section(fx, page, 1, "frc.hero");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	CHECK_FALSE(drawn_open(*ed, prefix));
+	// No drag without scripts.
+	CHECK(attribute_of(*ed, prefix, "data-drag") == "off");
+
+	type_into(*ed, "page-title", "FRC, drafted");
+	click(*ed, "save-draft");
+	REQUIRE(text_of(*ed, prefix + "-alt-error") == "Describe this image, or tick Decorative.");
+	CHECK(drawn_open(*ed, prefix));
+	// The field typed into is still the one drawn.
+	CHECK(value_of(*ed, "page-title") == "FRC, drafted");
+}
+
+TEST_CASE("without JavaScript a press inside a section keeps it open", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_filled_section(fx, page, 1, "Intro");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	CHECK_FALSE(drawn_open(*ed, prefix));
+	// The Markdown field's own Preview, which posts and rebuilds nothing.
+	click(*ed, prefix + "-body-preview-button");
+	CHECK(drawn_open(*ed, prefix));
+}
+
+TEST_CASE("a closed section's typing is stored", "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto page    = fx.add_page("frc", true);
+	const auto section = add_filled_section(fx, page, 1, "Intro");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	const auto prefix = "section-" + std::to_string(section);
+	CHECK_FALSE(drawn_open(*ed, prefix));
+
+	type_into(*ed, prefix + "-heading", "Typed while closed");
+	store_typing(*ed);
+	CHECK_FALSE(drawn_open(*ed, prefix));
+	const auto copy = copy_of(fx, fx.session.user_id, page);
+	REQUIRE(copy.has_value());
+	CHECK(copy->sections.front().heading == "Typed while closed");
 }
