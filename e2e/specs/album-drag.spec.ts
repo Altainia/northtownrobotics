@@ -12,6 +12,7 @@ import {
 import { GALLERY_PAGE } from '../global-setup';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { revealSection } from '../sections';
 
 // Dragging an album photo to a new place in its album
 // (resources/js/album_drag.js; the album editor spec). The script calls
@@ -42,6 +43,7 @@ function accounts() {
 type Point = { x: number; y: number };
 
 async function centre(target: Locator): Promise<Point> {
+  await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   expect(box, 'nothing to drag to or from').toBeTruthy();
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
@@ -59,6 +61,8 @@ async function openAlbum(page: Page): Promise<Locator> {
   expect(id, `no gallery section naming ${ALBUM}`).toBeTruthy();
   const grid = page.locator(`#${id}`);
   await expect(grid).toHaveAttribute('data-drag', 'on');
+  // Its section, drawn closed on this fresh load, opened.
+  await revealSection(page, grid);
   await expect(grid.locator('ul.album-grid > li > button[data-album-key]')).toHaveCount(8);
   await page.waitForFunction(() => typeof (window as unknown as { ntrAlbumDrop?: unknown }).ntrAlbumDrop === 'function');
   await grid.scrollIntoViewIfNeeded();

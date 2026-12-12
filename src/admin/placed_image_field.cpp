@@ -16,6 +16,7 @@
 #include "build_version.hpp"
 #include "text.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -44,9 +45,12 @@ namespace admin
 		ui::set_plain_text(label, "Decorative only");
 		label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap
 		label->setBuddy(box);
+		ui::add_help_button(row, id, "Decorative only",
+		                    "Tick this when the image is only decoration and tells a visitor nothing (a pattern, a "
+		                    "divider). Screen readers then skip it.");
 		// Its meaning, kept when Alt text is hidden beside it.
 		ui::add_paragraph(row, "Screen readers skip this image here.", "field-help")->setId(id + "-hint");
-		box->setAttributeValue("aria-describedby", Wt::WString::fromUTF8(id + "-hint"));
+		box->setAttributeValue("aria-describedby", Wt::WString::fromUTF8(id + "-hint " + id + "-help-text"));
 		return box;
 	}
 
@@ -68,9 +72,15 @@ namespace admin
 		ui::add_paragraph(alt_part, "Describe what this image shows here.", "field-help")->setId(prefix + "-alt-hint");
 		fields.alt.control->setAttributeValue("aria-describedby",
 		                                      Wt::WString::fromUTF8(prefix + "-alt-hint " + prefix + "-alt-error"));
+		ui::add_field_help(fields.alt, "Alt text",
+		                   "What a blind visitor's screen reader says in place of the image. Write what a sighted "
+		                   "visitor gets from seeing it: who or what is in it and why it's here, in a sentence or "
+		                   "two. Don't start with \"Image of\".");
 
 		fields.credit =
 		  add_form_field(fields.box, prefix + "-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+		ui::add_field_help(fields.credit, "Credit",
+		                   "Who took or made the image, shown with it on the page. Optional.");
 		return fields;
 	}
 

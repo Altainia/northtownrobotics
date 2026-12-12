@@ -10,7 +10,9 @@
 // page changes (a MutationObserver): each element that arrives with that id
 // (the upgrade may replace it) is scrolled into view (block start; smooth
 // unless the person prefers reduced motion) and outlined with .use-highlight,
-// which fades (.use-highlight-fading) and is then removed. The focus is never
+// which fades (.use-highlight-fading) and is then removed. A closed <details>
+// holding it (a page section, closed in the editor's accordion) is opened
+// first. The focus is never
 // moved. Once the person scrolls, presses or types, nothing is scrolled
 // again; a fragment naming nothing (a section deleted since) does nothing.
 //
@@ -33,7 +35,26 @@
     return match ? match[1] : null;
   }
 
-  window.ntrScrollToUse = { targetId: targetId };
+  // The closed <details> that hide `el`, which are opened before it is
+  // scrolled to: a page section's own, when `el` is the section's wrapper
+  // (section-<id>, data-section-index, whose one child is its <details>), and
+  // every one `el` is inside. Read through tagName, open, children,
+  // parentElement and hasAttribute only.
+  function closedDetails(el) {
+    var out = [];
+    var isClosed = function (node) {
+      return !!node && node.tagName === 'DETAILS' && !node.open;
+    };
+    if (!el) return out;
+    var section = typeof el.hasAttribute === 'function' && el.hasAttribute('data-section-index');
+    if (section && el.children && el.children.length === 1 && isClosed(el.children[0])) out.push(el.children[0]);
+    for (var node = el.parentElement; node; node = node.parentElement) {
+      if (isClosed(node)) out.push(node);
+    }
+    return out;
+  }
+
+  window.ntrScrollToUse = { targetId: targetId, closedDetails: closedDetails };
 
   var id = targetId(window.location && window.location.hash);
   if (!id || typeof MutationObserver === 'undefined') return;
@@ -68,6 +89,12 @@
   }
 
   function land(el) {
+    // Opened first, so the scroll lands on what is shown; each opening fires
+    // the <details>' toggle event, which section_drag.js reports, so the
+    // server draws the section open from now on.
+    closedDetails(el).forEach(function (details) {
+      details.open = true;
+    });
     el.classList.add('use-highlight');
     if (!settled) {
       el.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });

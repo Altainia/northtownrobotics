@@ -200,7 +200,8 @@ namespace
 		auto* const box = find_by_id<Wt::WCheckBox>(root, prefix + "-decorative");
 		REQUIRE(box != nullptr);
 		CHECK(text_of(root, prefix + "-decorative-hint") == "Screen readers skip this image here.");
-		CHECK(box->attributeValue("aria-describedby").toUTF8() == prefix + "-decorative-hint");
+		CHECK(box->attributeValue("aria-describedby").toUTF8() ==
+		      prefix + "-decorative-hint " + prefix + "-decorative-help-text");
 
 		// The id, and so aria-describedby, on the <input> itself: a WCheckBox
 		// given text renders as a <label> carrying both, which names the hint
@@ -208,7 +209,8 @@ namespace
 		// <label for> beside it.
 		const auto html = render(root);
 		CHECK(std::regex_search(html, std::regex{"<input[^>]*id=\"" + prefix + "-decorative\""}));
-		CHECK(std::regex_search(html, std::regex{"<input[^>]*aria-describedby=\"" + prefix + "-decorative-hint\""}));
+		CHECK(
+		  std::regex_search(html, std::regex{"<input[^>]*aria-describedby=\"" + prefix + "-decorative-hint[ \"]"}));
 		CHECK(std::regex_search(
 		  html, std::regex{"<label[^>]*for=\"" + prefix + "-decorative\"[^>]*>(<span[^>]*>)?Decorative only<"}));
 		REQUIRE(at(html, prefix + "-decorative") != std::string::npos);
@@ -268,4 +270,25 @@ TEST_CASE("place_fields' get() with Decorative ticked drops the typed Alt text a
 	CHECK(words.alt_text.empty());
 	CHECK(words.credit == "Photo: Ava");
 	CHECK(words.described());
+}
+
+TEST_CASE("place fields carry help everywhere", "[placement]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       root;
+
+	admin::add_place_fields(&root, "p");
+	for(const auto* id: {"p-decorative", "p-alt", "p-credit"})
+	{
+		INFO(id);
+		CHECK(find_by_id<Wt::WPushButton>(root, std::string{id} + "-help-button") != nullptr);
+	}
+	CHECK(text_of(root, "p-alt-help-text") ==
+	      "What a blind visitor's screen reader says in place of the image. Write what a sighted visitor gets from "
+	      "seeing it: who or what is in it and why it's here, in a sentence or two. Don't start with \"Image of\".");
+	CHECK(text_of(root, "p-decorative-help-text") ==
+	      "Tick this when the image is only decoration and tells a visitor nothing (a pattern, a divider). Screen "
+	      "readers then skip it.");
+	CHECK(text_of(root, "p-credit-help-text") == "Who took or made the image, shown with it on the page. Optional.");
 }

@@ -13,12 +13,14 @@
 #include <unistd.h>
 
 #include "admin/draft_checks.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/people_cards.hpp"
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "png_fixtures.hpp"
 #include "put_copy.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
@@ -724,7 +726,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	CHECK(reloaded.document.alumni[1].name == "Grad Three");
 	CHECK(reloaded.document.alumni[1].note == "Original note for Grad Three");
 
-	const auto summary = text_of(*widget, "person-summary");
+	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.find("no longer listed") != std::string::npos);
 }
 
@@ -856,7 +858,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
 	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
 
-	const auto summary = text_of(*widget, "person-summary");
+	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.find("cannot tell them apart") != std::string::npos);
 	CHECK(summary.find("someone else changed") == std::string::npos);
 }
@@ -1198,6 +1200,13 @@ namespace
 		return std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
 	}
 
+	// The file an image-list entry names, "" for none.
+	std::string asset_path(const media::manifest_document& document, const std::string& key)
+	{
+		const auto found = std::ranges::find(document.assets, key, &asset_entry::key);
+		return found == document.assets.end() ? std::string{} : found->path;
+	}
+
 	// Every byte of every file under backups/, so a test can say none of them
 	// still holds a name or a key.
 	std::string all_backup_text(const std::filesystem::path& directory)
@@ -1245,38 +1254,6 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ticked",
-          "[people_editor][person_photo]")
-{
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"people-photo-offer"};
-	fixture.sign_in_as(auth::role::admin);
-	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-
-	auto ctx    = fixture.context();
-	auto widget = admin::make_people_editor(ctx);
-	REQUIRE(widget != nullptr);
-
-	for(const auto& row: {staff_row, alumni_row})
-	{
-		INFO(row.prefix);
-		open_card(*widget, row.prefix + "-card-0");
-		auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
-		REQUIRE(box != nullptr);
-		CHECK(box->isChecked());
-		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-photo-kept-0") == nullptr);
-		// Both photo boxes are ui::form_checkbox, or without JavaScript an
-		// un-tick is ignored and the photo is deleted anyway.
-		CHECK(dynamic_cast<ui::form_checkbox*>(box) != nullptr);
-		CHECK(find_by_id<ui::form_checkbox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
-		const auto html = render(*widget);
-		CHECK(html.find("Also delete their photo") != std::string::npos);
-		CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
-	}
-}
-
 TEST_CASE("a takedown that deletes the photo removes every place's words written for it",
           "[people_editor][person_photo]")
 {
@@ -1301,9 +1278,6 @@ TEST_CASE("a takedown that deletes the photo removes every place's words written
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	open_card(*widget, "staff-card-0");
-	auto* const box = find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0");
-	REQUIRE(box != nullptr);
-	REQUIRE(box->isChecked());
 	confirm_delete(*widget, "staff-delete-0");
 
 	const auto loaded = fixture.manifest.load();
@@ -1347,7 +1321,6 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 	{
 		INFO(row.prefix);
 		open_card(*widget, row.prefix + "-card-0");
-		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") == nullptr);
 		CHECK(text_of(*widget, row.prefix + "-photo-kept-0") ==
 		      "Their photo is also used elsewhere, so it will be kept.");
 	}
@@ -1450,10 +1423,11 @@ TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_e
 			REQUIRE(widget != nullptr);
 
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			click(*widget, row.prefix + "-delete-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
 			REQUIRE(box != nullptr);
 			box->setChecked(false);
-			confirm_delete(*widget, row.prefix + "-delete-0");
+			click(*widget, row.prefix + "-delete-confirm-0-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1485,11 +1459,12 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			click(*widget, row.prefix + "-delete-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
 
-			// Another tab sets a robot's hero to the photo after this screen
+			// Another tab sets a robot's hero to the photo after the question
 			// offered to delete it.
 			robot_entry robot;
 			robot.year           = 2025;
@@ -1498,7 +1473,7 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			robot.hero_asset_key = row.key;
 			fixture.content.add_robot(robot);
 
-			confirm_delete(*widget, row.prefix + "-delete-0");
+			click(*widget, row.prefix + "-delete-confirm-0-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1576,8 +1551,6 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") != nullptr);
-
 			confirm_delete(*widget, row.prefix + "-delete-0");
 
 			const auto reloaded = fixture.manifest.load().document;
@@ -1612,12 +1585,13 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			click(*widget, row.prefix + "-delete-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
 
 			// Another tab gives the person a different photo, which nothing
-			// else uses, after this screen offered to delete the old one.
+			// else uses, after the question offered to delete the old one.
 			auto changed = fixture.manifest.load().document;
 			fixture.write_media_file("img/new.jpg");
 			asset_entry fresh;
@@ -1634,7 +1608,7 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			}
 			REQUIRE(fixture.seed_manifest(changed).ok);
 
-			confirm_delete(*widget, row.prefix + "-delete-0");
+			click(*widget, row.prefix + "-delete-confirm-0-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -1646,29 +1620,6 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			      "Removed " + row.name + ". Their photo changed since this page loaded, so it was kept.");
 		}
 	}
-}
-
-TEST_CASE("a person's Also delete their photo box is named by its words alone", "[people_editor][person_photo]")
-{
-	// One person's fields are on the page at a time (the popup, or their own
-	// page), so the box needs no hidden row label to be told apart.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"people-photo-names"};
-	fixture.sign_in_as(auth::role::admin);
-	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-
-	auto ctx    = fixture.context();
-	auto widget = admin::make_people_editor(ctx);
-	REQUIRE(widget != nullptr);
-	open_card(*widget, "staff-card-0");
-	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0") != nullptr);
-	const auto html = render(*widget);
-
-	CHECK(html.find("Also delete their photo") != std::string::npos);
-	CHECK(html.find("staff row 1") == std::string::npos);
-	CHECK(find_by_id<Wt::WCheckBox>(*widget, "alumni-delete-photo-0") == nullptr);
 }
 
 // ── Changing a person's photo can remove the previous one (sub-project 12, task 3) ──
@@ -1696,38 +1647,6 @@ namespace
 	const std::string previous_photo_help =
 	  "The previous photo stays in the image list's backups until a takedown purges them.";
 } // namespace
-
-TEST_CASE(
-  "a row whose saved photo nothing else uses shows Also delete their previous photo if you change it, ticked, "
-  "with the backups help sentence",
-  "[people_editor][person_photo]")
-{
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"people-photo-change-offer"};
-	fixture.sign_in_as(auth::role::admin);
-	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-
-	auto ctx    = fixture.context();
-	auto widget = admin::make_people_editor(ctx);
-	REQUIRE(widget != nullptr);
-
-	for(const auto& row: {staff_row, alumni_row})
-	{
-		INFO(row.prefix);
-		open_card(*widget, row.prefix + "-card-0");
-		const auto  html = render(*widget);
-		const auto  id   = row.prefix + "-replace-photo-0";
-		auto* const box  = find_by_id<Wt::WCheckBox>(*widget, id);
-		REQUIRE(box != nullptr);
-		CHECK(box->isChecked());
-		CHECK(html.find("Also delete their previous photo if you change it") != std::string::npos);
-		CHECK(text_of(*widget, id + "-help") == previous_photo_help);
-		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-help") != std::string::npos);
-		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-error") != std::string::npos);
-	}
-}
 
 TEST_CASE("an alumni row's photo field is labelled Photo, as a staff row's is", "[people_editor][person_photo]")
 {
@@ -1781,6 +1700,7 @@ TEST_CASE(
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -1823,6 +1743,7 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 			open_card(*widget, row.prefix + "-card-0");
 			type_into(*widget, row.prefix + "-asset-0", "");
 			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row).empty());
@@ -1833,40 +1754,35 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 	}
 }
 
-TEST_CASE("Save that changes only the name leaves the photo, box or not", "[people_editor][person_photo]")
+TEST_CASE("Save that changes only the name leaves the photo and asks nothing", "[people_editor][person_photo]")
 {
-	for(const bool ticked: {true, false})
+	for(const auto& row: {staff_row, alumni_row})
 	{
-		for(const auto& row: {staff_row, alumni_row})
+		DYNAMIC_SECTION(row.prefix)
 		{
-			DYNAMIC_SECTION(row.prefix << (ticked ? " ticked" : " unticked"))
-			{
-				Wt::Test::WTestEnvironment environment;
-				Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
 
-				editor_fixture fixture{"people-photo-rename"};
-				fixture.sign_in_as(auth::role::admin);
-				REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+			editor_fixture fixture{"people-photo-rename"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
 
-				auto ctx    = fixture.context();
-				auto widget = admin::make_people_editor(ctx);
-				REQUIRE(widget != nullptr);
-				open_card(*widget, row.prefix + "-card-0");
-				auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
-				REQUIRE(box != nullptr);
-				box->setChecked(ticked);
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
 
-				type_into(*widget, row.prefix + "-name-0", "A Renamed Person");
-				click(*widget, row.prefix + "-save-0");
+			type_into(*widget, row.prefix + "-name-0", "A Renamed Person");
+			click(*widget, row.prefix + "-save-0");
+			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "people-confirm")->is_open());
 
-				const auto reloaded = fixture.manifest.load().document;
-				const auto name     = row.prefix == "staff" ? reloaded.staff[0].name : reloaded.alumni[0].name;
-				CHECK(name == "A Renamed Person");
-				CHECK(saved_key(reloaded, row) == row.key);
-				CHECK(has_asset(reloaded, row.key));
-				CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-				CHECK(text_of(*widget, "person-status") == "Saved.");
-			}
+			const auto reloaded = fixture.manifest.load().document;
+			const auto name     = row.prefix == "staff" ? reloaded.staff[0].name : reloaded.alumni[0].name;
+			CHECK(name == "A Renamed Person");
+			CHECK(saved_key(reloaded, row) == row.key);
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "person-status") == "Saved.");
 		}
 	}
 }
@@ -1888,14 +1804,14 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
-			REQUIRE(box != nullptr);
-			box->setChecked(false);
-
 			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous");
+			REQUIRE(box != nullptr);
+			box->setChecked(false);
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -1939,13 +1855,13 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 	{
 		INFO(row.prefix);
 		open_card(*widget, row.prefix + "-card-0");
-		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") == nullptr);
-		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-replace-photo-0-help") == nullptr);
 
 		type_into(*widget, row.prefix + "-asset-0", "spare.photo");
 		// Words for the new photo: the old ones were written for the old one.
 		type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 		click(*widget, row.prefix + "-save-0");
+		// Nothing to ask: the previous photo is used elsewhere.
+		CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "people-confirm")->is_open());
 
 		const auto reloaded = fixture.manifest.load().document;
 		CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -1981,7 +1897,11 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
 
 			robot_entry robot;
 			robot.year           = 2025;
@@ -1990,10 +1910,7 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			robot.hero_asset_key = row.key;
 			fixture.content.add_robot(robot);
 
-			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
-			// Words for the new photo: the old ones were written for the old one.
-			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
-			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -2022,10 +1939,14 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			// Words for the new photo: the old ones were written for the old one.
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
 
-			// Another tab sets the person's photo to a third image after this
-			// screen offered to delete the first.
+			// Another tab sets the person's photo to a third image after the
+			// question offered to delete the first.
 			auto changed = fixture.manifest.load().document;
 			fixture.write_media_file("img/third.jpg");
 			asset_entry third;
@@ -2035,10 +1956,7 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			(row.prefix == "staff" ? changed.staff[0].asset_key : changed.alumni[0].asset_key) = "third.photo";
 			REQUIRE(fixture.seed_manifest(changed).ok);
 
-			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
-			// Words for the new photo: the old ones were written for the old one.
-			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
-			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -2078,6 +1996,7 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK(saved_key(reloaded, row) == "spare.photo");
@@ -2119,6 +2038,7 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			// Words for the new photo: the old ones were written for the old one.
 			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
 			click(*widget, row.prefix + "-save-0");
+			click(*widget, "person-save-photo-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(has_asset(reloaded, row.key));
@@ -2149,7 +2069,6 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
 
 			fixture.demote(editor_id, auth::role::student);
 
@@ -2187,15 +2106,16 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			auto widget = admin::make_people_editor(ctx);
 			REQUIRE(widget != nullptr);
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			click(*widget, row.prefix + "-delete-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
 
-			// A draft places the photo after this screen offered to delete it.
+			// A draft places the photo after the question offered to delete it.
 			save_page_draft(fixture, page, {},
 			                {{.where = "section:new-1", .key = row.key, .alt_text = "A photo", .from_tray = false}});
 
-			confirm_delete(*widget, row.prefix + "-delete-0");
+			click(*widget, row.prefix + "-delete-confirm-0-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			// The person is still removed...
@@ -2226,9 +2146,10 @@ TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_e
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	open_card(*widget, staff_row.prefix + "-card-0");
-	CHECK(find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-delete-photo-0") == nullptr);
 	CHECK(text_of(*widget, staff_row.prefix + "-photo-kept-0") ==
 	      "Their photo is used in a draft (Draft of the Title frc page), so it will be kept.");
+	click(*widget, staff_row.prefix + "-delete-0");
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo") == nullptr);
 }
 
 TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes, the copy keeps its other typing",
@@ -2278,11 +2199,11 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			REQUIRE(widget != nullptr);
 			// Offered, ticked: a copy does not keep a person's photo.
 			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			click(*widget, row.prefix + "-delete-0");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
 			REQUIRE(box != nullptr);
 			REQUIRE(box->isChecked());
-
-			confirm_delete(*widget, row.prefix + "-delete-0");
+			click(*widget, row.prefix + "-delete-confirm-0-action");
 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
@@ -2361,14 +2282,11 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides a working copy n
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 	open_card(*widget, staff_row.prefix + "-card-0");
-	auto* const box = find_by_id<Wt::WCheckBox>(*widget, staff_row.prefix + "-replace-photo-0");
-	REQUIRE(box != nullptr);
-	REQUIRE(box->isChecked());
-
 	type_into(*widget, staff_row.prefix + "-asset-0", "spare.photo");
 	// Words for the new photo: the old ones were written for the old one.
 	type_into(*widget, staff_row.prefix + "-photo-0-alt", "Words for the newer photograph");
 	click(*widget, staff_row.prefix + "-save-0");
+	click(*widget, "person-save-photo-action");
 
 	CHECK_FALSE(has_asset(fixture.manifest.load().document, staff_row.key));
 	const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
@@ -2376,6 +2294,674 @@ TEST_CASE("a Save that changes the photo, box ticked, overrides a working copy n
 	CHECK(after->photo_removed);
 	REQUIRE(after->payload.placements.size() == 1);
 	CHECK(after->payload.placements[0].key == "spare.photo");
+}
+
+// ── Photo questions at Save and Delete (2026-12-11 spec §2) ──────────────────
+
+namespace
+{
+	// A key put in a person's Photo field as a typed one arrives: the value,
+	// then the field's change.
+	void put_key(Wt::WWidget& root, const std::string& id, const std::string& key)
+	{
+		auto* const field = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(field != nullptr);
+		field->setValueText(Wt::WString::fromUTF8(key));
+		field->changed().emit();
+	}
+
+	// A one-pixel PNG the upload path accepts.
+	std::string upload_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+
+	// A photo uploaded through the person's picker (its Add tab) under `key`.
+	void upload_photo(Wt::WWidget& root, const std::string& field_id, const std::string& key)
+	{
+		click(root, field_id + "-choose");
+		click(root, "picker-tab-add");
+		type_into(root, "picker-upload-key", key);
+		auto* const picker = find_by_id<admin::image_picker>(root, "image-picker");
+		REQUIRE(picker != nullptr);
+		picker->receive_upload(upload_png());
+		REQUIRE(find_by_id<Wt::WFormWidget>(root, field_id)->valueText().toUTF8() == key);
+	}
+
+	// A photo already in the library, picked through the person's picker.
+	void pick_photo(Wt::WWidget& root, const std::string& field_id, const std::string& key)
+	{
+		click(root, field_id + "-choose");
+		std::string tile;
+		for(int i = 0; i < 20 && tile.empty(); ++i)
+		{
+			const auto  id     = "picker-tile-" + std::to_string(i);
+			auto* const widget = find_by_id<Wt::WWidget>(root, id);
+			if(widget == nullptr)
+			{
+				break;
+			}
+			if(render(*widget).find(">" + key + "<") != std::string::npos)
+			{
+				tile = id;
+			}
+		}
+		REQUIRE_FALSE(tile.empty());
+		find_by_id<Wt::WInteractWidget>(root, tile)->clicked().emit(Wt::WMouseEvent{});
+		click(root, "picker-use");
+		REQUIRE(find_by_id<Wt::WFormWidget>(root, field_id)->valueText().toUTF8() == key);
+	}
+
+	bool question_open(Wt::WWidget& root)
+	{
+		auto* const dialog = find_by_id<ui::modal_dialog>(root, "people-confirm");
+		return dialog != nullptr && dialog->is_open();
+	}
+
+	// A photo-changing Save asks first: its Save, the boxes as drawn.
+	void answer_photo_question(Wt::WWidget& root)
+	{
+		REQUIRE(question_open(root));
+		click(root, "person-save-photo-action");
+	}
+
+	// with_photos_and_a_spare, plus a second spare.
+	media::manifest_document with_two_spares(editor_fixture& fixture)
+	{
+		auto document = with_photos_and_a_spare(fixture);
+		fixture.write_media_file("img/other.jpg");
+		asset_entry other;
+		other.key  = "other.photo";
+		other.path = "img/other.jpg";
+		document.assets.push_back(other);
+		return document;
+	}
+} // namespace
+
+TEST_CASE("the person form has no replace or delete photo box", "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-no-boxes"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		INFO(row.prefix);
+		open_card(*widget, row.prefix + "-card-0");
+		const auto html = render(*widget);
+		CHECK(html.find("-replace-photo-") == std::string::npos);
+		CHECK(html.find("-delete-photo-") == std::string::npos);
+		CHECK(html.find("Also delete their") == std::string::npos);
+	}
+}
+
+TEST_CASE("a Save that changes the photo asks, and a ticked confirm deletes the previous photo",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-save"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			put_key(*widget, row.prefix + "-asset-0", "spare.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+
+			// Asked, and nothing saved yet.
+			REQUIRE(question_open(*widget));
+			CHECK(saved_key(fixture.manifest.load().document, row) == row.key);
+			auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "people-confirm");
+			const auto  html   = render(*dialog);
+			CHECK(text_of(*widget, "people-confirm-title") == "Save " + row.name + "'s changes?");
+			CHECK(text_of(*widget, "person-save-photo-explanation") ==
+			      "Their previous photo, " + row.key + ", isn't used anywhere else on the site.");
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous");
+			REQUIRE(box != nullptr);
+			CHECK(dynamic_cast<ui::form_checkbox*>(box) != nullptr);
+			CHECK(box->isChecked());
+			CHECK(html.find("Also delete their previous photo") != std::string::npos);
+			CHECK(text_of(*widget, "person-save-photo-previous-hint") == previous_photo_help);
+			CHECK(box->attributeValue("aria-describedby").toUTF8() == "person-save-photo-previous-hint");
+			CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") == nullptr);
+			CHECK(find_by_id<Wt::WPushButton>(*widget, "person-save-photo-action")->text() == "Save");
+			CHECK(find_by_id<Wt::WPushButton>(*widget, "person-save-photo-safe")->text() == "Cancel");
+
+			click(*widget, "person-save-photo-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+		}
+	}
+}
+
+TEST_CASE("a Save question answered with the box unticked keeps the previous photo",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-untick"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			put_key(*widget, row.prefix + "-asset-0", "spare.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+			find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous")->setChecked(false);
+			click(*widget, "person-save-photo-action");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "person-status") == "Saved.");
+		}
+	}
+}
+
+TEST_CASE("Cancel on the Save question saves nothing and keeps the typing", "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-cancel"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			put_key(*widget, row.prefix + "-asset-0", "spare.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			type_into(*widget, row.prefix + "-name-0", "A Renamed Person");
+			click(*widget, row.prefix + "-save-0");
+			REQUIRE(question_open(*widget));
+			click(*widget, "person-save-photo-safe");
+
+			CHECK_FALSE(question_open(*widget));
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == row.key);
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(person_listed(reloaded, row));
+			CHECK(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+			CHECK(find_by_id<Wt::WFormWidget>(*widget, row.prefix + "-asset-0")->valueText() == "spare.photo");
+			CHECK(find_by_id<Wt::WFormWidget>(*widget, row.prefix + "-name-0")->valueText() == "A Renamed Person");
+		}
+	}
+}
+
+TEST_CASE("a Save that keeps the photo, or whose previous photo is used elsewhere, asks nothing",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-none"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	fixture.content.add_robot(robot);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	open_card(*widget, "alumni-card-0");
+	type_into(*widget, "alumni-name-0", "A Renamed Graduate");
+	click(*widget, "alumni-save-0");
+	CHECK_FALSE(question_open(*widget));
+	CHECK(fixture.manifest.load().document.alumni[0].name == "A Renamed Graduate");
+
+	open_card(*widget, "staff-card-0");
+	put_key(*widget, "staff-asset-0", "spare.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	CHECK_FALSE(question_open(*widget));
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff[0].asset_key == "spare.photo");
+	CHECK(has_asset(reloaded, "coach.photo"));
+}
+
+TEST_CASE("a photo replaced before saving is offered and deleted with the previous one",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-chain"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			// B uploaded in this edit, then C from the library.
+			upload_photo(*widget, row.prefix + "-asset-0", "upload.one");
+			const auto uploaded = asset_path(fixture.manifest.load().document, "upload.one");
+			REQUIRE_FALSE(uploaded.empty());
+			pick_photo(*widget, row.prefix + "-asset-0", "other.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+
+			REQUIRE(question_open(*widget));
+			auto* const replaced = find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced");
+			REQUIRE(replaced != nullptr);
+			CHECK(replaced->isChecked());
+			CHECK(render(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"))
+			        .find("Also delete the photo you replaced before saving (upload.one)") != std::string::npos);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
+
+			click(*widget, "person-save-photo-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "other.photo");
+			CHECK_FALSE(has_asset(reloaded, "upload.one"));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / uploaded));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(has_asset(reloaded, "other.photo"));
+			CHECK(text_of(*widget, "person-status") ==
+			      "Saved. Their previous photo was deleted. The photo you replaced before saving was deleted too.");
+		}
+	}
+}
+
+TEST_CASE("a library photo picked, or a key typed, then replaced is never offered",
+          "[people_editor][photo_questions]")
+{
+	for(const bool typed: {false, true})
+	{
+		DYNAMIC_SECTION((typed ? "typed" : "picked"))
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-library"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, "staff-card-0");
+			// spare.photo tried out, then other.photo kept.
+			if(typed)
+			{
+				put_key(*widget, "staff-asset-0", "spare.photo");
+				put_key(*widget, "staff-asset-0", "other.photo");
+			}
+			else
+			{
+				pick_photo(*widget, "staff-asset-0", "spare.photo");
+				pick_photo(*widget, "staff-asset-0", "other.photo");
+			}
+			type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+			click(*widget, "staff-save-0");
+
+			// Asked only about the previous photo.
+			REQUIRE(question_open(*widget));
+			CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") == nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") != nullptr);
+			click(*widget, "person-save-photo-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(reloaded.staff[0].asset_key == "other.photo");
+			CHECK(has_asset(reloaded, "spare.photo"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / "spare.jpg"));
+			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+		}
+	}
+}
+
+TEST_CASE("the saved photo put back after an upload asks about the upload alone",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-put-back"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			// A, then B uploaded, then A again.
+			upload_photo(*widget, row.prefix + "-asset-0", "upload.one");
+			pick_photo(*widget, row.prefix + "-asset-0", row.key);
+			click(*widget, row.prefix + "-save-0");
+
+			REQUIRE(question_open(*widget));
+			CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") == nullptr);
+			CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-explanation") == nullptr);
+			auto* const replaced = find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced");
+			REQUIRE(replaced != nullptr);
+			CHECK(replaced->isChecked());
+			click(*widget, "person-save-photo-action");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == row.key);
+			CHECK(has_asset(reloaded, row.key));
+			CHECK_FALSE(has_asset(reloaded, "upload.one"));
+			CHECK(text_of(*widget, "person-status") == "Saved. The photo you replaced before saving was deleted.");
+		}
+	}
+}
+
+TEST_CASE("a replaced photo a draft has taken up is kept, naming the draft", "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-replaced-draft"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+	const auto page = fixture.add_page("frc", true);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	upload_photo(*widget, "staff-asset-0", "upload.one");
+	pick_photo(*widget, "staff-asset-0", "other.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	REQUIRE(question_open(*widget));
+	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") != nullptr);
+
+	// A draft places the upload while the question is open.
+	save_page_draft(fixture, page, {},
+	                {{.where = "section:new-1", .key = "upload.one", .alt_text = "A photo", .from_tray = false}});
+
+	click(*widget, "person-save-photo-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff[0].asset_key == "other.photo");
+	CHECK(has_asset(reloaded, "upload.one"));
+	CHECK(text_of(*widget, "person-status") ==
+	      "Saved. Their previous photo was deleted. The photo you replaced before saving was kept because a draft "
+	      "uses it: Draft of the Title frc page.");
+}
+
+TEST_CASE("several replaced photos are one choice, and a person with no photo is asked about them",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-several"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document               = with_two_spares(fixture);
+	document.staff[0].asset_key = "";
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	// Two uploads, a library photo between them: only the uploads count.
+	upload_photo(*widget, "staff-asset-0", "upload.one");
+	pick_photo(*widget, "staff-asset-0", "coach.photo");
+	upload_photo(*widget, "staff-asset-0", "upload.two");
+	pick_photo(*widget, "staff-asset-0", "other.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+
+	REQUIRE(question_open(*widget));
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-previous") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-explanation") == nullptr);
+	const auto html = render(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"));
+	CHECK(html.find("Also delete the 2 photos you replaced before saving") != std::string::npos);
+	find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced")->setChecked(false);
+	click(*widget, "person-save-photo-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(has_asset(reloaded, "upload.one"));
+	CHECK(has_asset(reloaded, "upload.two"));
+	CHECK(has_asset(reloaded, "coach.photo"));
+	CHECK(has_asset(reloaded, "other.photo"));
+	CHECK(text_of(*widget, "person-status") == "Saved.");
+}
+
+TEST_CASE("a use of the previous photo that appears while the question is open keeps it",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-late-use"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	put_key(*widget, "staff-asset-0", "spare.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	REQUIRE(question_open(*widget));
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	fixture.content.add_robot(robot);
+
+	click(*widget, "person-save-photo-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff[0].asset_key == "spare.photo");
+	CHECK(has_asset(reloaded, "coach.photo"));
+	CHECK(text_of(*widget, "person-status") ==
+	      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+}
+
+TEST_CASE("the Delete question asks about the photo, and unticked keeps it", "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-ask-delete"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, row.prefix + "-card-0");
+			click(*widget, row.prefix + "-delete-0");
+			REQUIRE(question_open(*widget));
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
+			REQUIRE(box != nullptr);
+			CHECK(dynamic_cast<ui::form_checkbox*>(box) != nullptr);
+			CHECK(box->isChecked());
+			const auto html = render(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"));
+			CHECK(html.find("Also delete their photo") != std::string::npos);
+			CHECK(html.find("Their photo is deleted too.") == std::string::npos);
+
+			box->setChecked(false);
+			click(*widget, row.prefix + "-delete-confirm-0-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+		}
+	}
+}
+
+TEST_CASE("the Delete question offers no photo box for a photo used elsewhere", "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-ask-delete-shared"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	fixture.content.add_robot(robot);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	click(*widget, "staff-delete-0");
+	REQUIRE(question_open(*widget));
+	CHECK(find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo") == nullptr);
+}
+
+TEST_CASE("without JavaScript the person's page asks in place, and an unticked box keeps the photo",
+          "[people_editor][photo_questions]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			environment.setAjax(false);
+			Wt::WApplication app{environment};
+
+			editor_fixture fixture{"people-photo-ask-plain"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx, person_view_of(row), 0);
+			REQUIRE(widget != nullptr);
+
+			// A post carrying B, then the Save's post carrying C: a typed key
+			// is never offered, so only the previous photo is asked about.
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-unpublish-0");
+			type_into(*widget, row.prefix + "-asset-0", "other.photo");
+			type_into(*widget, row.prefix + "-photo-0-alt", "Words for the newer photograph");
+			click(*widget, row.prefix + "-save-0");
+
+			CHECK_FALSE(question_open(*widget));
+			CHECK(saved_key(fixture.manifest.load().document, row) == row.key);
+			auto* const form = find_by_id<Wt::WContainerWidget>(*widget, row.prefix + "-form-0");
+			REQUIRE(form != nullptr);
+			CHECK(text_of(*form, "person-save-photo-question") == "Save " + row.name + "'s changes?");
+			auto* const previous = find_by_id<Wt::WCheckBox>(*form, "person-save-photo-previous");
+			REQUIRE(previous != nullptr);
+			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-save-photo-replaced") == nullptr);
+			CHECK(previous->isChecked());
+			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->isHidden());
+
+			// The post leaves the previous-photo box out: unticked.
+			previous->setChecked(false);
+			click(*widget, "person-save-photo-action");
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "other.photo");
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(has_asset(reloaded, "spare.photo"));
+			CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-action") == nullptr);
+		}
+	}
+}
+
+TEST_CASE("without JavaScript Cancel on the Save question saves nothing and puts the buttons back",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-photo-ask-plain-cancel"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+	REQUIRE(widget != nullptr);
+	type_into(*widget, "staff-asset-0", "spare.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "person-save-photo-safe") != nullptr);
+	click(*widget, "person-save-photo-safe");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-action") == nullptr);
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-save-0")->parent()->isHidden());
+	CHECK(fixture.manifest.load().document.staff[0].asset_key == "coach.photo");
+	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0")->valueText() == "spare.photo");
+}
+
+TEST_CASE("without JavaScript the Delete question on a person's page asks about the photo",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"people-photo-ask-plain-delete"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 0);
+	REQUIRE(widget != nullptr);
+	click(*widget, "staff-delete-0");
+	auto* const box = find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo");
+	REQUIRE(box != nullptr);
+	CHECK(box->isChecked());
+	box->setChecked(false);
+	click(*widget, "staff-delete-confirm-0-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff.empty());
+	CHECK(has_asset(reloaded, "coach.photo"));
 }
 
 // ── Delete asks first (confirmation popups) ──────────────────────────────────
@@ -2437,47 +3023,6 @@ TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_
 	}
 }
 
-TEST_CASE("the question says the photo goes too only when Also delete their photo is ticked",
-          "[people_editor][confirm][person_photo]")
-{
-	for(const auto& row: {staff_row, alumni_row})
-	{
-		DYNAMIC_SECTION(row.prefix)
-		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
-
-			editor_fixture fixture{"people-delete-photo-sentence"};
-			fixture.sign_in_as(auth::role::admin);
-			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-
-			auto ctx    = fixture.context();
-			auto widget = admin::make_people_editor(ctx);
-			REQUIRE(widget != nullptr);
-			auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "people-confirm");
-			REQUIRE(dialog != nullptr);
-
-			// Ticked, as it is built.
-			open_card(*widget, row.prefix + "-card-0");
-			click(*widget, row.prefix + "-delete-0");
-			CHECK(render(*dialog).find("cannot be undone. Their photo is deleted too.") != std::string::npos);
-			click(*widget, row.prefix + "-delete-confirm-0-safe");
-
-			// Unticked: nothing said, and the photo kept when confirmed.
-			open_card(*widget, row.prefix + "-card-0");
-			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
-			REQUIRE(box != nullptr);
-			box->setChecked(false);
-			click(*widget, row.prefix + "-delete-0");
-			CHECK(render(*dialog).find("Their photo is deleted too.") == std::string::npos);
-			click(*widget, row.prefix + "-delete-confirm-0-action");
-			const auto reloaded = fixture.manifest.load().document;
-			CHECK_FALSE(person_listed(reloaded, row));
-			CHECK(has_asset(reloaded, row.key));
-		}
-	}
-}
-
 TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", "[people_editor][confirm]")
 {
 	for(const auto& row: {staff_row, alumni_row})
@@ -2505,7 +3050,7 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 			REQUIRE(form != nullptr);
 			CHECK(find_by_id<Wt::WPushButton>(*form, confirm_id + "-action") != nullptr);
 			CHECK(text_of(*form, confirm_id + "-question") == "Delete " + row.name + "?");
-			CHECK(render(*form).find("Their photo is deleted too.") != std::string::npos);
+			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-delete-photo") != nullptr);
 			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-delete-0")->parent()->isHidden());
 
 			// Cancel puts the buttons back and removes nobody.
@@ -2519,59 +3064,6 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 			const auto reloaded = fixture.manifest.load().document;
 			CHECK_FALSE(person_listed(reloaded, row));
 			CHECK_FALSE(has_asset(reloaded, row.key));
-		}
-	}
-}
-
-TEST_CASE("without JavaScript a photo box changed under the question asks again and removes nothing",
-          "[people_editor][confirm][person_photo]")
-{
-	for(const auto& row: {staff_row, alumni_row})
-	{
-		for(const bool ticked_at_ask: {true, false})
-		{
-			DYNAMIC_SECTION(row.prefix << (ticked_at_ask ? " ticked then unticked" : " unticked then ticked"))
-			{
-				Wt::Test::WTestEnvironment environment;
-				environment.setAjax(false);
-				Wt::WApplication app{environment};
-
-				editor_fixture fixture{"people-delete-box-changed"};
-				fixture.sign_in_as(auth::role::admin);
-				REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
-
-				auto ctx    = fixture.context();
-				auto widget = admin::make_people_editor(ctx, person_view_of(row), 0);
-				REQUIRE(widget != nullptr);
-
-				const auto confirm_id = row.prefix + "-delete-confirm-0";
-				const auto box_id     = row.prefix + "-delete-photo-0";
-				find_by_id<Wt::WCheckBox>(*widget, box_id)->setChecked(ticked_at_ask);
-				click(*widget, row.prefix + "-delete-0");
-				auto* form = find_by_id<Wt::WWidget>(*widget, row.prefix + "-form-0");
-				CHECK((render(*form).find("Their photo is deleted too.") != std::string::npos) == ticked_at_ask);
-
-				// The box is still there under the question; it changes.
-				find_by_id<Wt::WCheckBox>(*widget, box_id)->setChecked(!ticked_at_ask);
-				click(*widget, confirm_id + "-action");
-
-				// Nobody removed, and asked again with the words the box says now.
-				auto document = fixture.manifest.load().document;
-				CHECK(person_listed(document, row));
-				CHECK(has_asset(document, row.key));
-				form = find_by_id<Wt::WWidget>(*widget, row.prefix + "-form-0");
-				REQUIRE(find_by_id<Wt::WPushButton>(*form, confirm_id + "-action") != nullptr);
-				CHECK((render(*form).find("Their photo is deleted too.") != std::string::npos) == !ticked_at_ask);
-				// One question, not two.
-				const auto html = render(*form);
-				CHECK(html.find("id=\"" + confirm_id + "-question\"") == html.rfind("id=\"" + confirm_id + "-question\""));
-
-				// Answered now, it does what the box says.
-				click(*widget, confirm_id + "-action");
-				document = fixture.manifest.load().document;
-				CHECK_FALSE(person_listed(document, row));
-				CHECK(has_asset(document, row.key) == ticked_at_ask);
-			}
 		}
 	}
 }
@@ -2608,6 +3100,72 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	auto* const opener = find_by_id<Wt::WWidget>(*widget, "staff-delete-0");
 	REQUIRE(opener != nullptr);
 	CHECK_FALSE(opener->parent()->isHidden());
+}
+
+TEST_CASE("a press for a person who is no longer the one the popup shows closes it and says so on the screen",
+          "[people_editor]")
+{
+	// Another tab removed Alice, so the popup's index 1 now names Carol.
+	// Every press would be refused again, so the popup ends, the screen
+	// says why, and nothing is focused by that stale index.
+	for(const std::string press: {"staff-save-1", "staff-unpublish-1", "staff-delete-1"})
+	{
+		DYNAMIC_SECTION(press)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-stale-popup"};
+			fixture.sign_in_as(auth::role::admin);
+			const auto seeded = with_three_staff();
+			REQUIRE(fixture.seed_manifest(seeded).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, "staff-card-1");
+			auto without_alice = seeded;
+			without_alice.staff.erase(without_alice.staff.begin());
+			REQUIRE(fixture.seed_manifest(without_alice).ok);
+
+			if(press == "staff-delete-1")
+			{
+				confirm_delete(*widget, press);
+			}
+			else
+			{
+				click(*widget, press);
+			}
+
+			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+			CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
+			CHECK(fixture.manifest.load().document.staff.size() == 2);
+		}
+	}
+}
+
+TEST_CASE("a refused delete that is not about who the person is keeps the popup open", "[people_editor][confirm]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-delete-keeps-popup"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	{
+		std::ofstream out{fixture.media_root / "manifest.json", std::ios::trunc};
+		out << "{ not json";
+	}
+	confirm_delete(*widget, "staff-delete-0");
+
+	// Closed only once the delete succeeds: the typing is still there.
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(text_of(*widget, "person-summary").find("cannot be parsed") != std::string::npos);
 }
 
 // ── Alt text per use: a person's photo is described on their row ──────────
@@ -2750,6 +3308,7 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 		type_into(*widget, "staff-asset-0", "spare.photo");
 		type_into(*widget, "staff-photo-0-alt", "The coach's newer photograph");
 		click(*widget, "staff-save-0");
+		answer_photo_question(*widget);
 		const auto saved = fixture.manifest.load().document.staff.at(0);
 		CHECK(saved.asset_key == "spare.photo");
 		CHECK(saved.words.alt_text == "The coach's newer photograph");
@@ -2760,6 +3319,7 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 		type_into(*widget, "alumni-asset-0", "spare.photo");
 		find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
 		click(*widget, "alumni-save-0");
+		answer_photo_question(*widget);
 		const auto saved = fixture.manifest.load().document.alumni.at(0);
 		CHECK(saved.asset_key == "spare.photo");
 		CHECK(saved.words.decorative);
@@ -2804,6 +3364,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-photo-0-alt")->valueText().empty());
 		type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
 		click(*widget, "staff-save-0");
+		answer_photo_question(*widget);
 		CHECK(text_of(*widget, "person-summary").empty());
 		const auto saved = fixture.manifest.load().document.staff.at(0);
 		CHECK(saved.asset_key == "spare.photo");
@@ -2817,6 +3378,7 @@ TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the r
 		CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-photo-0-credit")->valueText().empty());
 		find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
 		click(*widget, "alumni-save-0");
+		answer_photo_question(*widget);
 		const auto saved = fixture.manifest.load().document.alumni.at(0);
 		CHECK(saved.asset_key == "spare.photo");
 		CHECK(saved.words == media::place_words{.alt_text = "", .credit = "", .decorative = true});
@@ -2905,6 +3467,7 @@ TEST_CASE(
 	// The same words typed again are the person's choice now.
 	type_into(*widget, "staff-photo-0-alt", "The head coach at the 2025 regional");
 	click(*widget, "staff-save-0");
+	answer_photo_question(*widget);
 	auto saved = fixture.manifest.load().document;
 	CHECK(saved.staff.at(0).asset_key == "spare.photo");
 	CHECK(saved.staff.at(0).words.alt_text == "The head coach at the 2025 regional");
@@ -2917,6 +3480,7 @@ TEST_CASE(
 	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->isChecked());
 	find_by_id<Wt::WCheckBox>(*widget, "alumni-photo-0-decorative")->setChecked(true);
 	click(*widget, "alumni-save-0");
+	answer_photo_question(*widget);
 	saved = fixture.manifest.load().document;
 	CHECK(saved.alumni.at(0).asset_key == "spare.photo");
 	CHECK(saved.alumni.at(0).words.decorative);
@@ -4265,7 +4829,7 @@ TEST_CASE("a stale move from the popup changes nothing and says so", "[people_ed
 
 	click(*widget, "person-later");
 	CHECK(fixture.manifest.load().on_disk_text == before);
-	CHECK(text_of(*widget, "person-summary") == "This list changed since it was shown. Nothing was moved.");
+	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
 	// The grid behind shows the list as it is now.
 	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Dana New, position 4 of 4");
 }
@@ -4370,8 +4934,9 @@ TEST_CASE("a Delete answered in the person popup with the photo box unticked rem
 	REQUIRE(widget != nullptr);
 
 	open_card(*widget, "staff-card-0");
-	find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-0")->setChecked(false);
-	confirm_delete(*widget, "staff-delete-0");
+	click(*widget, "staff-delete-0");
+	find_by_id<Wt::WCheckBox>(*widget, "person-delete-photo")->setChecked(false);
+	click(*widget, "staff-delete-confirm-0-action");
 
 	const auto document = fixture.manifest.load().document;
 	CHECK(document.staff.empty());

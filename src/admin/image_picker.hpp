@@ -139,6 +139,12 @@ namespace admin
 		// picker: adopting under the missing key IS the resolution, so no review). Called inside
 		// the close, like chosen().
 		std::function<void(const std::string& key)> on_adopted{};
+		// When set, and the key came from an upload (the Add tab, or the
+		// tray's), this runs inside the close just before chosen(key): a
+		// file that did not exist before this use of the picker, which the
+		// people screen may offer to delete again (a library pick or an
+		// adopt never is).
+		std::function<void(const std::string& key)> on_uploaded{};
 		// When set, runs after ANY route produces a key (Use, upload, adopt), in place of closing,
 		// drawn in the picker_review host — for the album flow (Task 7). `review` still runs first
 		// for Use when both are set. After an upload or adopt the dialog is mark_clean()ed first.
@@ -220,8 +226,9 @@ namespace admin
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* parent, ui::modal_dialog& dialog,
 	                                         const render_context& ctx, const form_field& field, std::string title,
 	                                         std::function<void(const std::string&)> announce,
-	                                         std::optional<placement_hook>           placements = std::nullopt,
-	                                         std::function<void()>                   on_picked  = {});
+	                                         std::optional<placement_hook>           placements  = std::nullopt,
+	                                         std::function<void()>                   on_picked   = {},
+	                                         std::function<void(const std::string&)> on_uploaded = {});
 
 	// The picker's content, with DOM id "image-picker". Declared here rather
 	// than hidden in the .cpp for one reason: receive_upload(), which is what
@@ -353,6 +360,9 @@ namespace admin
 		// Whether that key came from an adopt, which on_adopted, when set,
 		// is told of instead of chosen().
 		bool m_finished_adopted{false};
+		// Whether it came from an upload, which on_uploaded is told of.
+		bool                                        m_finished_uploaded{false};
+		std::function<void(const std::string& key)> m_on_uploaded;
 		// notes_sentence of the upload or adopt that finished, "" for a Use:
 		// complete() clears it on a Use, so a Back from an upload's finish
 		// step and a Use of another image does not carry the upload's notes.

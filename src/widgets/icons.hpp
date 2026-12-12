@@ -3,7 +3,8 @@
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
 // eye-off, bell, external-link, x, ellipsis, user, and for ui::md_editor's
-// toolbar bold, italic, link, heading-3, list, list-ordered, quote, code). Only the drawing elements are taken; the
+// toolbar bold, italic, link, heading-3, list, list-ordered, quote, code; clipboard,
+// clipboard-check; circle-help). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -26,16 +27,21 @@
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 #include "build_version.hpp"
+#include "widgets/form_field.hpp"
 
 #include <Wt/Utils.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WString.h>
 #include <Wt/WText.h>
 
+#include <cassert>
+#include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -89,6 +95,7 @@ namespace ui
 		code,
 		clipboard,       // Lucide "clipboard": the claim link's Copy
 		clipboard_check, // Lucide "clipboard-check": the same, once copied
+		help,            // Lucide "circle-help": ui::add_help_button
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -200,6 +207,11 @@ namespace ui
 			  R"(<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />)"
 			  R"(<path d="m9 14 2 2 4-4" />)"
 			  "</svg>";
+		case icon::help:
+			return NTR_ICON_SVG_OPEN R"(<circle cx="12" cy="12" r="10" />)"
+			                         R"(<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />)"
+			                         R"(<path d="M12 17h.01" />)"
+			                         "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN
 		return {};
@@ -277,26 +289,37 @@ namespace ui
 		detail::set_icon_markup(button, detail::icon_control_markup(i, label, label, count));
 	}
 
+	namespace detail
+	{
+		// add_icon_button's button, not yet placed, so a caller can insert it
+		// where it belongs (ui::add_field_help: right after a label).
+		inline std::unique_ptr<Wt::WPushButton> make_icon_button(icon i, const std::string& label,
+		                                                         const std::string& tooltip)
+		{
+			auto button = std::make_unique<Wt::WPushButton>();
+			button->setStyleClass("icon-button");
+			// Explicit, so a button that lands inside a <form> never submits it.
+			button->setAttributeValue("type", "button");
+			if(tooltip.empty())
+			{
+				set_icon_button(button.get(), i, label);
+			}
+			else
+			{
+				set_icon_markup(button.get(), icon_control_markup(i, label, tooltip, {}));
+			}
+			require_tooltip_script();
+			return button;
+		}
+	} // namespace detail
+
 	// `tooltip`, when given, is what a sighted user sees instead of the
 	// label: a card's "⋯" is named "Move Chassis mount" and shows "Move",
 	// because the card it sits on already says which.
 	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label,
 	                                        const std::string& tooltip = {})
 	{
-		auto* const button = parent->addNew<Wt::WPushButton>();
-		button->setStyleClass("icon-button");
-		// Explicit, so a button that lands inside a <form> never submits it.
-		button->setAttributeValue("type", "button");
-		if(tooltip.empty())
-		{
-			set_icon_button(button, i, label);
-		}
-		else
-		{
-			detail::set_icon_markup(button, detail::icon_control_markup(i, label, tooltip, {}));
-		}
-		detail::require_tooltip_script();
-		return button;
+		return parent->addWidget(detail::make_icon_button(i, label, tooltip));
 	}
 
 	// An icon-only link. `label` is the accessible name; `tooltip` is what a
@@ -325,33 +348,88 @@ namespace ui
 		return anchor;
 	}
 
-	// Words that explain themselves in a tooltip and are not a link or a
-	// control — a column header ("Set up"). The same rules as every other
-	// tooltip here: no title attribute; shown on hover and on keyboard focus
-	// (the span takes tabindex 0 so a keyboard can reach it) and dismissed
-	// with Escape. The tooltip is aria-hidden, so it is not part of the
-	// words' name, and is the span's description instead (aria-describedby),
-	// so a screen reader hears the explanation once. Built from widgets, not
-	// markup, because Wt's XHTML filter strips the id the description needs.
-	inline Wt::WContainerWidget* add_tooltip_text(Wt::WContainerWidget* parent, const std::string& text,
-	                                              const std::string& tooltip)
+	namespace detail
 	{
-		auto* const span = parent->addNew<Wt::WContainerWidget>();
-		span->setHtmlTagName("span");
-		span->setStyleClass("tooltip-text");
-		span->setAttributeValue("tabindex", "0");
-		auto* const words = span->addNew<Wt::WText>();
-		words->setTextFormat(Wt::TextFormat::Plain);
-		words->setText(Wt::WString::fromUTF8(text));
-		auto* const tip = span->addNew<Wt::WText>();
-		tip->setInline(true);
-		tip->setStyleClass("icon-tooltip");
-		tip->setAttributeValue("aria-hidden", "true");
-		tip->setTextFormat(Wt::TextFormat::Plain);
-		tip->setText(Wt::WString::fromUTF8(tooltip));
-		span->setAttributeValue("aria-describedby", tip->id());
-		detail::require_tooltip_script();
-		return span;
+		// The help button and its described-by copy, inserted at `index` of
+		// `parent` (the copy right after the button).
+		inline Wt::WPushButton* insert_help_button(Wt::WContainerWidget* parent, int index,
+		                                           const std::string& field_id, const std::string& field_name,
+		                                           const std::string& help)
+		{
+			auto* const button = parent->insertWidget(index, make_icon_button(icon::help, "About " + field_name, help));
+			button->setId(field_id + "-help-button");
+			button->setAttributeValue("aria-expanded", "false");
+			button->setAttributeValue("data-help-button", "");
+
+			// The same words for a screen reader, which the field names in its
+			// aria-describedby. A widget rather than markup inside the button,
+			// because Wt's XHTML filter strips the id a description needs.
+			// aria-hidden as well: a description still reads a hidden element
+			// it names, and browsing past the button, or a header cell's name
+			// ("Set up"), does not hear the help a second time.
+			auto* const text = parent->insertWidget(index + 1, std::make_unique<Wt::WText>());
+			text->setInline(true);
+			text->setId(field_id + "-help-text");
+			text->setStyleClass("visually-hidden");
+			text->setAttributeValue("aria-hidden", "true");
+			text->setTextFormat(Wt::TextFormat::Plain);
+			text->setText(Wt::WString::fromUTF8(help));
+			button->setAttributeValue("aria-describedby", text->id());
+			return button;
+		}
+	} // namespace detail
+
+	// A circled "?" after a field's label (or a column header's words) that
+	// explains the field: shown on hover and keyboard focus like any tooltip,
+	// and pinned open by a press (a click or a tap, so a phone can read it),
+	// aria-expanded saying which, until it is pressed again, Escape, a press
+	// elsewhere or another help button opening (resources/js/tooltip.js,
+	// keyed on data-help-button; no server round trip). While shown, the
+	// script places the bubble position: fixed inside the viewport, so a
+	// scrolling box neither clips it nor scrolls for it; without JavaScript
+	// the stylesheet's hover and focus placement stands.
+	//
+	// Its id is `<field_id>-help-button` and its name "About <field_name>";
+	// `<field_id>-help-text` holds the help for the field's aria-describedby
+	// (ui::add_field_help adds it), so a screen reader hears it with the
+	// field and never needs the button. (`<field_id>-help` is already some
+	// fields' visible help paragraph.)
+	inline Wt::WPushButton* add_help_button(Wt::WContainerWidget* parent, const std::string& field_id,
+	                                        const std::string& field_name, const std::string& help)
+	{
+		return detail::insert_help_button(parent, parent->count(), field_id, field_name, help);
+	}
+
+	// add_help_button for a form_field: right after the field's <label> in
+	// its group (the control's parent), keyed on the control's id, whose
+	// aria-describedby gains `<id>-help-text`.
+	inline Wt::WPushButton* add_field_help(const form_field& field, const std::string& field_name,
+	                                       const std::string& help)
+	{
+		auto* const group = dynamic_cast<Wt::WContainerWidget*>(field.control->parent());
+		if(group == nullptr)
+		{
+			// A missing button would go unnoticed: say so, loudly.
+			std::cerr << "add_field_help: the control " << field.control->id() << " has no container parent\n";
+			assert(false && "add_field_help: the control has no container parent");
+			return nullptr;
+		}
+		int after = -1;
+		for(int i = 0; i < group->count(); ++i)
+		{
+			if(dynamic_cast<Wt::WLabel*>(group->widget(i)) != nullptr)
+			{
+				after = i;
+				break;
+			}
+		}
+		const auto  id     = field.control->id();
+		auto* const button = detail::insert_help_button(group, after + 1, id, field_name, help);
+		const auto  before = field.control->attributeValue("aria-describedby").toUTF8();
+		field.control->setAttributeValue(
+		  "aria-describedby",
+		  Wt::WString::fromUTF8(before.empty() ? id + "-help-text" : before + " " + id + "-help-text"));
+		return button;
 	}
 
 	// Badges drawn for the eye — a task card's initials — named in words:
@@ -385,5 +463,24 @@ namespace ui
 		tip->setText(Wt::WString::fromUTF8(label));
 		detail::require_tooltip_script();
 		return span;
+	}
+
+	// The whole of a name a control shows cut short (a person card's one
+	// line): its tooltip, held by `holder`, the container that holds the
+	// control and, beside it, this tooltip (the control itself clips what
+	// overflows it). Shown while the holder is hovered or has the focus
+	// within it, dismissed with Escape, and aria-hidden, since the control's
+	// own name already says the words. Never a title attribute.
+	inline Wt::WText* add_tooltip_beside(Wt::WContainerWidget* holder, const std::string& text)
+	{
+		holder->addStyleClass("tooltip-holder");
+		auto* const tip = holder->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(text));
+		detail::require_tooltip_script();
+		return tip;
 	}
 } // namespace ui

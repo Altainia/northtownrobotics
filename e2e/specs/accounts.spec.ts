@@ -94,11 +94,21 @@ test.describe('accounts', () => {
       await expect(tab).toHaveCount(1);
       await expect(tab).toHaveText('Accounts');
 
-      const headers = await page.locator('table.accounts-table thead th').allInnerTexts();
-      expect(headers.map((h) => h.trim())).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Set up', 'Actions']);
+      // Each header's words, less the Set up help button's own.
+      const headers = await page
+        .locator('table.accounts-table thead th')
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const copy = cell.cloneNode(true) as HTMLElement;
+            copy.querySelectorAll('[data-help-button], [id$="-help-text"]').forEach((e) => e.remove());
+            return (copy.textContent ?? '').trim();
+          }),
+        );
+      expect(headers).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Set up', 'Actions']);
 
-      // The header explains itself, on hover and on keyboard focus alike.
-      const setUp = page.locator('table.accounts-table thead .tooltip-text');
+      // The header explains itself through its help button, on keyboard focus
+      // as on hover and a press (help-button.spec.ts has the rest).
+      const setUp = page.locator('#accounts-set-up-help-button');
       await expect(setUp.locator('.icon-tooltip')).toBeHidden();
       await setUp.focus();
       await expect(setUp.locator('.icon-tooltip')).toBeVisible();

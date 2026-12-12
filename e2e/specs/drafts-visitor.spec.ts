@@ -13,6 +13,7 @@ import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, expectAllSaved, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { deleteListedImage } from '../media-cleanup';
+import { openSection } from '../sections';
 
 // The release gates of drafts (drafts spec, "Anti-goals"):
 //
@@ -145,7 +146,7 @@ async function placeFromTray(page: Page, key: string, words: { alt: string; capt
 }
 
 const gallerySection = (page: Page) =>
-  page.locator('section.section-block').filter({ has: page.locator('[id$="-album-photos"]') });
+  page.locator('[data-section-list] > [data-section-index]').filter({ has: page.locator('[id$="-album-photos"]') });
 
 // Deletes the page at `slug` through its editor (its draft with it), when it is there.
 async function deletePageAt(page: Page, slug: string) {
@@ -303,6 +304,7 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(coach.page, '#add-section');
       await expect(coach.page.locator('#section-new-1-type')).toBeVisible();
       await gotoSettled(coach.page, `/admin/pages/${liveCreated}`);
+      await openSection(coach.page, 'section-new-1');
       await scripted(coach.page);
       await setForm(coach.page, [
         ['#page-slug', liveSlug],
@@ -334,6 +336,7 @@ test.describe('Drafts and visitors', () => {
       await expect(drafter.page.locator('#section-new-1-type')).toBeVisible();
       await gotoSettled(drafter.page, `/admin/pages/${liveSlug}`);
       await scripted(drafter.page);
+      await openSection(drafter.page, 'section-new-1');
       await setForm(drafter.page, [
         ['#section-new-1-heading', heading],
         ['#section-new-1-body', body],
@@ -344,6 +347,7 @@ test.describe('Drafts and visitors', () => {
       await clickSettled(drafter.page, '#save-draft');
       await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
 
+      await openSection(drafter.page, (await gallerySection(drafter.page).getAttribute('id'))!);
       await clickSettled(drafter.page, gallerySection(drafter.page).locator('[id$="-album-add"]'));
       await placeFromTray(drafter.page, albumPhoto.key, { alt: albumAlt, caption });
       await expect(drafter.page.locator('#page-editor-live')).toHaveText(
@@ -370,6 +374,7 @@ test.describe('Drafts and visitors', () => {
       await expect(drafter.page.locator('#section-new-1-type')).toBeVisible();
       await gotoSettled(drafter.page, `/admin/pages/${newPageLive}`);
       await scripted(drafter.page);
+      await openSection(drafter.page, 'section-new-1');
       await setForm(drafter.page, [
         ['#page-slug', newSlug],
         ['#page-title', newTitle],

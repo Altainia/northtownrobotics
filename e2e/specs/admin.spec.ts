@@ -39,6 +39,7 @@ import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } fro
 import { messageLinkName, deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { plantLegacyAlbumDraft, plantUndescribedRobot, removeRobotRow } from '../draft-fixtures';
 import { gotoPersonPage, openPerson, personCard, personIndex } from '../people';
+import { openSection, revealSection, sectionIds } from '../sections';
 import {
   ALUMNUS_DESCRIBED_UNSCRIPTED,
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -200,6 +201,7 @@ async function expectSaved(page: Page) {
 async function saveForm(page: Page, entries: FormEntry[], submitSelector: string) {
   await expect(async () => {
     await submitForm(page, entries, submitSelector);
+    await answerPhotoQuestion(page, submitSelector);
     await expectSaved(page);
 
     // Re-fetched, not re-read. The pathname is taken AFTER the save because a
@@ -211,6 +213,22 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
     await gotoSettled(page, new URL(page.url()).pathname);
     await expectFormValues(page, entries);
   }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
+}
+
+// A person's Save that changes the photo may ask "Save <name>'s changes?"
+// first (people_editor.cpp, the Save question): answered with its Save and the
+// boxes as drawn, ticked, as every cleanup here wants (the photo is the
+// test's own). Any other form, or a Save that asks nothing, is left alone.
+async function answerPhotoQuestion(page: Page, submitSelector: string) {
+  if (!/^#(staff|alumni)-save-\d+$/.test(submitSelector)) {
+    return;
+  }
+  const question = page.locator('#person-save-photo-action');
+  const saved = page.locator('.form-success').filter({ hasText: /Saved/ });
+  await expect(question.or(saved).first()).toBeVisible({ timeout: 10_000 });
+  if (await question.isVisible()) {
+    await question.click();
+  }
 }
 
 // A person's photo key, typed and left, so the row's words fields show
@@ -460,25 +478,32 @@ async function publishedPageNamingImage(
 ): Promise<string> {
   const live = await createPage(page, fields);
   await clickSettled(page, '#add-section');
-  const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-  await expect(ordinal).toHaveCount(1);
+  const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+  await expect(sectionType).toHaveCount(1);
   await openPageEditor(page, live, fields.title);
-  await expect(ordinal).toHaveCount(1);
-  const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+  await expect(sectionType).toHaveCount(1);
+  const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
   // A key the image list lacks has nothing to describe, so no words.
   await saveForm(page, [[`#${draftPrefix}-asset-key`, key]], '#save-draft');
   await publishDraft(page, live);
   await openPageEditor(page, fields.slug, fields.title);
-  return (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+  return (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
 }
 
 // Opens a saved page's editor from scratch. Every caller that edits a page it
 // has already saved goes through this rather than carrying on with the form in
 // front of it — see createPage for why a rebuilt form is not a settled one,
 // and gotoSettled for why arriving at one is not either.
+//
+// A fresh load draws every section closed; each is then opened by its
+// summary, as a person would before typing into it. Only on arriving: a
+// section a redraw closes later is a regression these tests should see.
 async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
   await gotoSettled(page, `/admin/pages/${slug}`);
   await expect(page.locator('#page-title')).toHaveValue(expectedTitle);
+  for (const id of await sectionIds(page)) {
+    await openSection(page, id);
+  }
 }
 
 // Creates an event through the CMS and returns once it is saved.
@@ -1169,8 +1194,8 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
-  test('sections reorder through the ordinal field with JavaScript disabled', async ({ browser }) => {
-    // The ordinal field IS the reorder mechanism; drag-to-reorder is an
+  test('sections reorder through the move buttons with JavaScript disabled', async ({ browser }) => {
+    // The move buttons ARE the reorder mechanism; drag-to-reorder is an
     // enhancement layered on top. So the plain form post is the path that has to
     // keep working, and the only way to prove it is to take the script away —
     // the same argument routes.spec.ts makes about the contact form.
@@ -1180,20 +1205,20 @@ test.describe('the editing cycle', () => {
     // only changes at Publish (Task 9).
     const live = await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order' }, { scripted: false });
 
-    const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
+    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
     await clickSettled(page, '#add-section');
-    await expect(ordinals).toHaveCount(1);
+    await expect(sectionTypes).toHaveCount(1);
     await clickSettled(page, '#add-section');
-    await expect(ordinals).toHaveCount(2);
+    await expect(sectionTypes).toHaveCount(2);
     await openPageEditor(page, live, 'E2E Order');
 
     // Ids are keyed on the stable row id, never the ordinal, so they have to be
     // read off the DOM rather than guessed — which is exactly the property that
     // keeps them pointing at the same section after a reorder. Each section
     // gets a body: a heading with nothing under it is not rendered publicly.
-    const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
-    expect(ordinalIds).toHaveLength(2);
-    const [first, second] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
+    const sectionTypeIds = await sectionTypes.evaluateAll((nodes) => nodes.map((n) => n.id));
+    expect(sectionTypeIds).toHaveLength(2);
+    const [first, second] = sectionTypeIds.map((id) => id.replace(/-type$/, ''));
 
     await saveForm(
       page,
@@ -1211,21 +1236,66 @@ test.describe('the editing cycle', () => {
     await gotoSettled(page, `/admin/pages/${live}/preview`);
     await expect(headings).toHaveText(['Alpha Section', 'Beta Section']);
 
-    // Swap the two ordinals and save. Nothing is dragged, nothing is scripted.
+    // Move the first one later, then submit. Nothing is dragged, nothing is
+    // scripted: the <details> opens in the browser alone.
     await openPageEditor(page, live, 'E2E Order');
     await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
-    await submitForm(
-      page,
-      [
-        [`#${first}-ordinal`, '2'],
-        [`#${second}-ordinal`, '1'],
-      ],
-      '#save-draft',
-    );
+    await expect(page.locator(`#${first}-first`)).toBeDisabled();
+    await expect(page.locator(`#${first}-earlier`)).toBeDisabled();
+    await clickSettled(page, `#${first}-later`);
+    await expect(page.locator('#page-editor-live')).toHaveText('Moved Alpha Section to position 2 of 2.');
+    // The order is the list's: the moved section second, and drawn open, as
+    // a press inside it keeps it.
+    expect(await sectionIds(page)).toEqual([second, first]);
+    await expect(page.locator(`#${first} > details`)).toHaveJSProperty('open', true);
+    await clickSettled(page, '#save-draft');
     await expectSaved(page);
 
     await gotoSettled(page, `/admin/pages/${live}/preview`);
     await expect(headings).toHaveText(['Beta Section', 'Alpha Section']);
+
+    await context.close();
+  });
+
+  test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });
+    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(1);
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(2);
+    // A fresh load: both sections drawn closed.
+    await gotoSettled(page, `/admin/pages/${live}`);
+    await expect(page.locator('#page-title')).toHaveValue('E2E Accordion');
+    const [first, second] = await sectionIds(page);
+    const details = (id: string) => page.locator(`#${id} > details`);
+    await expect(details(first)).toHaveJSProperty('open', false);
+    await expect(details(second)).toHaveJSProperty('open', false);
+
+    // Opened by its summary, as a person does; the second left closed.
+    await details(first).locator(':scope > summary').click();
+    await expect(details(first)).toHaveJSProperty('open', true);
+
+    // Add section redraws every section: the one opened stays open, and
+    // nothing here opens it again.
+    await clickSettled(page, '#add-section');
+    await expect(sectionTypes).toHaveCount(3);
+    await waitForDomQuiet(page);
+    await expect(details(first)).toHaveJSProperty('open', true);
+    await expect(details(second)).toHaveJSProperty('open', false);
+
+    // Closed by its summary, it stays closed through the next redraw.
+    await details(first).locator(':scope > summary').click();
+    await expect(details(first)).toHaveJSProperty('open', false);
+    // The section Add made is drawn open.
+    const [, , third] = await sectionIds(page);
+    await expect(details(third)).toHaveJSProperty('open', true);
+    await clickSettled(page, `#${third}-earlier`);
+    await expect(page.locator('#page-editor-live')).toHaveText(/^Moved .* to position 2 of 3\.$/);
+    await waitForDomQuiet(page);
+    await expect(details(first)).toHaveJSProperty('open', false);
+    await expect(details(third)).toHaveJSProperty('open', true);
 
     await context.close();
   });
@@ -2745,14 +2815,15 @@ test.describe('the editing cycle', () => {
 
   // ── The page editor's dropdown (_forms.scss) ──────────────────────────
 
-  test('dropdown: the section-type select is sized like the Order input beside it', async ({ browser }) => {
+  test('dropdown: the section-type select is sized like the Heading input beside it', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
       await gotoSettled(page, '/admin/pages/frc');
       const select = page.locator('select[id^="section-"][id$="-type"]').first();
-      await expect(select).toBeVisible();
       const prefix = (await select.getAttribute('id'))!.replace(/-type$/, '');
-      const order = page.locator(`#${prefix}-ordinal`);
+      await openSection(page, prefix);
+      await expect(select).toBeVisible();
+      const order = page.locator(`#${prefix}-heading`);
       const measure = (el: Element) => {
         const style = getComputedStyle(el);
         return { fontSize: style.fontSize, height: el.getBoundingClientRect().height };
@@ -2922,12 +2993,12 @@ test.describe('the editing cycle', () => {
 
       const live = await createPage(page, { slug: 'e2e-picker-section', title: 'E2E Picker Section' });
       await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
+      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+      await expect(sectionType).toHaveCount(1);
       // Reloaded before it is touched: see createPage.
       await openPageEditor(page, live, 'E2E Picker Section');
-      await expect(ordinal).toHaveCount(1);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await expect(sectionType).toHaveCount(1);
+      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
       const field = page.locator(`#${prefix}-asset-key`);
       // A new section is a hero, whose key names an image.
       await clickSettled(page, `#${prefix}-asset-key-choose`);
@@ -3073,12 +3144,8 @@ test.describe('the editing cycle', () => {
 
       await gotoSettled(page, '/admin/media/people');
       await openPerson(page, 'alumni', 'Second Graduate');
-      const box = page.locator('#alumni-replace-photo-1');
-      await expect(box).toBeChecked();
-      await expect(box).toHaveAccessibleName('Also delete their previous photo if you change it');
-      await expect(box).toHaveAccessibleDescription(
-        "The previous photo stays in the image list's backups until a takedown purges them.",
-      );
+      // No photo box on the form: the Save asks.
+      await expect(page.locator('dialog#person-dialog [id*="-replace-photo-"]')).toHaveCount(0);
       await page.locator('#alumni-asset-1').fill(newKey);
       await page.locator('#alumni-asset-1').blur();
       // The old words were written for the old photo, so a new key empties
@@ -3086,6 +3153,18 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#alumni-photo-1-alt')).toHaveValue('');
       await page.locator('#alumni-photo-1-alt').fill(PERSON_PHOTO_WORDS);
       await clickSettled(page, '#alumni-save-1');
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: "Save Second Graduate's changes?" })).toBeVisible();
+      await expect(question).toContainText(`Their previous photo, ${oldKey}, isn't used anywhere else on the site.`);
+      const box = page.locator('#person-save-photo-previous');
+      await expect(box).toBeChecked();
+      await expect(box).toHaveAccessibleName('Also delete their previous photo');
+      await expect(box).toHaveAccessibleDescription(
+        "The previous photo stays in the image list's backups until a takedown purges them.",
+      );
+      await expect(page.locator('#person-save-photo-safe')).toBeFocused();
+      await clickSettled(page, '#person-save-photo-action');
+      await expect(question).toHaveCount(0);
       await expect(page.locator('#person-status')).toHaveText('Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
@@ -3150,18 +3229,18 @@ test.describe('the editing cycle', () => {
         const j = scripted
           ? await openPerson(actor.page, 'staff', name)
           : await gotoPersonPage(actor.page, 'staff', name);
-        const box = actor.page.locator(`#staff-delete-photo-${j}`);
-        await expect(box).toBeChecked();
-        await box.uncheck();
-        await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-${j}`);
-        // Asked first (a popup, or in place without JavaScript), and
-        // unticked, the question does not say the photo goes.
+        // Asked first (a popup, or in place without JavaScript), with the
+        // photo's box in the question, ticked.
         const question = scripted
           ? actor.page.locator('dialog#people-confirm[open]')
           : actor.page.locator(`#staff-form-${j} .inline-confirmation`);
         await expect(question).toContainText(`Delete ${name}?`);
-        await expect(question).not.toContainText('Their photo is deleted too.');
+        const box = question.locator('#person-delete-photo');
+        await expect(box).toBeChecked();
+        await expect(box).toHaveAccessibleName('Also delete their photo');
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
         await expect(actor.page.locator('#people-editor-live')).toHaveText(
           'Removed. Their details are gone from the site and from every backup.',
@@ -3226,14 +3305,20 @@ test.describe('the editing cycle', () => {
         const j = scripted
           ? await openPerson(actor.page, 'alumni', name)
           : await gotoPersonPage(actor.page, 'alumni', name);
-        const box = actor.page.locator(`#alumni-replace-photo-${j}`);
-        await expect(box).toBeChecked();
-        await box.uncheck();
-        await expect(box).not.toBeChecked();
         await actor.page.locator(`#alumni-asset-${j}`).fill(newKey);
         // Words for the new photo: the old ones were written for the old one.
         await actor.page.locator(`#alumni-photo-${j}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
         await clickSettled(actor.page, `#alumni-save-${j}`);
+        // Asked first (a popup, or in place on the page without JavaScript).
+        const question = scripted
+          ? actor.page.locator('dialog#people-confirm[open]')
+          : actor.page.locator(`#alumni-form-${j} .inline-confirmation`);
+        await expect(question).toContainText(`Save ${name}'s changes?`);
+        const box = question.locator('#person-save-photo-previous');
+        await expect(box).toBeChecked();
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
+        await clickSettled(actor.page, '#person-save-photo-action');
         await expect(actor.page.locator(scripted ? '#person-status' : '#people-editor-live')).toHaveText('Saved.');
         await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
 
@@ -3852,10 +3937,10 @@ test.describe('the editing cycle', () => {
     try {
       const live = await createPage(page, { slug, title: 'E2E Album Add' });
       await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
+      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+      await expect(sectionType).toHaveCount(1);
       await openPageEditor(page, live, 'E2E Album Add');
-      const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
 
       // Saved as a gallery naming the album: the controls are built from the
       // saved type, so they appear only after this Save.
@@ -3872,7 +3957,7 @@ test.describe('the editing cycle', () => {
       pageMade = true;
       await openPageEditor(page, slug, 'E2E Album Add');
       // The section has its row now, and its prefix with it.
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
       const photos = page.locator(`#${prefix}-album-photos`);
       await expect(photos).toHaveText('No photos in this album yet.');
       await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveCount(0);
@@ -4017,10 +4102,10 @@ test.describe('the editing cycle', () => {
     try {
       const live = await createPage(page, { slug, title });
       await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
+      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+      await expect(sectionType).toHaveCount(1);
       await openPageEditor(page, live, title);
-      const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
       await saveForm(
         page,
         [
@@ -4032,7 +4117,7 @@ test.describe('the editing cycle', () => {
       await publishDraft(page, live);
       pageMade = true;
       await openPageEditor(page, slug, title);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
       const photos = page.locator(`#${prefix}-album-photos`);
 
       for (const [i, key] of keys.entries()) {
@@ -4058,6 +4143,8 @@ test.describe('the editing cycle', () => {
           await clickSettled(page, '#preview-draft');
           await clickSettled(page, '#preview-back');
           await expect(photos).toContainText(key);
+          // A new editor, its sections drawn closed: opened again.
+          await openSection(page, prefix);
         }
       }
       await expect(photos.getByText('Added, not on the site yet')).toHaveCount(2);
@@ -4104,12 +4191,14 @@ test.describe('the editing cycle', () => {
     try {
       live = await createPage(page, { slug, title });
       await clickSettled(page, '#add-section');
-      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-      await expect(ordinal).toHaveCount(1);
+      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+      await expect(sectionType).toHaveCount(1);
       await openPageEditor(page, live, title);
-      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+      await openSection(page, prefix);
       await page.locator(`#${prefix}-type`).selectOption({ label: 'Gallery' });
       await clickSettled(page, '#save-draft');
+      // The save redraws the form, the section still open.
       await expect(page.locator(`#${prefix}-album-add`)).toBeVisible();
 
       // No album name: said on the Album field, which takes the focus.
@@ -4178,10 +4267,10 @@ test.describe('the editing cycle', () => {
     const names = Array.from({ length: count }, (_, i) => `Album editor photo ${i + 1} ${stamp}`);
     const live = await createPage(page, { slug, title });
     await clickSettled(page, '#add-section');
-    const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
-    await expect(ordinal).toHaveCount(1);
+    const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+    await expect(sectionType).toHaveCount(1);
     await openPageEditor(page, live, title);
-    const draftPrefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
     await saveForm(
       page,
       [
@@ -4192,7 +4281,7 @@ test.describe('the editing cycle', () => {
     );
     await publishDraft(page, live);
     await openPageEditor(page, slug, title);
-    const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+    const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
     for (const [i, key] of keys.entries()) {
       await clickSettled(page, `#${prefix}-album-add`);
       const dialog = page.locator('dialog#picker-dialog[open]');
@@ -4259,6 +4348,7 @@ test.describe('the editing cycle', () => {
 
       // Move later twice: the sentence and the outlined square follow, and
       // the focus stays on Move later.
+      await openSection(page, prefix);
       await clickSettled(page, tiles.nth(0));
       const popup = page.locator('dialog#album-photo-dialog[open]');
       await expect(popup).toBeVisible();
@@ -4297,6 +4387,7 @@ test.describe('the editing cycle', () => {
 
       // Remove from album asks, the photo leaves the grid, and Undo puts it back.
       await openPageEditor(page, slug, title);
+      await openSection(page, prefix);
       await clickSettled(page, tiles.nth(3));
       await expect(popup).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -4648,16 +4739,16 @@ test.describe('the editing cycle', () => {
 
     const live = await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload' });
     await clickSettled(page, '#add-section');
-    const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
-    await expect(ordinals).toHaveCount(1);
+    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+    await expect(sectionTypes).toHaveCount(1);
     // Reloaded before it is touched, for the reason createPage's own comment
     // records: the "Add section" response reports and rebuilds in one
     // message, and navigating away from the half-applied update is what
     // escapes it.
     await openPageEditor(page, live, 'E2E Media Upload');
 
-    const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
-    const [sectionPrefix] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
+    const sectionTypeIds = await sectionTypes.evaluateAll((nodes) => nodes.map((n) => n.id));
+    const [sectionPrefix] = sectionTypeIds.map((id) => id.replace(/-type$/, ''));
 
     // A freshly added section defaults to type "hero"
     // (content::section_types.front()), which uses asset_key — so nothing
@@ -4748,15 +4839,15 @@ test.describe('the editing cycle', () => {
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await openPerson(page, 'staff', 'Fixture Mentor');
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
-      await expect(page.getByLabel('Also delete their photo').and(page.locator('#staff-delete-photo-1'))).toBeChecked();
       await clickSettled(page, '#staff-delete-1');
-      // Asked first, saying the photo goes too; Cancel removes nobody and
-      // returns to the Delete that asked.
+      // Asked first, with "Also delete their photo" ticked in the question;
+      // Cancel removes nobody and returns to the Delete that asked.
       const question = page.locator('dialog#people-confirm[open]');
       await expect(question.getByRole('heading', { name: 'Delete Fixture Mentor?' })).toBeVisible();
       await expect(question).toContainText(
-        'This removes their name, role and note from the site at once and cannot be undone. Their photo is deleted too.',
+        'This removes their name, role and note from the site at once and cannot be undone.',
       );
+      await expect(question.getByLabel('Also delete their photo')).toBeChecked();
       await expect(page.locator('#staff-delete-confirm-1-safe')).toBeFocused();
       await clickSettled(page, '#staff-delete-confirm-1-safe');
       await expect(question).toHaveCount(0);
@@ -5804,7 +5895,7 @@ test.describe('the task attachments page', () => {
 // section images, a robot's hero, a sponsor's logo, /admin/media's gallery
 // rows, /admin/media/people's photo rows, an album's no-JavaScript add, the
 // picker's placement step), the event editor's All day / Has an end time /
-// Ends on a later day, People's "Also delete their photo" pair, and the
+// Ends on a later day, People's photo questions' boxes, and the
 // documents form's roles. My account's task preferences, Board settings'
 // permissions, /notifications' "Show read notifications" and the assignee
 // picker's no-JavaScript list are not in a .field and have layouts of their
@@ -5859,6 +5950,7 @@ test.describe('checkboxes beside their labels', () => {
           await gotoSettled(page, '/admin/pages/ftc-1');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
           const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+          await revealSection(page, fields);
           await expect(fields).toBeVisible();
           // No working copy left by an earlier run: the box starts unticked.
           await expect(page.locator('#discard-mine')).toBeHidden();
@@ -5872,7 +5964,8 @@ test.describe('checkboxes beside their labels', () => {
           expect(order.every((i) => i >= 0)).toBe(true);
           expect([...order].sort((a, b) => a - b)).toEqual(order);
           const box = fields.getByRole('checkbox', { name: 'Decorative only' });
-          await expect(box).toHaveAccessibleDescription('Screen readers skip this image here.');
+          // The visible hint, then the help button's text (ui::add_field_help).
+          await expect(box).toHaveAccessibleDescription(/^Screen readers skip this image here\. Tick this when the image is only decoration/);
 
           // Ticked, Alt text and its hint go from under the box, which stays
           // where it was; Credit, outside that group, closes up under it.
@@ -5927,10 +6020,13 @@ test.describe('checkboxes beside their labels', () => {
         try {
           await gotoSettled(page, '/admin/media/people');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          // A coach with a photo: Also delete their photo, the previous
-          // photo's box and Decorative only.
-          await openPerson(page, 'staff', 'Fixture Assistant');
-          await expectBesideLabels(page.locator('dialog#person-dialog'), 2);
+          // A coach with a photo: Decorative only on the form, and Also
+          // delete their photo in the Delete question.
+          const i = await openPerson(page, 'staff', 'Fixture Assistant');
+          await expectBesideLabels(page.locator('dialog#person-dialog'), 1);
+          await clickSettled(page, `#staff-delete-${i}`);
+          await expectBesideLabels(page.locator('dialog#people-confirm[open]'), 1);
+          await clickSettled(page, `#staff-delete-confirm-${i}-safe`);
         } finally {
           await context.close();
         }
@@ -5973,11 +6069,12 @@ test.describe('adding people', () => {
       return;
     }
     const i = await gotoPersonPage(page, kind, name);
-    const photoBox = page.locator(`#${kind}-delete-photo-${i}`);
+    await clickSettled(page, `#${kind}-delete-${i}`);
+    await expect(page.locator(`#${kind}-delete-confirm-${i}-action`)).toBeVisible();
+    const photoBox = page.locator('#person-delete-photo');
     if ((await photoBox.count()) > 0 && (await photoBox.isChecked())) {
       await photoBox.uncheck();
     }
-    await clickSettled(page, `#${kind}-delete-${i}`);
     await clickSettled(page, `#${kind}-delete-confirm-${i}-action`);
     await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
     await expect(personCard(page, kind, name)).toHaveCount(0);

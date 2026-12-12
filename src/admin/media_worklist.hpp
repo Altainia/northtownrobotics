@@ -152,7 +152,7 @@ namespace admin
 	// carry no person identity, so two rows naming the key — even two rows
 	// for the same person — count as used elsewhere. Zero is false too: then
 	// not even the person's row names it. The people screen asks it twice: when it
-	// builds a row, to offer "Also delete their photo", and again at the
+	// asks the Delete question, to offer "Also delete their photo", and again at the
 	// click, against a fresh read, before anything is deleted.
 	bool photo_used_only_by_its_person(const std::vector<image_reference>& refs, const std::string& key);
 

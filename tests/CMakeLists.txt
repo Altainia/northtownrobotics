@@ -198,6 +198,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/section_list.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish_steps.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_draft_editor.cpp
@@ -627,6 +628,11 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_people_drag
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_people_drag.mjs
+  )
+  # section_drag.js's slot, bar and summary words, without a browser.
+  add_test(
+    NAME    js_section_drag
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_section_drag.mjs
   )
 
   # The fragment a "Used in" link lands on: which element it names, pure.
@@ -2107,6 +2113,13 @@ target_include_directories(test_member_area_focus PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_member_area_focus PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_member_area_focus)
 
+# test_focus — ui::focus_selector_in_place: the focus moved in the update
+# that drew its target, without scrolling, the selector a string literal.
+add_executable(test_focus test_focus.cpp)
+target_include_directories(test_focus PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_focus PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_focus)
+
 # test_notification_badge — Task 11's header control: the accessible name
 # carrying the unread count as words, the disclosure (collapsed until
 # pressed, aria-expanded tracking, Escape closing the panel and restoring
@@ -2775,3 +2788,10 @@ add_executable(test_people_order test_people_order.cpp
 target_include_directories(test_people_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_order PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_people_order)
+
+# test_photo_choices — which photos a person's Save offers to delete: the
+# previous one and every one replaced before saving. Header-only, no Wt.
+add_executable(test_photo_choices test_photo_choices.cpp)
+target_include_directories(test_photo_choices PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_photo_choices PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_photo_choices)

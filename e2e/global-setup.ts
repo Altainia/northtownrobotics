@@ -68,8 +68,8 @@ export const STAFF_PHOTO_KEY = 'fixture.staff-photo';
 export const ALUMNUS_WITH_SHARED_PHOTO = 'Shared Photo Graduate';
 
 // Two staff rows and two alumni rows that exist only for the photo-checkbox
-// tests in admin.spec.ts: unticking "Also delete their photo" before a Delete,
-// and "Also delete their previous photo if you change it" before a Save, once
+// tests in admin.spec.ts: unticking the Delete question's "Also delete their
+// photo", and the Save question's "Also delete their previous photo", once
 // with JavaScript off and once with it on. Without JavaScript Wt's own
 // checkbox could not be unticked at all (see src/widgets/form_checkbox.hpp).
 // Each test owns its row, so nothing else in the suite names any of them; a

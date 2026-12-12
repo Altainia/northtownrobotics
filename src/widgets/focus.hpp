@@ -2,6 +2,7 @@
 
 #include <Wt/WApplication.h>
 #include <Wt/WWebWidget.h>
+#include <Wt/WWidget.h>
 
 #include <initializer_list>
 #include <string>
@@ -13,6 +14,14 @@
 // through widgets/member_area_focus.hpp, which ends here.
 namespace ui
 {
+	namespace detail
+	{
+		// What the browser focuses as it is; anything else is given
+		// tabindex -1 first. A <summary> is a disclosure's own button.
+		inline constexpr std::string_view focusable_selector =
+		  "a[href],button,input,select,textarea,summary,[tabindex]";
+	} // namespace detail
+
 	// Focuses the first of `ids` on the page, without scrolling to it, in the
 	// same response that rebuilt it: for a control an update removed and
 	// built again under the same id (a sort header, a tab, a chip).
@@ -42,12 +51,13 @@ namespace ui
 		{
 			return;
 		}
-		Wt::WApplication::instance()->doJavaScript(
-		  "(function(){var ids=[" + list +
-		  "];for(var i=0;i<ids.length;++i){"
-		  "var e=document.getElementById(ids[i]);if(!e){continue;}"
-		  "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
-		  "e.focus({preventScroll:true});return;}})();");
+		Wt::WApplication::instance()->doJavaScript("(function(){var ids=[" + list +
+		                                           "];for(var i=0;i<ids.length;++i){"
+		                                           "var e=document.getElementById(ids[i]);if(!e){continue;}"
+		                                           "if(!e.matches('" +
+		                                           std::string{detail::focusable_selector} +
+		                                           "')){e.setAttribute('tabindex','-1');}"
+		                                           "e.focus({preventScroll:true});return;}})();");
 	}
 
 	// focus_in_place's rule for a page's own heading, when the control that
@@ -60,10 +70,39 @@ namespace ui
 	// page this response shows.
 	inline void focus_heading_in_place(std::string_view container_id)
 	{
-		Wt::WApplication::instance()->doJavaScript(
-		  "(function(){var c=document.getElementById(" + Wt::WWebWidget::jsStringLiteral(std::string{container_id}) +
-		  ");if(!c){return;}var e=c.querySelector('h1')||c;"
-		  "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
-		  "e.focus({preventScroll:true});})();");
+		Wt::WApplication::instance()->doJavaScript("(function(){var c=document.getElementById(" +
+		                                           Wt::WWebWidget::jsStringLiteral(std::string{container_id}) +
+		                                           ");if(!c){return;}var e=c.querySelector('h1')||c;"
+		                                           "if(!e.matches('" +
+		                                           std::string{detail::focusable_selector} +
+		                                           "')){e.setAttribute('tabindex','-1');}"
+		                                           "e.focus({preventScroll:true});})();");
+	}
+
+	// focus_in_place's rule for an element no id names: the first that
+	// `selector` matches (a <summary> drawn in template markup, which cannot
+	// keep an id), focused without scrolling in the same update. Queued on
+	// `carrier` when given, so it runs once that widget is drawn (a section
+	// rebuilt in this update), else on the application. `selector` is a code
+	// constant or built from ids this site gave, never text from a request;
+	// it is written as a string literal. Nothing for an empty selector.
+	inline void focus_selector_in_place(std::string_view selector, Wt::WWidget* carrier = nullptr)
+	{
+		if(selector.empty())
+		{
+			return;
+		}
+		const auto script = "(function(){var e=document.querySelector(" +
+		                    Wt::WWebWidget::jsStringLiteral(std::string{selector}) +
+		                    ");if(!e){return;}if(!e.matches('" + std::string{detail::focusable_selector} +
+		                    "')){e.setAttribute('tabindex','-1');}e.focus({preventScroll:true});})();";
+		if(carrier != nullptr)
+		{
+			carrier->doJavaScript(script);
+		}
+		else
+		{
+			Wt::WApplication::instance()->doJavaScript(script);
+		}
 	}
 } // namespace ui

@@ -184,6 +184,11 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// Dragging a person's card within its grid (people_drop_bridge's
 	// ntrPeopleDrop); after album_drag.js, whose geometry it reads.
 	app->require("/js/people_drag.js?v=" BUILD_VERSION);
+	// A page editor's sections: dragging one by its bar
+	// (section_list_bridge's ntrSectionDrop), every open and close reported
+	// (ntrSectionToggle) and the bar following its Heading field; after
+	// album_drag.js, whose geometry it reads.
+	app->require("/js/section_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);

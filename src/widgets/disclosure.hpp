@@ -50,6 +50,19 @@ namespace ui
 		}
 	} // namespace detail
 
+	namespace detail
+	{
+		// The disclosure's markup: `style` already checked, and the hidden
+		// suffix's slot only when there is one (an unbound ${suffix} would
+		// render as an error marker).
+		inline Wt::WString disclosure_markup(const std::string& style, bool open, bool has_suffix)
+		{
+			return Wt::WString::fromUTF8(R"(<details class=")" + style + R"(")" + (open ? R"( open="open")" : "") +
+			                             R"(><summary class=")" + style + R"(-summary">${summary})" +
+			                             (has_suffix ? "${suffix}" : "") + R"(</summary>${body}</details>)");
+		}
+	} // namespace detail
+
 	// Adds <div id="id"><details class="style"[ open]><summary>summary
 	// </summary>…</details></div> to `parent` and returns the container its
 	// content goes in. The id is the wrapper's, not the <details>'s: Wt's
@@ -57,9 +70,13 @@ namespace ui
 	// a door this project opens), so "#id details" is the disclosure.
 	// `style` is a code constant, never input, and is refused
 	// (std::invalid_argument) unless it is lower-case letters, digits and
-	// hyphens; `summary` is plain text.
+	// hyphens; `summary` is plain text. `hidden_suffix`, when not empty, is
+	// plain text too, read after the summary but not shown: a
+	// <span class="visually-hidden"> inside the <summary>. The wrapper is
+	// the returned container's parent().
 	inline Wt::WContainerWidget* add_disclosure(Wt::WContainerWidget* parent, const std::string& id,
-	                                            const std::string& style, const std::string& summary, bool open)
+	                                            const std::string& style, const std::string& summary, bool open,
+	                                            const std::string& hidden_suffix = {})
 	{
 		if(!detail::plain_class_name(style))
 		{
@@ -68,13 +85,37 @@ namespace ui
 		auto* const holder = parent->addNew<Wt::WTemplate>();
 		holder->setId(id);
 		holder->setStyleClass(style + "-holder");
-		holder->setTemplateText(Wt::WString::fromUTF8(R"(<details class=")" + style + R"(")" +
-		                                              (open ? R"( open="open")" : "") + R"(><summary class=")" +
-		                                              style + R"(-summary">${summary}</summary>${body}</details>)"),
-		                        Wt::TextFormat::XHTML);
+		holder->setTemplateText(detail::disclosure_markup(style, open, !hidden_suffix.empty()), Wt::TextFormat::XHTML);
 		auto text = std::make_unique<Wt::WText>();
 		set_plain_text(text.get(), summary);
 		holder->bindWidget("summary", std::move(text));
+		if(!hidden_suffix.empty())
+		{
+			auto suffix = std::make_unique<Wt::WText>();
+			set_plain_text(suffix.get(), hidden_suffix);
+			suffix->setStyleClass("visually-hidden");
+			holder->bindWidget("suffix", std::move(suffix));
+		}
 		return holder->bindWidget("body", std::make_unique<Wt::WContainerWidget>());
+	}
+
+	// Draws the disclosure whose content is `body` (add_disclosure's
+	// result) open or closed from now on: its markup set again, the summary
+	// and the content kept. For a page without JavaScript, whose next
+	// response draws the whole page; with scripts, a browser's own open or
+	// close is never undone by this, but a redraw of the wrapper would be,
+	// so open one there with doJavaScript instead.
+	inline void set_disclosure_open(Wt::WContainerWidget* body, bool open)
+	{
+		auto* const holder = dynamic_cast<Wt::WTemplate*>(body->parent());
+		if(holder == nullptr)
+		{
+			return;
+		}
+		const auto holder_class = holder->styleClass().toUTF8();
+		const auto suffix_at    = holder_class.rfind("-holder");
+		const auto style        = suffix_at == std::string::npos ? holder_class : holder_class.substr(0, suffix_at);
+		const bool has_suffix   = holder->resolveWidget("suffix") != nullptr;
+		holder->setTemplateText(detail::disclosure_markup(style, open, has_suffix), Wt::TextFormat::XHTML);
 	}
 } // namespace ui

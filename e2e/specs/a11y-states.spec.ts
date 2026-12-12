@@ -35,6 +35,7 @@ import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { openSection, revealSection, sectionIds } from '../sections';
 import {
   ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
@@ -301,6 +302,9 @@ async function openRobotEditor(page: Page) {
   await discardMineIfAny(page);
 }
 
+// The gallery fixture page's slug, which has several sections to drag between.
+const GALLERY_SLUG = GALLERY_PAGE.replace(/^\//, '');
+
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
 // The page editor on drafts: a page's editor after a page load, once scripts
@@ -461,7 +465,8 @@ async function deleteA11yEvent(page: Page, title: string) {
 // ("2025"). Nothing here presses Add to album, so no gallery entry is written.
 async function openAlbumSection(page: Page) {
   await gotoSettled(page, '/admin/pages/media');
-  const section = page.locator('section.section-block').filter({ has: page.locator('img.album-tile-thumb') }).first();
+  const section = page.locator('[data-section-list] > [data-section-index]').filter({ has: page.locator('img.album-tile-thumb') }).first();
+  await openSection(page, (await section.getAttribute('id'))!);
   await expect(section).toBeVisible();
   return section;
 }
@@ -855,6 +860,8 @@ async function addDraftSection(page: Page, slug: string): Promise<string> {
   await expect(added).toBeVisible();
   const prefix = (await added.getAttribute('id'))!.replace(/-type$/, '');
   await openPageEditorScripted(page, slug);
+  // Drawn closed on the fresh load: opened, as a person would.
+  await openSection(page, prefix);
   return prefix;
 }
 
@@ -1214,16 +1221,17 @@ const states: PageState[] = [
     present: ['#accounts-chip-student.is-current', 'table.accounts-table', '#accounts-search'],
   },
   {
-    // The Set up header focused: its tooltip on screen, which exists only
-    // after a hover or a keyboard focus.
-    name: '/admin/accounts, the Set up header with its tooltip showing',
+    // The Set up header's help button pressed: its bubble pinned on screen,
+    // which exists only after a hover, a keyboard focus or a press.
+    name: '/admin/accounts, the Set up help bubble pinned open',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/accounts');
-      await page.locator('table.accounts-table thead .tooltip-text').focus();
-      await expect(page.locator('table.accounts-table thead .tooltip-text .icon-tooltip')).toBeVisible();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#accounts-set-up-help-button').click();
+      await expect(page.locator('#accounts-set-up-help-button')).toHaveAttribute('aria-expanded', 'true');
     },
-    present: ['table.accounts-table thead .tooltip-text[aria-describedby] .icon-tooltip'],
+    present: ['#accounts-set-up-help-button[aria-expanded="true"] .icon-tooltip'],
   },
   {
     // A search nobody matches: the table goes and says so.
@@ -1867,8 +1875,9 @@ const states: PageState[] = [
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
+      await revealSection(page, 'select[id$="-display"][aria-describedby]');
     },
-    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help"]'],
+    present: ['select[id$="-display"][aria-describedby]', '[id$="-display-help-button"]'],
   },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
@@ -3729,6 +3738,92 @@ const states: PageState[] = [
     },
   },
   {
+    // A page section open (accordion spec §3): its summary bar, its fields,
+    // and the move buttons with First and Move earlier disabled on the first
+    // section. On ftc-1; nothing is saved.
+    name: 'page editor, a section open',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const [first] = await sectionIds(page);
+      await openSection(page, first);
+      await expect(page.locator(`#${first}-first`)).toBeDisabled();
+    },
+    present: [
+      '[data-section-list] > [data-section-index="0"] > details[open] > summary',
+      '[data-section-index="0"] [id$="-type"]',
+      '[data-section-index="0"] [id$="-later"]',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A page editor's field help pressed: the Slug field's bubble pinned on
+    // screen, which exists only after a hover, a focus or a press.
+    name: 'page editor, a field help bubble pinned open',
+    session: 'coach',
+    reach: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await openPageEditorScripted(page, 'ftc-1');
+      const button = page.locator('#page-slug-help-button');
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: ['#page-slug-help-button[aria-expanded="true"] .icon-tooltip'],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+    },
+  },
+  {
+    // A page section mid-drag on a phone: a long press lifts it, the orange
+    // drop bar shows where it would land. The finger stays down (a CDP
+    // session kept for undo) and is cancelled, never lifted, so nothing
+    // moves.
+    name: 'page editor, a section mid-drag (phone)',
+    session: 'coach',
+    phone: true,
+    reach: async (page) => {
+      await discardUnsavedCopy(page, GALLERY_SLUG);
+      await openPageEditorScripted(page, GALLERY_SLUG);
+      const ids = await sectionIds(page);
+      const bar = page.locator(`#${ids[0]} > details > summary`);
+      await bar.scrollIntoViewIfNeeded();
+      const box = await bar.boundingBox();
+      expect(box, 'no section bar').toBeTruthy();
+      heldFinger = await page.context().newCDPSession(page);
+      const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+      await heldFinger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      await page.waitForTimeout(650);
+      // Over the lower part of the second section's bar: the drop bar
+      // shows only where a drop would change something.
+      const second = await page.locator(`#${ids[1]} > details > summary`).boundingBox();
+      expect(second, 'no second section bar').toBeTruthy();
+      const to = { x: at.x, y: second!.y + second!.height * 0.8 };
+      for (let step = 1; step <= 6; step += 1) {
+        await heldFinger.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: at.x, y: at.y + ((to.y - at.y) * step) / 6 }],
+        });
+      }
+    },
+    present: ['body > .section-drop-bar', '.is-drag-origin'],
+    undo: async (page) => {
+      const finger = heldFinger;
+      heldFinger = null;
+      if (finger) {
+        // Cancel, never lift: a touchEnd over this slot would drop the
+        // section and store a reordered working copy. touchCancel puts
+        // everything back and sends nothing (section_drag.js).
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        await finger.detach();
+      }
+      await expect(page.locator('body > .section-drop-bar')).toHaveCount(0);
+      await discardUnsavedCopy(page, GALLERY_SLUG);
+    },
+  },
+  {
     // A section image's place fields (alt text per use) as they open:
     // "Decorative only" first, unticked, with its hint, then Alt text and its
     // hint, then Credit. On ftc-1's seeded image section; nothing is saved.
@@ -3738,6 +3833,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
       await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
       await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
@@ -3763,6 +3859,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
       await fields.locator('input[type="checkbox"]').check();
       await expect(fields.locator('input[id$="-alt"]')).toBeHidden();
@@ -3785,6 +3882,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
       const alt = page.locator('[id^="section-"][id$="-placement"] input[id$="-alt"]').first();
+      await revealSection(page, '[id^="section-"][id$="-placement"]');
       await setForm(page, [[`#${await alt.getAttribute('id')}`, '']]);
       await clickSettled(page, '#save-draft');
       await expect(page.locator('[id^="section-"][id$="-alt-error"]').first()).toHaveText(
@@ -4922,9 +5020,12 @@ const states: PageState[] = [
     name: '/admin/media, an image open in its popup',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
     },
     present: [
@@ -4940,9 +5041,12 @@ const states: PageState[] = [
     name: '/admin/media, an image popup with Replace file open',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
       await clickSettled(page, '#media-replace-open');
       await expect(page.locator('#media-replace')).toBeVisible();
@@ -4955,9 +5059,12 @@ const states: PageState[] = [
     name: '/admin/media, an image asking to confirm its deletion',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
       await clickSettled(page, page.locator('dialog#media-image-dialog [id^="asset-delete-"]'));
       await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();
@@ -5107,6 +5214,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
     },
@@ -5130,6 +5238,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -5147,6 +5256,7 @@ const states: PageState[] = [
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
       const photos = page.locator('[id$="-album-photos"]').first();
+      await revealSection(page, photos);
       await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
       await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
       await clickSettled(page, '#album-photo-remove');
@@ -5172,10 +5282,11 @@ const states: PageState[] = [
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
+      await revealSection(page, '[id$="-album-new"]');
       await expect(page.locator('[id$="-album-new"]').first()).toBeVisible();
     },
     present: [
-      '[id$="-album-new"] h6',
+      '[id$="-album-new"] h5',
       'label[for$="-album-new-key"]',
       'label[for$="-album-new-alt"]',
       'label[for$="-album-new-credit"]',
@@ -5194,6 +5305,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
       const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await revealSection(page, tile);
       await expect(tile).toBeVisible();
       await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
       await expect(page.locator('#album-photo-page')).toBeVisible();
@@ -5219,6 +5331,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
       const tile = page.locator('[id$="-album-photos"] ul.album-grid > li > a.album-tile').first();
+      await revealSection(page, tile);
       await expect(tile).toBeVisible();
       await gotoSettled(page, (await tile.getAttribute('href')) ?? '');
       await clickSettled(page, '#album-photo-remove');
@@ -5413,23 +5526,18 @@ const states: PageState[] = [
   },
   {
     // A person whose photo nothing else uses: their popup, opened from their
-    // card, with "Also delete their photo", ticked, beside Delete
-    // (people_editor.cpp's add_photo_choice), and the Position block.
-    // Rendered only after a card is pressed, so the route sweep of
-    // /admin/media/people never had it. global-setup.ts's Fixture Assistant
-    // has a photo for the whole run; nothing is written.
-    name: 'person popup with Also delete their photo',
+    // card, with the Position block (the photo's boxes are in the Save and
+    // Delete questions now, below). Rendered only after a card is pressed, so
+    // the route sweep of /admin/media/people never had it. global-setup.ts's
+    // Fixture Assistant has a photo for the whole run; nothing is written.
+    name: 'person popup with its position',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await openPerson(page, 'staff', STAFF_WITH_PHOTO);
-      const box = page.locator('dialog#person-dialog').getByLabel(/^Also delete their photo/);
-      await expect(box).toBeChecked();
     },
     present: [
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
-      'dialog#person-dialog[open] label[for^="staff-delete-photo-"]',
       'dialog#person-dialog[open] #person-position',
       'dialog#person-dialog[open] [role="group"][aria-labelledby="person-position"]',
     ],
@@ -5519,34 +5627,62 @@ const states: PageState[] = [
     ],
   },
   {
-    // The same row with both of its photo checkboxes: "Also delete their
-    // previous photo if you change it" and its backups help sentence, then
-    // "Also delete their photo". Both are rendered on every row whose saved
-    // photo nothing else uses (people_editor.cpp's add_photo_choice), never
-    // shown on a change, so reaching the row is the whole state. Fixture
-    // Assistant again; nothing is written.
-    name: 'person popup with both photo checkboxes',
+    // A Save that changes the photo asks first (people_editor.cpp's
+    // ask_save_photos): "Save <name>'s changes?" over the person's popup, the
+    // previous photo named, "Also delete their previous photo" ticked with
+    // its backups hint, Cancel then Save. The photo cleared is the change, so
+    // no words are asked for. Fixture Assistant again; never answered, so
+    // nothing is written.
+    name: "person popup, a photo-changing Save asks",
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
-      const popup = page.locator('dialog#person-dialog');
-      await expect(popup.getByLabel(/^Also delete their previous photo if you change it/)).toBeChecked();
-      await expect(popup.getByLabel(/^Also delete their photo/)).toBeChecked();
+      const i = await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      await page.locator(`#staff-asset-${i}`).fill('');
+      await page.locator(`#staff-asset-${i}`).blur();
+      await clickSettled(page, `#staff-save-${i}`);
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: `Save ${STAFF_WITH_PHOTO}'s changes?` })).toBeVisible();
+      await expect(question.getByLabel('Also delete their previous photo')).toBeChecked();
     },
     present: [
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-replace-photo-"]',
-      'dialog#person-dialog[open] label[for^="staff-replace-photo-"]',
-      'dialog#person-dialog[open] [id^="staff-replace-photo-"][id$="-help"]',
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
+      'dialog#people-confirm[open] #person-save-photo-explanation',
+      'dialog#people-confirm[open] input[type="checkbox"]#person-save-photo-previous',
+      'dialog#people-confirm[open] label[for="person-save-photo-previous"]',
+      'dialog#people-confirm[open] #person-save-photo-previous-hint',
+      'dialog#people-confirm[open] #person-save-photo-safe',
+      'dialog#people-confirm[open] #person-save-photo-action',
+    ],
+  },
+  {
+    // The same Save question without JavaScript: on the person's own page,
+    // in place of the form's buttons, with the same ids. Fixture Assistant
+    // again; never answered, so nothing is written.
+    name: 'a person page without JavaScript, a photo-changing Save asks in place',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      const i = await gotoPersonPage(page, 'staff', STAFF_WITH_PHOTO);
+      await page.locator(`#staff-asset-${i}`).fill('');
+      await clickSettled(page, `#staff-save-${i}`);
+      await expect(page.locator('#person-save-photo-question')).toHaveText(`Save ${STAFF_WITH_PHOTO}'s changes?`);
+    },
+    present: [
+      '[id^="staff-form-"] .inline-confirmation[role="group"][aria-labelledby="person-save-photo-question"]',
+      '.inline-confirmation input[type="checkbox"]#person-save-photo-previous',
+      '.inline-confirmation label[for="person-save-photo-previous"]',
+      '#person-save-photo-previous-hint',
+      '#person-save-photo-safe',
+      '#person-save-photo-action',
     ],
   },
   {
     // A person's Delete asks first (people_editor.cpp's ask_delete), in the
-    // screen's ui::confirm_popup over the person's popup, and, the box ticked, says the photo
-    // goes too. Fixture Assistant again; never confirmed, so nothing is
-    // written.
+    // screen's ui::confirm_popup over the person's popup, with "Also delete
+    // their photo", ticked, for a photo nothing else uses. Fixture Assistant
+    // again; never confirmed, so nothing is written.
     name: '/admin/media/people, deleting a person asks',
     session: 'coach',
     reach: async (page) => {
@@ -5557,11 +5693,13 @@ const states: PageState[] = [
       await clickSettled(page, popup.getByRole('button', { name: 'Delete', exact: true }));
       const question = page.locator('dialog#people-confirm[open]');
       await expect(question.getByRole('heading', { name: `Delete ${STAFF_WITH_PHOTO}?` })).toBeVisible();
-      await expect(question).toContainText('Their photo is deleted too.');
+      await expect(question.getByLabel('Also delete their photo')).toBeChecked();
     },
     present: [
       'dialog#people-confirm[open][aria-labelledby="people-confirm-title"]',
       'dialog#people-confirm[open] .confirm-explanation',
+      'dialog#people-confirm[open] input[type="checkbox"]#person-delete-photo',
+      'dialog#people-confirm[open] label[for="person-delete-photo"]',
       'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-safe"]',
       'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-action"]',
     ],
@@ -5585,6 +5723,7 @@ const states: PageState[] = [
       '[id^="staff-form-"] .inline-confirmation[role="group"][aria-labelledby^="staff-delete-confirm-"]',
       '[id^="staff-delete-confirm-"][id$="-question"]',
       '.inline-confirmation .confirm-explanation',
+      '.inline-confirmation input[type="checkbox"]#person-delete-photo',
       '[id^="staff-delete-confirm-"][id$="-safe"]',
       '[id^="staff-delete-confirm-"][id$="-action"]',
     ],

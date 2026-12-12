@@ -218,19 +218,91 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   margin-top: v.$space-md;
 }
 
-// A page's repeatable content section, grouped with a border and its own
-// (already-existing) h4 acting as a legend. Verified against page_editor.cpp
-// before writing the tag-qualified rule below: the heading is built with
-// setHtmlTagName("h4") explicitly, not left to WText's div default.
+// A page's repeatable content section: a <details> (ui::add_disclosure,
+// page_editor.cpp's build_sections), its summary the bar that opens and
+// closes it, named by the section's heading.
 .section-block {
-  padding: v.$space-md;
-  margin-bottom: v.$space-lg;
+  margin-bottom: v.$space-md;
   border: 2px solid v.role(brand);
   border-radius: 4px;
 }
 
-.section-block > h4 {
-  margin-top: 0;
+.section-block > summary {
+  display: list-item;
+  min-height: 44px;
+  padding: v.$space-sm v.$space-md;
+  font-weight: 600;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.section-block-body {
+  padding: 0 v.$space-md v.$space-md;
+}
+
+// A section being dragged by its bar (resources/js/section_drag.js): where it
+// was, a dashed outline (as a photo's and a card's, below); a copy of its bar
+// under the pointer; and the orange bar, lying across the list, where it will
+// land.
+.section-list > .is-drag-origin {
+  outline: 2px dashed v.role(border);
+  outline-offset: 2px;
+}
+
+.section-drag-copy {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  margin: 0;
+  padding: v.$space-sm v.$space-md;
+  overflow: hidden;
+  border: 2px solid v.role(brand);
+  border-radius: 4px;
+  background: v.role(page-bg);
+  color: v.role(text);
+  font-weight: 600;
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 24px v.role(shadow);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .section-drag-copy {
+    transform: rotate(-1deg);
+  }
+}
+
+.section-drop-bar {
+  position: fixed;
+  z-index: 1001;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: v.role(album-drop);
+  pointer-events: none;
+}
+
+html.section-drag-active,
+html.section-drag-active * {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grabbing;
+}
+
+// iOS's callout on a long press would take the hold that lifts a section, and
+// a pen near the screen (board_drag.js's html.board-pen-near) drags rather
+// than pans.
+.section-list > [data-drag='on'] > details > summary {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.board-pen-near .section-list > [data-drag='on'] > details > summary {
+  touch-action: none;
 }
 
 // Published/Draft on the pages list. The word is what carries the state;

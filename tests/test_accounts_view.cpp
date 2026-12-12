@@ -178,9 +178,10 @@ TEST_CASE("the table has a caption, the spec's columns, and one row per account"
 	{
 		CHECK(has_row(*screen, id));
 	}
-	// "Set up" explains itself in a tooltip, never a title attribute.
+	// "Set up" explains itself through a help button, never a title attribute.
 	CHECK(html.find("Whether this person has used their claim link to choose a password.") != std::string::npos);
-	CHECK(html.find("tooltip-text") != std::string::npos);
+	CHECK(html.find(R"(id="accounts-set-up-help-button")") != std::string::npos);
+	CHECK(html.find("title=") == std::string::npos);
 	CHECK(html.find(">Signed in<") == std::string::npos);
 }
 

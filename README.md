@@ -554,6 +554,13 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete. The tab shows a count badge of unhandled messages |
 
+**The page editor** shows each section as a bar (its heading as typed, else its type and "no
+heading", with "section 2 of 5" read aloud) that opens and closes on a press. Move a section with
+the First, Move earlier, Move later and Last buttons inside it, or drag its bar (a mouse or pen after
+a short movement, a long press on a phone; Escape cancels). A drag that finds the list changed since
+it was shown is refused and put back. Every field has a circled **?** beside its label: press it, hover
+it or focus it for what the field is for.
+
 The overview's tiles appear only when there is something to do: unhandled messages, missing
 images, unlisted files, unused images, NEEDS-INPUT markers, problems with the image list, and
 refused terminal entries in the last 7 days. Each list is a page of its own,
@@ -565,6 +572,10 @@ The overview also has **Drafts waiting for review** when any page, robot, sponso
 draft, listing each at `/admin/worklists/drafts` with a link to its editor.
 
 ### Staff and alumni
+
+Saving a person whose photo changed asks first ("Save <name>'s changes?"), offering to delete the
+previous photo, or photos replaced before saving, when nothing else on the site uses them; deleting a
+person offers "Also delete their photo" the same way.
 
 `/admin/media/people` shows each person as a card: their photo (or a placeholder) and their name,
 "Not on site" when unpublished. **Staff** are one grid in their order on the site; **alumni** a grid
