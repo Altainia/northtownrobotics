@@ -2,6 +2,8 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WLabel.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
@@ -12,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
 
 namespace
@@ -46,7 +49,8 @@ namespace
 	                                  ui::icon::ellipsis,      ui::icon::person,        ui::icon::bold,
 	                                  ui::icon::italic,        ui::icon::link,          ui::icon::heading,
 	                                  ui::icon::bulleted_list, ui::icon::numbered_list, ui::icon::quote,
-	                                  ui::icon::code,          ui::icon::clipboard,     ui::icon::clipboard_check};
+	                                  ui::icon::code,          ui::icon::clipboard,     ui::icon::clipboard_check,
+	                                  ui::icon::help};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")
@@ -204,30 +208,63 @@ TEST_CASE("an icon link's tooltip can differ from its name", "[icons]")
 	CHECK(html.find("<svg") != std::string::npos);
 }
 
-TEST_CASE("tooltip text is focusable, described by its tooltip, and has no title", "[icons]")
+TEST_CASE("a help button names its field and describes it", "[icons]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
-	Wt::WContainerWidget       c;
 
-	auto* const span = ui::add_tooltip_text(&c, "Set <up>", "Whether <this> & that");
-	REQUIRE(span != nullptr);
-	CHECK(span->hasStyleClass("tooltip-text"));
+	SECTION("the button and its text")
+	{
+		Wt::WContainerWidget c;
+		auto* const          button = ui::add_help_button(&c, "slug", "Slug", "The last <part> & more.");
+		REQUIRE(button != nullptr);
+		CHECK(button->id() == "slug-help-button");
 
-	const auto html = render(c);
-	INFO(html);
-	// Visible words, encoded.
-	CHECK(html.find("Set &lt;up&gt;") != std::string::npos);
-	// Reachable by keyboard, so :focus-visible can show the tooltip.
-	CHECK(html.find(R"(tabindex="0")") != std::string::npos);
-	// The tooltip is hidden from the name and offered as the description.
-	CHECK(html.find(R"(aria-hidden="true" class="icon-tooltip">Whether &lt;this&gt; &amp; that<)") !=
-	      std::string::npos);
-	const auto described = html.find("aria-describedby=\"");
-	REQUIRE(described != std::string::npos);
-	const auto start  = described + std::string_view{"aria-describedby=\""}.size();
-	const auto tip_id = html.substr(start, html.find('"', start) - start);
-	CHECK_FALSE(tip_id.empty());
-	CHECK(html.find("id=\"" + tip_id + "\"") != std::string::npos);
-	CHECK(html.find("title=") == std::string::npos);
+		const auto html = render(c);
+		INFO(html);
+		CHECK(html.find(R"(id="slug-help-button")") != std::string::npos);
+		CHECK(html.find(R"(aria-expanded="false")") != std::string::npos);
+		CHECK(html.find(R"(type="button")") != std::string::npos);
+		CHECK(html.find("data-help-button") != std::string::npos);
+		CHECK(html.find("title=") == std::string::npos);
+		// The accessible name, then the bubble, aria-hidden, holding the help.
+		CHECK(html.find(R"(class="visually-hidden">About Slug<)") != std::string::npos);
+		CHECK(html.find(R"(class="icon-tooltip" aria-hidden="true">The last &lt;part&gt; &amp; more.<)") !=
+		      std::string::npos);
+		// The described-by copy: visually hidden, its own id, the same words.
+		const std::regex text_span{
+		  R"re(<span[^>]*id="slug-help-text"[^>]*>The last &lt;part&gt; &amp; more\.</span>)re"};
+		CHECK(std::regex_search(html, text_span));
+		const std::regex hidden{R"re(<span[^>]*id="slug-help-text"[^>]*>)re"};
+		std::smatch      m;
+		REQUIRE(std::regex_search(html, m, hidden));
+		CHECK(m.str().find("visually-hidden") != std::string::npos);
+		// The help's drawing is the circled question mark.
+		CHECK(html.find(R"(d="M12 17h.01")") != std::string::npos);
+	}
+
+	SECTION("beside a form field's label, describing the field")
+	{
+		Wt::WContainerWidget group;
+		group.addStyleClass("field");
+		auto* const label = group.addNew<Wt::WLabel>("Slug");
+		auto* const edit  = group.addNew<Wt::WLineEdit>();
+		edit->setId("slug");
+		label->setBuddy(edit);
+		auto* const error = group.addNew<Wt::WText>("");
+		error->setId("slug-error");
+		edit->setAttributeValue("aria-describedby", "slug-error");
+		const form_field field{edit, error};
+
+		auto* const button = ui::add_field_help(field, "Slug", "The last part.");
+		REQUIRE(button != nullptr);
+		CHECK(button->id() == "slug-help-button");
+		// Right after the label, before the control.
+		CHECK(group.indexOf(button) == group.indexOf(label) + 1);
+		CHECK(group.indexOf(button) < group.indexOf(edit));
+		CHECK(edit->attributeValue("aria-describedby") == "slug-error slug-help-text");
+		const auto html = render(group);
+		INFO(html);
+		CHECK(html.find(R"(id="slug-help-text")") != std::string::npos);
+	}
 }

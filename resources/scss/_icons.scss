@@ -85,7 +85,6 @@
 .icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
-.tooltip-text:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-group:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .hover-tooltip:hover:not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-holder:is(:hover, :focus-within):not([data-tooltip-dismissed]) > .icon-tooltip {
@@ -147,16 +146,6 @@
   .icon-tooltip {
     border: 1px solid CanvasText;
   }
-}
-
-// Words that explain themselves in a tooltip (ui::add_tooltip_text): a column
-// header. A dotted underline says there is more to read; position: relative
-// anchors the tooltip under the words.
-.tooltip-text {
-  position: relative;
-  text-decoration: underline dotted;
-  text-underline-offset: 0.2em;
-  cursor: help;
 }
 
 // Badges named for a screen reader by aria-labelledby on their role="img"

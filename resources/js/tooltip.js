@@ -1,5 +1,7 @@
 // Escape dismisses a tooltip (an icon control's, an external link's, a calendar square's)
-// without moving focus (WCAG 1.4.13).
+// without moving focus (WCAG 1.4.13). A help button's bubble (ui::add_help_button,
+// [data-help-button]) is also pinned open by a press and placed inside the
+// viewport while shown: see the second half of this file.
 //
 // The tooltip itself is CSS (resources/scss/_icons.scss): shown on :hover and
 // :focus-visible, so it works with JavaScript disabled. This adds the one thing
@@ -15,7 +17,7 @@
   // A .tooltip-holder (ui::add_tooltip_beside) holds a control and, beside it,
   // the tooltip: the holder is what is hovered, and the focus is within it.
   var SELECTOR =
-    '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip, .tooltip-holder';
+    '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-group, .hover-tooltip, .tooltip-holder';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button
@@ -67,19 +69,140 @@
     else if (rect.right > width - EDGE) shift = width - EDGE - rect.right;
     if (shift) tip.style.marginLeft = shift + 'px';
   }
-  document.addEventListener('mouseover', clamp);
-  document.addEventListener('focusin', clamp);
+  document.addEventListener('mouseover', function (event) {
+    clamp(event);
+    placeHelpFrom(event);
+  });
+  document.addEventListener('focusin', function (event) {
+    clamp(event);
+    placeHelpFrom(event);
+  });
+
+  function dismiss(control) {
+    control.setAttribute('data-tooltip-dismissed', '');
+    control.addEventListener('blur', restore);
+    // A slot is never focused itself: its card is, within it.
+    control.addEventListener('focusout', restore);
+    control.addEventListener('mouseleave', restore);
+  }
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
     var controls = showing();
-    for (var i = 0; i < controls.length; ++i) {
-      var control = controls[i];
-      control.setAttribute('data-tooltip-dismissed', '');
-      control.addEventListener('blur', restore);
-      // A slot is never focused itself: its card is, within it.
-      control.addEventListener('focusout', restore);
-      control.addEventListener('mouseleave', restore);
-    }
+    for (var i = 0; i < controls.length; ++i) dismiss(controls[i]);
   });
+
+  // ---- Help buttons ----------------------------------------------------
+  //
+  // A press (a click or a tap: a phone can neither hover nor focus-visible)
+  // pins the bubble open, aria-expanded="true", which the stylesheet shows.
+  // It closes on the button pressed again, Escape, a press anywhere else, or
+  // another help button opening. Closing also dismisses the hover and focus
+  // bubble until the pointer and the focus have left, so a tap's sticky
+  // :hover cannot keep it on screen. No server round trip: the words are in
+  // the page already.
+  //
+  // While pinned the button is data-closes-first, as mention_suggest.js marks
+  // its list, so dialog.js leaves a popup holding it open for a press on the
+  // backdrop, and this Escape (prevented, in the window's capture phase, before
+  // dialog.js's own) closes only the bubble.
+  var HELP = '[data-help-button]';
+  var pinned = null;
+
+  function pin(button) {
+    if (pinned && pinned !== button) unpin();
+    pinned = button;
+    button.removeAttribute('data-tooltip-dismissed');
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('data-closes-first', '');
+    place(button);
+  }
+
+  // `later`: for a press outside, whose own pointerdown dialog.js has yet to
+  // see. The mark stays until that has, so a press on a popup's backdrop
+  // closes the bubble and not the popup.
+  function unpin(later) {
+    var button = pinned;
+    if (!button) return;
+    pinned = null;
+    button.setAttribute('aria-expanded', 'false');
+    if (later) {
+      setTimeout(function () {
+        if (pinned !== button) button.removeAttribute('data-closes-first');
+      }, 0);
+    } else {
+      button.removeAttribute('data-closes-first');
+    }
+    dismiss(button);
+  }
+
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest(HELP);
+    if (!button) return;
+    if (pinned === button) unpin();
+    else pin(button);
+  });
+
+  // A press anywhere but the pinned button closes it (a press on the button
+  // is its click's to answer). Capture, so a handler that stops the event
+  // cannot keep the bubble open.
+  document.addEventListener(
+    'pointerdown',
+    function (event) {
+      if (pinned && !pinned.contains(event.target)) unpin(true);
+    },
+    true,
+  );
+
+  window.addEventListener(
+    'keydown',
+    function (event) {
+      if (!pinned || (event.key !== 'Escape' && event.key !== 'Esc')) return;
+      event.preventDefault();
+      unpin();
+    },
+    true,
+  );
+
+  // The bubble is placed position: fixed under the button (above it when
+  // there is no room below), centred on it and held EDGE pixels inside the
+  // viewport, so a scrolling box (the Accounts table's region) neither clips
+  // it nor scrolls because of it. Fixed is measured from the viewport only
+  // when no ancestor makes a containing block of its own (a popup's body is a
+  // size container, which does), so the bubble is first put at 0, 0 and the
+  // offset that lands it at is taken away.
+  function place(button) {
+    var tip = button.querySelector('.icon-tooltip');
+    if (!tip || getComputedStyle(tip).display === 'none') return;
+    tip.style.position = 'fixed';
+    tip.style.transform = 'none';
+    tip.style.marginLeft = '';
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    var origin = tip.getBoundingClientRect();
+    var own = button.getBoundingClientRect();
+    var width = document.documentElement.clientWidth;
+    var height = document.documentElement.clientHeight;
+    var left = own.left + own.width / 2 - origin.width / 2;
+    left = Math.max(EDGE, Math.min(left, width - EDGE - origin.width));
+    var top = own.bottom + 4;
+    if (top + origin.height > height - EDGE && own.top - 4 - origin.height >= EDGE) {
+      top = own.top - 4 - origin.height;
+    }
+    tip.style.left = left - origin.left + 'px';
+    tip.style.top = top - origin.top + 'px';
+  }
+
+  function placeHelpFrom(event) {
+    var button = event.target.closest && event.target.closest(HELP);
+    if (button) place(button);
+  }
+
+  // Scrolling or resizing moves the button, so a bubble on screen follows it.
+  function placeShown() {
+    var buttons = document.querySelectorAll(HELP);
+    for (var i = 0; i < buttons.length; ++i) place(buttons[i]);
+  }
+  window.addEventListener('scroll', placeShown, { capture: true, passive: true });
+  window.addEventListener('resize', placeShown);
 })();

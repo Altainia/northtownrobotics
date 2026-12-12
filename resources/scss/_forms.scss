@@ -15,6 +15,12 @@
   margin-bottom: v.$space-xs;
 }
 
+// A label followed by its help button (ui::add_field_help): the two on one
+// line. The control below is full width, so it still starts a line of its own.
+.field > label:has(+ [data-help-button]) {
+  display: inline-block;
+}
+
 // A checkbox is not a block-labelled text control: stacked, it lands below its
 // label and the box is centred in the field's full width. Laid out as a
 // two-column grid, box first and label second — the same order as the task

@@ -361,6 +361,16 @@ export const peopleDragWebkitAdminCredentials = {
 };
 export const peopleDragWebkitAdminClaimLinkFile = path.join(TEST_DIR, 'people-drag-webkit-admin-claim.txt');
 export const peopleDragWebkitAdminStateFile = path.join(TEST_DIR, 'people-drag-webkit-admin-storage-state.json');
+// help-button.spec.ts's own: it reads /admin/accounts' Set up help, which
+// needs manage_users, and every other bootstrap admin's single-use link is
+// claimed by another file, in another worker.
+const HELP_BUTTON_ADMIN_USERNAME = 'e2e-help-button-admin';
+export const helpButtonAdminCredentials = {
+  username: HELP_BUTTON_ADMIN_USERNAME,
+  password: 'e2e-help-button-passphrase',
+};
+export const helpButtonAdminClaimLinkFile = path.join(TEST_DIR, 'help-button-admin-claim.txt');
+export const helpButtonAdminStateFile = path.join(TEST_DIR, 'help-button-admin-storage-state.json');
 // notifications.spec.ts's own: it creates a fresh student per test, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker. Its saved session, so each test
@@ -624,6 +634,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_COPY_ADMIN_USERNAME} > ${TEST_DIR}/preview-copy-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${FORM_PAGES_ADMIN_USERNAME} > ${TEST_DIR}/form-pages-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${HELP_BUTTON_ADMIN_USERNAME} > ${TEST_DIR}/help-button-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

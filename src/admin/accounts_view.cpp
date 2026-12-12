@@ -315,8 +315,9 @@ namespace admin
 				// the claim link has been used, not whether anyone is signed in.
 				auto* const set_up = add_tag(header, "th", "");
 				set_up->setAttributeValue("scope", "col");
-				ui::add_tooltip_text(set_up, "Set up",
-				                     "Whether this person has used their claim link to choose a password.");
+				ui::add_text(set_up, "Set up");
+				ui::add_help_button(set_up, "accounts-set-up", "Set up",
+				                    "Whether this person has used their claim link to choose a password.");
 				ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
 
 				for(const auto* const user: shown)

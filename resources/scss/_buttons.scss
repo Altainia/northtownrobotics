@@ -327,6 +327,30 @@ a.button {
   display: block;
 }
 
+// A help button (ui::add_help_button): a circled "?" after a label, in the
+// link color, its bubble also shown while a press has pinned it open
+// (aria-expanded, resources/js/tooltip.js). Its 44px box keeps a finger's
+// target; the negative block margins keep the label's line its own height.
+.icon-button[data-help-button] {
+  margin-block: -10px;
+  vertical-align: middle;
+  color: v.role(link);
+}
+
+.icon-button[data-help-button] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.icon-button[data-help-button][aria-expanded='true'] .icon-tooltip {
+  display: block;
+}
+
+// The bubble's text is left-aligned: help is a sentence or two, not a word.
+.icon-button[data-help-button] .icon-tooltip {
+  text-align: start;
+}
+
 // A card's "⋯" (ui::mute_icon_button): an outline only when hovered or open.
 .icon-button-muted:hover,
 .icon-button-muted[aria-expanded='true'] {
