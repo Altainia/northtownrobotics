@@ -277,9 +277,10 @@ TEST_CASE("a migration's delta and its version stamp commit as a single transact
 
 	REQUIRE(db::migrator::current_version(s, "probe") == db::migrator::baseline_version + 1);
 
-	// ensure_version_table() and read_version() commit once each per run();
-	// the delta and its stamp are the third.
-	CHECK(after - before == 3);
+	// ensure_version_table(), read_version() and the upgrade backup's
+	// look at which file the session holds (none, in memory) commit once
+	// each per run(); the delta and its stamp are the fourth.
+	CHECK(after - before == 4);
 }
 
 TEST_CASE("a stored version above the newest migration is refused, naming the domain and both versions")

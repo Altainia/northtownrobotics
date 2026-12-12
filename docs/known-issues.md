@@ -1519,11 +1519,22 @@ with it by `createTables()`, or a stamp rewound by hand) is only stamped. The st
 column with each alumnus's index in the manifest's array, and `load_alumni` orders by
 `grad_year desc, ordinal, name`. **Rolling that release back means restoring the backup**: the
 previous image's migrator refuses a `media` domain stamped at 2, above anything it knows, so the
-site would not start against the migrated file. The README's Deploying section says to copy
-`northtown.db` and `media/` aside first. The same procedure holds for every later migration: back
-up `northtown.db`, start the new binary once by itself, confirm `schema_version` moved, then bring
-it up for traffic (two first requests at the same instant could otherwise both read the old
-version). A new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one.
+site would not start against the migrated file. **From that release on, the upgrade takes the
+backup itself** (`db::back_up_before_upgrade`, `src/db/upgrade_backup.hpp`, called by
+`migrator::run`): before the first migration, or the first `adopt_untracked_schema`, that would
+write to an existing database, it copies the file with `VACUUM INTO` to
+`<approot>/backups/northtown-<YYYY-MM-DD-HHMMSS>-before-<domain>-v<from>-to-v<to>.db` (mode 0600, the
+directory 0700 when it makes it), once per database file per process, and says so on stderr; a copy
+it cannot make throws, so nothing migrates and `main` stops with `fatal: …`. A brand-new database, or
+one already at every newest version, is never copied. **To roll back a release that migrated**: stop
+the site, put the backup that release's upgrade wrote back as `data/northtown.db`, and deploy the
+previous release (anything written since the upgrade goes with it). **The backups accumulate and are
+never pruned**; each is a whole copy of the database, deleted by hand. The same procedure holds for
+every later migration: start the new binary once by itself, confirm `schema_version` moved, then
+bring it up for traffic (two first requests at the same instant could otherwise both read the old
+version). A new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one. **A
+test that migrates a database file keeps it in a directory of its own**
+(`test_support::unique_temp_path`), or the backup lands in the shared temp directory's `backups/`.
 
 **`db::migrator::run` stamps a migration's version inside the migration's own transaction**
 (`migrator.cpp`): `stamp`'s `Wt::Dbo::Transaction` nests into a no-op scope, so the delta's DDL and

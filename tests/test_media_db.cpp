@@ -630,7 +630,11 @@ TEST_CASE("a fresh media database is created at version 2 with alumni.ordinal", 
 
 TEST_CASE("a baseline media database gains alumni.ordinal and keeps every row", "[media_db][alumni_order]")
 {
-	const auto file = test_support::unique_temp_path("media-baseline-ordinal").string();
+	// In a directory of its own: the migration backs the file up into
+	// "backups/" beside it (db/upgrade_backup.hpp).
+	const auto dir = test_support::unique_temp_path("media-baseline-ordinal");
+	std::filesystem::create_directories(dir);
+	const auto file = (dir / "northtown.db").string();
 	make_baseline_media_db(file, {"Zed", "Amy", "Bo", "Cy"});
 	REQUIRE(media_version(file) == db::migrator::baseline_version);
 	REQUIRE(raw_int(file, alumni_ordinal_column) == 0);
@@ -680,7 +684,9 @@ TEST_CASE("the alumni migration does nothing when the column is already there", 
 	}
 	// A copy, so this thread opens it afresh (db/shared_connection.hpp keeps
 	// one open per file for the thread's life) and the migration runs.
-	const auto copy = test_support::unique_temp_path("media-ordinal-present-copy").string();
+	const auto copy_dir = test_support::unique_temp_path("media-ordinal-present-copy");
+	std::filesystem::create_directories(copy_dir);
+	const auto copy = (copy_dir / "northtown.db").string();
 	std::filesystem::copy_file(file, copy);
 	CHECK(media_version(copy) == db::migrator::baseline_version);
 	{

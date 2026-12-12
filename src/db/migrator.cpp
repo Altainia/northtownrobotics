@@ -1,5 +1,7 @@
 #include "db/migrator.hpp"
 
+#include "db/upgrade_backup.hpp"
+
 #include <Wt/Dbo/Dbo.h>
 #include <Wt/Dbo/Transaction.h>
 
@@ -74,6 +76,12 @@ namespace db::migrator
 				// DB), or another connection's first contact got there first, in
 				// which case it has stamped the latest version and this must not
 				// rewind it. Either way, whatever is stored now is the truth.
+				// Nothing stored yet means adopting writes to existing tables:
+				// back the database up first, as for a migration.
+				if(read_version(session, domain) == 0)
+				{
+					back_up_before_upgrade(session, domain, 0, latest);
+				}
 				current = adopt_untracked_schema(session, domain);
 			}
 		}
@@ -90,6 +98,14 @@ namespace db::migrator
 			  ", but this build knows only up to version " + std::to_string(latest) +
 			  ". It was written by a newer release: run that release again, or restore the backup "
 			  "of northtown.db and media/ taken before it was installed."};
+		}
+
+		// A populated database about to change: copy it first, once per
+		// start, so a rollback has a file to restore. A failure throws, and
+		// nothing below runs.
+		if(current < latest)
+		{
+			back_up_before_upgrade(session, domain, current, latest);
 		}
 
 		for(const migration& m: migrations)

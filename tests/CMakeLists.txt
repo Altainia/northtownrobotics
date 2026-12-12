@@ -244,7 +244,7 @@ set(NTR_ADMIN_CORE_SRC
   ${NTR_MEDIA_SRC}
   ${NTR_AUTH_SRC}
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 
 # The admin core as the screen-level targets actually link it: plus the
 # mail module (render_context holds a mail::service&) and contact_guard.cpp
@@ -325,7 +325,7 @@ add_executable(test_google_flow test_google_flow.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_google_flow PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_google_flow PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_google_flow)
@@ -337,7 +337,7 @@ add_executable(test_google_sign_in test_google_sign_in.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_google_sign_in PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_google_sign_in PRIVATE NTR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_google_sign_in PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -399,10 +399,18 @@ catch_discover_tests(test_site_url)
 
 # test_migrator — schema migration engine
 add_executable(test_migrator test_migrator.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_migrator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_migrator PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_migrator)
+
+# test_upgrade_backup — the backup db::migrator::run takes before it
+# upgrades a populated database.
+add_executable(test_upgrade_backup test_upgrade_backup.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_upgrade_backup PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_upgrade_backup PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_upgrade_backup)
 
 # test_immediate_transaction — rollback() on db::immediate_transaction and
 # db::read_then_write. Header-only under test, no extra sources.
@@ -414,7 +422,7 @@ catch_discover_tests(test_immediate_transaction)
 # test_shared_connection — db::shared_domain, one connection per database,
 # domain and thread. Header-only under test.
 add_executable(test_shared_connection test_shared_connection.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_shared_connection PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_shared_connection PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_shared_connection)
@@ -430,7 +438,7 @@ catch_discover_tests(test_shared_connection_sessions)
 # test_content_db — tier 1 entities and queries
 add_executable(test_content_db test_content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_content_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_db)
@@ -438,7 +446,7 @@ catch_discover_tests(test_content_db)
 # test_content_entities — robots, sponsors, events
 add_executable(test_content_entities test_content_entities.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_content_entities PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_entities PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_entities)
@@ -447,7 +455,7 @@ catch_discover_tests(test_content_entities)
 add_executable(test_media_scanner test_media_scanner.cpp
   ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_scanner PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_media_scanner)
@@ -684,7 +692,7 @@ endif()
 add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Wt::Test supplies WTestEnvironment, without which a widget cannot be
 # constructed outside a running application and the process segfaults.
@@ -698,7 +706,7 @@ add_executable(test_gallery test_gallery.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_gallery PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_gallery PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_gallery)
@@ -715,7 +723,7 @@ catch_discover_tests(test_media_resource)
 add_executable(test_seed_loader test_seed_loader.cpp
   ${CMAKE_SOURCE_DIR}/src/content/seed_loader.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_seed_loader PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_seed_loader PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_seed_loader)
@@ -725,7 +733,7 @@ add_executable(test_schedule_section test_schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_schedule_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_schedule_section)
@@ -733,7 +741,7 @@ catch_discover_tests(test_schedule_section)
 # test_media_db — identity keys that protect the per-person opt-out
 add_executable(test_media_db test_media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_media_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_media_db)
@@ -743,7 +751,7 @@ add_executable(test_alumni_section test_alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_alumni_section)
@@ -766,7 +774,7 @@ add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_staff_section)
@@ -783,7 +791,7 @@ add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_sponsors_section)
@@ -801,7 +809,7 @@ add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
 catch_discover_tests(test_robot_routing)
@@ -820,7 +828,7 @@ add_executable(test_robot_page test_robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/media/image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_robot_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
 catch_discover_tests(test_robot_page)
@@ -837,7 +845,7 @@ catch_discover_tests(test_contact_guard)
 # test_contact_db — submission persistence
 add_executable(test_contact_db test_contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_contact_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_db)
@@ -850,7 +858,7 @@ add_executable(test_attendance_db test_attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_attendance_db)
@@ -864,7 +872,7 @@ add_executable(test_terminal_resource test_terminal_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_terminal_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_terminal_resource PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_terminal_resource)
@@ -909,7 +917,7 @@ add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_contact_form_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_form_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_form_section)
@@ -957,7 +965,7 @@ catch_discover_tests(test_password_hash)
 add_executable(test_user_db test_user_db.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_user_db)
@@ -971,7 +979,7 @@ add_executable(test_user_db_google test_user_db_google.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/sign_in_changed_mail.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_user_db_google PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db_google PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_user_db_google)
@@ -1011,7 +1019,7 @@ add_executable(test_members_section test_members_section.cpp
   # notification and digest preference toggles — an undefined reference at
   # link time without the task store, not a missing screen.
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp
   ${NTR_MAIL_SRC}
   # Part C: build_reset_form() composes its message through
   # mail::compose_password_reset — an undefined reference at link time
@@ -1045,7 +1053,7 @@ add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_account_manage PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_account_manage PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_account_manage)
@@ -1072,7 +1080,7 @@ add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_claim_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_claim_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_claim_page)
@@ -1098,7 +1106,7 @@ catch_discover_tests(test_section_types)
 # Separate from test_content_db, which covers seeding and the read queries.
 add_executable(test_content_writes test_content_writes.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_content_writes PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_writes PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_writes)
@@ -1196,7 +1204,7 @@ add_executable(test_content_export test_content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/seed_loader.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_content_export PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_export PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_export)
@@ -1426,7 +1434,7 @@ add_executable(test_needs_input test_needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_needs_input PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_needs_input)
@@ -1535,7 +1543,7 @@ catch_discover_tests(test_manifest_document)
 add_executable(test_manifest_writer test_manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_manifest_writer)
@@ -1543,7 +1551,7 @@ catch_discover_tests(test_manifest_writer)
 # test_tray_db — the photo tray's table.
 add_executable(test_tray_db test_tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_tray_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tray_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_tray_db)
@@ -1554,7 +1562,7 @@ add_executable(test_tray_store test_tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_IMAGE_GUARD_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_tray_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tray_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_tray_store)
@@ -1563,7 +1571,7 @@ catch_discover_tests(test_tray_store)
 add_executable(test_document_db test_document_db.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_document_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_document_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_document_db)
@@ -1575,7 +1583,7 @@ add_executable(test_document_store test_document_store.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_IMAGE_GUARD_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_document_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_document_store PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_document_store)
@@ -1592,7 +1600,7 @@ add_executable(test_document_resource test_document_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_document_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_document_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
@@ -1662,7 +1670,7 @@ catch_discover_tests(test_svg_clean)
 # test_task_db — the tasks schema, reads, and status parsing
 add_executable(test_task_db test_task_db.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_db)
@@ -1682,7 +1690,7 @@ add_executable(test_attachment_orphans test_attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_TASK_DB_SRC}
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_attachment_orphans PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_orphans PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -1692,7 +1700,7 @@ catch_discover_tests(test_attachment_orphans)
 # never touch task_record or bump the task's version.
 add_executable(test_task_comments test_task_comments.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_comments PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_comments PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_comments)
@@ -1702,7 +1710,7 @@ catch_discover_tests(test_task_comments)
 # per-member preferences that gate it.
 add_executable(test_task_watch test_task_watch.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_watch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_watch PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_watch)
@@ -1712,7 +1720,7 @@ catch_discover_tests(test_task_watch)
 # notification table of its own.
 add_executable(test_task_notifications test_task_notifications.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notifications)
@@ -1723,7 +1731,7 @@ catch_discover_tests(test_task_notifications)
 # purge).
 add_executable(test_task_notification_rows test_task_notification_rows.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_notification_rows PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_notification_rows PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notification_rows)
@@ -1735,7 +1743,7 @@ catch_discover_tests(test_task_notification_rows)
 # binary covering both says less when it goes red.
 add_executable(test_task_blockers test_task_blockers.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_blockers PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_blockers PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_blockers)
@@ -1745,7 +1753,7 @@ catch_discover_tests(test_task_blockers)
 # because a refusal and a missing notification fail for different reasons.
 add_executable(test_task_blocking_transitions test_task_blocking_transitions.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_blocking_transitions PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_blocking_transitions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_blocking_transitions)
@@ -1758,7 +1766,7 @@ add_executable(test_task_digest_source test_task_digest_source.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/digest_source.cpp
   ${NTR_TASK_DB_SRC}
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_task_digest_source)
@@ -1767,7 +1775,7 @@ catch_discover_tests(test_task_digest_source)
 # gets from createTables() and task_db's constructor.
 add_executable(test_task_schema test_task_schema.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_schema PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_schema PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_schema)
@@ -1799,7 +1807,7 @@ catch_discover_tests(test_mentions)
 find_package(Threads REQUIRED)
 add_executable(test_task_concurrency test_task_concurrency.cpp
   ${NTR_TASK_DB_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_task_concurrency)
@@ -1815,7 +1823,7 @@ catch_discover_tests(test_tasks_routing)
 add_executable(test_task_people test_task_people.cpp
   ${NTR_TASK_DB_SRC}
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_people PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_people PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -1848,7 +1856,7 @@ add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
   PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -1874,7 +1882,7 @@ add_executable(test_quick_look test_quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_quick_look PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_quick_look PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
   PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -1919,7 +1927,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -1948,7 +1956,7 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_blockers_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_blockers_section PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -1982,7 +1990,7 @@ add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_comment_thread PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_comment_thread PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -2013,7 +2021,7 @@ add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_settings_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2042,7 +2050,7 @@ add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
   PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
@@ -2075,7 +2083,7 @@ add_executable(test_notifications_view test_notifications_view.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_notifications_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_notifications_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2098,7 +2106,7 @@ add_executable(test_contact_in_use test_contact_in_use.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_in_use.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_contact_in_use PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_in_use PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_in_use)
@@ -2116,7 +2124,7 @@ add_executable(test_mail_badge test_mail_badge.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_mail_badge PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_badge PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -2156,7 +2164,7 @@ add_executable(test_notification_badge test_notification_badge.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_notification_badge PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_notification_badge PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2226,7 +2234,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp
   ${NTR_MAIL_SRC})
 target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
@@ -2259,7 +2267,7 @@ add_executable(test_attachment_resource test_attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -2285,7 +2293,7 @@ add_executable(test_unlisted_resource test_unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_unlisted_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_unlisted_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
@@ -2306,7 +2314,7 @@ add_executable(test_archive_view test_archive_view.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_archive_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_archive_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2328,7 +2336,7 @@ catch_discover_tests(test_mail_config)
 # per-recipient digest watermark that is deliberately NOT task_read_mark.
 add_executable(test_mail_queue test_mail_queue.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_mail_queue PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_queue PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_mail_queue)
@@ -2341,7 +2349,7 @@ catch_discover_tests(test_mail_queue)
 add_executable(test_mail_sender test_mail_sender.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_mail_sender PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_sender PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_mail_sender)
@@ -2398,7 +2406,7 @@ add_executable(test_mail_service test_mail_service.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_mail_service PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_service PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
@@ -2408,7 +2416,7 @@ catch_discover_tests(test_mail_service)
 # database gets from createTables() and user_db's constructor.
 add_executable(test_auth_schema test_auth_schema.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_auth_schema PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_auth_schema PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2422,7 +2430,7 @@ catch_discover_tests(test_auth_schema)
 add_executable(test_user_email test_user_email.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_user_email PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_email PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2434,7 +2442,7 @@ catch_discover_tests(test_user_email)
 add_executable(test_verify_page test_verify_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/verify_page.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_verify_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_verify_page PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2446,7 +2454,7 @@ catch_discover_tests(test_verify_page)
 # and asking twice leaves ONE live link rather than two.
 add_executable(test_password_reset test_password_reset.cpp
   ${NTR_AUTH_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_password_reset PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_password_reset PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -2475,7 +2483,7 @@ add_executable(test_change_password_form test_change_password_form.cpp
   ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_change_password_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_change_password_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_change_password_form)
@@ -2501,7 +2509,7 @@ add_executable(test_sign_in_methods test_sign_in_methods.cpp
   ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_sign_in_methods PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_sign_in_methods PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_sign_in_methods)
@@ -2655,7 +2663,7 @@ catch_discover_tests(test_placement_form)
 add_executable(test_image_source test_image_source.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_image_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_image_source PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_image_source)
@@ -2752,7 +2760,7 @@ add_executable(test_draft_db test_draft_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_draft_db)
