@@ -49,8 +49,7 @@ namespace admin
 			// The whole name, shown on hover and focus (_icons.scss), never
 			// a title attribute; the card's own name already says it. Beside
 			// the card, not in it: the card clips what overflows it.
-			auto* const tip = ui::add_text(slot, person.name, "icon-tooltip");
-			tip->setAttributeValue("aria-hidden", "true");
+			ui::add_tooltip_beside(slot, person.name);
 		}
 	} // namespace
 

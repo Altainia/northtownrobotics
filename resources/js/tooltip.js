@@ -12,10 +12,10 @@
 // via WApplication::require(), which loads a given URL once per session
 // however many controls ask for it.
 (function () {
-  // A person card's slot (/admin/media/people) holds its card and, beside it,
-  // the tooltip: the slot is what is hovered, and the focus is within it.
+  // A .tooltip-holder (ui::add_tooltip_beside) holds a control and, beside it,
+  // the tooltip: the holder is what is hovered, and the focus is within it.
   var SELECTOR =
-    '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip, .person-card-slot';
+    '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip, .tooltip-holder';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button
