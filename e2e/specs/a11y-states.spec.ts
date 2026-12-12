@@ -5656,6 +5656,52 @@ const states: PageState[] = [
     ],
   },
   {
+    // The Save question's second box: a photo uploaded into the person's
+    // field through its picker in this edit, then replaced (here, cleared),
+    // is offered too, "Also delete the photo you replaced before saving
+    // (<key>)", ticked. Fixture Assistant again; never answered, so the
+    // person is unchanged, and the upload, which nothing uses, is removed
+    // again through the dashboard.
+    name: 'person popup, a Save asks about a photo replaced before saving',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const key = `a11y-person-replaced-${scheme}`;
+      await gotoSettled(page, '/admin/media/people');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const i = await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      await clickSettled(page, `#staff-asset-${i}-choose`);
+      const picker = page.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      await clickSettled(page, '#picker-tab-add');
+      await page.locator('#picker-upload-key').fill(key);
+      await picker.locator('input[type="file"]').setInputFiles({
+        name: `${key}.png`,
+        mimeType: 'image/png',
+        buffer: REVIEW_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(page.locator(`#staff-asset-${i}`)).toHaveValue(key, { timeout: 20_000 });
+      await page.locator(`#staff-asset-${i}`).fill('');
+      await page.locator(`#staff-asset-${i}`).blur();
+      await clickSettled(page, `#staff-save-${i}`);
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: `Save ${STAFF_WITH_PHOTO}'s changes?` })).toBeVisible();
+      await expect(
+        question.getByLabel(`Also delete the photo you replaced before saving (${key})`),
+      ).toBeChecked();
+    },
+    present: [
+      'dialog#people-confirm[open] input[type="checkbox"]#person-save-photo-replaced',
+      'dialog#people-confirm[open] label[for="person-save-photo-replaced"]',
+      'dialog#people-confirm[open] input[type="checkbox"]#person-save-photo-previous',
+      'dialog#people-confirm[open] #person-save-photo-safe',
+      'dialog#people-confirm[open] #person-save-photo-action',
+    ],
+    undo: async (page, scheme) => {
+      await removeUnusedImage(page, `a11y-person-replaced-${scheme}`);
+    },
+  },
+  {
     // The same Save question without JavaScript: on the person's own page,
     // in place of the form's buttons, with the same ids. Fixture Assistant
     // again; never answered, so nothing is written.

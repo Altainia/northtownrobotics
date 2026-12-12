@@ -11,10 +11,14 @@ import assert from 'node:assert/strict';
 // listeners; it is loaded here with a document and a window that record
 // nothing.
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../../resources/js/album_drag.js'), 'utf8');
+const read = (name) => readFileSync(resolve(here, `../../resources/js/${name}`), 'utf8');
 const window = { addEventListener() {} };
 const document = { addEventListener() {} };
-vm.runInNewContext(source, { window, document });
+// drag_gesture.js first, as site_shell requires them: slotAt and barBetween
+// are its.
+const context = { window, document };
+vm.runInNewContext(read('drag_gesture.js'), context);
+vm.runInNewContext(read('album_drag.js'), context);
 const d = window.ntrAlbumDrag;
 assert.ok(d, 'album_drag.js defines window.ntrAlbumDrag');
 

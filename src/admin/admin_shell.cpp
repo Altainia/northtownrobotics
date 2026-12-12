@@ -253,6 +253,18 @@ namespace admin
 				}
 				return make_page_editor(slug, ctx, *photo);
 			}
+			// <slug>/open/<section>: the editor with that section drawn open
+			// (the way back from a gallery photo's own page).
+			if(const auto open = rest.find("/open/"); open != std::string::npos)
+			{
+				const auto slug    = rest.substr(0, open);
+				const auto section = rest.substr(open + 6);
+				if(slug.empty() || slug.find('/') != std::string::npos || !is_section_ref(section))
+				{
+					return nullptr;
+				}
+				return make_page_editor(slug, ctx, std::nullopt, section);
+			}
 			// <slug>/preview/draft: the shared draft, always (the 404 with
 			// none).
 			constexpr std::string_view draft = "/preview/draft";

@@ -105,6 +105,8 @@ test.describe('accounts', () => {
           }),
         );
       expect(headers).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Set up', 'Actions']);
+      // Its accessible name is its words alone, never "Set up About Set up".
+      await expect(page.getByRole('columnheader', { name: 'Set up', exact: true })).toHaveCount(1);
 
       // The header explains itself through its help button, on keyboard focus
       // as on hover and a press (help-button.spec.ts has the rest).

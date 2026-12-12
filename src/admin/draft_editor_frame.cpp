@@ -451,7 +451,7 @@ namespace admin
 		store_now(std::nullopt, true);
 	}
 
-	void draft_editor_frame::leave_for(const std::string& path)
+	void draft_editor_frame::leave_for(const std::string& path, const std::string& fragment)
 	{
 		auto* const app = Wt::WApplication::instance();
 		if(app == nullptr)
@@ -464,7 +464,9 @@ namespace admin
 			return;
 		}
 		// Absolute: bookmarkUrl is relative to this page.
-		app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
+		// A fragment (an element id the caller spelled) only scrolls: the
+		// path is what the server draws.
+		app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)) + (fragment.empty() ? "" : "#" + fragment));
 	}
 
 	// ── The working copy ──────────────────────────────────────────────────────

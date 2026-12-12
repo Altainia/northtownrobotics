@@ -622,6 +622,7 @@ namespace admin
 		{
 		case publish_outcome::published:
 		case publish_outcome::albums_failed:
+		case publish_outcome::places_failed:
 			// Published: any copy begun since (another tab's typing over the
 			// draft just published) is over a draft that is gone now.
 			m_frame->end_copy();

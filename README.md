@@ -48,10 +48,22 @@ adds an `ordinal` column to the media domain's `alumni` table (the alumni's hand
 within a year) and stamps the `media` schema at version 2; every other domain stays at its
 baseline. The change only adds a column, but **an older image refuses a database stamped above what
 it knows** ("from an older development build and must be recreated"), so rolling this release back
-means restoring the backup, not only the previous image. Before deploying it: stop the site, copy
-`data/northtown.db` and `media/` aside, deploy, and check that the site starts (the startup scan
-fills the new column). To roll back: stop the site, put both copies back, and deploy the previous
-release.
+means restoring the backup, not only the previous image. **From this release on, that backup is
+taken automatically** (below): its first start copies `data/northtown.db` before adding the column.
+Check that the site starts (the startup scan fills the new column).
+
+**An upgrade backs the database up itself.** At startup, before the first migration that would
+change an existing database, the server copies it with SQLite's `VACUUM INTO` (a consistent
+snapshot) to `data/backups/northtown-<YYYY-MM-DD-HHMMSS>-before-<domain>-v<from>-to-v<to>.db`,
+mode 0600 (it holds every account and every team record), and prints one line on stderr naming the
+file (`docker compose logs northtown`). One copy per start, however many domains migrate; none for a
+brand-new database or one already up to date, which is every ordinary start. **If the copy cannot be
+made** (disk full, `data/backups/` not writable), nothing is migrated and the server stops with
+`fatal: …` naming the path and the cause. **To roll back a release that migrated**: stop the site,
+put the backup that release's upgrade wrote back as `data/northtown.db`, and deploy the previous
+release. Anything written after the upgrade is lost with it. The copy is of the database alone;
+`media/` is backed up as before. **The backups accumulate and are never pruned**: each is a full
+copy of the database, so delete old ones by hand once a release has proved itself.
 
 Google sign-in and mail stay off until configured: mail through `.env`, Google in
 `data/wt_config.xml` (see their sections below). After changing `.env`, run `docker compose up -d`;

@@ -4,6 +4,13 @@ project(northtown CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# A switch over an enum that leaves a value out fails the build: a new
+# outcome (a publish's places_failed, say) must be handled where it is
+# switched on, never fall silently past every case.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	add_compile_options(-Werror=switch)
+endif()
+
 # 4.15 is a floor, not a preference: form_field.cpp's password show/hide
 # toggle calls WPasswordEdit::setTextVisible(), new in 4.15. Stating it here
 # turns an older Wt into one clear configure-time message rather than a

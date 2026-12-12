@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ namespace admin
 		// The History summary recorded for the content step (empty when it
 		// did not run).
 		std::string summary;
+		// A page's publish: the id each section the draft added (a negative
+		// draft id, "section:new-<n>") was given, once the content step ran.
+		std::map<long long, long long> added_sections;
 	};
 
 	// Test seams, and only that: production passes none. Each runs at one

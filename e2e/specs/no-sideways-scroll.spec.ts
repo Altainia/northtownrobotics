@@ -171,6 +171,33 @@ async function overflow(page: Page) {
   });
 }
 
+// Ends this person's working copy of /admin/pages/frc, whatever state the
+// page was left in: lets a store still in flight land (so leaving raises no
+// question), then opens the editor afresh and presses Discard my changes when
+// a copy is stored.
+async function discardMyCopy(page: Page) {
+  if (new URL(page.url()).pathname === '/admin/pages/frc') {
+    await page
+      .waitForFunction(
+        () => {
+          const wc = (window as unknown as { ntrWorkingCopy?: { pending(id: string): boolean } }).ntrWorkingCopy;
+          if (!wc) return true;
+          return Array.from(document.querySelectorAll('[data-working-copy]')).every((f) => !wc.pending(f.id));
+        },
+        undefined,
+        { timeout: 15_000 },
+      )
+      .catch(() => {});
+  }
+  await gotoSettled(page, '/admin/pages/frc');
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  if (await page.locator('#discard-mine').isVisible()) {
+    await clickSettled(page, '#discard-mine');
+    await clickSettled(page, '#discard-mine-confirm');
+  }
+  await expect(page.locator('#unsaved-note')).toHaveCount(0);
+}
+
 // Every box that does scroll sideways on this page — the wide thing the page
 // itself must not scroll for — is a region a keyboard can reach and a screen
 // reader can name: role="region", tabindex="0" (axe's
@@ -484,25 +511,30 @@ test.describe.serial('no page scrolls sideways', () => {
           // wraps or clips inside itself, never widening the page.
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
           const [firstSection] = await sectionIds(page);
-          await openSection(page, firstSection);
-          await setForm(page, [[`#${firstSection}-heading`, 'W'.repeat(60)]]);
-          await expect(page.locator(`#${firstSection} > details > summary`)).toContainText('W'.repeat(60));
-          await check(`${route}, a section with a 60-character heading`);
+          try {
+            await openSection(page, firstSection);
+            await setForm(page, [[`#${firstSection}-heading`, 'W'.repeat(60)]]);
+            await expect(page.locator(`#${firstSection} > details > summary`)).toContainText('W'.repeat(60));
+            await check(`${route}, a section with a 60-character heading`);
+          } finally {
+            // The heading typed is stored as this person's working copy of
+            // /admin/pages/frc: discarded here, whatever happened above.
+            await discardMyCopy(page);
+          }
           // The preview of this person's working copy: its note over the
           // page. The route list's own visit has no copy, so this makes one
           // and discards it again.
-          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await setForm(page, [['#page-meta-description', `Overflow preview ${viewport.width}`]]);
-          await clickSettled(page, '#preview-draft');
-          await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
-          await gotoSettled(page, '/admin/pages/frc/preview');
-          await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
-          await check('/admin/pages/frc/preview, with a copy');
-          await gotoSettled(page, '/admin/pages/frc');
-          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await clickSettled(page, '#discard-mine');
-          await clickSettled(page, '#discard-mine-confirm');
-          await expect(page.locator('#unsaved-note')).toHaveCount(0);
+          try {
+            await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+            await setForm(page, [['#page-meta-description', `Overflow preview ${viewport.width}`]]);
+            await clickSettled(page, '#preview-draft');
+            await page.waitForURL(/\/admin\/pages\/frc\/preview$/);
+            await gotoSettled(page, '/admin/pages/frc/preview');
+            await expect(page.locator('#preview-note h2')).toHaveText('Preview of your changes — not on the site');
+            await check('/admin/pages/frc/preview, with a copy');
+          } finally {
+            await discardMyCopy(page);
+          }
         }
         if (viewport.width === 390 && route.startsWith('/tasks/timeline')) {
           // Seven and fourteen days fit a phone: their region does not scroll.

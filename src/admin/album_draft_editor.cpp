@@ -664,7 +664,9 @@ namespace admin
 			// The question, in place, under the button that asked it.
 			m_question = side->addNew<Wt::WContainerWidget>();
 			m_question->setStyleClass("album-photo-question");
-			auto* const back = side->addNew<Wt::WAnchor>(ui::page_link(m_page->back_path));
+			const auto back_url = ui::bookmark_url(m_page->back_path) +
+			                      (m_page->back_anchor.empty() ? std::string{} : "#" + m_page->back_anchor);
+			auto* const back = side->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, back_url));
 			back->setId("album-photo-back");
 			back->setStyleClass("album-photo-back");
 			ui::set_plain_text(back->addNew<Wt::WText>(), "Back to the editor");
@@ -842,7 +844,7 @@ namespace admin
 		{
 			// The photo's page is its place: the page at its new one.
 			const auto page = *m_page;
-			page.go(page.block.photo_path(to + 1));
+			page.go(page.block.photo_path(to + 1), {});
 			return;
 		}
 		m_host.rebuilt();
@@ -974,7 +976,7 @@ namespace admin
 			// Its page is gone with it: back to the editor, which says so.
 			const auto page = *m_page;
 			m_host.announce(message);
-			page.go(page.back_path);
+			page.go(page.back_path, page.back_anchor);
 			return;
 		}
 		m_host.rebuilt();

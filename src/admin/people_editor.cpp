@@ -1769,7 +1769,7 @@ namespace admin
 				const auto saved = index < m_document.staff.size() ? m_document.staff[index].asset_key : std::string{};
 				if(const auto choices = save_choices(saved, asset_key); choices.any())
 				{
-					ask(choices, identity_name);
+					ask(choices, std::string{name});
 					return;
 				}
 			}
@@ -1788,10 +1788,11 @@ namespace admin
 			// before remove_unnamed_file ran, checked against this screen's
 			// copy of the manifest, and deleted the new upload's file.
 			const auto held    = m_manifest.hold_writes();
+			bool       listed  = false;
 			m_saving_form      = "staff-form-" + std::to_string(index);
 			const auto outcome = apply(
-			  [this, index, identity_name, identity_role, name, role, email, asset_key, &decided, &change,
-			   &words](media::manifest_document& document) -> bool {
+			  [this, index, identity_name, identity_role, name, role, email, asset_key, &decided, &change, &words,
+			   &listed](media::manifest_document& document) -> bool {
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
@@ -1809,6 +1810,15 @@ namespace admin
 					  break;
 				  }
 				  auto& person = document.staff[index];
+				  // As Add refuses one, under the same lock: a (name, role)
+				  // another row holds, in Add's words rather than the image
+				  // list's validation.
+				  const bool keeps_own = person.name == name && person.role == role;
+				  if(staff_identity_count(document, name, role) > (keeps_own ? 1U : 0U))
+				  {
+					  listed = true;
+					  return false;
+				  }
 				  // Before the new key is written: the person's own row is the
 				  // one use of the previous photo the check expects.
 				  change           = detach_changed_photos(document, person.asset_key, asset_key, decided);
@@ -1824,6 +1834,12 @@ namespace admin
 			  },
 			  [&change] { return photo_change_confirmation(change); });
 			m_saving_form.clear();
+			if(listed)
+			{
+				set_field_error(name_field, std::string{staff_listed_sentence});
+				report(staff_listed_sentence);
+				return;
+			}
 
 			finish_photo_change(outcome, change);
 		}
@@ -2323,12 +2339,14 @@ namespace admin
 			}
 			const auto deleted =
 			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.path.has_value(); });
-			// Kept because a draft places it: said per photo, naming the
-			// drafts, as the previous photo's sentence does.
-			const auto for_drafts =
-			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return !p.kept_for_drafts.empty(); });
-			const auto kept = std::ranges::ssize(change.replaced) - deleted - for_drafts;
-			const auto too  = photo.path.has_value() ? std::string{" too"} : std::string{};
+			// Kept because something else uses it. Kept for a draft is said per
+			// photo below, naming the drafts, as the previous photo's sentence
+			// does; one whose entry was gone already (deleted elsewhere since
+			// the question) had nothing left to delete and is not said, as a
+			// previous photo already gone is not.
+			const auto kept =
+			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.kept_in_use; });
+			const auto too = photo.path.has_value() ? std::string{" too"} : std::string{};
 			if(deleted == 1)
 			{
 				said += " The photo you replaced before saving was deleted" + too + ".";
@@ -2488,7 +2506,7 @@ namespace admin
 				const auto saved = index < m_document.alumni.size() ? m_document.alumni[index].asset_key : std::string{};
 				if(const auto choices = save_choices(saved, asset_key); choices.any())
 				{
-					ask(choices, identity_name);
+					ask(choices, std::string{name});
 					return;
 				}
 			}
@@ -2503,10 +2521,11 @@ namespace admin
 			photo_change change;
 			// Through the file removal too: see save_staff.
 			const auto held    = m_manifest.hold_writes();
+			bool       listed  = false;
 			m_saving_form      = "alumni-form-" + std::to_string(index);
 			const auto outcome = apply(
 			  [this, index, identity_name, identity_grad_year, name, grad_year = *year, role, note, asset_key, &decided,
-			   &change, &words](media::manifest_document& document) -> bool {
+			   &change, &words, &listed](media::manifest_document& document) -> bool {
 				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
 				  case identity_check::ambiguous:
@@ -2519,6 +2538,13 @@ namespace admin
 					  break;
 				  }
 				  auto& person = document.alumni[index];
+				  // See save_staff: a (name, year) another row holds.
+				  const bool keeps_own = person.name == name && person.grad_year == grad_year;
+				  if(alumni_identity_count(document, name, grad_year) > (keeps_own ? 1U : 0U))
+				  {
+					  listed = true;
+					  return false;
+				  }
 				  // See save_staff: before the new key is written.
 				  change           = detach_changed_photos(document, person.asset_key, asset_key, decided);
 				  person.name      = name;
@@ -2538,6 +2564,12 @@ namespace admin
 			  },
 			  [&change] { return photo_change_confirmation(change); });
 			m_saving_form.clear();
+			if(listed)
+			{
+				set_field_error(name_field, std::string{alumni_listed_sentence});
+				report(alumni_listed_sentence);
+				return;
+			}
 
 			finish_photo_change(outcome, change);
 		}
@@ -3133,19 +3165,24 @@ namespace admin
 					{
 						return;
 					}
-					// The popup refilled for the person where the write left
-					// them: back to their new Save; else the summary saying
-					// why not.
+					// The popup is still open on its person: the popup's
+					// summary when the Save was refused (it says why), else
+					// back to their Save, refilled where the write left them.
 					if(m_open.has_value())
 					{
 						const auto save_id = std::string{kind_text(m_open->kind)} + "-save-" + std::to_string(m_open->index);
 						if(auto* const target = findById(save_id); target != nullptr && popup_active())
 						{
-							m_confirm->return_focus_to(*target);
+							m_confirm->focus_after(m_person_status, target);
 							return;
 						}
 					}
-					m_confirm->focus_after(popup_active() ? m_person_status : status(), nullptr);
+					// No Save to go back to: the popup ended, because who it
+					// showed is no longer at that index (end_popup_with), and
+					// the screen's summary says so. Every other answer leaves
+					// the popup open on its person's Save, refilled or not, so
+					// the summary is always showing here.
+					m_confirm->focus_after(status(), nullptr);
 				};
 				m_confirm->ask(std::move(c), *opener);
 				return;

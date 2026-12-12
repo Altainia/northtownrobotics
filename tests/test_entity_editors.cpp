@@ -2138,6 +2138,39 @@ TEST_CASE("Publish… refused on the robot's hero says nothing was published, no
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
 }
 
+TEST_CASE("a robot Publish whose descriptions are not saved says so and ends the copy")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     robot = add_sparky(fx);
+	const auto     me    = fx.sign_in_as(auth::role::admin);
+	REQUIRE(fx.seed_described({"robot.hero"}).ok);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(robot, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "robot-hero-asset-key", "robot.hero");
+	// Refused for want of words, which shows the fields to write them in.
+	click(*ed, "save-draft");
+	type_into(*ed, "robot-hero-alt", "Sparky at the pit");
+	click(*ed, "publish-robot");
+	{
+		// The content is written to the database; the image list's save,
+		// the descriptions, is refused.
+		const read_only_media locked{fx.media_root};
+		click(*ed, "publish-confirm");
+	}
+
+	CHECK(fx.content.find_robot_by_id(robot)->hero_asset_key == "robot.hero");
+	CHECK(
+	  text_of(*ed, "robot-editor-summary").starts_with("Published, but the images' descriptions were not saved"));
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
+	// The draft holds the words, so publishing again writes them.
+	CHECK(fx.drafts.find(admin::entity_kind::robot, robot).has_value());
+}
+
 TEST_CASE("a robot draft's slug naming an album with photos lists them, and refuses adding one it already holds")
 {
 	Wt::Test::WTestEnvironment env;

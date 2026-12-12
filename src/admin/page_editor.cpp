@@ -113,6 +113,35 @@ namespace admin
 			return section_anchor(id);
 		}
 
+		// A section's id from its address spelling ("12", or "new-1" for id
+		// -1); 0 for anything else.
+		long long section_id_of(std::string_view section)
+		{
+			constexpr std::string_view added = "new-";
+			return section.starts_with(added) ? -static_cast<long long>(parse_int(section.substr(added.size()), 0))
+			                                  : static_cast<long long>(parse_int(section, 0));
+		}
+
+		// The site's address as a person reads it: NORTHTOWN_SITE_URL less its
+		// scheme and any trailing slash ("northtownrobotics.com").
+		std::string site_address(std::string_view site_url)
+		{
+			auto address = text::trim(site_url);
+			for(const std::string_view scheme: {"https://", "http://"})
+			{
+				if(text::istarts_with(address, scheme))
+				{
+					address.remove_prefix(scheme.size());
+					break;
+				}
+			}
+			while(!address.empty() && address.back() == '/')
+			{
+				address.remove_suffix(1);
+			}
+			return std::string{address};
+		}
+
 		// Every button inside `root` that already posts also runs `then` when
 		// pressed, after its own handler. A button answered in the browser
 		// alone (the Markdown toolbar and tabs, a help button) is left alone,
@@ -325,7 +354,8 @@ namespace admin
 		{
 		public:
 			page_editor_screen(const page_entry& page, const render_context& ctx,
-			                   std::optional<album_photo_ref> photo = std::nullopt);
+			                   std::optional<album_photo_ref> photo        = std::nullopt,
+			                   std::optional<std::string>     open_section = std::nullopt);
 
 			// Without JavaScript, a gallery photo's own page in place of the
 			// form: false when the page has no such photo (the 404).
@@ -550,8 +580,9 @@ namespace admin
 			// (accordion spec §3, open state (d)).
 			std::set<long long> m_open_sections;
 			// Raised by every drawing of the section list, written on it as
-			// data-section-build: a drop from an older list is refused.
-			unsigned m_build_serial{0};
+			// data-section-build: a drop from an older list is refused. The
+			// same type as the drop's build (section_list_bridge::dropped).
+			int m_build_serial{0};
 			// Where the browser's drops and toggles arrive; built once, outside
 			// what a rebuild clears.
 			section_list_bridge* m_bridge = nullptr;
@@ -576,7 +607,8 @@ namespace admin
 		};
 
 		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx,
-		                                       std::optional<album_photo_ref> photo):
+		                                       std::optional<album_photo_ref> photo,
+		                                       std::optional<std::string>     open_section):
 		  admin_shell{screen::pages, "Edit page", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
@@ -673,6 +705,12 @@ namespace admin
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
 			    .announce     = [this](const std::string& message) { announce(message); }});
+			// /open/<section>: that section drawn open, with or without
+			// JavaScript (an id the page does not have opens nothing).
+			if(open_section.has_value())
+			{
+				m_open_sections.insert(section_id_of(*open_section));
+			}
 			read_saved();
 			build();
 		}
@@ -1015,11 +1053,9 @@ namespace admin
 		{
 			// The section as its placement key spells it: "12", or "new-1"
 			// for the one a draft added with id -1.
-			const auto&                section = m_photo->section;
-			constexpr std::string_view added   = "new-";
-			const auto                 id      = section.starts_with(added) ? -parse_int(section.substr(added.size()), 0)
-			                                                                : static_cast<long long>(parse_int(section, 0));
-			const auto                 found   = std::ranges::find(m_base.sections, id, &section_entry::id);
+			const auto& section = m_photo->section;
+			const auto  id      = section_id_of(section);
+			const auto  found   = std::ranges::find(m_base.sections, id, &section_entry::id);
 			if(id == 0 || found == m_base.sections.end() || found->type != "gallery" || found->asset_key.empty())
 			{
 				return false;
@@ -1032,9 +1068,14 @@ namespace admin
 			                       .names  = [album] { return album_names{.live = album, .draft = album}; },
 			                       .photo_path =
 			                         [slug, section](std::size_t n) { return page_album_photo_path(slug, section, n); }},
-			                     .n         = m_photo->n,
-			                     .back_path = editor_path(slug),
-			                     .go        = [this](const std::string& path) { m_frame->leave_for(path); }});
+			                     .n = m_photo->n,
+			                     // The editor with this gallery's section drawn
+			                     // open, scrolled to its album.
+			                     .back_path   = page_open_section_path(slug, section),
+			                     .back_anchor = section_prefix(id) + "-album",
+			                     .go          = [this](const std::string& path, const std::string& fragment) {
+                             m_frame->leave_for(path, fragment);
+			                     }});
 		}
 
 		frame_state page_editor_screen::frame_now() const
@@ -1092,9 +1133,9 @@ namespace admin
 			m_nav_order =
 			  add_form_field(form, "page-nav-order", "Navigation order", std::make_unique<Wt::WLineEdit>(), false);
 			ui::add_field_help(m_slug, "Slug",
-			                   "The last part of this page's address: northtownrobotics.com/<slug>. Lower-case "
-			                   "letters, digits and hyphens. Changing it changes the address, and old links to the "
-			                   "page stop working.");
+			                   "The last part of this page's address: " + site_address(m_ctx.site_url) +
+			                     "/<slug>. Lower-case letters, digits and hyphens. Changing it changes the address, "
+			                     "and old links to the page stop working.");
 			ui::add_field_help(m_title, "Title",
 			                   "The page's main heading, and the name shown in the browser tab and in search results.");
 			ui::add_field_help(m_nav_label, "Navigation label",
@@ -1171,6 +1212,15 @@ namespace admin
 				// What the summary says once the heading is erased: section_drag.js
 				// keeps the summary in step with the Heading field as it is typed.
 				wrapper->setAttributeValue("data-section-untitled", section_untitled(section.type));
+				// Drawn open or not: section_drag.js reports a toggle only when it
+				// differs, so a section arriving open is not reported back.
+				wrapper->setAttributeValue("data-section-open", m_open_sections.contains(section.id) ? "1" : "0");
+				if(info == nullptr)
+				{
+					// What the Type select's first option ("Keep unrecognized
+					// type (…)") is called in the bar, when chosen again.
+					wrapper->setAttributeValue("data-section-unrecognized", section_type_label(section.type));
+				}
 
 				section_form fields;
 				fields.id    = section.id;
@@ -1855,7 +1905,7 @@ namespace admin
 			}
 			// Lifted from a list an earlier build drew (a second drag sent
 			// before the first's redraw arrived): its places are not these.
-			if(build != static_cast<int>(m_build_serial))
+			if(build != m_build_serial)
 			{
 				report("This list changed since it was shown. Nothing was moved.");
 				put_back_drag();
@@ -2148,10 +2198,20 @@ namespace admin
 			{
 			case publish_outcome::published:
 			case publish_outcome::albums_failed:
+			case publish_outcome::places_failed:
 			{
 				// Published: any copy begun since (another tab's typing over
 				// the draft just published) is over a draft that is gone now.
 				m_frame->end_copy();
+				// A new section drawn open stays open under the id the publish
+				// gave it.
+				for(const auto& [draft_id, live_id]: result.added_sections)
+				{
+					if(m_open_sections.erase(draft_id) != 0)
+					{
+						m_open_sections.insert(live_id);
+					}
+				}
 				rebuilt();
 				if(result.outcome == publish_outcome::published)
 				{
@@ -2279,15 +2339,16 @@ namespace admin
 	}
 
 	std::unique_ptr<Wt::WWidget> make_page_editor(const std::string& slug, const render_context& ctx,
-	                                              std::optional<album_photo_ref> photo)
+	                                              std::optional<album_photo_ref> photo,
+	                                              std::optional<std::string>     open_section)
 	{
 		const auto page = ctx.content.find_page(slug);
 		if(!page.has_value())
 		{
 			return nullptr;
 		}
-		const bool asked  = photo.has_value();
-		auto       screen = std::make_unique<page_editor_screen>(*page, ctx, std::move(photo));
+		const bool asked = photo.has_value();
+		auto screen      = std::make_unique<page_editor_screen>(*page, ctx, std::move(photo), std::move(open_section));
 		if(asked && !screen->photo_found())
 		{
 			return nullptr;

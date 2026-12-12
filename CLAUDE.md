@@ -767,7 +767,7 @@ page with Show more, and `#media-image-dialog` (`/admin/media/image/<key>` witho
 places it leaves). **Album words, captions and order change only through a draft and Publish**; the library
 edits no words, and an album no page or robot shows has no editor.
 
-People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (album_drag.js's gesture, its geometry through `window.ntrAlbumDrag`), reporting `window.ntrPeopleDrop(grid, from, to)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top; worklist Edit links stay anchorless), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
+People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (the shared gesture, `resources/js/drag_gesture.js`, its geometry through `window.ntrDragGesture`'s `slotAt` / `barBetween`), reporting `window.ntrPeopleDrop(grid, from, to, build)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top; worklist Edit links stay anchorless), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
 
 Help, the photo questions and the section accordion (spec
 `2026-12-11-help-photo-questions-section-accordion-design.md`) are complete. **Help**: every page editor field
@@ -791,11 +791,15 @@ until the bridge's functions exist and then flushed), plus a section just added,
 refused field. The Order field is gone: "Section N actions" holds First / Move earlier / Move later / Last
 (`section-<id>-first`, `-earlier`, `-later`, `-last`) and Delete section…; every move is
 `page_editor_screen::move_section`, a store of the working copy. **Dragging** is `resources/js/section_drag.js`
-(people_drag.js's gesture, the summary the handle, `window.ntrAlbumDrag`'s geometry with its axes swapped),
+(the shared gesture, `drag_gesture.js`, the summary the handle, the module's geometry with its axes swapped),
 reporting `window.ntrSectionDrop(from, to, build)` against `#section-list`'s `data-section-build`; a stale or
 refused drop puts the bar back and refocuses its summary (`ui::focus_selector_in_place`), and a dropped
 closed section stays closed. The script also holds the one document `toggle` listener and keeps a summary in
-step with its heading as typed. A Used in landing inside a closed section opens it (`scroll_to_use.js`).
+step with its heading and its type as changed, reporting a toggle only when it changes what was last reported.
+A Used in landing inside a closed section opens it (`scroll_to_use.js`). A new section open at Publish stays open
+under the id the publish gave it. **`/admin/pages/<slug>/open/<section id|new-n>`** is the editor with that section
+drawn open by the server (anything else under `/open/` the 404): without JavaScript an album photo page's way back
+and its Remove return there, with `#section-<id>-album`.
 
 ## Project-specific hazards
 
@@ -1220,18 +1224,24 @@ from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. **A database stamped above what the build knows
 is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
-and exit 1. So **rolling back a release that migrated means restoring the backup of `northtown.db` (and
-`media/`) taken before it** (README, Deploying). A later migration also meets a populated `northtown.db`: a
-new column needs a `pragma_table_info` guard and a new table a `sqlite_master` one, and the database is
-backed up first (`docs/known-issues.md`). Indexes are made in each store's opener (once per thread), since
+and exit 1. So **rolling back a release that migrated means restoring the backup its upgrade wrote**: before the first
+migration (or `adopt_untracked_schema`) that would change a populated database, `migrator::run` calls
+`db::back_up_before_upgrade` (`src/db/upgrade_backup.hpp`), which copies the file with `VACUUM INTO` to
+`<approot>/backups/northtown-<YYYY-MM-DD-HHMMSS>-before-<domain>-v<from>-to-v<to>.db` (0600), once per file per
+process, and says so on stderr; a copy it cannot make throws, so nothing migrates and `main` fails with `fatal: …`.
+None is taken for a fresh or up-to-date database. Roll back by stopping the site, putting that file back as
+`data/northtown.db` and deploying the previous release (README, Deploying); the backups are never pruned. A later
+migration also meets a populated `northtown.db`: a new column needs a `pragma_table_info` guard and a new table a
+`sqlite_master` one, and the migrator's backup is taken first (`docs/known-issues.md`). A test that migrates a
+database file keeps it in a directory of its own, or the backup lands in the shared temp directory's `backups/`. Indexes are made in each store's opener (once per thread), since
 `createTables()` makes none: `auth::user_db` builds the unique
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
 `idx_place_place`, and `task_db`, `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
 `adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
-migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards
-and a backup first. Event JSON without the three flag keys (`content/events.json`, a
+migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards,
+and the migrator backs it up first. Event JSON without the three flag keys (`content/events.json`, a
 hand-written fixture) gets its flags from `content::derive_event_flags` through
 `content::read_event_flags` (`content/event_json.hpp`), never false; snapshots, drafts and working
 copies always carry them and `entity_snapshot.cpp` reads them directly. `content::event_end` is when an
@@ -1258,7 +1268,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1308,7 +1318,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-sixth to fifty-eighth, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-ninth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1413,7 +1423,8 @@ container, so `set_plain_text` has nothing to attach to.
 focus like any tooltip and **pinned open by a press** (a tap on a phone), `aria-expanded` saying which, until
 it is pressed again, Escape (which closes the bubble before any popup), a press elsewhere, the focus leaving
 or another help opening (`tooltip.js`; no server round trip, so nothing on the server connects to its
-`clicked()`); the script places a shown bubble `position: fixed` inside the viewport. Its words are also
+`clicked()`); the script places a shown bubble `position: fixed` inside the viewport, and one with room neither above nor
+below on the roomier side, held to the viewport and scrolling inside. Its words are also
 `<field_id>-help-text`, `aria-hidden`, named in the field's `aria-describedby`, so a screen reader hears them
 with the field. Every page editor field, section field and place field has one, and so does Accounts' Set up
 column header (labelled by its words through `aria-labelledby`). A field's help is this, never a `title` or a
@@ -2020,6 +2031,14 @@ checks**: Submit and Publish ask them (`album_states_refusal`), so an album chan
 (`read_album_json`, `states_from_legacy`), `merge_album_state` (Publish's `apply_album_states` and the
 preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…”, before “…”") and
 `prune_album_states`. A second reading of an album's draft is the copy that disagrees with Publish.
+
+**`resources/js/drag_gesture.js` — every drag in a list but the board's.** `window.ntrDragGesture` is the one
+gesture (a mouse or pen lift after 6 px, a touch long press after 450 ms, the copy, auto-scroll, the drop bar from
+`slotAt` / `barBetween`, Escape, blur and `pointercancel` cancelling, the click that ends a lift swallowed, a lift
+cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js` and
+`section_drag.js` are configurations of it (what lifts, the list, the geometry, the report), required after it by
+`site_shell`. A fourth list that drags is a fourth configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
+The board's `board_drag.js` is its own (columns, the phone's drop bar).
 
 **`src/admin/editor_anchors.hpp` — the id a Used in link lands on.** `section_anchor(id)` (`section-<id>`,
 `section-new-<n>`), `robot_hero_anchor`, `robot_gallery_anchor`, `sponsor_logo_anchor` and

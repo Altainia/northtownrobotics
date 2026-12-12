@@ -176,6 +176,34 @@ test.describe('the page editor and the place fields', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'false');
   });
 
+  test('a pinned bubble with no room above or below its button is held inside a short viewport', async ({ page }) => {
+    await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const tile = page.locator('ul.album-grid > li > button[data-album-key]').first();
+    await revealSection(page, tile);
+    await clickSettled(page, tile);
+    const dialog = page.locator('dialog#album-photo-dialog[open]');
+    await expect(dialog).toBeVisible();
+    // A landscape phone with its keyboard up: too short for the Alt text
+    // help's bubble on either side of its button.
+    const height = 240;
+    await page.setViewportSize({ width: 844, height });
+    const button = dialog.locator('[id$="-alt-help-button"]');
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const bubble = button.locator('.icon-tooltip');
+    await expect(bubble).toBeVisible();
+    const box = await bubble.boundingBox();
+    expect(box).toBeTruthy();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    // Held to the room it has, its words scroll inside it.
+    await expect(bubble).toHaveCSS('overflow-y', 'auto');
+    await page.keyboard.press('Escape');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('in the photo popup, Escape closes the pinned Alt text help first, then the popup', async ({ page }) => {
     await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));

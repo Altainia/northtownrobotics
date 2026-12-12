@@ -176,12 +176,14 @@ namespace admin
 		// Photo n (1-based) of the album as the copy (else the draft, else
 		// live) orders it.
 		std::size_t n{0};
-		// "Back to the editor".
+		// "Back to the editor" (an address that draws the gallery's section
+		// open), and the id it scrolls to there (empty for none).
 		std::string back_path;
-		// Leaves for another address (the screen's draft_editor_frame::
-		// leave_for: a redirect without JavaScript): a move goes to the
-		// photo's new place, a removal back to the editor.
-		std::function<void(const std::string&)> go;
+		std::string back_anchor;
+		// Leaves for an address and a fragment of it (the screen's
+		// draft_editor_frame::leave_for: a redirect without JavaScript): a
+		// move goes to the photo's new place, a removal back to the editor.
+		std::function<void(const std::string& path, const std::string& fragment)> go;
 	};
 
 	// A WObject so the popup's closed() can name it as the connection's
