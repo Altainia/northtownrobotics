@@ -5020,9 +5020,12 @@ const states: PageState[] = [
     name: '/admin/media, an image open in its popup',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
     },
     present: [
@@ -5038,9 +5041,12 @@ const states: PageState[] = [
     name: '/admin/media, an image popup with Replace file open',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
       await clickSettled(page, '#media-replace-open');
       await expect(page.locator('#media-replace')).toBeVisible();
@@ -5053,9 +5059,12 @@ const states: PageState[] = [
     name: '/admin/media, an image asking to confirm its deletion',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/media');
+      // global-setup's fixture.svg, which no spec deletes or replaces: the
+      // newest tile is another spec's upload, deleted at any moment on the
+      // shared server, and a press on it finds the image gone.
+      await gotoSettled(page, '/admin/media/find/fixture.svg');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, page.locator('#media-grid > li > button').first());
+      await clickSettled(page, page.locator('#media-grid > li > button', { hasText: 'fixture.svg' }));
       await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
       await clickSettled(page, page.locator('dialog#media-image-dialog [id^="asset-delete-"]'));
       await expect(page.locator('dialog#media-confirm[open]')).toBeVisible();

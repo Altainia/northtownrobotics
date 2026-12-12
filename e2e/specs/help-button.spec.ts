@@ -8,6 +8,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { GALLERY_PAGE } from '../global-setup';
+import { revealSection } from '../sections';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
 
 // The help button (ui::add_help_button, resources/js/tooltip.js): a circled
@@ -178,7 +179,10 @@ test.describe('the page editor and the place fields', () => {
   test('in the photo popup, Escape closes the pinned Alt text help first, then the popup', async ({ page }) => {
     await gotoSettled(page, `/admin/pages${GALLERY_PAGE}`);
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-    await clickSettled(page, page.locator('ul.album-grid > li > button[data-album-key]').first());
+    const tile = page.locator('ul.album-grid > li > button[data-album-key]').first();
+    // The album is in a gallery section, closed until opened.
+    await revealSection(page, tile);
+    await clickSettled(page, tile);
     const dialog = page.locator('dialog#album-photo-dialog[open]');
     await expect(dialog).toBeVisible();
     const button = dialog.locator('[id$="-alt-help-button"]');
