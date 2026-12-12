@@ -488,8 +488,6 @@ test.describe.serial('no page scrolls sideways', () => {
           await setForm(page, [[`#${firstSection}-heading`, 'W'.repeat(60)]]);
           await expect(page.locator(`#${firstSection} > details > summary`)).toContainText('W'.repeat(60));
           await check(`${route}, a section with a 60-character heading`);
-          // Put it back, so the preview below is not of a 60-character heading.
-          await setForm(page, [[`#${firstSection}-heading`, '']]);
           // The preview of this person's working copy: its note over the
           // page. The route list's own visit has no copy, so this makes one
           // and discards it again.

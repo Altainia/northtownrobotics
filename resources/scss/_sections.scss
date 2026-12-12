@@ -10,6 +10,11 @@ $content-width: 70rem;
 // beneath it, and the two would not share a column.
 $reading-width: 35rem;
 
+.content-page :is(h1, h2, h3, h4) {
+  // A heading of one long unbroken word wraps inside the column.
+  overflow-wrap: anywhere;
+}
+
 .section {
   padding: v.$space-xl v.$space-lg;
   max-width: $content-width;

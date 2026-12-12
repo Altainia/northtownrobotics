@@ -3767,11 +3767,11 @@ const states: PageState[] = [
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
-      const button = page.locator('[id$="-help-button"]').first();
+      const button = page.locator('#page-slug-help-button');
       await button.click();
       await expect(button).toHaveAttribute('aria-expanded', 'true');
     },
-    present: ['[id$="-help-button"][aria-expanded="true"] .icon-tooltip'],
+    present: ['#page-slug-help-button[aria-expanded="true"] .icon-tooltip'],
     undo: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
     },
@@ -3779,7 +3779,7 @@ const states: PageState[] = [
   {
     // A page section mid-drag on a phone: a long press lifts it, the orange
     // drop bar shows where it would land. The finger stays down (a CDP
-    // session kept for undo) and is lifted over its own place, so nothing
+    // session kept for undo) and is cancelled, never lifted, so nothing
     // moves.
     name: 'page editor, a section mid-drag (phone)',
     session: 'coach',
@@ -3813,9 +3813,13 @@ const states: PageState[] = [
       const finger = heldFinger;
       heldFinger = null;
       if (finger) {
-        await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        // Cancel, never lift: a touchEnd over this slot would drop the
+        // section and store a reordered working copy. touchCancel puts
+        // everything back and sends nothing (section_drag.js).
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
         await finger.detach();
       }
+      await expect(page.locator('body > .section-drop-bar')).toHaveCount(0);
       await discardUnsavedCopy(page, GALLERY_SLUG);
     },
   },
