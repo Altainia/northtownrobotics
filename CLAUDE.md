@@ -1258,7 +1258,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1308,7 +1308,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-sixth to fifty-eighth, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-ninth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
