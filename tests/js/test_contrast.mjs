@@ -107,6 +107,10 @@ const LIGHT_PAIRS = [
   // A "Used in" landing's outline against the page and a surface fill.
   'ui-use-highlight',
   'ui-use-highlight-surface',
+  // The switch: its off edge and on fill against the surface, its mark on its knob.
+  'ui-switch-off-edge',
+  'ui-switch-on-fill',
+  'ui-switch-mark',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

@@ -539,6 +539,12 @@ target_include_directories(test_form_checkbox PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_checkbox PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_checkbox)
 
+# test_form_switch — ui::form_switch: a form_checkbox announced as a switch.
+add_executable(test_form_switch test_form_switch.cpp ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp)
+target_include_directories(test_form_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_form_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_form_switch)
+
 # test_page_link — ui::in_session / in_place mark page links, and
 # is_in_session_path refuses anything but one of the site's own paths.
 # Header-only.
@@ -582,6 +588,11 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    button_system
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_button_system.mjs
+  )
+  # Every switch goes through ui::form_switch; a checkbox only where kept.
+  add_test(
+    NAME    switch_system
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_switch_system.mjs
   )
   # dialog.js and form_dirty.js share one rule for what a field holds and
   # when it differs from its baseline (resources/js/field_value.js).
