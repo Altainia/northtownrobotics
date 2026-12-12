@@ -139,6 +139,10 @@
   document.addEventListener('click', function (event) {
     var button = event.target.closest && event.target.closest(HELP);
     if (!button) return;
+    // A press inside the bubble (a finger scrolling a held one) is the
+    // bubble's: only the button itself opens and closes it.
+    var tip = button.querySelector('.icon-tooltip');
+    if (tip && tip.contains(event.target)) return;
     if (pinned === button) unpin();
     else pin(button);
   });
@@ -155,7 +159,8 @@
   });
 
   // A press anywhere but the pinned button closes it (a press on the button
-  // is its click's to answer). Capture, so a handler that stops the event
+  // is its click's to answer, and one inside its bubble is the bubble's,
+  // which keeps it open). Capture, so a handler that stops the event
   // cannot keep the bubble open.
   document.addEventListener(
     'pointerdown',
@@ -180,10 +185,12 @@
   // the button when it fits, else above it when it fits there (maxHeight
   // null: its own height). When it fits neither, on the side with more room,
   // held EDGE pixels inside the viewport, and maxHeight the room left there:
-  // the bubble then scrolls (a landscape phone, a long help text). Pure:
+  // the bubble then scrolls (a landscape phone, a long help text), never held
+  // shorter than `floor` (three lines; the bubble's own height if less), so
+  // a viewport with almost no room left still shows some words. Pure:
   // tests/js/test_tooltip_place.mjs.
   var GAP = 4;
-  function vertical(ownTop, ownBottom, height, viewHeight) {
+  function vertical(ownTop, ownBottom, height, viewHeight, floor) {
     var below = ownBottom + GAP;
     var roomBelow = viewHeight - EDGE - below;
     var roomAbove = ownTop - GAP - EDGE;
@@ -193,6 +200,7 @@
     var room = roomBelow >= roomAbove ? roomBelow : roomAbove;
     top = Math.max(EDGE, Math.min(top, viewHeight - EDGE));
     room = Math.max(0, Math.min(room, viewHeight - EDGE - top));
+    room = Math.max(room, Math.min(height, floor || 0));
     return { top: top, maxHeight: room };
   }
   window.ntrTooltipPlace = { vertical: vertical };
@@ -223,7 +231,7 @@
     var height = document.documentElement.clientHeight;
     var left = own.left + own.width / 2 - origin.width / 2;
     left = Math.max(EDGE, Math.min(left, width - EDGE - origin.width));
-    var at = vertical(own.top, own.bottom, origin.height, height);
+    var at = vertical(own.top, own.bottom, origin.height, height, 3 * lineHeight(tip));
     if (at.maxHeight !== null) {
       tip.style.maxHeight = at.maxHeight + 'px';
       tip.style.overflowY = 'auto';
@@ -233,6 +241,13 @@
     }
     tip.style.left = left - origin.left + 'px';
     tip.style.top = at.top - origin.top + 'px';
+  }
+
+  // One line of the bubble's text, in pixels ("normal" is about 1.2 em).
+  function lineHeight(tip) {
+    var style = getComputedStyle(tip);
+    var line = parseFloat(style.lineHeight);
+    return isNaN(line) ? 1.2 * (parseFloat(style.fontSize) || 16) : line;
   }
 
   function placeHelpFrom(event) {

@@ -8,13 +8,24 @@ import assert from 'node:assert/strict';
 // button's pinned bubble goes up and down the viewport. Below the button when
 // it fits, else above it when it fits there; when it fits neither, on the
 // side with more room, held inside the viewport, with a max-height of the room
-// left (the bubble then scrolls). The rest of the file is listeners; it is
-// loaded with a document and a window that record nothing.
+// left (the bubble then scrolls), never less than a floor. Then its help
+// button listeners, with a fake document: a press inside a pinned bubble
+// keeps it open, and only the button itself toggles it.
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../../resources/js/tooltip.js'), 'utf8');
+const docListeners = {};
+const listen = (store) => (type, fn) => {
+  (store[type] = store[type] || []).push(fn);
+};
 const window = { addEventListener() {} };
-const document = { addEventListener() {} };
-vm.runInNewContext(source, { window, document });
+const document = {
+  addEventListener: listen(docListeners),
+  querySelectorAll: () => [],
+  documentElement: { clientWidth: 390, clientHeight: 390 },
+};
+const getComputedStyle = () => ({ display: 'block', lineHeight: '20px', fontSize: '16px' });
+const setTimeout = (fn) => fn();
+vm.runInNewContext(source, { window, document, getComputedStyle, setTimeout });
 const t = window.ntrTooltipPlace;
 assert.ok(t, 'tooltip.js defines window.ntrTooltipPlace');
 
@@ -40,5 +51,58 @@ check(t.vertical(200, 220, 500, 390), { top: 8, maxHeight: 188 }, 'neither: abov
 check(t.vertical(380, 400, 500, 390), { top: 8, maxHeight: 368 }, 'button at the edge');
 // Never a negative height, never above the top edge.
 check(t.vertical(-50, -30, 900, 20), { top: 8, maxHeight: 4 }, 'a tiny viewport');
+
+// The floor: three lines (60 px here), or the bubble's own height if less,
+// however little room is left.
+check(t.vertical(-50, -30, 900, 20, 60), { top: 8, maxHeight: 60 }, 'a tiny viewport: three lines');
+check(t.vertical(-50, -30, 50, 20, 60), { top: 8, maxHeight: 50 }, 'a tiny viewport: a shorter bubble whole');
+check(t.vertical(180, 200, 500, 390, 60), { top: 204, maxHeight: 178 }, 'room above the floor is the room');
+
+// ── A pinned bubble's own presses ───────────────────────────────────────
+
+const box = { left: 100, top: 100, right: 120, bottom: 120, width: 20, height: 20 };
+const node = (props) => {
+  const attrs = {};
+  return {
+    style: {},
+    setAttribute: (n, v) => {
+      attrs[n] = String(v);
+    },
+    getAttribute: (n) => (n in attrs ? attrs[n] : null),
+    removeAttribute: (n) => {
+      delete attrs[n];
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => box,
+    ...props,
+  };
+};
+const tip = node({});
+const words = node({});
+const button = node({ querySelector: (sel) => (sel === '.icon-tooltip' ? tip : null) });
+const outside = node({ closest: () => null });
+button.closest = (sel) => (sel === '[data-help-button]' ? button : null);
+button.contains = (n) => n === button || n === tip || n === words;
+tip.closest = (sel) => (sel === '[data-help-button]' ? button : null);
+tip.contains = (n) => n === tip || n === words;
+words.closest = tip.closest;
+const fire = (type, target) => (docListeners[type] || []).forEach((fn) => fn({ target }));
+const expanded = () => button.getAttribute('aria-expanded');
+
+fire('click', button);
+check(expanded(), 'true', 'a press on the button pins its bubble');
+fire('pointerdown', words);
+fire('click', words);
+check(expanded(), 'true', 'a press inside the bubble keeps it pinned');
+fire('pointerdown', tip);
+fire('click', tip);
+check(expanded(), 'true', 'a press on the bubble itself keeps it pinned');
+fire('pointerdown', button);
+fire('click', button);
+check(expanded(), 'false', 'the button pressed again closes it');
+fire('click', button);
+fire('pointerdown', outside);
+check(expanded(), 'false', 'a press elsewhere closes it');
 
 console.log(`tooltip_place: ${count} checks passed`);
