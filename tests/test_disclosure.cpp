@@ -67,6 +67,9 @@ TEST_CASE("a disclosure drawn open later keeps its summary and content", "[discl
 	auto* const body = ui::add_disclosure(&root, "later", "section-block", "Intro", false, ", hidden");
 	body->addNew<Wt::WText>("Inside");
 	CHECK(render(root).find(R"(<details class="section-block">)") != std::string::npos);
+	// The holder's own class is the caller's to change: the disclosure's
+	// class is kept apart from it.
+	body->parent()->setStyleClass("section-list-item");
 	ui::set_disclosure_open(body, true);
 	const auto html = render(root);
 	CHECK(html.find(R"(<details class="section-block" open="open">)") != std::string::npos);

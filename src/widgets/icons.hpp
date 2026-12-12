@@ -35,12 +35,12 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLink.h>
+#include <Wt/WLogger.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WString.h>
 #include <Wt/WText.h>
 
 #include <cassert>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -410,7 +410,7 @@ namespace ui
 		if(group == nullptr)
 		{
 			// A missing button would go unnoticed: say so, loudly.
-			std::cerr << "add_field_help: the control " << field.control->id() << " has no container parent\n";
+			Wt::log("error") << "add_field_help: the control " << field.control->id() << " has no container parent";
 			assert(false && "add_field_help: the control has no container parent");
 			return nullptr;
 		}

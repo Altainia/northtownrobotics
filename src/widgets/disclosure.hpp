@@ -52,13 +52,14 @@ namespace ui
 
 	namespace detail
 	{
-		// The disclosure's markup: `style` already checked, and the hidden
-		// suffix's slot only when there is one (an unbound ${suffix} would
-		// render as an error marker).
-		inline Wt::WString disclosure_markup(const std::string& style, bool open, bool has_suffix)
+		// The disclosure's markup, its class the template's ${style} (bound
+		// once by add_disclosure, already checked), and the hidden suffix's
+		// slot only when there is one (an unbound ${suffix} would render as
+		// an error marker).
+		inline Wt::WString disclosure_markup(bool open, bool has_suffix)
 		{
-			return Wt::WString::fromUTF8(R"(<details class=")" + style + R"(")" + (open ? R"( open="open")" : "") +
-			                             R"(><summary class=")" + style + R"(-summary">${summary})" +
+			return Wt::WString::fromUTF8(std::string{R"(<details class="${style}")"} + (open ? R"( open="open")" : "") +
+			                             R"(><summary class="${style}-summary">${summary})" +
 			                             (has_suffix ? "${suffix}" : "") + R"(</summary>${body}</details>)");
 		}
 	} // namespace detail
@@ -85,7 +86,8 @@ namespace ui
 		auto* const holder = parent->addNew<Wt::WTemplate>();
 		holder->setId(id);
 		holder->setStyleClass(style + "-holder");
-		holder->setTemplateText(detail::disclosure_markup(style, open, !hidden_suffix.empty()), Wt::TextFormat::XHTML);
+		holder->setTemplateText(detail::disclosure_markup(open, !hidden_suffix.empty()), Wt::TextFormat::XHTML);
+		holder->bindString("style", Wt::WString::fromUTF8(style), Wt::TextFormat::Plain);
 		auto text = std::make_unique<Wt::WText>();
 		set_plain_text(text.get(), summary);
 		holder->bindWidget("summary", std::move(text));
@@ -112,10 +114,9 @@ namespace ui
 		{
 			return;
 		}
-		const auto holder_class = holder->styleClass().toUTF8();
-		const auto suffix_at    = holder_class.rfind("-holder");
-		const auto style        = suffix_at == std::string::npos ? holder_class : holder_class.substr(0, suffix_at);
-		const bool has_suffix   = holder->resolveWidget("suffix") != nullptr;
-		holder->setTemplateText(detail::disclosure_markup(style, open, has_suffix), Wt::TextFormat::XHTML);
+		const bool has_suffix = holder->resolveWidget("suffix") != nullptr;
+		// The markup only: ${style}, ${summary}, ${suffix} and ${body} stay
+		// bound.
+		holder->setTemplateText(detail::disclosure_markup(open, has_suffix), Wt::TextFormat::XHTML);
 	}
 } // namespace ui
