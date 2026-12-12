@@ -5334,7 +5334,53 @@ TEST_CASE("an unlisted file added through the picker, then replaced, is never of
 	CHECK(has_asset(fixture.manifest.load().document, adopted));
 }
 
-TEST_CASE("a replaced photo that could not be deleted is not said to be used elsewhere",
+namespace
+{
+	// A photo uploaded into the coach's field, then replaced by another
+	// before Save: the Save's question is open, offering to delete the
+	// uploaded one. Answers the file the upload's entry names.
+	std::string ask_about_a_replaced_upload(editor_fixture& fixture, Wt::WWidget& widget)
+	{
+		open_card(widget, "staff-card-0");
+		upload_photo(widget, "staff-asset-0", "upload.one");
+		const auto uploaded = asset_path(fixture.manifest.load().document, "upload.one");
+		REQUIRE_FALSE(uploaded.empty());
+		pick_photo(widget, "staff-asset-0", "other.photo");
+		type_into(widget, "staff-photo-0-alt", "Words for the newer photograph");
+		click(widget, "staff-save-0");
+		REQUIRE(question_open(widget));
+		REQUIRE(find_by_id<Wt::WCheckBox>(widget, "person-save-photo-replaced") != nullptr);
+		return uploaded;
+	}
+} // namespace
+
+TEST_CASE("a replaced photo deleted from the image list meanwhile is not said to be used elsewhere",
+          "[people_editor][photo_questions]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-replaced-gone"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_two_spares(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto uploaded = ask_about_a_replaced_upload(fixture, *widget);
+
+	auto without = fixture.manifest.load().document;
+	std::erase_if(without.assets, [](const asset_entry& a) { return a.key == "upload.one"; });
+	REQUIRE(fixture.seed_manifest(without).ok);
+	std::filesystem::remove(fixture.media_root / uploaded);
+	click(*widget, "person-save-photo-action");
+	CHECK(fixture.manifest.load().document.staff[0].asset_key == "other.photo");
+	// Nothing was left to delete, and nothing else uses it: the previous
+	// photo's sentence alone, as for a previous photo already gone.
+	CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+}
+
+TEST_CASE("a replaced photo whose file will not go is said to be left for the dashboard, not used elsewhere",
           "[people_editor][photo_questions]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -5347,49 +5393,26 @@ TEST_CASE("a replaced photo that could not be deleted is not said to be used els
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	open_card(*widget, "staff-card-0");
-	upload_photo(*widget, "staff-asset-0", "upload.one");
-	const auto uploaded = asset_path(fixture.manifest.load().document, "upload.one");
-	REQUIRE_FALSE(uploaded.empty());
-	pick_photo(*widget, "staff-asset-0", "other.photo");
-	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
-	click(*widget, "staff-save-0");
-	REQUIRE(question_open(*widget));
-	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "person-save-photo-replaced") != nullptr);
+	const auto uploaded = ask_about_a_replaced_upload(fixture, *widget);
 
-	SECTION("its file will not go")
+	// A directory with something in it stands where the file was.
+	const auto stuck = fixture.media_root / uploaded;
+	std::filesystem::remove(stuck);
+	std::filesystem::create_directories(stuck);
 	{
-		// A directory with something in it stands where the file was.
-		const auto stuck = fixture.media_root / uploaded;
-		std::filesystem::remove(stuck);
-		std::filesystem::create_directories(stuck);
-		{
-			std::ofstream inside{stuck / "keep"};
-			inside << "x";
-		}
-		click(*widget, "person-save-photo-action");
-		const auto reloaded = fixture.manifest.load().document;
-		CHECK(reloaded.staff[0].asset_key == "other.photo");
-		CHECK_FALSE(has_asset(reloaded, "upload.one"));
-		CHECK(text_of(*widget, "person-summary") ==
-		      "Saved, but the file of the photo you replaced before saving (upload.one) could not be deleted. It is "
-		      "listed on the dashboard under image files not in the image list; delete it there to finish removing "
-		      "it.");
-		CHECK(text_of(*widget, "person-status").find("used elsewhere") == std::string::npos);
-		std::filesystem::remove_all(stuck);
+		std::ofstream inside{stuck / "keep"};
+		inside << "x";
 	}
-	SECTION("it was deleted from the image list meanwhile")
-	{
-		auto without = fixture.manifest.load().document;
-		std::erase_if(without.assets, [](const asset_entry& a) { return a.key == "upload.one"; });
-		REQUIRE(fixture.seed_manifest(without).ok);
-		std::filesystem::remove(fixture.media_root / uploaded);
-		click(*widget, "person-save-photo-action");
-		CHECK(fixture.manifest.load().document.staff[0].asset_key == "other.photo");
-		// Nothing was left to delete, and nothing else uses it: the previous
-		// photo's sentence alone, as for a previous photo already gone.
-		CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
-	}
+	click(*widget, "person-save-photo-action");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK(reloaded.staff[0].asset_key == "other.photo");
+	CHECK_FALSE(has_asset(reloaded, "upload.one"));
+	CHECK(text_of(*widget, "person-summary") ==
+	      "Saved, but the file of the photo you replaced before saving (upload.one) could not be deleted. It is "
+	      "listed on the dashboard under image files not in the image list; delete it there to finish removing "
+	      "it.");
+	CHECK(text_of(*widget, "person-status").find("used elsewhere") == std::string::npos);
+	std::filesystem::remove_all(stuck);
 }
 
 TEST_CASE("the Save question names the person as this Save names them", "[people_editor][photo_questions]")
