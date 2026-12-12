@@ -3230,6 +3230,100 @@ TEST_CASE("a photo Save answered after the person changed elsewhere sends the qu
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == staff_row.key);
 }
 
+TEST_CASE("a photo Save the editor refuses sends the question's focus to the popup's summary",
+          "[people_editor][confirm]")
+{
+	// The question was asked and answered, and the Save is refused for a
+	// reason the popup states (here a name and role another coach already
+	// has). The popup stays open with the reason in its summary, so the
+	// question's focus goes there rather than back to Save.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-question-refused"};
+	fixture.sign_in_as(auth::role::admin);
+	auto seeded = with_photos_and_a_spare(fixture);
+	auto other  = seeded.staff[0];
+	other.name  = "Another Coach";
+	other.asset_key.clear();
+	other.words = {};
+	seeded.staff.push_back(other);
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, staff_row.prefix + "-card-0");
+	type_into(*widget, staff_row.prefix + "-name-0", "Another Coach");
+	type_into(*widget, staff_row.prefix + "-asset-0", "spare.photo");
+	type_into(*widget, staff_row.prefix + "-photo-0-alt", "Words for the newer photograph");
+	click(*widget, staff_row.prefix + "-save-0");
+	REQUIRE(question_open(*widget));
+	click(*widget, "person-save-photo-action");
+
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(text_of(*widget, "person-summary").find("already listed") != std::string::npos);
+	const auto script = script_of(*find_by_id<ui::modal_dialog>(*widget, "people-confirm"));
+	INFO(script);
+	CHECK(script.find("ntrDialog.close('people-confirm','person-summary')") != std::string::npos);
+	CHECK(fixture.manifest.load().document.staff[0].asset_key == staff_row.key);
+}
+
+TEST_CASE("a person edited to the name another row already has is refused in Add's words, the typing kept",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-edit-duplicate"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_one_of_each();
+	auto second   = document.alumni[0];
+	second.name   = "Another Graduate";
+	document.alumni.push_back(second);
+	auto second_coach    = document.staff[0];
+	second_coach.name    = "Another Coach";
+	second_coach.ordinal = 2;
+	document.staff.push_back(second_coach);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	SECTION("a coach")
+	{
+		open_card(*widget, "staff-card-0");
+		type_into(*widget, "staff-name-0", "Another Coach");
+		click(*widget, "staff-save-0");
+		CHECK(
+		  text_of(*widget, "person-summary").find("Someone with this name and role is already listed under Staff.") !=
+		  std::string::npos);
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-name-0")->valueText().toUTF8() == "Another Coach");
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-name-0")->attributeValue("aria-invalid") == "true");
+		CHECK(fixture.manifest.load().document.staff[0].name == "A Coach");
+	}
+	SECTION("an alumnus")
+	{
+		open_card(*widget, "alumni-card-0");
+		type_into(*widget, "alumni-name-0", "Another Graduate");
+		click(*widget, "alumni-save-0");
+		CHECK(text_of(*widget, "person-summary")
+		        .find("Someone with this name and graduation year is already listed under Alumni.") !=
+		      std::string::npos);
+		CHECK(find_by_id<Wt::WFormWidget>(*widget, "alumni-name-0")->valueText().toUTF8() == "Another Graduate");
+		const auto saved = fixture.manifest.load().document.alumni;
+		CHECK(std::ranges::count(saved, std::string{"Another Graduate"}, &alumni_entry::name) == 1);
+	}
+	SECTION("keeping one's own name and role still saves")
+	{
+		open_card(*widget, "staff-card-0");
+		type_into(*widget, "staff-email-0", "new@example.edu");
+		click(*widget, "staff-save-0");
+		CHECK(fixture.manifest.load().document.staff[0].email == "new@example.edu");
+	}
+}
+
 TEST_CASE("a refused delete that is not about who the person is keeps the popup open", "[people_editor][confirm]")
 {
 	Wt::Test::WTestEnvironment environment;
