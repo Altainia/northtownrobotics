@@ -2775,3 +2775,10 @@ add_executable(test_people_order test_people_order.cpp
 target_include_directories(test_people_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_order PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_people_order)
+
+# test_photo_choices — which photos a person's Save offers to delete: the
+# previous one and every one replaced before saving. Header-only, no Wt.
+add_executable(test_photo_choices test_photo_choices.cpp)
+target_include_directories(test_photo_choices PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_photo_choices PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_photo_choices)

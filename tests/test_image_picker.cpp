@@ -2557,6 +2557,8 @@ TEST_CASE("a coach's popup on /admin/media/people has a Photo field with Choose 
 	// Words for the new photo: the old ones were written for the old one.
 	type_into(*people, "staff-photo-0-alt", "The head coach, in the newer photo");
 	click(*people, "staff-save-0");
+	// The previous photo is the coach's alone, so the Save asks first.
+	click(*people, "person-save-photo-action");
 	const auto saved = fixture.manifest.load().document;
 	REQUIRE(saved.staff.size() == 1);
 	CHECK(saved.staff[0].asset_key == "robot.tim.hero");

@@ -5414,23 +5414,18 @@ const states: PageState[] = [
   },
   {
     // A person whose photo nothing else uses: their popup, opened from their
-    // card, with "Also delete their photo", ticked, beside Delete
-    // (people_editor.cpp's add_photo_choice), and the Position block.
-    // Rendered only after a card is pressed, so the route sweep of
-    // /admin/media/people never had it. global-setup.ts's Fixture Assistant
-    // has a photo for the whole run; nothing is written.
-    name: 'person popup with Also delete their photo',
+    // card, with the Position block (the photo's boxes are in the Save and
+    // Delete questions now, below). Rendered only after a card is pressed, so
+    // the route sweep of /admin/media/people never had it. global-setup.ts's
+    // Fixture Assistant has a photo for the whole run; nothing is written.
+    name: 'person popup with its position',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await openPerson(page, 'staff', STAFF_WITH_PHOTO);
-      const box = page.locator('dialog#person-dialog').getByLabel(/^Also delete their photo/);
-      await expect(box).toBeChecked();
     },
     present: [
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
-      'dialog#person-dialog[open] label[for^="staff-delete-photo-"]',
       'dialog#person-dialog[open] #person-position',
       'dialog#person-dialog[open] [role="group"][aria-labelledby="person-position"]',
     ],
@@ -5520,34 +5515,62 @@ const states: PageState[] = [
     ],
   },
   {
-    // The same row with both of its photo checkboxes: "Also delete their
-    // previous photo if you change it" and its backups help sentence, then
-    // "Also delete their photo". Both are rendered on every row whose saved
-    // photo nothing else uses (people_editor.cpp's add_photo_choice), never
-    // shown on a change, so reaching the row is the whole state. Fixture
-    // Assistant again; nothing is written.
-    name: 'person popup with both photo checkboxes',
+    // A Save that changes the photo asks first (people_editor.cpp's
+    // ask_save_photos): "Save <name>'s changes?" over the person's popup, the
+    // previous photo named, "Also delete their previous photo" ticked with
+    // its backups hint, Cancel then Save. The photo cleared is the change, so
+    // no words are asked for. Fixture Assistant again; never answered, so
+    // nothing is written.
+    name: "person popup, a photo-changing Save asks",
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await openPerson(page, 'staff', STAFF_WITH_PHOTO);
-      const popup = page.locator('dialog#person-dialog');
-      await expect(popup.getByLabel(/^Also delete their previous photo if you change it/)).toBeChecked();
-      await expect(popup.getByLabel(/^Also delete their photo/)).toBeChecked();
+      const i = await openPerson(page, 'staff', STAFF_WITH_PHOTO);
+      await page.locator(`#staff-asset-${i}`).fill('');
+      await page.locator(`#staff-asset-${i}`).blur();
+      await clickSettled(page, `#staff-save-${i}`);
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: `Save ${STAFF_WITH_PHOTO}'s changes?` })).toBeVisible();
+      await expect(question.getByLabel('Also delete their previous photo')).toBeChecked();
     },
     present: [
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-replace-photo-"]',
-      'dialog#person-dialog[open] label[for^="staff-replace-photo-"]',
-      'dialog#person-dialog[open] [id^="staff-replace-photo-"][id$="-help"]',
-      'dialog#person-dialog[open] input[type="checkbox"][id^="staff-delete-photo-"]',
+      'dialog#people-confirm[open] #person-save-photo-explanation',
+      'dialog#people-confirm[open] input[type="checkbox"]#person-save-photo-previous',
+      'dialog#people-confirm[open] label[for="person-save-photo-previous"]',
+      'dialog#people-confirm[open] #person-save-photo-previous-hint',
+      'dialog#people-confirm[open] #person-save-photo-safe',
+      'dialog#people-confirm[open] #person-save-photo-action',
+    ],
+  },
+  {
+    // The same Save question without JavaScript: on the person's own page,
+    // in place of the form's buttons, with the same ids. Fixture Assistant
+    // again; never answered, so nothing is written.
+    name: 'a person page without JavaScript, a photo-changing Save asks in place',
+    session: 'coach',
+    scripted: false,
+    posted: true,
+    reach: async (page) => {
+      const i = await gotoPersonPage(page, 'staff', STAFF_WITH_PHOTO);
+      await page.locator(`#staff-asset-${i}`).fill('');
+      await clickSettled(page, `#staff-save-${i}`);
+      await expect(page.locator('#person-save-photo-question')).toHaveText(`Save ${STAFF_WITH_PHOTO}'s changes?`);
+    },
+    present: [
+      '[id^="staff-form-"] .inline-confirmation[role="group"][aria-labelledby="person-save-photo-question"]',
+      '.inline-confirmation input[type="checkbox"]#person-save-photo-previous',
+      '.inline-confirmation label[for="person-save-photo-previous"]',
+      '#person-save-photo-previous-hint',
+      '#person-save-photo-safe',
+      '#person-save-photo-action',
     ],
   },
   {
     // A person's Delete asks first (people_editor.cpp's ask_delete), in the
-    // screen's ui::confirm_popup over the person's popup, and, the box ticked, says the photo
-    // goes too. Fixture Assistant again; never confirmed, so nothing is
-    // written.
+    // screen's ui::confirm_popup over the person's popup, with "Also delete
+    // their photo", ticked, for a photo nothing else uses. Fixture Assistant
+    // again; never confirmed, so nothing is written.
     name: '/admin/media/people, deleting a person asks',
     session: 'coach',
     reach: async (page) => {
@@ -5558,11 +5581,13 @@ const states: PageState[] = [
       await clickSettled(page, popup.getByRole('button', { name: 'Delete', exact: true }));
       const question = page.locator('dialog#people-confirm[open]');
       await expect(question.getByRole('heading', { name: `Delete ${STAFF_WITH_PHOTO}?` })).toBeVisible();
-      await expect(question).toContainText('Their photo is deleted too.');
+      await expect(question.getByLabel('Also delete their photo')).toBeChecked();
     },
     present: [
       'dialog#people-confirm[open][aria-labelledby="people-confirm-title"]',
       'dialog#people-confirm[open] .confirm-explanation',
+      'dialog#people-confirm[open] input[type="checkbox"]#person-delete-photo',
+      'dialog#people-confirm[open] label[for="person-delete-photo"]',
       'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-safe"]',
       'dialog#people-confirm[open] [id^="staff-delete-confirm-"][id$="-action"]',
     ],
@@ -5586,6 +5611,7 @@ const states: PageState[] = [
       '[id^="staff-form-"] .inline-confirmation[role="group"][aria-labelledby^="staff-delete-confirm-"]',
       '[id^="staff-delete-confirm-"][id$="-question"]',
       '.inline-confirmation .confirm-explanation',
+      '.inline-confirmation input[type="checkbox"]#person-delete-photo',
       '[id^="staff-delete-confirm-"][id$="-safe"]',
       '[id^="staff-delete-confirm-"][id$="-action"]',
     ],

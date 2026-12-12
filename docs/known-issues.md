@@ -1193,11 +1193,12 @@ here:
 | `/admin/pages/<slug>` | `page_editor.cpp` `remove_page`, `remove_section` | the page (cascading to its sections), or one section | Yes — a revision is recorded first, revertible from `/admin/history` |
 | `/admin/robots/<id>`, `/admin/sponsors/<id>`, `/admin/events/<id>` | `robot_editor.cpp`, `sponsor_editor.cpp`, `event_editor.cpp` `remove_*` | the row | Yes — same revision-first shape |
 
-The people screen's two photo boxes destroy a third thing, the photo's file, with no undo:
-`delete_staff` / `delete_alumni` with "Also delete their photo" ticked, and `save_staff` /
-`save_alumni` with "Also delete their previous photo if you change it" ticked and the key
-changed. Both run `content_delete_refusal` first — the Save only when its box would act. See
-"Person photos (sub-project 12)" below.
+The people screen's photo questions destroy a third thing, the photo's file, with no undo:
+`delete_staff` / `delete_alumni` with the Delete question's "Also delete their photo" ticked, and
+`save_staff` / `save_alumni` answering the Save question ("Save <name>'s changes?") with "Also
+delete their previous photo" or the replaced photos' box ticked. Both run `content_delete_refusal`
+first — the Save only when its answer would delete something. See "Person photos (sub-project 12)"
+below.
 
 **Adding a new destructive control? Do these three things.** (1) Start the handler with
 `admin::content_delete_refusal(...)` — or `refresh_actor` plus your own capability test, if the
@@ -3529,11 +3530,13 @@ because until the save the screen did promise to ask. Save each row before start
 
 Design: `docs/superpowers/specs/2026-11-25-person-photos-design.md`.
 
-**A takedown now takes the person's photo by default.** Each row on `/admin/media/people` whose
-photo nothing else uses — exactly one image reference, the row's own — has **Also delete their
-photo**, ticked, beside Delete. A row whose photo something else also names shows "Their photo is
-also used elsewhere, so it will be kept." instead, and a row with no photo, or a key that is not
-in the image list, shows neither. Delete with the box ticked re-checks on a fresh load, removes
+**A takedown now takes the person's photo by default.** Since the 2026-12-11 photo questions
+(spec `2026-12-11-help-photo-questions-section-accordion-design.md` §2) the form holds no photo
+box: Delete's question ("Delete <name>?") holds **Also delete their photo** (`person-delete-photo`),
+ticked, when on a fresh read the person's photo is listed and nothing else uses it — exactly one
+image reference, the person's own. A person whose photo something else also names shows "Their
+photo is also used elsewhere, so it will be kept." on their form, and the question offers no box.
+Delete with the box ticked re-checks on a fresh load, removes
 the person and the photo's entry in **one** manifest save, then deletes the file, then purges the
 backups, and says "Removed <name> and their photo." Untick it and the photo stays, on the
 dashboard's Unused list. The check is best-effort, as `remove_unused_image`'s is: page sections,
@@ -3551,20 +3554,24 @@ never the live region:
 - a use appeared between building the screen and pressing Delete, or the person's photo was
   changed in another tab: the person goes, the photo stays, and the confirmation says which.
 
-**A photo change keeps the backups until the next takedown purge.** **Also delete their previous
-photo if you change it**, ticked, is on every row whose saved photo nothing else uses, rendered
-server-side and never shown or hidden on a change, so it works without JavaScript. It acts only
-at Save, and only when the key changes or is cleared; a Save that keeps the key ignores it. The
-new key and the old entry's removal go in one save, then the old file is deleted, with the same
+**A photo change keeps the backups until the next takedown purge.** A Save that changes or clears
+the photo asks first, "Save <name>'s changes?", when the saved photo is listed and nothing else uses
+it (**Also delete their previous photo**, `person-save-photo-previous`, ticked, its key named in the
+explanation) or when a photo put in the field since the person was opened (picked, uploaded or
+typed, and on the page without JavaScript the key each post carried) was replaced again before
+saving and is listed and unused (`person-save-photo-replaced`, one box for all of them, ticked;
+`admin::choices_for_save`, `src/admin/photo_choices.hpp`). Cancel saves nothing and keeps the
+typing; a Save that puts the saved key back asks nothing, and a photo abandoned on the way is left
+to the Unused list. Without JavaScript the question is asked in place on the person's page. The
+new key and the old entries' removal go in one save, then the old files are deleted, with the same
 re-check and the same "Saved, but …" reporting as a takedown. **There is no backup purge**: this
 is an edit, so `media/backups/` keeps a copy of the manifest naming the old entry (alt text,
 credit and path), as it keeps every edit's — the help text under the box says so. The file
 itself is gone, so restoring that backup by hand gives a manifest that **fails validation**:
 `validate_manifest` refuses an entry whose file is missing ("media: asset '<key>' file not found
 on disk"), the same startup check that drops a malformed place. Remove that entry, or put its file
-back, before restoring such a backup. Both boxes are
-offered only where Delete is (`may_edit_content`), and a ticked, key-changing Save re-reads the
-actor first, refusing with "Nothing was saved: …" for a demoted session.
+back, before restoring such a backup. A Save whose answer deletes a photo re-reads the actor first
+(`content_delete_refusal`), refusing with "Nothing was saved: …" for a demoted session.
 
 ### Without JavaScript, Wt's own checkbox could not be unticked — FIXED
 

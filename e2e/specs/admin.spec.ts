@@ -200,6 +200,7 @@ async function expectSaved(page: Page) {
 async function saveForm(page: Page, entries: FormEntry[], submitSelector: string) {
   await expect(async () => {
     await submitForm(page, entries, submitSelector);
+    await answerPhotoQuestion(page, submitSelector);
     await expectSaved(page);
 
     // Re-fetched, not re-read. The pathname is taken AFTER the save because a
@@ -211,6 +212,22 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
     await gotoSettled(page, new URL(page.url()).pathname);
     await expectFormValues(page, entries);
   }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
+}
+
+// A person's Save that changes the photo may ask "Save <name>'s changes?"
+// first (people_editor.cpp, the Save question): answered with its Save and the
+// boxes as drawn, ticked, as every cleanup here wants (the photo is the
+// test's own). Any other form, or a Save that asks nothing, is left alone.
+async function answerPhotoQuestion(page: Page, submitSelector: string) {
+  if (!/^#(staff|alumni)-save-\d+$/.test(submitSelector)) {
+    return;
+  }
+  const question = page.locator('#person-save-photo-action');
+  const saved = page.locator('.form-success').filter({ hasText: /Saved/ });
+  await expect(question.or(saved).first()).toBeVisible({ timeout: 10_000 });
+  if (await question.isVisible()) {
+    await question.click();
+  }
 }
 
 // A person's photo key, typed and left, so the row's words fields show
@@ -3073,12 +3090,8 @@ test.describe('the editing cycle', () => {
 
       await gotoSettled(page, '/admin/media/people');
       await openPerson(page, 'alumni', 'Second Graduate');
-      const box = page.locator('#alumni-replace-photo-1');
-      await expect(box).toBeChecked();
-      await expect(box).toHaveAccessibleName('Also delete their previous photo if you change it');
-      await expect(box).toHaveAccessibleDescription(
-        "The previous photo stays in the image list's backups until a takedown purges them.",
-      );
+      // No photo box on the form: the Save asks.
+      await expect(page.locator('dialog#person-dialog [id*="-replace-photo-"]')).toHaveCount(0);
       await page.locator('#alumni-asset-1').fill(newKey);
       await page.locator('#alumni-asset-1').blur();
       // The old words were written for the old photo, so a new key empties
@@ -3086,6 +3099,18 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#alumni-photo-1-alt')).toHaveValue('');
       await page.locator('#alumni-photo-1-alt').fill(PERSON_PHOTO_WORDS);
       await clickSettled(page, '#alumni-save-1');
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.getByRole('heading', { name: "Save Second Graduate's changes?" })).toBeVisible();
+      await expect(question).toContainText(`Their previous photo, ${oldKey}, isn't used anywhere else on the site.`);
+      const box = page.locator('#person-save-photo-previous');
+      await expect(box).toBeChecked();
+      await expect(box).toHaveAccessibleName('Also delete their previous photo');
+      await expect(box).toHaveAccessibleDescription(
+        "The previous photo stays in the image list's backups until a takedown purges them.",
+      );
+      await expect(page.locator('#person-save-photo-safe')).toBeFocused();
+      await clickSettled(page, '#person-save-photo-action');
+      await expect(question).toHaveCount(0);
       await expect(page.locator('#person-status')).toHaveText('Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
@@ -3150,18 +3175,18 @@ test.describe('the editing cycle', () => {
         const j = scripted
           ? await openPerson(actor.page, 'staff', name)
           : await gotoPersonPage(actor.page, 'staff', name);
-        const box = actor.page.locator(`#staff-delete-photo-${j}`);
-        await expect(box).toBeChecked();
-        await box.uncheck();
-        await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-${j}`);
-        // Asked first (a popup, or in place without JavaScript), and
-        // unticked, the question does not say the photo goes.
+        // Asked first (a popup, or in place without JavaScript), with the
+        // photo's box in the question, ticked.
         const question = scripted
           ? actor.page.locator('dialog#people-confirm[open]')
           : actor.page.locator(`#staff-form-${j} .inline-confirmation`);
         await expect(question).toContainText(`Delete ${name}?`);
-        await expect(question).not.toContainText('Their photo is deleted too.');
+        const box = question.locator('#person-delete-photo');
+        await expect(box).toBeChecked();
+        await expect(box).toHaveAccessibleName('Also delete their photo');
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
         await expect(actor.page.locator('#people-editor-live')).toHaveText(
           'Removed. Their details are gone from the site and from every backup.',
@@ -3226,14 +3251,20 @@ test.describe('the editing cycle', () => {
         const j = scripted
           ? await openPerson(actor.page, 'alumni', name)
           : await gotoPersonPage(actor.page, 'alumni', name);
-        const box = actor.page.locator(`#alumni-replace-photo-${j}`);
-        await expect(box).toBeChecked();
-        await box.uncheck();
-        await expect(box).not.toBeChecked();
         await actor.page.locator(`#alumni-asset-${j}`).fill(newKey);
         // Words for the new photo: the old ones were written for the old one.
         await actor.page.locator(`#alumni-photo-${j}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
         await clickSettled(actor.page, `#alumni-save-${j}`);
+        // Asked first (a popup, or in place on the page without JavaScript).
+        const question = scripted
+          ? actor.page.locator('dialog#people-confirm[open]')
+          : actor.page.locator(`#alumni-form-${j} .inline-confirmation`);
+        await expect(question).toContainText(`Save ${name}'s changes?`);
+        const box = question.locator('#person-save-photo-previous');
+        await expect(box).toBeChecked();
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
+        await clickSettled(actor.page, '#person-save-photo-action');
         await expect(actor.page.locator(scripted ? '#person-status' : '#people-editor-live')).toHaveText('Saved.');
         await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
 
@@ -4748,15 +4779,15 @@ test.describe('the editing cycle', () => {
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await openPerson(page, 'staff', 'Fixture Mentor');
       await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
-      await expect(page.getByLabel('Also delete their photo').and(page.locator('#staff-delete-photo-1'))).toBeChecked();
       await clickSettled(page, '#staff-delete-1');
-      // Asked first, saying the photo goes too; Cancel removes nobody and
-      // returns to the Delete that asked.
+      // Asked first, with "Also delete their photo" ticked in the question;
+      // Cancel removes nobody and returns to the Delete that asked.
       const question = page.locator('dialog#people-confirm[open]');
       await expect(question.getByRole('heading', { name: 'Delete Fixture Mentor?' })).toBeVisible();
       await expect(question).toContainText(
-        'This removes their name, role and note from the site at once and cannot be undone. Their photo is deleted too.',
+        'This removes their name, role and note from the site at once and cannot be undone.',
       );
+      await expect(question.getByLabel('Also delete their photo')).toBeChecked();
       await expect(page.locator('#staff-delete-confirm-1-safe')).toBeFocused();
       await clickSettled(page, '#staff-delete-confirm-1-safe');
       await expect(question).toHaveCount(0);
@@ -5804,7 +5835,7 @@ test.describe('the task attachments page', () => {
 // section images, a robot's hero, a sponsor's logo, /admin/media's gallery
 // rows, /admin/media/people's photo rows, an album's no-JavaScript add, the
 // picker's placement step), the event editor's All day / Has an end time /
-// Ends on a later day, People's "Also delete their photo" pair, and the
+// Ends on a later day, People's photo questions' boxes, and the
 // documents form's roles. My account's task preferences, Board settings'
 // permissions, /notifications' "Show read notifications" and the assignee
 // picker's no-JavaScript list are not in a .field and have layouts of their
@@ -5928,10 +5959,13 @@ test.describe('checkboxes beside their labels', () => {
         try {
           await gotoSettled(page, '/admin/media/people');
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          // A coach with a photo: Also delete their photo, the previous
-          // photo's box and Decorative only.
-          await openPerson(page, 'staff', 'Fixture Assistant');
-          await expectBesideLabels(page.locator('dialog#person-dialog'), 2);
+          // A coach with a photo: Decorative only on the form, and Also
+          // delete their photo in the Delete question.
+          const i = await openPerson(page, 'staff', 'Fixture Assistant');
+          await expectBesideLabels(page.locator('dialog#person-dialog'), 1);
+          await clickSettled(page, `#staff-delete-${i}`);
+          await expectBesideLabels(page.locator('dialog#people-confirm[open]'), 1);
+          await clickSettled(page, `#staff-delete-confirm-${i}-safe`);
         } finally {
           await context.close();
         }
@@ -5974,11 +6008,12 @@ test.describe('adding people', () => {
       return;
     }
     const i = await gotoPersonPage(page, kind, name);
-    const photoBox = page.locator(`#${kind}-delete-photo-${i}`);
+    await clickSettled(page, `#${kind}-delete-${i}`);
+    await expect(page.locator(`#${kind}-delete-confirm-${i}-action`)).toBeVisible();
+    const photoBox = page.locator('#person-delete-photo');
     if ((await photoBox.count()) > 0 && (await photoBox.isChecked())) {
       await photoBox.uncheck();
     }
-    await clickSettled(page, `#${kind}-delete-${i}`);
     await clickSettled(page, `#${kind}-delete-confirm-${i}-action`);
     await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
     await expect(personCard(page, kind, name)).toHaveCount(0);
