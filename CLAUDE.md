@@ -121,6 +121,11 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   `/admin/media/people`: one popup per kind, its page without JavaScript, and a new person unpublished
 - `docs/superpowers/specs/2026-12-11-media-library-album-editor-design.md` — `/admin/media` as a library,
   and a gallery's album edited in place (drag, the photo popup) as a whole album state in the draft
+- `docs/superpowers/specs/2026-12-11-people-cards-used-in-design.md` — people as cards with their own order,
+  and a Used in link landing on the spot in its editor
+- `docs/superpowers/specs/2026-12-11-help-photo-questions-section-accordion-design.md` — the circled "?" help
+  button, the people editor's photo questions at Save and Delete (the replaced uploads included), and a page's
+  sections as an accordion that can be dragged
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -161,11 +166,11 @@ bell (the mail icon's since group 3, below); and an "At a glance" that shows onl
 change, with "Nothing needs attention right now." when none has any (tiles since the layout
 overhaul, below).
 Sub-project 12 (person photos) is complete: a coach's photo on `/admin/media/people` and their
-staff card (`staff.asset_key`); "Also delete their photo", ticked, on
-each person row whose photo nothing else uses, so a takedown removes the photo's entry with the
-person in one save, then its file, then the backups; and "Also delete their previous photo if you
-change it", ticked, which does the same for a Save that changes or clears the photo, without a
-backup purge.
+staff card (`staff.asset_key`); Delete's question offering "Also delete their photo", ticked, when
+nothing else uses it, so a takedown removes the photo's entry with the person in one save, then its
+file, then the backups; and Save's question offering "Also delete their previous photo", ticked, which
+does the same for a Save that changes or clears the photo, without a backup purge (since the 2026-12-11
+photo questions, below; they were boxes on the row before).
 Sub-project 13 (attendance) is complete: attendance numbers (on `/members` then; in
 `/admin/accounts` since the layout overhaul), the door terminal's
 endpoint `POST /attendance/terminal` and the admin's `/attendance/terminals`, the coach table, Team
@@ -764,6 +769,34 @@ edits no words, and an album no page or robot shows has no editor.
 
 People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (album_drag.js's gesture, its geometry through `window.ntrAlbumDrag`), reporting `window.ntrPeopleDrop(grid, from, to)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top; worklist Edit links stay anchorless), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
 
+Help, the photo questions and the section accordion (spec
+`2026-12-11-help-photo-questions-section-accordion-design.md`) are complete. **Help**: every page editor field
+(Page details, each section's fields and every place's Decorative, Alt text and Credit) and Accounts' Set up
+header has the circled "?" (`ui::add_help_button`, Shared utilities, icons). **The people editor asks about
+photos at the press**, not with boxes on the form: Save, when its photo choices apply
+(`admin::choices_for_save`, `src/admin/photo_choices.hpp`, pure), asks "Save <name>'s changes?"
+(`#person-save-photo`, Cancel then Save, primary) with "Also delete their previous photo"
+(`#person-save-photo-previous`, ticked, while the saved photo is listed, changed and used by nothing else) and,
+for photos **uploaded** into the field during this edit and replaced before saving (never a library photo
+picked or a key typed: `picker_options::on_uploaded`), "Also delete the photo you replaced before saving
+(<key>)" or "… the N photos …" (`#person-save-photo-replaced`), asked even when the saved photo is put back;
+Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs.
+Every box is decided again at the confirm, and the confirm re-runs the whole Save; without JavaScript both are
+`ui::add_inline_confirmation` with the same ids. **A page's sections are an accordion**: each is
+`section-<id>` (the anchor `editor_anchors.hpp` spells) holding a `<details>` from `ui::add_disclosure`, its
+summary the heading (else "Text (no heading)", `admin::section_summary` / `section_untitled`,
+`src/admin/section_list.hpp`) and a hidden ", Text, section 1 of 3"; all start closed, and a rebuild draws
+open the ones the browser reported open (`section_list_bridge::toggled()`, `window.ntrSectionToggle`, held
+until the bridge's functions exist and then flushed), plus a section just added, moved by a button, or holding a
+refused field. The Order field is gone: "Section N actions" holds First / Move earlier / Move later / Last
+(`section-<id>-first`, `-earlier`, `-later`, `-last`) and Delete section…; every move is
+`page_editor_screen::move_section`, a store of the working copy. **Dragging** is `resources/js/section_drag.js`
+(people_drag.js's gesture, the summary the handle, `window.ntrAlbumDrag`'s geometry with its axes swapped),
+reporting `window.ntrSectionDrop(from, to, build)` against `#section-list`'s `data-section-build`; a stale or
+refused drop puts the bar back and refocuses its summary (`ui::focus_selector_in_place`), and a dropped
+closed section stays closed. The script also holds the one document `toggle` listener and keeps a summary in
+step with its heading as typed. A Used in landing inside a closed section opens it (`scroll_to_use.js`).
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1225,7 +1258,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1275,7 +1308,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-sixth to fifty-eighth, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fifth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-sixth to fifty-eighth, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-ninth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1374,6 +1407,17 @@ on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Esca
 moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A
 label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
+**Help for a field is `ui::add_help_button(parent, field_id, field_name, help)`**, or
+`ui::add_field_help(field, field_name, help)` for a `form_field` (right after its `<label>`): a circled "?"
+(`icon::help`), `<field_id>-help-button` named "About <field_name>", `data-help-button`, shown on hover and
+focus like any tooltip and **pinned open by a press** (a tap on a phone), `aria-expanded` saying which, until
+it is pressed again, Escape (which closes the bubble before any popup), a press elsewhere, the focus leaving
+or another help opening (`tooltip.js`; no server round trip, so nothing on the server connects to its
+`clicked()`); the script places a shown bubble `position: fixed` inside the viewport. Its words are also
+`<field_id>-help-text`, `aria-hidden`, named in the field's `aria-describedby`, so a screen reader hears them
+with the field. Every page editor field, section field and place field has one, and so does Accounts' Set up
+column header (labelled by its words through `aria-labelledby`). A field's help is this, never a `title` or a
+second tooltip.
 
 **`src/widgets/actor_check.hpp` — the re-check a press runs before it acts.** `ui::actor_check` is a
 `std::function` returning the capabilities the account holds now, or nullopt when its sign-in has
@@ -1654,7 +1698,10 @@ English.
 `<details>` hazard above). Its class name is written into that markup unescaped, so it must match
 `[a-z0-9-]+` or the call throws `std::invalid_argument`. A tooltip on a link that is not an icon
 (a calendar square, a chart bar) is `ui::add_tooltip_link` in `icons.hpp`, not a `title`; one on
-words that are not a link or control (a column header, Accounts' "Set up") is `ui::add_tooltip_text`.
+words that are not a link or control is `ui::add_tooltip_beside`, and help for a field or a column header
+(Accounts' "Set up") is the circled "?" of `ui::add_help_button` / `add_field_help`, both in `icons.hpp`.
+`add_disclosure` takes an optional `hidden_suffix`, plain text in a `.visually-hidden` span in the summary
+(the page editor's ", Text, section 1 of 3").
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
 `WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
@@ -1695,8 +1742,10 @@ the top pressed to get there), and `setFocus` arrives after that jump. Measure a
 `ui::focus_in_place({id, …})` focuses the first of those ids on the page, without scrolling, from
 inside the update; `ui::focus_heading_in_place(container_id)` focuses the first `h1` inside that
 element (the site's `main-content`), or the element itself, made focusable with `tabindex="-1"`, never
-`<body>`, for a control that has gone with nothing standing in for it. Never Wt's `setFocus` for
-either (see the `page_link` entry above). The member area's choice between them is
+`<body>`, for a control that has gone with nothing standing in for it; and
+`ui::focus_selector_in_place(selector)` focuses an element that cannot keep an id (a `<summary>` drawn in
+template markup). Never Wt's `setFocus` for
+any (see the `page_link` entry above). The member area's choice between them is
 `src/widgets/member_area_focus.hpp` (`move_focus`).
 
 **`src/content/needs_input.hpp` — text a visitor may see.** `content::is_shown_text(text)`: not
@@ -1980,6 +2029,11 @@ preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…�
 **`src/admin/picture_url.hpp` — an image's address for a tile or card.** `picture_url(asset, small)`: the public
 path, the 800 px copy when the scan found one, empty for an unfinished upload. The library's tiles and the people
 cards use it.
+
+**`src/admin/photo_choices.hpp` — what a person's Save offers to delete.** `choices_for_save(saved_key,
+new_key, chain, uses, listed)` answers `previous` (the saved photo, listed, changed and used once) and `replaced`
+(each upload in the chain, listed, unused, neither key, once, in order); pure, no Wt. The people editor's Save
+question asks exactly these, and its confirm deletes no other.
 
 **`src/admin/people_order.hpp` — the people's order and its sentences.** `staff_order`, `alumni_groups`,
 `group_alumni`, `target_of`, `move_staff` (ordinals only), `move_alumnus` / `move_alumnus_to_year` (within or to
