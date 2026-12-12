@@ -4352,10 +4352,13 @@ test.describe('the editing cycle', () => {
 
   async function removeAlbumPage(page: Page, made: { slug: string; title: string; keys: string[] } | undefined) {
     if (made === undefined) return;
+    // The page first: its deletion ends every working copy of it, which a
+    // test stopped before Publish leaves holding these images, and an image
+    // a copy uses cannot be deleted.
+    await deletePage(page, made.slug, made.title);
     for (const key of made.keys) {
       await deleteListedImage(page, key);
     }
-    await deletePage(page, made.slug, made.title);
   }
 
   // The public gallery's photos, in order: each its alt text.
@@ -4525,7 +4528,8 @@ test.describe('the editing cycle', () => {
       await clickSettled(p, '#album-photo-remove');
       await expect(p.locator('#album-remove-safe')).toBeVisible();
       await clickSettled(p, '#album-remove-action');
-      await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}$`));
+      // Back to the editor with the gallery's section drawn open, at its album.
+      await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}/open/${section}#${prefix}-album$`));
       await expect(p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`)).toHaveCount(2);
 
       await publishDraft(p, slug);
