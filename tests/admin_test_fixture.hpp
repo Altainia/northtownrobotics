@@ -397,4 +397,37 @@ namespace
 		                       existing ? std::optional<int>{existing->version} : std::nullopt, by,
 		                       based_on) == admin::draft_save::saved);
 	}
+	// The media directory made read-only while it lives, so the image list's
+	// save fails (its new file cannot be made) after a step that writes no
+	// file has gone through: a publish's descriptions, say. The destructor
+	// restores, so declare it after the fixture whose directory it locks. A
+	// root process ignores permissions, so the caller is failed instead of
+	// silently exercising nothing.
+	struct read_only_media
+	{
+		std::filesystem::path dir;
+
+		explicit read_only_media(std::filesystem::path d): dir{std::move(d)}
+		{
+			if(::geteuid() == 0)
+			{
+				FAIL("running as root: permissions are not enforced, so the image list's save cannot be made to "
+				     "fail. Run the tests as an ordinary user.");
+			}
+			std::error_code ec;
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			                             std::filesystem::perm_options::replace, ec);
+			REQUIRE_FALSE(ec);
+		}
+
+		read_only_media(const read_only_media&)            = delete;
+		read_only_media& operator=(const read_only_media&) = delete;
+
+		~read_only_media()
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace,
+			                             ec);
+		}
+	};
 } // namespace

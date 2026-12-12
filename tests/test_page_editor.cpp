@@ -3431,6 +3431,48 @@ TEST_CASE("a new section open before Publish is drawn open under its published i
 	CHECK_FALSE(drawn_open(*ed, "section-" + std::to_string(sections.front().id)));
 }
 
+TEST_CASE("a Publish whose descriptions are not saved says so, ends the copy and keeps a new section open",
+          "[accordion]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     page = fx.add_page("frc", true);
+	add_filled_section(fx, page, 1, "Intro");
+	REQUIRE(fx.seed_described({"frc.hero"}).ok);
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto ed            = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "add-section");
+	REQUIRE(drawn_open(*ed, "section-new-1"));
+	type_into(*ed, "section-new-1-heading", "Added and open");
+	type_into(*ed, "section-new-1-asset-key", "frc.hero");
+	// A key typed and left: the server shows the place's fields for it.
+	find_by_id<Wt::WFormWidget>(*ed, "section-new-1-asset-key")->changed().emit();
+	type_into(*ed, "section-new-1-alt", "Tim lifting a crate");
+	store_typing(*ed);
+	click(*ed, "publish-page");
+	{
+		// The content is written to the database; the image list's save,
+		// the descriptions, is refused.
+		const read_only_media locked{fx.media_root};
+		click(*ed, "publish-confirm");
+	}
+
+	const auto sections = fx.content.load_sections(page);
+	const auto added    = std::ranges::find(sections, std::string{"Added and open"}, &section_entry::heading);
+	REQUIRE(added != sections.end());
+	CHECK(text_of(*ed, "page-editor-summary").starts_with("Published, but the images' descriptions were not saved"));
+	CHECK_FALSE(copy_of(fx, me, page).has_value());
+	CHECK(drawn_open(*ed, "section-" + std::to_string(added->id)));
+	CHECK(nav_rebuilds == 1);
+}
+
 TEST_CASE("the Slug help names the site's own address", "[accordion]")
 {
 	Wt::Test::WTestEnvironment env;
