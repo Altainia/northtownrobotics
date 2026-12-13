@@ -42,7 +42,7 @@ sections differently.
 
 - The diff view of a draft (a separate design, after this batch).
 - Toasts for refusals or anything the reader must act on.
-- Reordering pages by anyone but a coach (an `administer_site` holder); drafters do not reorder.
+- A drafter moving a page that is on the site.
 - Changing what Export writes.
 
 ## Anti-goals
@@ -176,7 +176,17 @@ place order is set. Concretely *(my calls)*: `nav_order` is dropped from what th
 working copy or draft and from the base it compares against (an old payload that still holds it is read and the
 value ignored); Publish writes every field but `nav_order`; a History revert of a page restores its content and
 keeps its current `nav_order`, as it already keeps `published`; `--export-content` and the seed loader keep
-`nav_order` (the export writes the live order, the seed reads it). A drafter sees the list in order with no handles or buttons. Without JavaScript the buttons
+`nav_order` (the export writes the live order, the seed reads it). **A drafter** (holding `draft_content` without `administer_site`) gets the handle and the Move buttons only on
+rows of pages that are **Not on site**; live pages' rows have none. A drafter's move places that one page and
+leaves every other page's relative order unchanged (the write renumbers 1…N in the new list order, which for the
+others is the old order), so the menu visitors see never changes; it is checked at the press (sign-in, the grant,
+and that the moved page is still Not on site, else "That page is on the site now; only a coach can move it." and
+the list redrawn), recorded in History like a coach's. The position matters only at Publish: the page's Publish
+confirmation says where it will appear ("It will appear in the menu after <previous menu label>", or "first in the
+menu"), so the coach approves the position with the content. Anyone else (an uploader, a parent) sees no handles
+and a forged move is refused. Tests pin: a drafter's live rows have no handle or buttons, a forged move of a live
+page is refused, a drafter cannot delete a page (unchanged: `content_delete_refusal`) and may still create one
+(unchanged: Not on site with a draft). Without JavaScript the buttons
 post. A new page is added at the end, as today.
 
 ## 7. The draft Edit link's anchor
