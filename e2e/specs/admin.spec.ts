@@ -801,40 +801,6 @@ test.describe('the authorization boundary, revoked mid-session', () => {
   // retries: 0 is not inherited decoration here, it is required: this test
   // mints an account through a single-use claim link and then permanently
   // demotes it, so a second attempt would find the username taken.
-  // The On the site switch pressed after the person lost the right: the press
-  // is refused and said as an alert, the switch is put back, and the focus is
-  // the switch's, not the summary's. Mints and demotes an account of its own.
-  test('a refused On the site switch is put back and keeps the focus', async ({ browser }) => {
-    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
-    const victim = switchRefusedCoachCredentials;
-    const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
-    const victimContext = await browser.newContext();
-    const victimPage = await victimContext.newPage();
-    await claimAccount(victimPage, claimPath, victim.password);
-    await signIn(victimPage, victim);
-
-    await gotoSettled(victimPage, '/admin/media/people');
-    await victimPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-    const card = victimPage.locator('[id^="staff-card-"]:not([id$="-off"])').first();
-    const i = Number((await card.getAttribute('id'))!.slice('staff-card-'.length));
-    await card.click();
-    await expect(victimPage.locator('dialog#person-dialog[open]')).toBeVisible();
-    const onSite = victimPage.locator(`#staff-on-site-${i}`);
-    const stored = await onSite.isChecked();
-
-    const userId = await openManagePage(demoterPage, victim.username);
-    await submitForm(demoterPage, [[`#role-select-${userId}`, { option: 'Mentor' }]], `#apply-role-${userId}`);
-    await expect(manageStatus(demoterPage)).toContainText(`Changed the role for '${victim.username}' to Mentor.`);
-
-    await clickSettled(victimPage, onSite);
-    await expect(victimPage.locator('#person-summary')).toBeVisible();
-    await expect(onSite).toBeChecked({ checked: stored });
-    await expect(onSite).toBeFocused();
-
-    await victimContext.close();
-    await demoter.close();
-  });
-
   test('a coach demoted mid-session gets the 404 on the next internal navigation', async ({
     browser,
   }) => {
@@ -932,6 +898,62 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 
     await victimContext.close();
     await demoter.close();
+  });
+
+  // The On the site switch pressed after the person lost the right: the press
+  // is refused and said as an alert, the switch is put back, and the focus is
+  // the switch's, not the summary's. Mints and demotes an account of its own
+  // (retries: 0 above), and acts on a coach it adds itself, never a seeded one.
+  test('a refused On the site switch is put back and keeps the focus', async ({ browser }) => {
+    const name = 'E2E Switch Refused Coach';
+    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
+    const victimContext = await browser.newContext();
+    const victimPage = await victimContext.newPage();
+    const victim = switchRefusedCoachCredentials;
+    try {
+      // The coach the press will act on: added by the demoter, Not on site.
+      await gotoSettled(demoterPage, '/admin/media/people');
+      await expect(demoterPage.locator('html')).toHaveAttribute('data-scripted', /.*/);
+      await clickSettled(demoterPage, '#staff-add');
+      await expect(demoterPage.locator('#staff-add-name')).toBeFocused();
+      await demoterPage.locator('#staff-add-name').fill(name);
+      await clickSettled(demoterPage, '#staff-add-save');
+      await expect(demoterPage.locator('#people-editor-live')).toContainText(`Added ${name}.`);
+
+      const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
+      await claimAccount(victimPage, claimPath, victim.password);
+      await signIn(victimPage, victim);
+
+      await gotoSettled(victimPage, '/admin/media/people');
+      await victimPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const i = await openPerson(victimPage, 'staff', name);
+      await expect(victimPage.locator('dialog#person-dialog[open]')).toBeVisible();
+      const onSite = victimPage.locator(`#staff-on-site-${i}`);
+      const stored = await onSite.isChecked();
+      expect(stored).toBe(false);
+
+      const userId = await openManagePage(demoterPage, victim.username);
+      await submitForm(demoterPage, [[`#role-select-${userId}`, { option: 'Mentor' }]], `#apply-role-${userId}`);
+      await expect(manageStatus(demoterPage)).toContainText(`Changed the role for '${victim.username}' to Mentor.`);
+
+      await clickSettled(victimPage, onSite);
+      await expect(victimPage.locator('#person-summary')).toBeVisible();
+      await expect(onSite).toBeChecked({ checked: stored });
+      await expect(onSite).toBeFocused();
+    } finally {
+      try {
+        await gotoSettled(demoterPage, '/admin/media/people');
+        if ((await personCard(demoterPage, 'staff', name).count()) > 0) {
+          const i = await gotoPersonPage(demoterPage, 'staff', name);
+          await clickSettled(demoterPage, `#staff-delete-${i}`);
+          await clickSettled(demoterPage, `#staff-delete-confirm-${i}-action`);
+          await expect(personCard(demoterPage, 'staff', name)).toHaveCount(0);
+        }
+      } finally {
+        await victimContext.close();
+        await demoter.close();
+      }
+    }
   });
 });
 
@@ -6016,6 +6038,9 @@ async function expectBesideLabels(scope: Locator, atLeast: number) {
     // A switch (2.75rem) is wider than a box, never a full-width input.
     const limit = f.isSwitch ? 3 : 2;
     expect(f.width, `${f.id}: the box is narrower than ${limit}rem`).toBeLessThan(limit * rem);
+    if (f.isSwitch) {
+      expect(f.width, `${f.id}: the switch is drawn at its full width`).toBeGreaterThan(2.5 * rem);
+    }
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeGreaterThanOrEqual(f.top);
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeLessThanOrEqual(f.bottom);
   }

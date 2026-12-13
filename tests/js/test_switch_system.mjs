@@ -68,12 +68,12 @@ export function problems(rel, source) {
     if (/\bform_checkbox\b/.test(line) && !MAY_NAME.has(rel)) {
       const include = /#include\s+"widgets\/form_checkbox\.hpp"/.test(line);
       // A pointer to a box built inside add_question_box is no construction.
-      const pointer = /form_checkbox\s*\*/.test(line) && !/(addNew|make_unique|make_shared)\s*<\s*(ui::)?form_checkbox\s*>/.test(line);
+      const pointer = /form_checkbox\s*\*/.test(line) && !/(addNew|make_unique|make_shared)\s*<\s*(ui::)?form_checkbox\s*>|new\s+(ui::)?form_checkbox\b/.test(line);
       if (!(rel === PEOPLE && (include || pointer || kept.has(i)))) {
         out.push(`${rel}:${i + 1}: names form_checkbox; a setting is a ui::form_switch (add_switch)`);
       }
     }
-    if (/new\s+Wt::WCheckBox\b|WCheckBox>\s*\(/.test(line) && rel !== 'src/widgets/form_checkbox.hpp') {
+    if (/new\s+(Wt::)?WCheckBox\b|WCheckBox>\s*\(/.test(line) && rel !== 'src/widgets/form_checkbox.hpp') {
       out.push(`${rel}:${i + 1}: constructs a bare Wt::WCheckBox`);
     }
   });
@@ -96,6 +96,10 @@ assert.equal(problems(PEOPLE, keptSample + '\nauto b = row->addNew<ui::form_chec
   'a new construction outside add_question_box fails');
 assert.equal(problems(PEOPLE, keptSample + '\nauto b = std::make_unique<ui::form_checkbox>();').length, 1,
   'make_unique outside add_question_box fails');
+assert.equal(problems(PEOPLE, keptSample + '\nui::form_checkbox* b = new ui::form_checkbox();').length, 1,
+  'a pointer line that constructs with new fails');
+assert.equal(problems('src/admin/other.cpp', 'auto* b = new WCheckBox();').length, 1, 'an unqualified new WCheckBox fails');
+assert.equal(problems('src/admin/other.cpp', 'auto* b = new Wt::WCheckBox();').length, 1, 'new Wt::WCheckBox fails');
 assert.equal(problems('src/admin/other.cpp', 'ui::form_checkbox* x;').length, 1, 'another file fails');
 
 const failures = [];

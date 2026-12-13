@@ -1534,6 +1534,15 @@ namespace admin
 				// Not setFocus: the rebuild removed the pressed control, and
 				// Wt.js's own focus jump would follow a late setFocus.
 				ui::focus_in_place({focus_id});
+				if(focus_id.find("switch-") == std::string::npos)
+				{
+					// Not a pressed switch (which is where the eye is): the
+					// new claim link, the role select, the number. The focus
+					// above does not scroll, so bring it into view.
+					Wt::WApplication::instance()->doJavaScript(
+					  "(function(){var e=document.getElementById(" + Wt::WWebWidget::jsStringLiteral(focus_id) +
+					  ");if(e&&e.scrollIntoView){e.scrollIntoView({block:'nearest'});}})();");
+				}
 			}
 		}
 		point_confirm_focus(target);

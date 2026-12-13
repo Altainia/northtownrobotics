@@ -4789,7 +4789,7 @@ Google is off when `wt_config.xml` leaves out any of the three `google-oauth2-*`
 site's root as the redirect endpoint, lets `log-config` log `Auth.OidcService` or `Http.Client`'s debug,
 or `NORTHTOWN_E2E_GOOGLE_BASE` names another machine; each says why on stderr. Nothing is deleted: a
 stored link still counts as a way in (so the account is still "set up", and Remove password would pass
-the never-none rule; it is kept only because "Remove password…" is not offered while Google is off, and
+the never-none rule; it is kept only because "Remove" (named "Remove password") is not offered while Google is off, and
 Continue asks the offer again), and turning Google back on restores every link as it was. Meanwhile:
 
 - **A Google-only account has no visible way in.** The startup prints one line with how many there are

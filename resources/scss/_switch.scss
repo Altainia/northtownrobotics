@@ -12,13 +12,15 @@
 }
 
 .form-switch,
-.field input.form-switch[type='checkbox'] {
+.field input.form-switch[type='checkbox'],
+.field:has(> input[type='checkbox']) > input.form-switch[type='checkbox'] {
   appearance: none;
   position: relative;
   flex: none;
   box-sizing: border-box;
   inline-size: 2.75rem;
   block-size: 1.5rem;
+  align-self: center;
   margin: 0;
   border: 2px solid v.role(switch-off-edge);
   border-radius: 0.75rem;
@@ -93,7 +95,8 @@
 // leave no switch at all: fall back to the browser's own checkbox.
 @media (forced-colors: active) {
   .form-switch,
-  .field input.form-switch[type='checkbox'] {
+  .field input.form-switch[type='checkbox'],
+  .field:has(> input[type='checkbox']) > input.form-switch[type='checkbox'] {
     appearance: auto;
     inline-size: 1.25rem;
     block-size: 1.25rem;

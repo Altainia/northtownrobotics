@@ -418,6 +418,18 @@ test.describe('accounts', () => {
       expect(link).toMatch(CLAIM_LINK);
       const full = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).trim();
 
+      // The mint's focus is on the link, and the link is in view (focus
+      // given in place does not scroll by itself).
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const r = document.querySelector('#account-dialog #claim-link')!.getBoundingClientRect();
+            return r.top >= -1 && r.bottom <= window.innerHeight + 1;
+          }),
+        )
+        .toBe(true);
+
       // The text sits in a named scroll region and the page does not scroll sideways.
       const region = page.locator(`${ACCOUNT_DIALOG} [role="region"]:has(#claim-link)`);
       await expect(region).toHaveAttribute('tabindex', '0');

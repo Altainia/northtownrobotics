@@ -3316,9 +3316,18 @@ namespace admin
 					  }
 					  const bool next  = sw->isChecked();
 					  const bool popup = popup_active();
-					  m_keep_focus     = true;
-					  const bool wrote = set_published(next);
-					  m_keep_focus     = false;
+					  // An exception must not leave the flag set.
+					  struct keep_focus_guard
+					  {
+						  bool& flag;
+						  explicit keep_focus_guard(bool& f): flag(f) { flag = true; }
+						  ~keep_focus_guard() { flag = false; }
+					  };
+					  bool wrote = false;
+					  {
+						  const keep_focus_guard guard(m_keep_focus);
+						  wrote = set_published(next);
+					  }
 					  if(wrote)
 					  {
 						  after_person_write(m_last_announced, focus_id);
@@ -3339,7 +3348,8 @@ namespace admin
 						  auto* const summary = popup_active() ? m_person_status.summary() : status().summary();
 						  if(summary != nullptr && !summary->isHidden())
 						  {
-							  summary->setFocus();
+							  // The pressed switch is gone: not setFocus.
+							  ui::focus_in_place({summary->id()});
 						  }
 					  }
 				  });

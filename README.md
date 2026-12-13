@@ -420,7 +420,7 @@ claim link…** and asks first, naming the account, because whoever holds the
 link can set a new password and sign the owner out everywhere (a popup with
 JavaScript, `/admin/accounts/<id>/claim-link` without). It is never offered on
 your own account, and the server refuses one there: a signed-in coach or admin
-changes their own password from **Change password…** on My account. A member with a confirmed address can instead ask for a
+changes their own password from **Change** (named "Change password") on My account. A member with a confirmed address can instead ask for a
 link themselves — see below. Either way, a new link invalidates any earlier
 one, and — like every claim link — it is displayed exactly once, because only
 its hash is stored: mint it, hand it over, and if it is lost, mint another.
@@ -439,7 +439,7 @@ shown together, once.
 the **Display name** field below the password holds the name the coach gave, and is kept if left
 as it is. A name is at most 40 characters, holds no `@` and nothing invisible, and no two accounts
 may share one (case aside); a refused name refuses the whole claim, and the same link works again.
-Afterwards a member changes it from **Change name…** in My account's Signing in card (a popup, or
+Afterwards a member changes it from **Change** (named "Change display name") in My account's Signing in card (a popup, or
 `/account/name` without JavaScript). A coach or admin can always change anyone's from **Change…**
 in that account's **Manage**, and every change is listed there under **Name history**. Removing
 "Changing their own name" in Manage leaves the name to a coach; the claim page then only says what
@@ -1171,7 +1171,7 @@ attachments](#comments-watching-notifications-and-attachments). Its other half, 
 became sub-project 13 and is complete: see [Attendance](#attendance).
 
 **Changing your own password is complete** (`docs/superpowers/specs/2026-11-28-change-password-design.md`).
-My account's "Signing in" card has "Change password…" (a popup, or `/account/password` without
+My account's "Signing in" card has "Change" (named "Change password") (a popup, or `/account/password` without
 JavaScript): it asks for the current password and the new one twice, keeps this browser signed in
 and ends every other sign-in, then queues a notice mail when the account has a verified address.
 A tab signed out elsewhere finds out at its next press, lands on `/members` with a notice, and

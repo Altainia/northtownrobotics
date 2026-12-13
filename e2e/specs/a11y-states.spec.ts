@@ -2330,6 +2330,7 @@ const states: PageState[] = [
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
         await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(manageStatus(admin)).toContainText('can no longer change their own name');
         await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
@@ -2394,6 +2395,7 @@ const states: PageState[] = [
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
         await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(manageStatus(admin)).toContainText('can no longer change their own name');
         await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
