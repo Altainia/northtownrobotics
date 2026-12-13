@@ -3527,6 +3527,13 @@ site.
 no `beforeunload` and no question on a link. The popup's own "Discard what you've entered?" is the only
 question, so a reload with a popup half-filled in loses it without asking.
 
+### A switch under forced colors is the browser's own checkbox
+
+Under `forced-colors: active` (Windows high contrast) `_switch.scss` drops the track and knob and the
+control draws as the system checkbox, a filled box with a check when on and an empty box when off, in the
+system colors; checked in Chromium with `forcedColors: 'active'`, light and dark, and the state stays
+readable. The switch's own look is not seen there, and a Firefox or WebKit forced-colors pass is not made.
+
 ### "Reply by email" can make a long address
 
 `contact::reply_mailto` percent-encodes the subject and the quoted message, cut at 1,500 code points

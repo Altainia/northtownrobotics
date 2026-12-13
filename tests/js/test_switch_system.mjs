@@ -23,10 +23,6 @@ const MAY_NAME = new Set([
   'src/tasks/assignee_picker.hpp',
 ]);
 
-// Callers not yet converted to switches. Tasks 2-4 remove these.
-const TEMPORARY = new Set([
-]);
-
 function* walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
@@ -69,7 +65,7 @@ export function problems(rel, source) {
   const lines = source.split('\n');
   const kept = rel === PEOPLE ? questionBoxLines(lines) : new Set();
   lines.forEach((line, i) => {
-    if (/\bform_checkbox\b/.test(line) && !MAY_NAME.has(rel) && !TEMPORARY.has(rel)) {
+    if (/\bform_checkbox\b/.test(line) && !MAY_NAME.has(rel)) {
       const include = /#include\s+"widgets\/form_checkbox\.hpp"/.test(line);
       // A pointer to a box built inside add_question_box is no construction.
       const pointer = /form_checkbox\s*\*/.test(line) && !/(addNew|make_unique|make_shared)\s*<\s*(ui::)?form_checkbox\s*>/.test(line);
@@ -106,12 +102,6 @@ const failures = [];
 for (const file of walk(srcDir)) {
   const rel = relative(root, file);
   failures.push(...problems(rel, code(readFileSync(file, 'utf8'))));
-}
-
-// A stale allow-list entry hides a conversion that happened.
-for (const rel of TEMPORARY) {
-  const text = code(readFileSync(resolve(root, rel), 'utf8'));
-  if (!/\bform_checkbox\b/.test(text)) failures.push(`${rel}: no longer names form_checkbox; remove it from TEMPORARY`);
 }
 
 assert.deepEqual(failures, [], `\n${failures.join('\n')}\n`);
