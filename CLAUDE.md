@@ -230,8 +230,8 @@ the Terminals tab (`/attendance/terminals`). **Public pages** are one centered c
 title in the sections' container, text at a 35rem reading width, a section with body text and its
 own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact
 list of links.
-Changing your own password (spec `2026-11-28-change-password-design.md`) is complete: "Change
-password…" in My account's Signing in card (`src/widgets/change_password_form.{hpp,cpp}`, a popup, or
+Changing your own password (spec `2026-11-28-change-password-design.md`) is complete: the Password
+row's "Change" (named "Change password", `#change-password-open`) in My account's Signing in card (`src/widgets/change_password_form.{hpp,cpp}`, a popup, or
 `/account/password` without JavaScript) asks for the current password and the new one twice;
 `user_db::change_password` keeps this browser's token, ends every other and any claim token in one
 transaction, and a verified address gets a notice mail with no link in it
@@ -412,8 +412,9 @@ the view toggle is a `ui::in_session` link so it does not jump to the top. **"Re
 message (`#inbox-reply`) is a `mailto:` link built by `contact::reply_mailto`
 (`src/contact/reply_mailto.{hpp,cpp}`, pure, RFC 6068 encoding, the quoted message cut at 1,500 code
 points with "> […]"); it does not mark the message handled. **Manage** is one three-column grid
-(label, value, action) with an `h3` "Permissions" block (Yes / No / "Included with drafting", Allow /
-Remove buttons whose full names survive through `ui::set_button_label`). **Every Save follows its
+(label, value, action) with an `h3` "Permissions" block (with scripts a switch per grant, `#<stem>-switch-<id>`, uploading on and disabled with "Included with
+drafting" while drafting is on; without, Yes / No and Allow / Remove buttons whose full names survive through
+`ui::set_button_label`). **Every Save follows its
 form** (`src/widgets/dirty_form.hpp`): disabled with nothing to save, then "Save", and "Saved ✓" after
 a save, in People and Media rows, the task page (`task-form`), Board settings, comment edit and Manage's
 attendance number. (The four drafted editors have no Save: they store as you go, and their Submit and
@@ -499,8 +500,8 @@ the same roster). **In Manage**, for a
 `manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
-`#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /
-Remove, without JavaScript too. **Changing your own name**: My account's Signing in card shows "Display
+`#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each a switch with scripts (`#name-self-service-switch-<id>`, `#task-creator-switch-<id>`) and Yes / No with
+Allow / Remove without. **Changing your own name**: My account's Signing in card shows "Display
 name" and the name (`#signin-name`) and "Change" (`#change-name-open`, named "Change display name"), a popup (`#change-name-dialog`, built in
 `members_section`'s constructor beside `m_confirm`) or `/account/name` without JavaScript
 (`src/widgets/change_name_page.{hpp,cpp}`, routed with `/account/password` by `try_account_path`, the
