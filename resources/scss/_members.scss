@@ -122,6 +122,14 @@
   container-type: inline-size;
 }
 
+// From a tablet up the card takes two of the columns, wide enough for its
+// three-column rows; narrower, it is one column of the list.
+@media (min-width: v.$bp-mobile) {
+  .signin-card {
+    grid-column: span 2;
+  }
+}
+
 .signin-grid {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;

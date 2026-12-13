@@ -584,7 +584,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 TEST_CASE("the account panel lists sign-in methods")
 {
 	// A list of exactly one row today: "Password — set". It is deliberately a
-	// list, because that is where "Remove password" and "Link Google account"
+	// list, because that is where "Remove password" and "Link Google sign-in"
 	// appear later — so that work adds a row rather than redesigning the panel.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -4750,7 +4750,7 @@ namespace
 	};
 } // namespace
 
-TEST_CASE("My account offers Link Google account only while Google is on")
+TEST_CASE("My account offers Link Google sign-in only while Google is on")
 {
 	google_account_fixture f;
 	const auto             on = f.render();
@@ -4763,7 +4763,7 @@ TEST_CASE("My account offers Link Google account only while Google is on")
 	CHECK(render(*off).find("Google") == std::string::npos);
 }
 
-TEST_CASE("Unlink Google… asks for the password, then asks, and the card follows in place")
+TEST_CASE("Remove Google sign-in asks for the password, then asks, and the card follows in place")
 {
 	google_account_fixture f;
 	REQUIRE(f.db.link_google(f.user_id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==

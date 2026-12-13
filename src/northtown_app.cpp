@@ -1393,7 +1393,7 @@ bool northtown_app::try_account_path(const std::string& path)
 	if(change)
 	{
 		// The page itself says when the account's state no longer offers it.
-		setTitle(std::string{change == ui::method_change::link_google     ? "Link Google account"
+		setTitle(std::string{change == ui::method_change::link_google     ? "Link Google sign-in"
 		                     : change == ui::method_change::unlink_google ? "Remove Google sign-in"
 		                                                                  : "Remove password"} +
 		         " | Northtown Robotics");

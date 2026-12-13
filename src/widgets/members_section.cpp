@@ -907,7 +907,8 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 		name_actions
 		  ->addNew<ui::scripted_slot>(
 		    [this](Wt::WContainerWidget* slot) {
-			    auto* const open = ui::add_button(slot, "Change", ui::button_kind::secondary, "change-name-open");
+			    auto* const open =
+			      ui::add_button(slot, "Change", ui::button_kind::secondary, "change-name-open", ui::button_size::small);
 			    ui::set_button_label(open, "Change", "display name");
 			    open->clicked().connect(this, &members_section::open_change_name);
 		    },
@@ -915,7 +916,7 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 			    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_name_path}));
 			    ui::set_link_label(link, "Change", "display name");
 			    link->setId("change-name-link");
-			    ui::style_as_button(link, ui::button_kind::secondary);
+			    ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
 			    link->addStyleClass("script-needed");
 		    })
 		  ->setStyleClass("change-name-slot");
@@ -965,7 +966,7 @@ void members_section::open_change_password()
 	  ui::change_password_mode::popup, [this] {
 		  // The form's press is still running: close() empties the content
 		  // (closed(), above), so this is the press's last act. Focus goes
-		  // back to Change password…, beside the confirmation.
+		  // back to Change (password), beside the confirmation.
 		  m_password_dialog->close();
 		  m_signin_status.announce(ui::change_password_form::success_message);
 	  });
@@ -1113,7 +1114,7 @@ void members_section::open_change_name()
 		show_name(stored);
 		// The form's press is still running: close() empties the content
 		// (the constructor's closed()), so this is the press's last act.
-		// Focus goes back to Change name…, beside the confirmation.
+		// Focus goes back to Change (display name), beside the confirmation.
 		m_name_dialog->close();
 		m_signin_status.announce(ui::name_changed_message);
 	});

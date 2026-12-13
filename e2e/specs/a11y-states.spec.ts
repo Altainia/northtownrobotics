@@ -2500,10 +2500,10 @@ const states: PageState[] = [
     present: ['#signin-google', '#signin-summary', '#signin-username'],
   },
   {
-    // My account's Link Google account popup (spec 2026-12-08-google-sign-in,
+    // My account's Link Google sign-in popup (spec 2026-12-08-google-sign-in,
     // Task 4): the current password, then Continue to Google. A student of
     // its own, so nothing the coach holds changes.
-    name: '/members, the Link Google account popup',
+    name: '/members, the Link Google sign-in popup',
     session: 'signed out',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkpopup', scheme));
@@ -2521,7 +2521,7 @@ const states: PageState[] = [
   },
   {
     // The same popup refusing a wrong password, on its field.
-    name: '/members, the Link Google account popup refusing a wrong password',
+    name: '/members, the Link Google sign-in popup refusing a wrong password',
     session: 'signed out',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkwrong', scheme));
@@ -2535,9 +2535,9 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkwrong', scheme))),
   },
   {
-    // Linked: the card's Google row says so and offers Unlink Google… and
-    // Remove password…; Unlink asked, its question stacked over the popup.
-    name: '/members, the Unlink Google question over its popup',
+    // Linked: the card's Google row says so and offers Remove Google sign-in and
+    // Remove password; Unlink asked, its question stacked over the popup.
+    name: '/members, the Remove Google sign-in question over its popup',
     session: 'signed out',
     reach: async (page, scheme) => {
       await linkedStudent(page, waysStudent('unlink', scheme), true);
@@ -2556,7 +2556,7 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('unlink', scheme))),
   },
   {
-    // After Remove password…: a Google-only card, no Change password, the
+    // After Remove password: a Google-only card, no Change password, the
     // line saying how to add a password, and the change announced.
     name: '/members after removing the password, the card Google-only',
     session: 'signed out',
@@ -2577,7 +2577,7 @@ const states: PageState[] = [
   {
     // A link refused after the trip to Google (Cancel at Google here): the
     // card's summary says so, focused, and the card is as it was.
-    name: '/members, a refused Link Google account said on the card',
+    name: '/members, a refused Link Google sign-in said on the card',
     session: 'signed out',
     reach: async (page, scheme) => {
       const username = waysStudent('linkrefused', scheme);
@@ -2627,7 +2627,7 @@ const states: PageState[] = [
       await signedInOnMembers(page, waysStudent('linkpage', scheme));
       await page.locator('#google-link-page').click();
       await expect(page).toHaveURL(/\/account\/google\/link$/);
-      await expect(page.locator('h1')).toHaveText('Link Google account');
+      await expect(page.locator('h1')).toHaveText('Link Google sign-in');
     },
     present: ['.method-change-page h1', 'label[for="google-link-current"]', '#google-link-submit', '#google-link-back'],
     undo: async (page, scheme) =>

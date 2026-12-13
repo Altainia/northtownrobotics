@@ -343,6 +343,31 @@ test.describe('member accounts', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `sideways scroll at ${size.width}`).toBeLessThanOrEqual(0);
     }
+    // Inline: at 1280 the actions sit to the right of the value, in its row;
+    // at 390 they sit under it, in the value's column.
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const [value, change] of [
+      ['.signin-name-row .signin-value', '#change-name-open'],
+      ['.signin-password-row .signin-value', '#change-password-open'],
+    ]) {
+      const v = await box(value);
+      const c = await box(change);
+      expect(c.x, `${change} right of its value at 1280`).toBeGreaterThanOrEqual(v.x + v.width - 1);
+      expect(c.y + c.height / 2, `${change} in its value's line at 1280`).toBeLessThan(v.y + v.height + c.height);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [value, change] of [
+      ['.signin-name-row .signin-value', '#change-name-open'],
+      ['.signin-password-row .signin-value', '#change-password-open'],
+    ]) {
+      expect((await box(change)).x, `${change} in the value's column at 390`).toBe((await box(value)).x);
+    }
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `sideways scroll at ${width}`).toBeLessThanOrEqual(0);
+    }
     await page.setViewportSize({ width: 1280, height: 720 });
     // With JavaScript the cards save as they change: no Save of their own.
     await expect(page.locator('#prefs-save')).toHaveCount(0);

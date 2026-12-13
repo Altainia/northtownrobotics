@@ -352,7 +352,6 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	CHECK(contains(google_only, "To add a password, ask a coach for a new link. Setting up with a password there "
 	                            "replaces Google sign-in; you can link Google again afterwards in My account."));
 	CHECK_FALSE(contains(google_only, "Forgot your password?"));
-	CHECK_FALSE(contains(google_only, "Unlink Google…"));
 	CHECK_FALSE(contains(google_only, short_label("Remove", "Google sign-in")));
 }
 

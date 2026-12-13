@@ -88,7 +88,7 @@ namespace ui
 			actions
 			  ->addNew<scripted_slot>(
 			    [prefix, shown, rest, kind, open](Wt::WContainerWidget* slot) {
-				    auto* const button = add_button(slot, std::string{shown}, kind, prefix + "-open");
+				    auto* const button = add_button(slot, std::string{shown}, kind, prefix + "-open", button_size::small);
 				    set_button_label(button, shown, rest);
 				    button->clicked().connect([open] { open(); });
 			    },
@@ -96,7 +96,7 @@ namespace ui
 				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{path_of(change)}));
 				    set_link_label(link, shown, rest);
 				    link->setId(prefix + "-page");
-				    style_as_button(link, kind);
+				    style_as_button(link, kind, button_size::small);
 				    link->addStyleClass("script-needed");
 			    })
 			  ->setStyleClass("signin-method-slot");
@@ -224,7 +224,8 @@ namespace ui
 			password_actions
 			  ->addNew<scripted_slot>(
 			    [change](Wt::WContainerWidget* slot) {
-				    auto* const open = add_button(slot, "Change", button_kind::secondary, "change-password-open");
+				    auto* const open =
+				      add_button(slot, "Change", button_kind::secondary, "change-password-open", button_size::small);
 				    set_button_label(open, "Change", "password");
 				    open->addStyleClass("change-password-open");
 				    open->clicked().connect([change] {
@@ -238,7 +239,7 @@ namespace ui
 				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{paths::change_password_path}));
 				    set_link_label(link, "Change", "password");
 				    link->setId("change-password-link");
-				    style_as_button(link, button_kind::secondary);
+				    style_as_button(link, button_kind::secondary, button_size::small);
 				    link->addStyleClass("change-password-open script-needed");
 			    })
 			  ->setStyleClass("change-password-slot");
