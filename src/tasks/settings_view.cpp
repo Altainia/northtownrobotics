@@ -25,7 +25,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -629,7 +629,7 @@ namespace tasks
 			const auto  id  = std::string{"tasks-settings-"} + std::string{spec.field_name};
 			auto* const row = add_div(list, "tasks-settings-toggle");
 
-			auto checkbox = std::make_unique<ui::form_checkbox>();
+			auto checkbox = std::make_unique<ui::form_switch>();
 			checkbox->setId(id);
 			// The test seam finds it by object name; the DOM id has its own
 			// hyphen rules, so the two need not match.

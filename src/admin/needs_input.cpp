@@ -6,6 +6,7 @@
 #include "admin/admin_routes.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_worklists.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/entity_snapshot.hpp"
 
 namespace admin
@@ -17,11 +18,15 @@ namespace admin
 			return std::format("{}/{}", path_for(list), tail);
 		}
 
-		void add_hit(std::vector<needs_input_hit>& hits, std::string where, std::string path, const std::string& json)
+		void add_hit(std::vector<needs_input_hit>& hits, std::string where, std::string path, const std::string& json,
+		             std::string anchor = {})
 		{
 			if(const auto found = count_needs_input(json); found > 0)
 			{
-				hits.push_back({.where = std::move(where), .editor_path = std::move(path), .count = found});
+				hits.push_back({.where       = std::move(where),
+				                .editor_path = std::move(path),
+				                .count       = found,
+				                .anchor      = std::move(anchor)});
 			}
 		}
 	} // namespace
@@ -48,14 +53,15 @@ namespace admin
 			const auto path = editor_path(screen::pages, page.slug);
 
 			// The page's own fields: to_json with no sections is exactly them.
-			add_hit(hits, "Page: " + name, path, to_json(page_snapshot{.page = page, .sections = {}}));
+			add_hit(hits, "Page: " + name, path, to_json(page_snapshot{.page = page, .sections = {}}),
+			        std::string{page_details_anchor});
 
 			// Each section alone: an empty page beside it contributes nothing,
 			// so this is the section's own share of the page's export.
 			for(const auto& section: content.load_sections(page.id))
 			{
 				add_hit(hits, std::format("Page: {}, section {}", name, section.ordinal), path,
-				        to_json(page_snapshot{.page = page_entry{}, .sections = {section}}));
+				        to_json(page_snapshot{.page = page_entry{}, .sections = {section}}), section_anchor(section.id));
 			}
 		}
 
@@ -92,8 +98,11 @@ namespace admin
 			}
 			if(const auto found = needs_input_in_draft(draft); found > 0)
 			{
-				hits.push_back(
-				  {.where = subject->label, .editor_path = subject->editor_path, .count = found, .in_draft = true});
+				hits.push_back({.where       = subject->label,
+				                .editor_path = subject->editor_path,
+				                .count       = found,
+				                .in_draft    = true,
+				                .anchor      = needs_input_anchor_in_draft(draft)});
 			}
 		}
 		return hits;
@@ -120,6 +129,31 @@ namespace admin
 			return count_needs_input(as_written(event_from_json(raw)));
 		}
 		return count_needs_input(raw);
+	}
+
+	std::string needs_input_anchor_in_draft(const draft_entry& draft)
+	{
+		if(draft.kind != entity_kind::page)
+		{
+			return {};
+		}
+		const auto parsed = page_from_json(draft.payload.snapshot_json);
+		if(!parsed.has_value())
+		{
+			return {};
+		}
+		for(const auto& section: parsed->sections)
+		{
+			if(count_needs_input(to_json(page_snapshot{.page = page_entry{}, .sections = {section}})) > 0)
+			{
+				return section_anchor(section.id);
+			}
+		}
+		if(count_needs_input(to_json(page_snapshot{.page = parsed->page, .sections = {}})) > 0)
+		{
+			return std::string{page_details_anchor};
+		}
+		return {};
 	}
 
 	int needs_input_total(const std::vector<needs_input_hit>& hits)

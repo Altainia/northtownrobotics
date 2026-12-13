@@ -29,11 +29,11 @@ namespace Wt
 // in card's Password and Google rows, and the three changes they offer, each
 // proved by the current password (Google is never a proof):
 //
-//   Link Google account  the password, then Google's own sign-in; links only
-//                        the Google account that answers this press.
-//   Unlink Google…       the password, then "are you sure?"; ends every other
-//                        browser's sign-in.
-//   Remove password…     the same, offered only while Google is on.
+//   Link Google sign-in    the password, then Google's own sign-in; links only
+//                          the Google account that answers this press.
+//   Remove Google sign-in  the password, then "are you sure?"; ends every
+//                          other browser's sign-in.
+//   Remove password        the same, offered only while Google is on.
 //
 // A Google-only account has no Change password and no "Set a password": it
 // gains one only through a coach's claim link (a reset replaces a password
@@ -53,10 +53,8 @@ namespace Wt
 // never a render_context.
 namespace ui
 {
-	inline constexpr std::string_view link_google_label     = "Link Google account";
-	inline constexpr std::string_view unlink_google_label   = "Unlink Google…";
-	inline constexpr std::string_view remove_password_label = "Remove password…";
-	inline constexpr std::string_view google_off_label      = "Google (off)";
+	inline constexpr std::string_view link_google_label = "Link Google sign-in";
+	inline constexpr std::string_view google_off_label  = "Google (off)";
 	inline constexpr std::string_view add_password_note =
 	  "To add a password, ask a coach for a new link. Setting up with a password there replaces Google sign-in; "
 	  "you can link Google again afterwards in My account.";

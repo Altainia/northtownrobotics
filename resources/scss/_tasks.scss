@@ -1672,11 +1672,8 @@ html:has(.task-save-bar) {
   border-bottom: 0;
 }
 
-.tasks-settings-toggle input[type='checkbox'] {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  margin-top: 0.15rem;
+.tasks-settings-toggle .form-switch {
+  margin-top: 0.1rem;
 }
 
 .tasks-settings-toggle-words {

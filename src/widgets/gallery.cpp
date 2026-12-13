@@ -6,11 +6,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "content/needs_input.hpp"
 #include "widgets/asset_image.hpp"
-#include "widgets/button.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
@@ -207,10 +208,12 @@ namespace ui
 		gallery->addNew<scripted_slot>(
 		  [track_id, label](Wt::WContainerWidget* slot) {
 			  slot->setStyleClass("gallery-controls");
-			  for(const auto& [word, step]: {std::pair{"Previous", "-1"}, std::pair{"Next", "1"}})
+			  for(const auto& [word, step, glyph]:
+			      {std::tuple{"Previous", "-1", icon::chevron_left}, std::tuple{"Next", "1", icon::chevron_right}})
 			  {
-				  auto* const button = add_button(slot, word, button_kind::secondary, {}, button_size::small);
-				  set_button_label(button, word, "photo in " + label);
+				  // Icon only: the name says which gallery, the tooltip is the short form.
+				  auto* const button =
+				    add_icon_button(slot, glyph, std::string{word} + " photo in " + label, std::string{word} + " photo");
 				  button->setAttributeValue("data-gallery-step", step);
 				  button->setAttributeValue("aria-controls", track_id);
 				  // A strip starts at its first photo: nothing before it.

@@ -45,6 +45,7 @@
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/status_region.hpp"
 
@@ -482,11 +483,24 @@ namespace admin
 			}
 			void report(std::string_view message)
 			{
+				// A refusal of the On the site switch is said without moving
+				// the focus: report() would send it to the summary on a later
+				// timer, over the switch's own refocus.
 				if(popup_active())
 				{
 					m_said       = std::string{message};
 					m_said_alert = true;
+					if(m_keep_focus)
+					{
+						m_person_status.alert(message);
+						return;
+					}
 					m_person_status.report(message);
+					return;
+				}
+				if(m_keep_focus)
+				{
+					status().alert(message);
 					return;
 				}
 				admin_shell::report(message);
@@ -497,7 +511,9 @@ namespace admin
 			// someone it can no longer act on.
 			void report_stale(std::string_view message)
 			{
-				m_stale = std::string{message};
+				// The popup ends: the summary takes the focus.
+				m_keep_focus = false;
+				m_stale      = std::string{message};
 				report(message);
 			}
 			// Closes the popup, if open, and says `message` on the screen,
@@ -872,6 +888,9 @@ namespace admin
 			std::string                m_said;
 			bool                       m_said_alert = false;
 			std::optional<std::string> m_stale;
+			// Set while the On the site switch's press runs: a refusal is said
+			// as an alert, and the switch keeps the focus.
+			bool m_keep_focus{false};
 			// Set by go_to: this screen is retired, so nothing more of it
 			// may touch the response.
 			bool m_navigated{false};
@@ -3264,10 +3283,10 @@ namespace admin
 				run_save(save, kind, form, actions, save_button, std::nullopt);
 			});
 
-			auto* const publish_button =
-			  ui::add_button(actions, published ? "Unpublish" : "Publish", ui::button_kind::secondary,
-			                 (published ? kind + "-unpublish-" : kind + "-publish-") + index_text);
-			publish_button->clicked().connect(this, [this, staff, next = !published, kind] {
+			// Publish / Unpublish: with JavaScript one "On the site" switch,
+			// without, the button it replaced. Both run the same write; the
+			// answer says whether it changed the manifest.
+			const auto set_published = [this, staff](bool next) {
 				const auto r      = *m_open;
 				const auto writes = m_writes;
 				if(staff)
@@ -3278,12 +3297,75 @@ namespace admin
 				{
 					set_alumni_published(r.index, r.name, r.grad_year, next);
 				}
-				if(m_writes != writes && m_open.has_value())
-				{
-					after_person_write(m_last_announced,
-					                   kind + (next ? "-unpublish-" : "-publish-") + std::to_string(m_open->index));
-				}
-			});
+				return m_writes != writes && m_open.has_value();
+			};
+			actions->addNew<ui::scripted_slot>(
+			  [this, set_published, kind, index_text, published](Wt::WContainerWidget* slot) {
+				  auto* const sw = ui::add_switch(slot, kind + "-on-site-" + index_text, "On the site", published);
+				  // It acts at once, so it is no unsaved work for the form or the popup.
+				  sw->setAttributeValue("data-dirty-ignore", "");
+				  sw->setAttributeValue("data-dialog-ignore", "");
+				  const auto serial   = m_build_serial;
+				  const auto focus_id = sw->id();
+				  sw->changed().connect(this, [this, set_published, sw, serial, focus_id, published] {
+					  // The sign-in first: signed out, this screen is retired and
+					  // nothing app-level may follow.
+					  if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+					  {
+						  return;
+					  }
+					  const bool next  = sw->isChecked();
+					  const bool popup = popup_active();
+					  // An exception must not leave the flag set.
+					  struct keep_focus_guard
+					  {
+						  bool& flag;
+						  explicit keep_focus_guard(bool& f): flag(f) { flag = true; }
+						  ~keep_focus_guard() { flag = false; }
+					  };
+					  bool wrote = false;
+					  {
+						  const keep_focus_guard guard(m_keep_focus);
+						  wrote = set_published(next);
+					  }
+					  if(wrote)
+					  {
+						  after_person_write(m_last_announced, focus_id);
+						  return;
+					  }
+					  // Refused or nothing written: put it back, as stored,
+					  // unless the refusal already rebuilt the screen or ended
+					  // the popup holding it. Then the summary takes the focus,
+					  // which never lands on nothing.
+					  if(!m_navigated && m_open.has_value() && m_build_serial == serial && popup_active() == popup)
+					  {
+						  sw->setChecked(published);
+						  ui::focus_in_place({focus_id});
+						  return;
+					  }
+					  if(!m_navigated)
+					  {
+						  auto* const summary = popup_active() ? m_person_status.summary() : status().summary();
+						  if(summary != nullptr && !summary->isHidden())
+						  {
+							  // The pressed switch is gone: not setFocus.
+							  ui::focus_in_place({summary->id()});
+						  }
+					  }
+				  });
+			  },
+			  [this, set_published, kind, index_text, published](Wt::WContainerWidget* slot) {
+				  auto* const publish_button =
+				    ui::add_button(slot, published ? "Unpublish" : "Publish", ui::button_kind::secondary,
+				                   (published ? kind + "-unpublish-" : kind + "-publish-") + index_text);
+				  publish_button->clicked().connect(this, [this, set_published, next = !published, kind] {
+					  if(set_published(next))
+					  {
+						  after_person_write(m_last_announced,
+						                     kind + (next ? "-unpublish-" : "-publish-") + std::to_string(m_open->index));
+					  }
+				  });
+			  });
 
 			if(!may_delete)
 			{

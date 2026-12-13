@@ -335,8 +335,55 @@ $strip-widest: 2.5;
 
   .gallery-items > li {
     flex: none;
-    width: min(calc(var(--ratio, 1.3333) * #{$height}), 100%, #{$strip-widest * $height});
+    --w: min(calc(var(--ratio, 1.3333) * #{$height}), 100%, #{$strip-widest * $height});
+    width: var(--w);
     scroll-snap-align: start;
+  }
+
+  // With scripts, once the photos overflow (gallery_strip.js sets
+  // data-centred), the photo in the middle is the current one: every photo
+  // snaps to the centre, the first and last get room to reach it, and the
+  // others are smaller and dimmer. Without scripts the strip stays a plain
+  // scrolling row.
+  .gallery-track[data-centred] {
+    scroll-padding-inline: 0;
+
+    .gallery-items > li {
+      scroll-snap-align: center;
+    }
+
+    // Percentages in a margin are of the list's width, as the photo's own.
+    .gallery-items > li:first-child {
+      margin-inline-start: calc(50% - var(--w) / 2);
+    }
+
+    .gallery-items > li:last-child {
+      margin-inline-end: calc(50% - var(--w) / 2);
+    }
+
+    .gallery-items > li:not(.is-current) {
+      transform: scale(0.9);
+
+      .gallery-photo img {
+        opacity: 0.4;
+      }
+    }
+
+    .gallery-items > li {
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 200ms ease;
+
+        .gallery-photo img {
+          transition: opacity 200ms ease;
+        }
+      }
+    }
+  }
+
+  // The arrows sit over the strip's left and right edges, vertically in the
+  // middle of the photos, and only while the strip scrolls.
+  .gallery-controls {
+    top: calc(#{$height} / 2 + #{v.$space-xs});
   }
 
   .gallery-photo img {
@@ -347,9 +394,6 @@ $strip-widest: 2.5;
     background: v.role(surface);
   }
 
-  .gallery-controls {
-    display: flex;
-  }
 }
 
 .gallery:is([data-display="grid"], [data-display="automatic"]) {
@@ -373,12 +417,26 @@ $strip-widest: 2.5;
   }
 }
 
-// Previous and Next (only with scripts: gallery_strip.js), under the strip at
-// its right, the order they are read in.
+// Previous and Next (only with scripts: gallery_strip.js): a zero-height row
+// laid over the strip, the buttons at its two ends (their own look is
+// _buttons.scss's). The row lets presses through to the photos between them.
+.gallery {
+  position: relative;
+}
+
+.gallery:has(.gallery-track[data-centred]) .gallery-controls {
+  display: flex;
+}
+
 .gallery-controls {
-  justify-content: flex-end;
-  gap: v.$space-sm;
-  margin-top: v.$space-sm;
+  display: none;
+  position: absolute;
+  inset-inline: v.$space-xs;
+  height: 0;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 1;
 }
 
 @media (prefers-reduced-motion: no-preference) {

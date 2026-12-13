@@ -158,8 +158,12 @@ TEST_CASE("Previous and Next exist only with scripts, and name the gallery they 
 	CHECK(html.find("aria-controls=\"gallery-9-track\"") != std::string::npos);
 	// The strip starts at its first photo: Previous has nowhere to go yet.
 	CHECK(count_of(html, "aria-disabled=\"true\"") == 1);
-	CHECK(html.find(">Previous<") != std::string::npos);
-	CHECK(html.find("photo in 2024") != std::string::npos);
+	// Icon-only arrows: the name is read whole, the tooltip is the short form.
+	CHECK(count_of(html, "icon-button") == 2);
+	CHECK(html.find("class=\"visually-hidden\">Previous photo in 2024<") != std::string::npos);
+	CHECK(html.find("class=\"visually-hidden\">Next photo in 2024<") != std::string::npos);
+	CHECK(html.find("class=\"icon-tooltip\" aria-hidden=\"true\">Previous photo<") != std::string::npos);
+	CHECK(html.find("class=\"icon-tooltip\" aria-hidden=\"true\">Next photo<") != std::string::npos);
 	// Nothing moves by itself.
 	CHECK(html.find("autoplay") == std::string::npos);
 }

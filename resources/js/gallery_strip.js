@@ -58,7 +58,29 @@
     return scrollWidth > clientWidth + SLACK;
   }
 
-  window.ntrGalleryStrip = { target: target, atStart: atStart, atEnd: atEnd, overflows: overflows };
+  // Which photo is the current one: the index of the centre nearest `middle`
+  // (all in the same coordinates). A tie goes to the lower index; -1 with no
+  // photos.
+  function currentIndex(centres, middle) {
+    var best = -1;
+    var gap = Infinity;
+    for (var i = 0; i < centres.length; i++) {
+      var d = Math.abs(centres[i] - middle);
+      if (d < gap) {
+        gap = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  window.ntrGalleryStrip = {
+    target: target,
+    atStart: atStart,
+    atEnd: atEnd,
+    overflows: overflows,
+    currentIndex: currentIndex
+  };
 
   if (typeof document === 'undefined' || !document.querySelectorAll) return;
 
@@ -67,17 +89,66 @@
     return id ? document.getElementById(id) : null;
   }
 
+  // The scroll position that puts each photo in the middle of the track.
+  // (The track's inline padding, set while it is centred, lets the first and
+  // last photo get there.)
   function startsOf(track) {
     var items = track.querySelectorAll('.gallery-items > li');
-    // Measured from the first photo, so it is 0: the track's padding (kept
-    // for the focus ring) is its scroll-padding too, and a photo snapped to
-    // the start sits there.
+    var box = track.getBoundingClientRect();
+    var middle = box.left + box.width / 2;
     var starts = [];
-    var first = items.length ? items[0].getBoundingClientRect().left : 0;
     for (var i = 0; i < items.length; i++) {
-      starts.push(items[i].getBoundingClientRect().left - first);
+      var r = items[i].getBoundingClientRect();
+      starts.push(track.scrollLeft + (r.left + r.width / 2) - middle);
     }
     return starts;
+  }
+
+  // Whether the photos themselves are wider than the track: measured from
+  // their layout boxes (offsetLeft / offsetWidth), which ignore the
+  // neighbours' scale(0.9) (a drawn rect would shrink the span once centring
+  // is on and flip it off again), and not from scrollWidth, which the
+  // centring margins on the first and last photo would always push past the
+  // track.
+  function scrolls(track) {
+    var items = track.querySelectorAll('.gallery-items > li');
+    if (!items.length) return false;
+    var left = Infinity;
+    var right = -Infinity;
+    for (var i = 0; i < items.length; i++) {
+      left = Math.min(left, items[i].offsetLeft);
+      right = Math.max(right, items[i].offsetLeft + items[i].offsetWidth);
+    }
+    var style = window.getComputedStyle ? window.getComputedStyle(track) : null;
+    var pad = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
+    return overflows(right - left, track.clientWidth - pad);
+  }
+  window.ntrGalleryStrip.scrolls = scrolls;
+
+  // Marks the photo nearest the middle as the current one (only while the
+  // track scrolls: a grid, or a strip that fits, has no current photo).
+  function markCurrent(track) {
+    var items = track.querySelectorAll('.gallery-items > li');
+    var on = scrolls(track);
+    if (on) {
+      track.setAttribute('data-centred', '');
+    } else {
+      track.removeAttribute('data-centred');
+    }
+    var at = -1;
+    if (on) {
+      var starts = startsOf(track);
+      var centres = [];
+      for (var i = 0; i < starts.length; i++) centres.push(starts[i]);
+      at = currentIndex(centres, track.scrollLeft);
+    }
+    for (var j = 0; j < items.length; j++) {
+      if (j === at) {
+        items[j].classList.add('is-current');
+      } else {
+        items[j].classList.remove('is-current');
+      }
+    }
   }
 
   function maxOf(track) {
@@ -86,7 +157,9 @@
 
   // Marks the track's two buttons by whether each has anywhere to go.
   function sync(track) {
-    if (!track || !track.id) return;
+    if (!track) return;
+    markCurrent(track);
+    if (!track.id) return;
     var buttons = document.querySelectorAll('[data-gallery-step][aria-controls="' + track.id + '"]');
     for (var i = 0; i < buttons.length; i++) {
       var back = buttons[i].getAttribute('data-gallery-step') === '-1';
@@ -103,7 +176,7 @@
   // kept aside while it is not (aria-labelledby on an element with no role
   // names nothing, and axe refuses it).
   function fit(track) {
-    if (overflows(track.scrollWidth, track.clientWidth)) {
+    if (scrolls(track)) {
       var kept = track.getAttribute('data-region-labelledby');
       if (kept !== null) {
         track.setAttribute('aria-labelledby', kept);

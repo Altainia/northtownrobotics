@@ -113,15 +113,72 @@
   margin: v.$space-sm 0 0;
 }
 
-.signin-methods {
-  list-style: none;
-  padding: 0;
+// Signing in: one grid of rows, each a label, its value and its actions, so
+// every Change starts at the same left edge. The row wrappers vanish
+// (display: contents) so their cells are the grid's own. The card is the
+// container: it is a column among several, so its own width, not the
+// viewport's, decides when the actions drop under the value.
+.signin-card {
+  container-type: inline-size;
+}
+
+// From a tablet up the card takes two of the columns, wide enough for its
+// three-column rows; narrower, it is one column of the list.
+@media (min-width: v.$bp-mobile) {
+  .signin-card {
+    grid-column: span 2;
+  }
+}
+
+.signin-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: v.$space-md;
+  row-gap: v.$space-sm;
   margin: 0 0 v.$space-md;
 }
 
-.signin-methods li {
-  padding: v.$space-sm 0;
-  border-bottom: 1px solid v.role(divider);
+.signin-row,
+.signin-methods {
+  display: contents;
+}
+
+.signin-label {
+  font-weight: 600;
+}
+
+.signin-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.signin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+// A note about a row (who can change a name, how a Google-only account gains
+// a password) runs under the whole row.
+.signin-row-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@container (max-width: 30rem) {
+  .signin-grid {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  // Under the value, in the value's column; nothing to put there, no row.
+  .signin-actions {
+    grid-column: 2;
+  }
+
+  .signin-actions:empty {
+    display: none;
+  }
 }
 
 // The one string on the page that cannot be recovered if it is missed, so it
@@ -196,16 +253,6 @@
   color: v.role(text-muted);
 }
 
-// The password row: "Password: set" and Change password… beside it, wrapping
-// under it on a narrow card.
-.signin-password-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: v.$space-sm;
-}
-
 // Change password, in My account's popup and on /account/password.
 .change-password-actions {
   display: flex;
@@ -216,21 +263,6 @@
 
 .change-password-page .members-form {
   margin-top: v.$space-md;
-}
-
-// The display name row on the Signing in card: "Display name: …" and Change
-// name… beside it (or who can change it), wrapping on a narrow card.
-.signin-name-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: v.$space-sm;
-  margin-bottom: v.$space-sm;
-}
-
-.signin-name-row .field-help {
-  margin-bottom: 0;
 }
 
 // ui::name_form: My account's Change name popup and /account/name (and
@@ -304,17 +336,22 @@
 }
 
 // Dates and times (members_section.cpp's build_display_preferences), for every
-// signed-in member. Laid out like the task preferences above it, except that a
-// row wraps: "Month first (November 19, 2026)" is wider than a 320px viewport
-// once its label sits beside it, so on a phone the select drops below the label.
-.display-preference-row {
-  display: flex;
-  flex-wrap: wrap;
+// signed-in member: each label beside its select, the selects aligned. The
+// select takes the rest of the card and shrinks into it, so "Month first
+// (November 19, 2026)" never pushes a phone sideways.
+.prefs-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  gap: v.$space-sm;
-  padding: v.$space-xs 0;
+  column-gap: v.$space-md;
+  row-gap: v.$space-sm;
+
+  label {
+    font-weight: 600;
+  }
 
   select {
+    justify-self: start;
     max-width: 100%;
     min-width: 0;
   }

@@ -85,12 +85,27 @@ namespace ui
 		return parent->addWidget(make_button(label, kind, id, size));
 	}
 
+	namespace
+	{
+		// The visible word, then the rest of the name for a screen reader.
+		Wt::WString short_label(std::string_view shown, std::string_view hidden_rest)
+		{
+			return Wt::WString::fromUTF8(Wt::Utils::htmlEncode(std::string{shown}) +
+			                             "<span class=\"visually-hidden\"> " +
+			                             Wt::Utils::htmlEncode(std::string{hidden_rest}) + "</span>");
+		}
+	} // namespace
+
 	void set_button_label(Wt::WPushButton* button, std::string_view shown, std::string_view hidden_rest)
 	{
 		button->setTextFormat(Wt::TextFormat::XHTML);
-		button->setText(Wt::WString::fromUTF8(Wt::Utils::htmlEncode(std::string{shown}) +
-		                                      "<span class=\"visually-hidden\"> " +
-		                                      Wt::Utils::htmlEncode(std::string{hidden_rest}) + "</span>"));
+		button->setText(short_label(shown, hidden_rest));
+	}
+
+	void set_link_label(Wt::WAnchor* link, std::string_view shown, std::string_view hidden_rest)
+	{
+		link->setTextFormat(Wt::TextFormat::XHTML);
+		link->setText(short_label(shown, hidden_rest));
 	}
 
 	std::string_view family_classes(button_family family)

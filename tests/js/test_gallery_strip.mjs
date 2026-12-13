@@ -63,4 +63,35 @@ assert.equal(strip.touchesStrips([text, element(false)]), false);
 assert.equal(strip.touchesStrips([text, element(true)]), true);
 assert.equal(strip.touchesStrips([element(false, true)]), true);
 
+// currentIndex: the photo whose centre is nearest the middle; ties go lower.
+assert.equal(strip.currentIndex([100, 400, 700], 390), 1);
+assert.equal(strip.currentIndex([100, 400, 700], 0), 0);
+assert.equal(strip.currentIndex([100, 400, 700], 5000), 2);
+assert.equal(strip.currentIndex([100, 300], 200), 0);
+assert.equal(strip.currentIndex([], 200), -1);
+
+// scrolls(): measured from layout boxes, never from drawn rects, which carry
+// the neighbours' scale(0.9) once the strip is centred. Three 340px photos
+// with 0 gap span 1020 in a 1000px track (20 over, past the 1px slack); drawn,
+// the two outer ones are 306 wide and the span is 986, under 1000, which would
+// flip centring off and on.
+const photo = (left, width, scaled) => ({
+  offsetLeft: left,
+  offsetWidth: width,
+  getBoundingClientRect() {
+    const drawn = scaled ? width * 0.9 : width;
+    const at = scaled ? left + (width - drawn) / 2 : left;
+    return { left: at, right: at + drawn, width: drawn };
+  },
+});
+const track = (items, clientWidth) => ({
+  clientWidth,
+  querySelectorAll: () => items,
+  getBoundingClientRect: () => ({ left: 0, right: clientWidth, width: clientWidth }),
+});
+const band = track([photo(0, 340, true), photo(340, 340, false), photo(680, 340, true)], 1000);
+assert.equal(strip.scrolls(band), true);
+assert.equal(strip.scrolls(track([photo(0, 300, false), photo(300, 300, false)], 1000)), false);
+
 console.log('gallery_strip: all assertions passed');
+

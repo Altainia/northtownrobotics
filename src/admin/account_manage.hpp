@@ -198,6 +198,10 @@ namespace admin
 		void save_number(const std::string& typed);
 		// refresh(focus_id) after a saved number, its Save reading "Saved ✓".
 		void refresh_saved_number(const std::string& focus_id);
+
+		// The switch a scripted visitor pressed, else the button, by id.
+		std::string grant_focus_id(const std::string& stem) const;
+
 		void toggle_grant(bool granted);
 		// The photo and drafting grants (drafts spec §1); `drafting` picks which.
 		void toggle_content_grant(bool drafting, bool granted);
@@ -216,7 +220,12 @@ namespace admin
 		// Rebuilds the sections from the database after an action, puts
 		// focus on `focus_id` when given (a success; a failure has already
 		// focused its summary), and tells the screen.
-		void refresh(const std::string& focus_id = {});
+		// False when the account is gone: this widget may no longer exist.
+		bool refresh(const std::string& focus_id = {});
+		// A grant press that was refused: rebuilds, then says `sentence`. When the
+		// rebuilt screen still draws the pressed switch the sentence is an alert and
+		// the focus stays on the switch; otherwise the summary takes the focus.
+		void refuse_grant(const std::string& sentence, const std::string& stem);
 		// The account is gone: the popup hands it to the screen (which
 		// clears the popup, destroying this widget, so a caller touches no
 		// member after it), a page says so in place.

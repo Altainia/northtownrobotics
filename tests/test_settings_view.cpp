@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WCheckBox.h>
+#include <regex>
 #include <Wt/WPushButton.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -249,6 +250,9 @@ TEST_CASE("the permissions card: the five toggles in the spec's words, and Save 
 		CAPTURE(text);
 		CHECK(html.find(text) != std::string::npos);
 	}
+
+	const std::regex switches{"<input[^>]*role=\"switch\"[^>]*>"};
+	CHECK(std::distance(std::sregex_iterator(html.begin(), html.end(), switches), std::sregex_iterator{}) == 5);
 
 	const auto buttons = button_texts(view);
 	CHECK(has(buttons, "Save permissions"));

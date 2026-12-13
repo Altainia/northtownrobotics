@@ -644,6 +644,14 @@ function renamedStudent(scheme: Scheme): string {
 }
 
 // The student whose name permission the admin removed, one per scheme.
+function permissionStudent(scheme: Scheme): string {
+  return `e2e-a11y-perm-${scheme}`;
+}
+
+function draftingStudent(scheme: Scheme): string {
+  return `e2e-a11y-drafting-${scheme}`;
+}
+
 function noNameStudent(scheme: Scheme): string {
   return `e2e-a11y-noname-${scheme}`;
 }
@@ -926,7 +934,7 @@ const states: PageState[] = [
     name: '/admin/accounts, the Manage popup with the attendance-editor control',
     session: 'admin',
     reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
-    present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
+    present: [`${ACCOUNT_DIALOG} [id^="attendance-editor-switch-"]`],
   },
   {
     // The upload_photos and draft_content grant rows (drafts spec §1): for a
@@ -936,9 +944,8 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
-      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
-      `${ACCOUNT_DIALOG} [id^="content-drafter-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
     ],
   },
   {
@@ -952,9 +959,8 @@ const states: PageState[] = [
     present: [
       `${ACCOUNT_DIALOG} .account-manage-controls h3`,
       `${ACCOUNT_DIALOG} input.attendance-number`,
-      `${ACCOUNT_DIALOG} button[id^="content-drafter-"]`,
-      `${ACCOUNT_DIALOG} button[id^="photo-uploader-"]`,
-      `${ACCOUNT_DIALOG} [id^="photo-uploader-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
     ],
   },
   {
@@ -966,11 +972,57 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `${ACCOUNT_DIALOG} button[id^="name-self-service-"]`,
-      `${ACCOUNT_DIALOG} [id^="name-self-service-state-"]`,
-      `${ACCOUNT_DIALOG} button[id^="task-creator-"]`,
-      `${ACCOUNT_DIALOG} [id^="task-creator-state-"]`,
+      `${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="task-creator-switch-"]`,
     ],
+  },
+  {
+    // Drafting turned on for a student of its own: uploading photos follows,
+    // checked and disabled, with its reason beside it.
+    name: '/admin/accounts, Manage, drafting on and uploading included with it',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const username = draftingStudent(scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      await clickSettled(page, `#content-drafter-switch-${id}`);
+      await expect(page.locator(`#photo-uploader-switch-${id}`)).toBeDisabled();
+    },
+    present: [
+      `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-switch-"]`,
+      `${ACCOUNT_DIALOG} [id^="photo-uploader-included-"]`,
+    ],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, draftingStudent(scheme))),
+  },
+  {
+    // A permission switch pressed in a Manage popup that is out of date: another
+    // browser made the student a parent, so the task grant cannot be held. The
+    // press is refused, the summary says so, and the switches that remain
+    // (their own name) stand as stored.
+    name: '/admin/accounts, Manage, a permission switch refused and put back',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const username = permissionStudent(scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      await asAdmin(page, async (admin) => {
+        await openManagePage(admin, username);
+        await admin.locator(`#role-select-${id}`).focus();
+        await setForm(admin, [[`#role-select-${id}`, { option: 'Parent' }]]);
+        await clickSettled(admin, `#apply-role-${id}`);
+        await expect(manageStatus(admin)).toContainText('Parent');
+      });
+      await clickSettled(page, `#task-creator-switch-${id}`);
+      await expect(page.locator('#account-manage-summary')).toContainText('You cannot change whether');
+      await expect(page.locator(`#name-self-service-switch-${id}`)).toBeChecked();
+    },
+    present: [`${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`, `${ACCOUNT_DIALOG} #account-manage-summary`],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAccountIfPresent(admin, permissionStudent(scheme))),
   },
   {
     // Delete account… pressed: "Delete this account?" open over Manage (two
@@ -1856,7 +1908,10 @@ const states: PageState[] = [
       await strip.locator('[data-gallery-step="1"]').click();
       await expect(strip.locator('[data-gallery-step="-1"]')).not.toHaveAttribute('aria-disabled', 'true');
     },
-    present: ['.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])'],
+    present: [
+      '.gallery[data-display="strip"] [data-gallery-step="-1"]:not([aria-disabled])',
+      '.gallery[data-display="strip"] .gallery-track li.is-current:nth-child(2)',
+    ],
   },
   {
     // Without JavaScript a strip is the same region, and no Previous or Next.
@@ -2274,8 +2329,9 @@ const states: PageState[] = [
         await deleteAccountIfPresent(admin, username);
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
-        await clickSettled(admin, `#name-self-service-${id}`);
-        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(manageStatus(admin)).toContainText('can no longer change their own name');
+        await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
       await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
@@ -2338,8 +2394,9 @@ const states: PageState[] = [
         await deleteAccountIfPresent(admin, username);
         const link = await createAccount(admin, username, username, 'Student');
         const id = await openManagePage(admin, username);
-        await clickSettled(admin, `#name-self-service-${id}`);
-        await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+        await clickSettled(admin, `#name-self-service-switch-${id}`);
+        await expect(manageStatus(admin)).toContainText('can no longer change their own name');
+        await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
         return link;
       });
       await gotoSettled(page, claim);
@@ -2445,10 +2502,10 @@ const states: PageState[] = [
     present: ['#signin-google', '#signin-summary', '#signin-username'],
   },
   {
-    // My account's Link Google account popup (spec 2026-12-08-google-sign-in,
+    // My account's Link Google sign-in popup (spec 2026-12-08-google-sign-in,
     // Task 4): the current password, then Continue to Google. A student of
     // its own, so nothing the coach holds changes.
-    name: '/members, the Link Google account popup',
+    name: '/members, the Link Google sign-in popup',
     session: 'signed out',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkpopup', scheme));
@@ -2466,7 +2523,7 @@ const states: PageState[] = [
   },
   {
     // The same popup refusing a wrong password, on its field.
-    name: '/members, the Link Google account popup refusing a wrong password',
+    name: '/members, the Link Google sign-in popup refusing a wrong password',
     session: 'signed out',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkwrong', scheme));
@@ -2480,9 +2537,9 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('linkwrong', scheme))),
   },
   {
-    // Linked: the card's Google row says so and offers Unlink Google… and
-    // Remove password…; Unlink asked, its question stacked over the popup.
-    name: '/members, the Unlink Google question over its popup',
+    // Linked: the card's Google row says so and offers Remove Google sign-in and
+    // Remove password; Unlink asked, its question stacked over the popup.
+    name: '/members, the Remove Google sign-in question over its popup',
     session: 'signed out',
     reach: async (page, scheme) => {
       await linkedStudent(page, waysStudent('unlink', scheme), true);
@@ -2501,7 +2558,7 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('unlink', scheme))),
   },
   {
-    // After Remove password…: a Google-only card, no Change password, the
+    // After Remove password: a Google-only card, no Change password, the
     // line saying how to add a password, and the change announced.
     name: '/members after removing the password, the card Google-only',
     session: 'signed out',
@@ -2522,7 +2579,7 @@ const states: PageState[] = [
   {
     // A link refused after the trip to Google (Cancel at Google here): the
     // card's summary says so, focused, and the card is as it was.
-    name: '/members, a refused Link Google account said on the card',
+    name: '/members, a refused Link Google sign-in said on the card',
     session: 'signed out',
     reach: async (page, scheme) => {
       const username = waysStudent('linkrefused', scheme);
@@ -2572,7 +2629,7 @@ const states: PageState[] = [
       await signedInOnMembers(page, waysStudent('linkpage', scheme));
       await page.locator('#google-link-page').click();
       await expect(page).toHaveURL(/\/account\/google\/link$/);
-      await expect(page.locator('h1')).toHaveText('Link Google account');
+      await expect(page.locator('h1')).toHaveText('Link Google sign-in');
     },
     present: ['.method-change-page h1', 'label[for="google-link-current"]', '#google-link-submit', '#google-link-back'],
     undo: async (page, scheme) =>
@@ -3835,7 +3892,7 @@ const states: PageState[] = [
       const fields = page.locator('[id^="section-"][id$="-placement"]').first();
       await revealSection(page, '[id^="section-"][id$="-placement"]');
       await expect(fields).toBeVisible();
-      await expect(fields.getByRole('checkbox', { name: 'Decorative only' })).not.toBeChecked();
+      await expect(fields.getByRole('switch', { name: 'Decorative only' })).not.toBeChecked();
       await expect(fields.locator('input[id$="-alt"]')).toBeVisible();
     },
     present: [

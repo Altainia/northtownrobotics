@@ -104,7 +104,7 @@ async function grant(browser: Browser, username: string, control: 'content-draft
   const admin = await members.adminPage(browser);
   try {
     const id = await openManagePage(admin.page, username);
-    await clickSettled(admin.page, `#${control}-${id}`);
+    await clickSettled(admin.page, `#${control}-switch-${id}`);
     await expect(manageStatus(admin.page)).toContainText(
       control === 'content-drafter' ? 'can now draft site content.' : 'can now upload photos.',
     );

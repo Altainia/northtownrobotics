@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "media/request_limit.hpp"
 #include "request_limit_guard.hpp"
 #include "tasks/attachment_limits.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md,
@@ -468,6 +470,14 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D or an image (JPEG, PNG, WebP, SVG), up to " +
 	        std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
 	CHECK(has(html, ">Who can open it<"));
+	for(const auto* id: {"everyone", "student", "parent", "mentor", "coach", "admin"})
+	{
+		INFO(id);
+		const auto box = find_by_id<Wt::WCheckBox>(*screen, "documents-role-" + std::string{id});
+		REQUIRE(box != nullptr);
+		CHECK(dynamic_cast<ui::form_switch*>(box) != nullptr);
+		CHECK(std::regex_search(html, std::regex{"<label[^>]*for=\"documents-role-" + std::string{id} + "\""}));
+	}
 	CHECK(at(html, ">Students<") < at(html, ">Parents<"));
 	CHECK(at(html, ">Parents<") < at(html, ">Mentors<"));
 	CHECK(at(html, ">Mentors<") < at(html, ">Coaches<"));

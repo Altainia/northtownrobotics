@@ -9,6 +9,7 @@
 #include <Wt/WPushButton.h>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
@@ -62,6 +64,65 @@ namespace admin
 				div->setStyleClass(style);
 			}
 			return div;
+		}
+
+		// One grant row. With JavaScript a single switch named by the row's
+		// label (its id is the button's stem with "switch-" before the account
+		// id); without, today's label, Yes / No state and Allow / Remove
+		// button, the same ids. `included` is a grant already held through
+		// another (photos while drafting): checked, disabled, with its reason.
+		struct grant_row_spec
+		{
+			std::string label;
+			std::string stem;       // the button's id stem, ends in "-"
+			std::string id;         // the account's id
+			std::string rest;       // the button's name after "Allow" / "Remove"
+			std::string state_text; // the no-JavaScript Yes / No / reason
+			std::string button_class;
+			bool        held{false};
+			bool        included{false};
+			bool        button{true}; // no-JavaScript button (not when included)
+		};
+
+		void add_grant_row(Wt::WContainerWidget* parent, const grant_row_spec& spec, std::function<void(bool)> set)
+		{
+			auto* const row  = add_div(parent, "account-manage-row");
+			auto* const slot = row->addNew<ui::scripted_slot>(
+			  [spec, set](Wt::WContainerWidget* slot) {
+				  auto* const sw =
+				    ui::add_switch(slot, spec.stem + "switch-" + spec.id, spec.label, spec.held || spec.included);
+				  // It acts at once: no unsaved work for the popup.
+				  sw->setAttributeValue("data-dialog-ignore", "");
+				  if(spec.included)
+				  {
+					  auto* const reason = ui::add_text(dynamic_cast<Wt::WContainerWidget*>(sw->parent()), spec.state_text,
+					                                    "account-manage-grant-state");
+					  reason->setId(spec.stem + "included-" + spec.id);
+					  sw->setDisabled(true);
+					  sw->setAttributeValue("aria-describedby", reason->id());
+					  return;
+				  }
+				  sw->changed().connect([sw, set] { set(sw->isChecked()); });
+			  },
+			  [spec, set](Wt::WContainerWidget* slot) {
+				  ui::add_text(slot, spec.label, "account-manage-label");
+				  ui::add_text(add_div(slot, "account-manage-value"), spec.state_text, "account-manage-grant-state")
+				    ->setId(spec.stem + "state-" + spec.id);
+				  auto* const action = add_div(slot, "account-manage-action");
+				  if(!spec.button)
+				  {
+					  return;
+				  }
+				  const bool  grant  = !spec.held;
+				  auto* const button = ui::add_button(action, "", ui::button_kind::secondary, spec.stem + spec.id);
+				  ui::set_button_label(button, grant ? "Allow" : "Remove", spec.rest);
+				  if(!spec.button_class.empty())
+				  {
+					  button->addStyleClass(spec.button_class);
+				  }
+				  button->clicked().connect([set, grant] { set(grant); });
+			  });
+			slot->addStyleClass("account-manage-slot");
 		}
 
 		std::string list_path()
@@ -858,19 +919,15 @@ namespace admin
 
 		const auto id = std::to_string(user.id);
 		add_permissions_heading(parent);
-		auto* const row = add_div(parent, "account-manage-row");
-
-		ui::add_text(row, "Attendance editing", "account-manage-label");
-		ui::add_text(add_div(row, "account-manage-value"), user.attendance_editor ? "Yes" : "No",
-		             "account-manage-grant-state")
-		  ->setId("attendance-editor-state-" + id);
-
-		const bool  granted = !user.attendance_editor;
-		auto* const toggle  = ui::add_button(add_div(row, "account-manage-action"), "", ui::button_kind::secondary,
-		                                     "attendance-editor-" + id);
-		ui::set_button_label(toggle, granted ? "Allow" : "Remove", "attendance editing");
-		toggle->addStyleClass("attendance-editor");
-		toggle->clicked().connect([this, granted] { toggle_grant(granted); });
+		add_grant_row(parent,
+		              {.label        = "Attendance editing",
+		               .stem         = "attendance-editor-",
+		               .id           = id,
+		               .rest         = "attendance editing",
+		               .state_text   = user.attendance_editor ? "Yes" : "No",
+		               .button_class = "attendance-editor",
+		               .held         = user.attendance_editor},
+		              [this](bool granted) { toggle_grant(granted); });
 	}
 
 	void account_manage::toggle_grant(bool granted)
@@ -891,7 +948,7 @@ namespace admin
 			}
 			m_status.announce(granted ? "'" + m_label + "' can now edit attendance."
 			                          : "'" + m_label + "' can no longer edit attendance.");
-			refresh("attendance-editor-" + std::to_string(m_user_id));
+			refresh(grant_focus_id("attendance-editor-"));
 			return;
 		}
 		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
@@ -902,8 +959,7 @@ namespace admin
 		// One sentence for every other refusal: the viewer is no longer an
 		// admin, or the account is no longer a coach or admin. The rebuild
 		// shows which.
-		m_status.report("You cannot change attendance editing for '" + m_label + "'.");
-		refresh();
+		refuse_grant("You cannot change attendance editing for '" + m_label + "'.", "attendance-editor-");
 	}
 
 	void account_manage::build_content_grants(Wt::WContainerWidget* parent, const auth::user_entry& user)
@@ -923,31 +979,26 @@ namespace admin
 
 		add_permissions_heading(parent);
 
-		auto* const drafting_row = add_div(parent, "account-manage-row");
-		ui::add_text(drafting_row, "Drafting content", "account-manage-label");
-		ui::add_text(add_div(drafting_row, "account-manage-value"), user.content_drafter ? "Yes" : "No",
-		             "account-manage-grant-state")
-		  ->setId("content-drafter-state-" + id);
-		const bool  grant_drafting  = !user.content_drafter;
-		auto* const drafting_button = ui::add_button(add_div(drafting_row, "account-manage-action"), "",
-		                                             ui::button_kind::secondary, "content-drafter-" + id);
-		ui::set_button_label(drafting_button, grant_drafting ? "Allow" : "Remove", "drafting site content");
-		drafting_button->clicked().connect([this, grant_drafting] { toggle_content_grant(true, grant_drafting); });
-
-		auto* const photo_row = add_div(parent, "account-manage-row");
-		ui::add_text(photo_row, "Uploading photos", "account-manage-label");
-		const char* photo_text = user.content_drafter ? "Included with drafting" : user.photo_uploader ? "Yes" : "No";
-		ui::add_text(add_div(photo_row, "account-manage-value"), photo_text, "account-manage-grant-state")
-		  ->setId("photo-uploader-state-" + id);
-		auto* const photo_action = add_div(photo_row, "account-manage-action");
-		if(!user.content_drafter)
-		{
-			const bool  grant_photos = !user.photo_uploader;
-			auto* const photo_button =
-			  ui::add_button(photo_action, "", ui::button_kind::secondary, "photo-uploader-" + id);
-			ui::set_button_label(photo_button, grant_photos ? "Allow" : "Remove", "uploading photos");
-			photo_button->clicked().connect([this, grant_photos] { toggle_content_grant(false, grant_photos); });
-		}
+		add_grant_row(parent,
+		              {.label      = "Drafting content",
+		               .stem       = "content-drafter-",
+		               .id         = id,
+		               .rest       = "drafting site content",
+		               .state_text = user.content_drafter ? "Yes" : "No",
+		               .held       = user.content_drafter},
+		              [this](bool granted) { toggle_content_grant(true, granted); });
+		add_grant_row(parent,
+		              {.label      = "Uploading photos",
+		               .stem       = "photo-uploader-",
+		               .id         = id,
+		               .rest       = "uploading photos",
+		               .state_text = user.content_drafter  ? "Included with drafting"
+		                             : user.photo_uploader ? "Yes"
+		                                                   : "No",
+		               .held       = user.photo_uploader,
+		               .included   = user.content_drafter,
+		               .button     = !user.content_drafter},
+		              [this](bool granted) { toggle_content_grant(false, granted); });
 	}
 
 	void account_manage::toggle_content_grant(bool drafting, bool granted)
@@ -968,7 +1019,7 @@ namespace admin
 		if(ok)
 		{
 			m_status.announce("'" + m_label + "' can " + (granted ? "now " : "no longer ") + what + ".");
-			refresh(control + std::to_string(m_user_id));
+			refresh(grant_focus_id(control));
 			return;
 		}
 		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
@@ -976,8 +1027,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report(std::string{"You cannot change "} + topic + " for '" + m_label + "'.");
-		refresh();
+		refuse_grant(std::string{"You cannot change "} + topic + " for '" + m_label + "'.", control);
 	}
 
 	namespace
@@ -1012,15 +1062,14 @@ namespace admin
 		const auto id  = std::to_string(user.id);
 		const auto row = [&](const person_grant_words& words, bool held, bool tasks) {
 			add_permissions_heading(parent);
-			auto* const line = add_div(parent, "account-manage-row");
-			ui::add_text(line, words.label, "account-manage-label");
-			ui::add_text(add_div(line, "account-manage-value"), held ? "Yes" : "No", "account-manage-grant-state")
-			  ->setId(std::string{words.control} + "state-" + id);
-			const bool  grant = !held;
-			auto* const button =
-			  ui::add_button(add_div(line, "account-manage-action"), "", ui::button_kind::secondary, words.control + id);
-			ui::set_button_label(button, grant ? "Allow" : "Remove", words.rest);
-			button->clicked().connect([this, tasks, grant] { toggle_person_grant(tasks, grant); });
+			add_grant_row(parent,
+			              {.label      = words.label,
+			               .stem       = words.control,
+			               .id         = id,
+			               .rest       = words.rest,
+			               .state_text = held ? "Yes" : "No",
+			               .held       = held},
+			              [this, tasks](bool granted) { toggle_person_grant(tasks, granted); });
 		};
 
 		// Never on one's own account: set_name_self_service refuses it, so
@@ -1049,7 +1098,7 @@ namespace admin
 		if(ok)
 		{
 			m_status.announce("'" + m_label + "' can " + (granted ? "now " : "no longer ") + words.can + ".");
-			refresh(words.control + std::to_string(m_user_id));
+			refresh(grant_focus_id(words.control));
 			return;
 		}
 		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
@@ -1057,8 +1106,7 @@ namespace admin
 			account_vanished();
 			return;
 		}
-		m_status.report("You cannot change whether '" + m_label + "' can " + words.can + ".");
-		refresh();
+		refuse_grant("You cannot change whether '" + m_label + "' can " + words.can + ".", words.control);
 	}
 
 	void account_manage::build_links(Wt::WContainerWidget* parent, const auth::user_entry& user)
@@ -1459,11 +1507,19 @@ namespace admin
 		m_on.confirm->focus_after(m_status, nullptr);
 	}
 
-	void account_manage::refresh(const std::string& focus_id)
+	std::string account_manage::grant_focus_id(const std::string& stem) const
+	{
+		// The switch a scripted visitor pressed, else the button.
+		const auto id        = std::to_string(m_user_id);
+		auto       switch_id = stem + "switch-" + id;
+		return m_body->findById(switch_id) != nullptr ? switch_id : stem + id;
+	}
+
+	bool account_manage::refresh(const std::string& focus_id)
 	{
 		if(!build())
 		{
-			return;
+			return false;
 		}
 		if(m_on.changed)
 		{
@@ -1475,10 +1531,41 @@ namespace admin
 			target = m_body->findById(focus_id);
 			if(target != nullptr)
 			{
-				target->setFocus();
+				// Not setFocus: the rebuild removed the pressed control, and
+				// Wt.js's own focus jump would follow a late setFocus.
+				ui::focus_in_place({focus_id});
+				if(focus_id.find("switch-") == std::string::npos)
+				{
+					// Not a pressed switch (which is where the eye is): the
+					// new claim link, the role select, the number. The focus
+					// above does not scroll, so bring it into view.
+					Wt::WApplication::instance()->doJavaScript(
+					  "(function(){var e=document.getElementById(" + Wt::WWebWidget::jsStringLiteral(focus_id) +
+					  ");if(e&&e.scrollIntoView){e.scrollIntoView({block:'nearest'});}})();");
+				}
 			}
 		}
 		point_confirm_focus(target);
+		return true;
+	}
+
+	void account_manage::refuse_grant(const std::string& sentence, const std::string& stem)
+	{
+		// Nothing after a false: a popup's body is destroyed by the account
+		// vanishing.
+		if(!refresh())
+		{
+			return;
+		}
+		const auto switch_id = stem + "switch-" + std::to_string(m_user_id);
+		if(m_body->findById(switch_id) != nullptr)
+		{
+			// report() would take the focus for the summary on a later timer.
+			m_status.alert(sentence);
+			ui::focus_in_place({switch_id});
+			return;
+		}
+		m_status.report(sentence);
 	}
 
 	void account_manage::account_vanished()

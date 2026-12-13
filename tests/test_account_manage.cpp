@@ -27,6 +27,7 @@
 #include "admin/account_manage.hpp"
 #include "attendance/attendance_db.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "auth/user_db.hpp"
 #include "sign_in_fixture.hpp"
@@ -987,9 +988,16 @@ TEST_CASE("a page for an account deleted meanwhile says That account no longer e
 
 namespace
 {
-	struct grant_fixture
+	// The browser's side of the environment, fixed before the application
+	// is built: the grant rows are switches with JavaScript, buttons without.
+	struct grant_environment
 	{
-		Wt::Test::WTestEnvironment             env;
+		Wt::Test::WTestEnvironment env;
+		explicit grant_environment(bool ajax) { env.setAjax(ajax); }
+	};
+
+	struct grant_fixture: grant_environment
+	{
 		Wt::WApplication                       app{env};
 		auth::user_db                          db{":memory:"};
 		auth::session_data                     session;
@@ -1000,7 +1008,7 @@ namespace
 		long long                              parent_id{0};
 		std::unique_ptr<admin::account_manage> widget;
 
-		grant_fixture()
+		explicit grant_fixture(bool ajax = false): grant_environment{ajax}
 		{
 			admin_id   = db.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			coach_id   = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
@@ -2231,4 +2239,200 @@ TEST_CASE("Manage says nothing about email for a Student, who cannot hold an add
 	CHECK(meta.find("email") == std::string::npos);
 	CHECK(meta.find("Confirmed") == std::string::npos);
 	CHECK(meta.find("Not confirmed") == std::string::npos);
+}
+
+// ── The grants as switches (with JavaScript) ───────────────────────────────
+
+namespace
+{
+	std::string switch_id(const std::string& stem, long long id)
+	{
+		return stem + "switch-" + std::to_string(id);
+	}
+
+	// What the browser does when a switch is pressed: the new state, then the
+	// change.
+	void flip(Wt::WWidget& root, const std::string& id, bool on)
+	{
+		auto* const sw = find_by_id<ui::form_switch>(root, id);
+		REQUIRE(sw != nullptr);
+		sw->setChecked(on);
+		sw->changed().emit();
+	}
+
+	bool checked(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const sw = find_by_id<ui::form_switch>(root, id);
+		REQUIRE(sw != nullptr);
+		return sw->isChecked();
+	}
+} // namespace
+
+TEST_CASE("with scripts every grant is a switch named by its row, checked as stored, with no button")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach_id), id, true));
+	f.view(f.coach_id, id);
+
+	for(const auto* stem: {"content-drafter-", "photo-uploader-", "name-self-service-", "task-creator-"})
+	{
+		INFO(stem);
+		CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id(stem, id)) != nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*f.widget, stem + std::to_string(id)) == nullptr);
+		CHECK(text_of(*f.widget, std::string{stem} + "state-" + std::to_string(id)).empty());
+	}
+	CHECK_FALSE(checked(*f.widget, switch_id("content-drafter-", id)));
+	CHECK_FALSE(checked(*f.widget, switch_id("photo-uploader-", id)));
+	CHECK(checked(*f.widget, switch_id("name-self-service-", id)));
+	CHECK(checked(*f.widget, switch_id("task-creator-", id)));
+
+	const auto html = render(*f.widget);
+	for(const auto* label: {"Drafting content", "Uploading photos", "Changing their own name",
+	                        "Creating, assigning and archiving tasks"})
+	{
+		INFO(label);
+		CHECK(html.find(std::string{">"} + label + "</span></label>") != std::string::npos);
+	}
+	CHECK(html.find("role=\"switch\"") != std::string::npos);
+
+	// Attendance editing, for an admin looking at a coach.
+	f.view(f.admin_id, f.coach_id);
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("attendance-editor-", f.coach_id)) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "attendance-editor-" + std::to_string(f.coach_id)) == nullptr);
+}
+
+TEST_CASE("flipping a switch runs the grant's write and records the same event")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+
+	flip(*f.widget, switch_id("task-creator-", id), true);
+	CHECK(f.db.find_user_by_id(id)->task_creator);
+	CHECK(checked(*f.widget, switch_id("task-creator-", id)));
+	CHECK(manage_success(*f.widget) == "'sam' can now create, assign and archive tasks.");
+	CHECK(has_event(f.db, id, "task_grant_given"));
+
+	flip(*f.widget, switch_id("task-creator-", id), false);
+	CHECK_FALSE(f.db.find_user_by_id(id)->task_creator);
+	CHECK(manage_success(*f.widget) == "'sam' can no longer create, assign and archive tasks.");
+	CHECK(has_event(f.db, id, "task_grant_removed"));
+
+	flip(*f.widget, switch_id("name-self-service-", id), false);
+	CHECK_FALSE(f.db.find_user_by_id(id)->name_self_service);
+	CHECK(manage_success(*f.widget) == "'sam' can no longer change their own name.");
+	CHECK(has_event(f.db, id, "name_permission_removed"));
+
+	flip(*f.widget, switch_id("photo-uploader-", id), true);
+	CHECK(f.db.find_user_by_id(id)->photo_uploader);
+	CHECK(manage_success(*f.widget) == "'sam' can now upload photos.");
+
+	f.view(f.admin_id, f.coach_id);
+	flip(*f.widget, switch_id("attendance-editor-", f.coach_id), true);
+	CHECK(f.db.find_user_by_id(f.coach_id)->attendance_editor);
+	CHECK(manage_success(*f.widget) == "'cass' can now edit attendance.");
+}
+
+TEST_CASE("with drafting on, the photo switch is checked, disabled and says why; flipping drafting redraws it")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.admin_id, id);
+
+	flip(*f.widget, switch_id("content-drafter-", id), true);
+	CHECK(f.db.find_user_by_id(id)->content_drafter);
+	auto* const photos = find_by_id<ui::form_switch>(*f.widget, switch_id("photo-uploader-", id));
+	REQUIRE(photos != nullptr);
+	CHECK(photos->isChecked());
+	CHECK(photos->isDisabled());
+	CHECK(text_of(*f.widget, "photo-uploader-included-" + std::to_string(id)) == "Included with drafting");
+	CHECK(photos->attributeValue("aria-describedby") == "photo-uploader-included-" + std::to_string(id));
+	CHECK(checked(*f.widget, switch_id("content-drafter-", id)));
+
+	flip(*f.widget, switch_id("content-drafter-", id), false);
+	CHECK_FALSE(f.db.find_user_by_id(id)->content_drafter);
+	auto* const again = find_by_id<ui::form_switch>(*f.widget, switch_id("photo-uploader-", id));
+	REQUIRE(again != nullptr);
+	CHECK_FALSE(again->isDisabled());
+	CHECK_FALSE(again->isChecked());
+	CHECK(text_of(*f.widget, "photo-uploader-included-" + std::to_string(id)).empty());
+}
+
+TEST_CASE("a flip refused because the viewer lost the right changes nothing and says why")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.admin_id, id);
+	const auto other = f.db.create_user("other", "Other", auth::role::admin, auth::actor::system())->user_id;
+	REQUIRE(f.db.change_role(f.admin_id, auth::role::mentor, auth::actor::user(other)) == auth::admin_error::none);
+
+	flip(*f.widget, switch_id("content-drafter-", id), true);
+	CHECK_FALSE(f.db.find_user_by_id(id)->content_drafter);
+	CHECK(manage_failure(*f.widget) == "You cannot change drafting for 'sam'.");
+	// The rebuild shows which: this viewer no longer holds the grants.
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("content-drafter-", id)) == nullptr);
+}
+
+TEST_CASE("a refused flip leaves the other switches as stored and says why")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	// Another tab made the student a parent: the task grant cannot be held.
+	REQUIRE(f.db.change_role(id, auth::role::parent, auth::actor::user(f.admin_id)) == auth::admin_error::none);
+
+	flip(*f.widget, switch_id("task-creator-", id), true);
+	CHECK_FALSE(f.db.find_user_by_id(id)->task_creator);
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can create, assign and archive tasks.");
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("task-creator-", id)) == nullptr);
+	CHECK(checked(*f.widget, switch_id("name-self-service-", id)));
+}
+
+namespace
+{
+	// What the summary has queued for the browser: a setFocus on it would be
+	// here.
+	std::string summary_script(Wt::WWidget& root)
+	{
+		auto* const summary = find_by_id<Wt::WText>(root, "account-manage-summary");
+		REQUIRE(summary != nullptr);
+		std::stringstream html;
+		Wt::WStringStream js;
+		summary->htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
+TEST_CASE("a refusal that leaves the pressed switch drawn says it as an alert and leaves the focus alone")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	// A write that cannot start (another is open on the connection) refuses
+	// the press while the rebuilt screen still draws the same switch.
+	f.db.in_one_write([&] {
+		flip(*f.widget, switch_id("name-self-service-", id), false);
+		return false;
+	});
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can change their own name.");
+	const auto sw = switch_id("name-self-service-", id);
+	REQUIRE(find_by_id<ui::form_switch>(*f.widget, sw) != nullptr);
+	CHECK(checked(*f.widget, sw));
+	// report() would have focused the summary; the switch gets the focus.
+	CHECK(summary_script(*f.widget).find("focus") == std::string::npos);
+}
+
+TEST_CASE("a refusal that drops the pressed switch focuses the summary, so the focus never lands on nothing")
+{
+	grant_fixture f{true};
+	const auto    id = f.student_id;
+	f.view(f.coach_id, id);
+	REQUIRE(f.db.change_role(id, auth::role::parent, auth::actor::user(f.admin_id)) == auth::admin_error::none);
+
+	flip(*f.widget, switch_id("task-creator-", id), true);
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("task-creator-", id)) == nullptr);
+	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can create, assign and archive tasks.");
+	CHECK(summary_script(*f.widget).find("focus") != std::string::npos);
 }

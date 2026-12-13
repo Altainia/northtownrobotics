@@ -173,6 +173,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/placement_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
@@ -539,6 +540,12 @@ target_include_directories(test_form_checkbox PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_checkbox PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_checkbox)
 
+# test_form_switch — ui::form_switch: a form_checkbox announced as a switch.
+add_executable(test_form_switch test_form_switch.cpp ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp)
+target_include_directories(test_form_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_form_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_form_switch)
+
 # test_page_link — ui::in_session / in_place mark page links, and
 # is_in_session_path refuses anything but one of the site's own paths.
 # Header-only.
@@ -582,6 +589,11 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    button_system
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_button_system.mjs
+  )
+  # Every switch goes through ui::form_switch; a checkbox only where kept.
+  add_test(
+    NAME    switch_system
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_switch_system.mjs
   )
   # dialog.js and form_dirty.js share one rule for what a field holds and
   # when it differs from its baseline (resources/js/field_value.js).
@@ -989,6 +1001,7 @@ catch_discover_tests(test_user_db_google)
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   # Sign in with Google, above the form.
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
@@ -1051,6 +1064,8 @@ add_executable(test_account_manage test_account_manage.cpp
   # history's dates.
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  # The grant rows' switches.
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -2014,6 +2029,7 @@ catch_discover_tests(test_comment_thread)
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
@@ -2075,6 +2091,7 @@ catch_discover_tests(test_timeline_layout)
 # display name (and to "a removed member" when it does not resolve), and
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
@@ -2202,6 +2219,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   # Task 10: the notifications page, /notifications.

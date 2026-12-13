@@ -12,7 +12,7 @@
 
 #include "admin/placed_image_field.hpp"
 #include "admin/placement_form.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "admin_test_fixture.hpp"
 
 // The placement step (admin/placement_form.hpp): the questions asked after an
@@ -199,6 +199,7 @@ namespace
 	{
 		auto* const box = find_by_id<Wt::WCheckBox>(root, prefix + "-decorative");
 		REQUIRE(box != nullptr);
+		CHECK(dynamic_cast<ui::form_switch*>(box) != nullptr);
 		CHECK(text_of(root, prefix + "-decorative-hint") == "Screen readers skip this image here.");
 		CHECK(box->attributeValue("aria-describedby").toUTF8() ==
 		      prefix + "-decorative-hint " + prefix + "-decorative-help-text");

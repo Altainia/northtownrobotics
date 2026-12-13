@@ -64,11 +64,11 @@ TEST_CASE("the Needs input tile counts every marker and leads to its page", "[da
 	const auto    robot_id = fixture.content.add_robot(robot);
 	const auto    page_id  = fixture.add_page("frc", true);
 	section_entry section;
-	section.page_id = page_id;
-	section.ordinal = 1;
-	section.type    = "text";
-	section.body    = "NEEDS-INPUT: history";
-	fixture.content.add_section(section);
+	section.page_id       = page_id;
+	section.ordinal       = 1;
+	section.type          = "text";
+	section.body          = "NEEDS-INPUT: history";
+	const auto section_id = fixture.content.add_section(section);
 
 	auto       ctx    = fixture.context();
 	const auto screen = overview(ctx);
@@ -92,7 +92,8 @@ TEST_CASE("the Needs input tile counts every marker and leads to its page", "[da
 	CHECK(list.find(">Page: Title frc, section 1<") != std::string::npos);
 	CHECK(list.find(">1 marker<") != std::string::npos);
 	CHECK(list.find("href=\"admin/robots/" + std::to_string(robot_id) + "\"") != std::string::npos);
-	CHECK(list.find("href=\"admin/pages/frc\"") != std::string::npos);
+	// A section's marker lands on that section; a robot's on the editor's top.
+	CHECK(list.find("href=\"admin/pages/frc#section-" + std::to_string(section_id) + "\"") != std::string::npos);
 	// Each Edit is told apart by its hidden words.
 	CHECK(list.find(">Edit<") != std::string::npos);
 	CHECK(list.find("class=\"visually-hidden\"> Robot: Tim (2020)<") != std::string::npos);
@@ -598,11 +599,11 @@ TEST_CASE("the Missing descriptions tile appears only with work in it, and its p
 
 	// A second section showing the image with no words.
 	section_entry bare;
-	bare.page_id   = page_id;
-	bare.ordinal   = 2;
-	bare.type      = "hero";
-	bare.asset_key = "robot.hero";
-	fixture.content.add_section(bare);
+	bare.page_id       = page_id;
+	bare.ordinal       = 2;
+	bare.type          = "hero";
+	bare.asset_key     = "robot.hero";
+	const auto bare_id = fixture.content.add_section(bare);
 
 	const auto screen = overview(ctx);
 	CHECK(text_of(*screen, "count-undescribed") == "1");
@@ -619,7 +620,7 @@ TEST_CASE("the Missing descriptions tile appears only with work in it, and its p
 	CHECK(list.find(">Page: Title frc, section 2<") != std::string::npos);
 	CHECK(list.find(">No description<") != std::string::npos);
 	CHECK(list.find(">robot.hero<") != std::string::npos);
-	CHECK(list.find("href=\"admin/pages/frc\"") != std::string::npos);
+	CHECK(list.find("href=\"admin/pages/frc#section-" + std::to_string(bare_id) + "\"") != std::string::npos);
 	CHECK(list.find("class=\"visually-hidden\"> Page: Title frc, section 2, robot.hero<") != std::string::npos);
 	auto* const current = find_by_id<Wt::WAnchor>(*page, "tile-descriptions");
 	REQUIRE(current != nullptr);

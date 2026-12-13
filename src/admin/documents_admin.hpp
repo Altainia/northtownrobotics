@@ -55,7 +55,7 @@ namespace admin
 	// "documents-form": File (#documents-file, adding only), Title
 	// (#documents-title), Description (#documents-description, one line,
 	// optional), Heading (#documents-heading-select, the first by default),
-	// "Who can open it", a fieldset of five ui::form_checkbox
+	// "Who can open it", a fieldset of five ui::form_switch
 	// (#documents-role-<student|parent|mentor|coach|admin>), the upload note
 	// (#documents-upload-note) when adding, and Save (#documents-save)
 	// following the form through dirty_form.hpp.

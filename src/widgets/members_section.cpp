@@ -31,7 +31,7 @@
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/focus.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
 #include "widgets/name_form.hpp"
@@ -890,40 +890,48 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 
 	// The display name, and the way to change it: the popup with JavaScript,
 	// /account/name without. Without the permission, who can.
-	auto* const name_row = card->addNew<Wt::WContainerWidget>();
-	name_row->setStyleClass("signin-name-row");
-	auto* const name_line = name_row->addNew<Wt::WContainerWidget>();
-	ui::add_text(name_line, "Display name: ");
-	m_signin_name = ui::add_text(name_line, auth::name_or_username(m_session.display_name, m_session.username));
+	// One grid for every way in: label, value, actions, so each row's Change
+	// lines up with the next (spec 2026-12-12-switches-strip-account-layout).
+	auto* const grid = card->addNew<Wt::WContainerWidget>();
+	grid->setStyleClass("signin-grid");
+	auto* const name_row = grid->addNew<Wt::WContainerWidget>();
+	name_row->setStyleClass("signin-row signin-name-row");
+	ui::add_text(name_row, "Display name")->setStyleClass("signin-label");
+	m_signin_name = ui::add_text(name_row, auth::name_or_username(m_session.display_name, m_session.username));
 	m_signin_name->setId("signin-name");
+	m_signin_name->setStyleClass("signin-value");
+	auto* const name_actions = name_row->addNew<Wt::WContainerWidget>();
+	name_actions->setStyleClass("signin-actions");
 	if(auth::can(m_session.capabilities, auth::capability::change_own_name))
 	{
-		name_row
+		name_actions
 		  ->addNew<ui::scripted_slot>(
 		    [this](Wt::WContainerWidget* slot) {
-			    auto* const open = ui::add_button(slot, "Change name…", ui::button_kind::secondary, "change-name-open");
+			    auto* const open =
+			      ui::add_button(slot, "Change", ui::button_kind::secondary, "change-name-open", ui::button_size::small);
+			    ui::set_button_label(open, "Change", "display name");
 			    open->clicked().connect(this, &members_section::open_change_name);
 		    },
 		    [](Wt::WContainerWidget* slot) {
 			    auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_name_path}));
-			    ui::set_plain_text(link, "Change name…");
+			    ui::set_link_label(link, "Change", "display name");
 			    link->setId("change-name-link");
-			    ui::style_as_button(link, ui::button_kind::secondary);
+			    ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
 			    link->addStyleClass("script-needed");
 		    })
 		  ->setStyleClass("change-name-slot");
 	}
 	else
 	{
-		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help")
+		ui::add_paragraph(name_row, auth::display_name_by_coach_sentence, "field-help signin-row-note")
 		  ->setId("change-name-coach-note");
 	}
 
 	// The ways in, one row each: Password, then Google (spec
-	// 2026-12-08-google-sign-in), each with what it offers now.
-	m_methods = card->addNew<Wt::WContainerWidget>();
+	// 2026-12-08-google-sign-in), each with what it offers now. Its rows are
+	// the grid's own cells.
+	m_methods = grid->addNew<Wt::WContainerWidget>();
 	m_methods->setStyleClass("signin-methods");
-	m_methods->setHtmlTagName("ul");
 	fill_methods();
 
 	// A Student account cannot hold an email address (students-no-email
@@ -958,7 +966,7 @@ void members_section::open_change_password()
 	  ui::change_password_mode::popup, [this] {
 		  // The form's press is still running: close() empties the content
 		  // (closed(), above), so this is the press's last act. Focus goes
-		  // back to Change password…, beside the confirmation.
+		  // back to Change (password), beside the confirmation.
 		  m_password_dialog->close();
 		  m_signin_status.announce(ui::change_password_form::success_message);
 	  });
@@ -1020,7 +1028,7 @@ void members_section::open_method(ui::method_change change)
 		m_methods_dialog->set_title(std::string{ui::link_google_label});
 		break;
 	case ui::method_change::unlink_google:
-		m_methods_dialog->set_title("Unlink Google");
+		m_methods_dialog->set_title("Remove Google sign-in");
 		break;
 	case ui::method_change::remove_password:
 		m_methods_dialog->set_title("Remove password");
@@ -1106,7 +1114,7 @@ void members_section::open_change_name()
 		show_name(stored);
 		// The form's press is still running: close() empties the content
 		// (the constructor's closed()), so this is the press's last act.
-		// Focus goes back to Change name…, beside the confirmation.
+		// Focus goes back to Change (display name), beside the confirmation.
 		m_name_dialog->close();
 		m_signin_status.announce(ui::name_changed_message);
 	});
@@ -1162,23 +1170,13 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 
 	auto* const assign_row = section->addNew<Wt::WContainerWidget>();
 	assign_row->setStyleClass("task-preference-row");
-	auto* const assign_box = assign_row->addWidget(std::make_unique<ui::form_checkbox>());
-	assign_box->setId("task-pref-watch-on-assign");
-	assign_box->setChecked(prefs.watch_on_assign);
-	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
-	ui::set_plain_text(assign_label, "Notify me when I am assigned to a task");
-	assign_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	assign_label->setBuddy(assign_box);
+	auto* const assign_box = ui::add_switch(assign_row, "task-pref-watch-on-assign",
+	                                        "Notify me when I am assigned to a task", prefs.watch_on_assign);
 
 	auto* const create_row = section->addNew<Wt::WContainerWidget>();
 	create_row->setStyleClass("task-preference-row");
-	auto* const create_box = create_row->addWidget(std::make_unique<ui::form_checkbox>());
-	create_box->setId("task-pref-watch-on-create");
-	create_box->setChecked(prefs.watch_on_create);
-	auto* const create_label = create_row->addNew<Wt::WLabel>();
-	ui::set_plain_text(create_label, "Notify me when I create a task");
-	create_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	create_label->setBuddy(create_box);
+	auto* const create_box = ui::add_switch(create_row, "task-pref-watch-on-create",
+	                                        "Notify me when I create a task", prefs.watch_on_create);
 
 	// The digest control, and the two ways it can be missing. The watch
 	// checkboxes above are offered in every case: they drive the in-app
@@ -1341,14 +1339,15 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 
 	const auto& prefs = m_session.prefs;
 
-	// Label above, control below: "Month first (November 19, 2026)" is wider
-	// than a phone once a label sits beside it.
-	auto* const clock_row = section->addNew<Wt::WContainerWidget>();
-	clock_row->setStyleClass("display-preference-row");
-	auto* const clock_label = clock_row->addNew<Wt::WLabel>();
+	// Label and select in one two-column grid, so the selects line up; the
+	// select takes the rest of the width and shrinks below it, so a phone
+	// holds "Month first (November 19, 2026)" without a sideways scroll.
+	auto* const grid = section->addNew<Wt::WContainerWidget>();
+	grid->setStyleClass("prefs-grid");
+	auto* const clock_label = grid->addNew<Wt::WLabel>();
 	ui::set_plain_text(clock_label, "Clock");
 	clock_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	auto* const clock = clock_row->addWidget(std::make_unique<Wt::WComboBox>());
+	auto* const clock = grid->addWidget(std::make_unique<Wt::WComboBox>());
 	clock->setId("prefs-clock");
 	clock_label->setBuddy(clock);
 	clock->addItem("12-hour (5:57 pm)");
@@ -1360,12 +1359,10 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	static constexpr std::array orders{display::order_setting::browser, display::order_setting::month_first,
 	                                   display::order_setting::day_first, display::order_setting::year_first};
 
-	auto* const order_row = section->addNew<Wt::WContainerWidget>();
-	order_row->setStyleClass("display-preference-row");
-	auto* const order_label = order_row->addNew<Wt::WLabel>();
+	auto* const order_label = grid->addNew<Wt::WLabel>();
 	ui::set_plain_text(order_label, "Date order");
 	order_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-	auto* const order = order_row->addWidget(std::make_unique<Wt::WComboBox>());
+	auto* const order = grid->addWidget(std::make_unique<Wt::WComboBox>());
 	order->setId("prefs-date-order");
 	order_label->setBuddy(order);
 	order->addItem("Match my browser");

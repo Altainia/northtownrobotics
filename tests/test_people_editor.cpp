@@ -22,6 +22,7 @@
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "png_fixtures.hpp"
 #include "put_copy.hpp"
@@ -333,6 +334,19 @@ TEST_CASE("the people editor lists staff and alumni", "[people_editor]")
 	CHECK(html.find("A Graduate") != std::string::npos);
 }
 
+namespace
+{
+	// What the browser does when a switch is pressed: the new state, then the
+	// change.
+	void flip(Wt::WWidget& root, const std::string& id, bool on)
+	{
+		auto* const sw = find_by_id<ui::form_switch>(root, id);
+		REQUIRE(sw != nullptr);
+		sw->setChecked(on);
+		sw->changed().emit();
+	}
+} // namespace
+
 TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -347,7 +361,7 @@ TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 	REQUIRE(widget != nullptr);
 
 	open_card(*widget, "staff-card-0");
-	click(*widget, "staff-unpublish-0");
+	flip(*widget, "staff-on-site-0", false);
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.staff.size() == 1);
@@ -447,7 +461,7 @@ TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 	REQUIRE(widget != nullptr);
 
 	open_card(*widget, "staff-card-0");
-	click(*widget, "staff-unpublish-0");
+	flip(*widget, "staff-on-site-0", false);
 	open_card(*widget, "alumni-card-0");
 	confirm_delete(*widget, "alumni-delete-0");
 
@@ -1146,7 +1160,7 @@ TEST_CASE("a demotion takes the people delete controls off the next render", "[p
 	// Opening a person is itself a press that re-checks administer_site, so
 	// a demoted account opens nobody: Unpublish is not reachable either.
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-unpublish-0") == nullptr);
+	CHECK(find_by_id<ui::form_switch>(*widget, "staff-on-site-0") == nullptr);
 }
 
 TEST_CASE("an account removed between the render and the press is signed out of the people screen",
@@ -3165,6 +3179,10 @@ TEST_CASE("a press for a person who is no longer the one the popup shows closes 
 				{
 					confirm_delete(*widget, press);
 				}
+				else if(press == kind + "-unpublish-1")
+				{
+					flip(*widget, kind + "-on-site-1", false);
+				}
 				else
 				{
 					click(*widget, press);
@@ -3763,7 +3781,7 @@ TEST_CASE("people add: a coach with only a name is added unpublished at the end 
 	CHECK(text_of(*widget, "people-editor-live") ==
 	      "Added Dana Coach. They are not on the site until you publish them.");
 	open_card(*widget, "staff-card-3");
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-publish-3") != nullptr);
+	CHECK(find_by_id<ui::form_switch>(*widget, "staff-on-site-3") != nullptr);
 	CHECK(
 	  std::ranges::none_of(fixture.media.load_staff(true), [](const auto& s) { return s.name == "Dana Coach"; }));
 	CHECK(
@@ -3992,7 +4010,7 @@ TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_edit
 	CHECK(text_of(*widget, "people-editor-live") ==
 	      "Added Mid Grad. They are not on the site until you publish them.");
 	open_card(*widget, "alumni-card-2");
-	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-publish-2") != nullptr);
+	CHECK(find_by_id<ui::form_switch>(*widget, "alumni-on-site-2") != nullptr);
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "alumni-add-dialog")->is_open());
 
 	add_alumnus(*widget, "New Grad", "2024");
@@ -4731,7 +4749,7 @@ TEST_CASE("any alumni write leaves the array grouped", "[people_editor][people_o
 	auto ctx    = fixture.context();
 	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two
 	REQUIRE(widget != nullptr);
-	click(*widget, "alumni-unpublish-1");
+	flip(*widget, "alumni-on-site-1", false);
 	const auto doc = fixture.manifest.load().document;
 	CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Grad One"});
 	CHECK_FALSE(doc.alumni[1].published);
@@ -5534,4 +5552,126 @@ TEST_CASE("the Save question names the person as this Save names them", "[people
 			CHECK(text_of(*widget, "people-confirm-title") == "Save Samwise's changes?");
 		}
 	}
+}
+
+// ── "On the site" as a switch (with JavaScript) ─────────────────────────────
+
+TEST_CASE("with scripts a person has an On the site switch, not a Publish button", "[people_editor][switch]")
+{
+	for(const std::string kind: {"staff", "alumni"})
+	{
+		DYNAMIC_SECTION(kind)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-switch-shape"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			open_card(*widget, kind + "-card-0");
+
+			auto* const sw = find_by_id<ui::form_switch>(*widget, kind + "-on-site-0");
+			REQUIRE(sw != nullptr);
+			CHECK(sw->isChecked());
+			CHECK(sw->attributeValue("role") == "switch");
+			CHECK(text_of(*widget, kind + "-on-site-0").empty());
+			CHECK(find_by_id<Wt::WPushButton>(*widget, kind + "-unpublish-0") == nullptr);
+			CHECK(find_by_id<Wt::WPushButton>(*widget, kind + "-publish-0") == nullptr);
+		}
+	}
+}
+
+TEST_CASE("turning On the site off unpublishes and says so, and on publishes again", "[people_editor][switch]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-switch-flip"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+
+	flip(*widget, "staff-on-site-0", false);
+	CHECK_FALSE(fixture.manifest.load().document.staff[0].published);
+	CHECK(text_of(*widget, "person-status").find("Unpublished.") != std::string::npos);
+	auto* const sw = find_by_id<ui::form_switch>(*widget, "staff-on-site-0");
+	REQUIRE(sw != nullptr);
+	CHECK_FALSE(sw->isChecked());
+
+	flip(*widget, "staff-on-site-0", true);
+	CHECK(fixture.manifest.load().document.staff[0].published);
+	CHECK(text_of(*widget, "person-status").find("Published.") != std::string::npos);
+}
+
+namespace
+{
+	// What the summary has queued for the browser: a setFocus on it is here.
+	std::string summary_script(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const summary = find_by_id<Wt::WText>(root, id);
+		REQUIRE(summary != nullptr);
+		std::stringstream html;
+		Wt::WStringStream js;
+		summary->htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
+TEST_CASE("a refused On the site flip puts the switch back as stored", "[people_editor][switch]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-switch-refused"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	fixture.demote(editor_id, auth::role::student);
+
+	flip(*widget, "staff-on-site-0", false);
+	CHECK(fixture.manifest.load().document.staff[0].published);
+	CHECK(text_of(*widget, "person-summary").find("access changed") != std::string::npos);
+	auto* const sw = find_by_id<ui::form_switch>(*widget, "staff-on-site-0");
+	REQUIRE(sw != nullptr);
+	CHECK(sw->isChecked());
+	// Said as an alert; the focus is the switch's, not the summary's.
+	CHECK(summary_script(*widget, "person-summary").find("focus") == std::string::npos);
+}
+
+TEST_CASE("an On the site flip for a person no longer listed closes the popup and says so",
+          "[people_editor][switch]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-switch-stale"};
+	fixture.sign_in_as(auth::role::admin);
+	auto seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-1");
+	seeded.staff.erase(seeded.staff.begin());
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	flip(*widget, "staff-on-site-1", false);
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(text_of(*widget, "people-editor-summary").find("no longer listed") != std::string::npos);
+	CHECK(fixture.manifest.load().document.staff.size() == 2);
+	// The popup ended: the screen's summary takes the focus.
+	CHECK(summary_script(*widget, "people-editor-summary").find("focus") != std::string::npos);
 }

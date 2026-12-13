@@ -102,8 +102,8 @@ private:
 	// The header card: initials, name, "username · Role · password set ·
 	// address", Site admin or Manage accounts, Sign out.
 	void build_header_card(Wt::WContainerWidget* panel);
-	// "Signing in": the display name and Change name…, whether a password
-	// is set, Change password…, then the email controls.
+	// "Signing in": the display name and its Change, whether a password
+	// is set and its Change, then the email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
 	// "Remove my email"'s question, Keep it and Remove email: asked in
 	// m_confirm with JavaScript, and without it drawn in the button's place
@@ -130,14 +130,14 @@ private:
 	// from the account as stored now; refilled in place after a change so
 	// the card's status region, and what it is saying, stay.
 	void fill_methods();
-	// Link Google account, Unlink Google… or Remove password…: refills
+	// Link Google sign-in, Remove Google sign-in or Remove password: refills
 	// m_methods_dialog with that change's ui::method_change_form and opens it.
 	void open_method(ui::method_change change);
 	// After an unlink or a removal confirmed in the popup: the rows and the
 	// header's summary follow, the card says so, and the popup closes (the
 	// form's last act).
 	void method_changed(std::string_view sentence);
-	// What Google's answer to Link Google account came to (m_link).
+	// What Google's answer to Link Google sign-in came to (m_link).
 	void                     link_answered(bool linked, std::string_view sentence);
 	ui::sign_in_methods_deps methods_deps();
 	// Refills m_name_dialog with a ui::name_form and opens it.
@@ -275,8 +275,8 @@ private:
 	// m_confirm is, so no rebuild ever creates a <dialog> in an Ajax update.
 	// Emptied on every close, and closed by a rebuild.
 	ui::modal_dialog* m_name_dialog{nullptr};
-	// The ways-in popup (Link Google account, Unlink Google…, Remove
-	// password…), built in the constructor and outside m_body like
+	// The ways-in popup (Link Google sign-in, Remove Google sign-in, Remove
+	// password), built in the constructor and outside m_body like
 	// m_name_dialog. Emptied on every close, and closed by a rebuild.
 	ui::modal_dialog* m_methods_dialog{nullptr};
 	// Linking with Google: holds the proved password while the person is at

@@ -15,14 +15,14 @@
 #include "admin/revocation.hpp"
 #include "build_version.hpp"
 #include "text.hpp"
-#include "widgets/form_checkbox.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
 {
-	ui::form_checkbox* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
-	                                      const std::string& alt_id)
+	ui::form_switch* add_decorative_box(Wt::WContainerWidget* parent, const std::string& id,
+	                                    const std::string& alt_id)
 	{
 		// part_toggle.js clears Alt text when the box is ticked, and marks it
 		// aria-required while it is not; _admin.scss hides it then.
@@ -39,7 +39,7 @@ namespace admin
 		// WCheckBox given text renders as a <label> holding the <input>, and
 		// carries the id and every attribute on that label, so the hint would
 		// describe an element no screen reader reads it from.
-		auto* const box = row->addNew<ui::form_checkbox>();
+		auto* const box = row->addNew<ui::form_switch>();
 		box->setId(id);
 		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Decorative only");

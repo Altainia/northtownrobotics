@@ -11,6 +11,7 @@ import {
   mediaDir,
   mentorCredentials,
   revokedCoachCredentials,
+  switchRefusedCoachCredentials,
   focusDemotedCoachCredentials,
   documentsFocusCoachCredentials,
 } from '../playwright.config';
@@ -897,6 +898,62 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 
     await victimContext.close();
     await demoter.close();
+  });
+
+  // The On the site switch pressed after the person lost the right: the press
+  // is refused and said as an alert, the switch is put back, and the focus is
+  // the switch's, not the summary's. Mints and demotes an account of its own
+  // (retries: 0 above), and acts on a coach it adds itself, never a seeded one.
+  test('a refused On the site switch is put back and keeps the focus', async ({ browser }) => {
+    const name = 'E2E Switch Refused Coach';
+    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
+    const victimContext = await browser.newContext();
+    const victimPage = await victimContext.newPage();
+    const victim = switchRefusedCoachCredentials;
+    try {
+      // The coach the press will act on: added by the demoter, Not on site.
+      await gotoSettled(demoterPage, '/admin/media/people');
+      await expect(demoterPage.locator('html')).toHaveAttribute('data-scripted', /.*/);
+      await clickSettled(demoterPage, '#staff-add');
+      await expect(demoterPage.locator('#staff-add-name')).toBeFocused();
+      await demoterPage.locator('#staff-add-name').fill(name);
+      await clickSettled(demoterPage, '#staff-add-save');
+      await expect(demoterPage.locator('#people-editor-live')).toContainText(`Added ${name}.`);
+
+      const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
+      await claimAccount(victimPage, claimPath, victim.password);
+      await signIn(victimPage, victim);
+
+      await gotoSettled(victimPage, '/admin/media/people');
+      await victimPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const i = await openPerson(victimPage, 'staff', name);
+      await expect(victimPage.locator('dialog#person-dialog[open]')).toBeVisible();
+      const onSite = victimPage.locator(`#staff-on-site-${i}`);
+      const stored = await onSite.isChecked();
+      expect(stored).toBe(false);
+
+      const userId = await openManagePage(demoterPage, victim.username);
+      await submitForm(demoterPage, [[`#role-select-${userId}`, { option: 'Mentor' }]], `#apply-role-${userId}`);
+      await expect(manageStatus(demoterPage)).toContainText(`Changed the role for '${victim.username}' to Mentor.`);
+
+      await clickSettled(victimPage, onSite);
+      await expect(victimPage.locator('#person-summary')).toBeVisible();
+      await expect(onSite).toBeChecked({ checked: stored });
+      await expect(onSite).toBeFocused();
+    } finally {
+      try {
+        await gotoSettled(demoterPage, '/admin/media/people');
+        if ((await personCard(demoterPage, 'staff', name).count()) > 0) {
+          const i = await gotoPersonPage(demoterPage, 'staff', name);
+          await clickSettled(demoterPage, `#staff-delete-${i}`);
+          await clickSettled(demoterPage, `#staff-delete-confirm-${i}-action`);
+          await expect(personCard(demoterPage, 'staff', name)).toHaveCount(0);
+        }
+      } finally {
+        await victimContext.close();
+        await demoter.close();
+      }
+    }
   });
 });
 
@@ -2178,7 +2235,7 @@ test.describe('the editing cycle', () => {
     );
     expect(markers).toBe(await glanceCount(page, 'count-needs-input'));
     const edit = places.first().getByRole('link', { name: /^Edit / });
-    await expect(edit).toHaveAttribute('href', /admin\/(pages|robots|sponsors|events)\/[^/]+$/);
+    await expect(edit).toHaveAttribute('href', /admin\/(pages|robots|sponsors|events)\/[^/#]+(#[a-z0-9-]+)?$/);
     await clickSettled(page, edit);
     await expect(page.getByRole('heading', { level: 1, name: /^Edit / })).toBeVisible();
 
@@ -2206,9 +2263,9 @@ test.describe('the editing cycle', () => {
       await expect(row).toHaveCount(1);
       await expect(row).toContainText('No description');
       const edit = row.getByRole('link', { name: /^Edit / });
-      await expect(edit).toHaveAttribute('href', new RegExp(`admin/robots/${id}$`));
+      await expect(edit).toHaveAttribute('href', new RegExp(`admin/robots/${id}#robot-hero-image$`));
       await clickSettled(page, edit);
-      await expect(page).toHaveURL(new RegExp(`/admin/robots/${id}$`));
+      await expect(page).toHaveURL(new RegExp(`/admin/robots/${id}(\\?wtd=[^#]*)?#robot-hero-image$`));
       await expect(page.locator('#robot-name')).toHaveValue(name);
 
       // Deleting the robot takes it off the list.
@@ -5951,7 +6008,7 @@ test.describe('the task attachments page', () => {
 // 2rem, and its vertical center within the first line of its label's words.
 async function expectBesideLabels(scope: Locator, atLeast: number) {
   const found = await scope.evaluate((root) => {
-    const out: { id: string; width: number; center: number; top: number; bottom: number }[] = [];
+    const out: { id: string; isSwitch: boolean; width: number; center: number; top: number; bottom: number }[] = [];
     for (const box of root.querySelectorAll<HTMLInputElement>('.field input[type="checkbox"]')) {
       const r = box.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) continue;
@@ -5966,6 +6023,7 @@ async function expectBesideLabels(scope: Locator, atLeast: number) {
       const first = range.getClientRects()[0] ?? words.getBoundingClientRect();
       out.push({
         id: box.id,
+        isSwitch: box.getAttribute('role') === 'switch',
         width: r.width,
         center: r.top + r.height / 2,
         top: first.top,
@@ -5977,7 +6035,12 @@ async function expectBesideLabels(scope: Locator, atLeast: number) {
   expect(found.length, 'checkboxes found').toBeGreaterThanOrEqual(atLeast);
   const rem = await scope.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
   for (const f of found) {
-    expect(f.width, `${f.id}: the box is narrower than 2rem`).toBeLessThan(2 * rem);
+    // A switch (2.75rem) is wider than a box, never a full-width input.
+    const limit = f.isSwitch ? 3 : 2;
+    expect(f.width, `${f.id}: the box is narrower than ${limit}rem`).toBeLessThan(limit * rem);
+    if (f.isSwitch) {
+      expect(f.width, `${f.id}: the switch is drawn at its full width`).toBeGreaterThan(2.5 * rem);
+    }
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeGreaterThanOrEqual(f.top);
     expect(f.center, `${f.id}: the box is on its label's first line`).toBeLessThanOrEqual(f.bottom);
   }
@@ -6009,7 +6072,7 @@ test.describe('checkboxes beside their labels', () => {
           const order = ['decorative', 'decorative-hint', 'alt', 'alt-hint', 'credit'].map((id) => ids.indexOf(id));
           expect(order.every((i) => i >= 0)).toBe(true);
           expect([...order].sort((a, b) => a - b)).toEqual(order);
-          const box = fields.getByRole('checkbox', { name: 'Decorative only' });
+          const box = fields.getByRole('switch', { name: 'Decorative only' });
           // The visible hint, then the help button's text (ui::add_field_help).
           await expect(box).toHaveAccessibleDescription(/^Screen readers skip this image here\. Tick this when the image is only decoration/);
 
@@ -6181,8 +6244,9 @@ test.describe('adding people', () => {
       await expect(visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) })).toHaveCount(0);
 
       await openPerson(page, 'staff', name);
-      await clickSettled(page, `#staff-publish-${i}`);
-      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await expect(page.locator(`#staff-on-site-${i}`)).not.toBeChecked();
+      await clickSettled(page, `#staff-on-site-${i}`);
+      await expect(page.locator(`#staff-on-site-${i}`)).toBeChecked();
       await expect(page.locator(`#staff-card-${i}-off`)).toHaveCount(0);
       await gotoSettled(visitor, '/frc');
       const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
@@ -6264,8 +6328,9 @@ test.describe('adding people', () => {
       await page.locator(`#staff-role-${i}`).fill('E2E card role');
       await clickSettled(page, `#staff-save-${i}`);
       await expect(page.locator('#person-status')).toHaveText('Saved.');
-      await clickSettled(page, `#staff-publish-${i}`);
-      await expect(page.locator(`#staff-unpublish-${i}`)).toBeVisible();
+      await expect(page.locator(`#staff-on-site-${i}`)).not.toBeChecked();
+      await clickSettled(page, `#staff-on-site-${i}`);
+      await expect(page.locator(`#staff-on-site-${i}`)).toBeChecked();
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
       await expect(page.locator(`#staff-card-${i}`)).toBeFocused();
@@ -6387,6 +6452,38 @@ test.describe('adding people', () => {
 });
 
 test.describe('Used in lands on the spot', () => {
+  // The seeded content marks only pages' own fields (a meta description), so
+  // the landing checked here is Page details; a section's is the same script
+  // and anchor, covered by the unit tests and the Used in test below.
+  test("a Needs input Edit on a page's fields lands on Page details, highlighted", async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await gotoSettled(page, '/admin/worklists/needs-input');
+      const edit = page.locator('#dashboard-needs-input a[href$="#page-details"]').first();
+      await expect(edit).toBeVisible();
+      await Promise.all([page.waitForURL(/#page-details$/), edit.click()]);
+      await expect(page.locator('#page-details')).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test("a Missing descriptions Edit lands on the place", async ({ browser }) => {
+    const name = 'E2E undescribed landing robot';
+    const id = plantUndescribedRobot(name, 'e2e-undescribed-landing', 'robot.robbie-2014.hero');
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/worklists/descriptions');
+      const row = page.locator('#dashboard-descriptions > ul > li').filter({ hasText: `Robot: ${name} (2030)` });
+      await Promise.all([page.waitForURL(/#robot-hero-image$/), row.getByRole('link', { name: /^Edit / }).click()]);
+      await expect(page.locator('#robot-hero-image')).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    } finally {
+      removeRobotRow(id);
+      await coach.close();
+    }
+  });
+
   test('a Used in link opens the editor scrolled to the section, highlighted, then not', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {

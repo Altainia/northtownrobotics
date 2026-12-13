@@ -126,6 +126,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-11-help-photo-questions-section-accordion-design.md` — the circled "?" help
   button, the people editor's photo questions at Save and Delete (the replaced uploads included), and a page's
   sections as an accordion that can be dragged
+- `docs/superpowers/specs/2026-12-12-switches-strip-account-layout-design.md` — switches for every on/off choice
+  (in forms too), the Strip gallery centered with its arrows on the edges, My account's Signing in and Dates and
+  times as aligned rows, and a worklist's Edit landing on the spot
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -227,8 +230,8 @@ the Terminals tab (`/attendance/terminals`). **Public pages** are one centered c
 title in the sections' container, text at a 35rem reading width, a section with body text and its
 own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact
 list of links.
-Changing your own password (spec `2026-11-28-change-password-design.md`) is complete: "Change
-password…" in My account's Signing in card (`src/widgets/change_password_form.{hpp,cpp}`, a popup, or
+Changing your own password (spec `2026-11-28-change-password-design.md`) is complete: the Password
+row's "Change" (named "Change password", `#change-password-open`) in My account's Signing in card (`src/widgets/change_password_form.{hpp,cpp}`, a popup, or
 `/account/password` without JavaScript) asks for the current password and the new one twice;
 `user_db::change_password` keeps this browser's token, ends every other and any claim token in one
 transaction, and a verified address gets a notice mail with no link in it
@@ -409,8 +412,9 @@ the view toggle is a `ui::in_session` link so it does not jump to the top. **"Re
 message (`#inbox-reply`) is a `mailto:` link built by `contact::reply_mailto`
 (`src/contact/reply_mailto.{hpp,cpp}`, pure, RFC 6068 encoding, the quoted message cut at 1,500 code
 points with "> […]"); it does not mark the message handled. **Manage** is one three-column grid
-(label, value, action) with an `h3` "Permissions" block (Yes / No / "Included with drafting", Allow /
-Remove buttons whose full names survive through `ui::set_button_label`). **Every Save follows its
+(label, value, action) with an `h3` "Permissions" block (with scripts a switch per grant, `#<stem>-switch-<id>`, uploading on and disabled with "Included with
+drafting" while drafting is on; without, Yes / No and Allow / Remove buttons whose full names survive through
+`ui::set_button_label`). **Every Save follows its
 form** (`src/widgets/dirty_form.hpp`): disabled with nothing to save, then "Save", and "Saved ✓" after
 a save, in People and Media rows, the task page (`task-form`), Board settings, comment edit and Manage's
 attendance number. (The four drafted editors have no Save: they store as you go, and their Submit and
@@ -496,9 +500,9 @@ the same roster). **In Manage**, for a
 `manage_users` holder, the Permissions block has
 "Changing their own name" (any account but one's own; `#name-self-service-<id>`, "Allow changing their
 own name" / "Remove …") and "Creating, assigning and archiving tasks" (a student or mentor;
-`#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each Yes / No with Allow /
-Remove, without JavaScript too. **Changing your own name**: My account's Signing in card shows "Display
-name: <name>" (`#signin-name`) and "Change name…", a popup (`#change-name-dialog`, built in
+`#task-creator-<id>`, "Allow creating, assigning and archiving tasks"), each a switch with scripts (`#name-self-service-switch-<id>`, `#task-creator-switch-<id>`) and Yes / No with
+Allow / Remove without. **Changing your own name**: My account's Signing in card shows "Display
+name" and the name (`#signin-name`) and "Change" (`#change-name-open`, named "Change display name"), a popup (`#change-name-dialog`, built in
 `members_section`'s constructor beside `m_confirm`) or `/account/name` without JavaScript
 (`src/widgets/change_name_page.{hpp,cpp}`, routed with `/account/password` by `try_account_path`, the
 404 signed out); without `change_own_name` the card and the page say "Your name can be changed by a
@@ -655,8 +659,8 @@ any is unset, the redirect path is empty or `/`, `log-config` would log Google's
 `/oauth2callback*` is the ordinary 404. **An account once set up has a password, a Google link, or both, never neither** (an unclaimed one
 has neither, and Manage says Not set up)
 (`auth_user.google_sub`, unique over non-null, and `google_email`, tier 2, shown only); Google never
-creates or finds an account by email. **Google is never a proof**: Link Google account, Unlink Google… and
-Remove password… are each proved by the current password (`user_db::prove_password`, then the
+creates or finds an account by email. **Google is never a proof**: Link (Google), Remove (Google) and
+Remove (password) are each proved by the current password (`user_db::prove_password`, then the
 `*_proved` write comparing that hash and requiring the proof's sign-in (its token row, this account's,
 unexpired), each inside its immediate transaction, refusing as `signed_out`, after which the screen's
 re-check retires the tab or says `auth::sign_in_ended_sentence`), through `ui::method_change_form` (`src/widgets/sign_in_methods.{hpp,cpp}`) in
@@ -676,7 +680,7 @@ afterwards in My account." The claim page offers "Set up with a password" then "
 `#manage-signs-in-value-<id>`) says Password, Google, "Password, Google" or Not set up, and "Google (off)"
 for a stored link while Google is off; a coach never links or unlinks. **Turned off later**, nothing is
 deleted, a link still counts, and startup prints one line with the number of Google-only accounts
-(`auth::google_off_warning`, `user_db::google_only_count`); "Remove password…" is never offered while Google
+(`auth::google_off_warning`, `user_db::google_only_count`); the password row's Remove is never offered while Google
 is off. The notice mail for each change is `ui::install_sign_in_notices` (`mail::compose_sign_in_changed`).
 
 Test-drive feedback (spec `2026-12-08-test-drive-feedback-design.md`) is complete. **Form pages**: the claim
@@ -694,7 +698,11 @@ a gallery section; a robot's gallery is Automatic): Grid is one 4:3 frame, `cove
 surface fill when the recorded ratio is wider than 2:1 or taller than 1:2; Strip is a `ui::add_scroll_region`
 named by the section heading (else `content-page-title`, the content page's `h1` id), photos whole at 20rem
 (16rem below 48rem), scroll snap, Previous / Next only with scripts (`ui::scripted_slot`,
-`resources/js/gallery_strip.js`, `aria-disabled` at an end, never autoplay); Automatic is marked by the server
+`resources/js/gallery_strip.js`, `aria-disabled` at an end, never autoplay); with scripts, while the photos overflow,
+the track is `data-centred`: the current photo (`.is-current`, the nearest to the middle) centered, its neighbours
+at 0.9 scale with the picture dimmed, and the arrows round icon buttons (`chevron_left` / `chevron_right`, "Previous
+photo in <name>") over its edges; overflow is measured from layout boxes (`offsetLeft` / `offsetWidth`), never drawn
+rects, which carry the scale; Automatic is marked by the server
 (`data-count`, `.gallery-some` above 3, `.gallery-many` above 6) and chosen by the stylesheet by width. The
 e2e fixture `/e2e-galleries` is a published page left out of the nav.
 
@@ -767,7 +775,7 @@ page with Show more, and `#media-image-dialog` (`/admin/media/image/<key>` witho
 places it leaves). **Album words, captions and order change only through a draft and Publish**; the library
 edits no words, and an album no page or robot shows has no editor.
 
-People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (the shared gesture, `resources/js/drag_gesture.js`, its geometry through `window.ntrDragGesture`'s `slotAt` / `barBetween`), reporting `window.ntrPeopleDrop(grid, from, to, build)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top; worklist Edit links stay anchorless), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
+People as cards (spec `2026-12-11-people-cards-used-in-design.md`) is complete. `/admin/media/people` draws a card per person (`src/admin/people_cards.{hpp,cpp}`: picture or the person placeholder, the name on one line with its tooltip in `li.person-card-slot`, "Not on site"): Staff one grid `#people-staff-grid` by `ordinal, name`, alumni a grid per year `#people-alumni-grid-<year|none>` under `h3` "Class of <year>", newest first, "No year" last, each `ul.people-grid[data-people-grid]` with `data-drag="on"` at two or more cards with scripts. A card (`staff-card-<n>` / `alumni-card-<n>`, n the manifest index) opens `#person-dialog` (built in the constructor, refilled per person, the closed contents retired), holding the person's form and a Position block (`#person-position`, First / Move earlier / Move later / Last); without JavaScript it is a link to `/admin/media/people/staff/<n>` or `/alumni/<n>` (`people_person_path`; anything else the 404), whose posts refuse a changed list with "This list changed since the page was opened." Order is `src/admin/people_order.hpp`: a staff move rewrites ordinals 1…N, never the array; every alumni write groups the array by year first, and the public Alumni section draws the same order (`alumni.ordinal`, `media` v2). Dragging is `resources/js/people_drag.js` (the shared gesture, `resources/js/drag_gesture.js`, its geometry through `window.ntrDragGesture`'s `slotAt` / `barBetween`), reporting `window.ntrPeopleDrop(grid, from, to, build)` to `people_drop_bridge`'s `JSignal` (constructor and `enableAjax()`). A drop is refused, "This list changed since it was shown. Nothing was moved.", unless the grid still holds the same rows by index and name in order, so a drag never leaves its grid and an alumnus never changes year by dragging. **Used in lands on the spot**: the library's popup and `/admin/media/image/<key>` link to `<editor>#<anchor>` (`src/admin/editor_anchors.hpp`, `use_anchor`; one entry per gallery showing an album, from `image_reference::homes`; a draft's at the editor's top); the Needs input and Missing descriptions worklists' Edit links land the same way (`needs_input_hit::anchor`: a section's anchor, `admin::page_details_anchor` for a page's own fields, the top for a robot, sponsor or event), and `resources/js/scroll_to_use.js` scrolls there once the editor is drawn and adds `.use-highlight` (the `use-highlight` role, held 1 s then faded; shown 2 s under reduced motion), stopping once the person scrolls, presses or types.
 
 Help, the photo questions and the section accordion (spec
 `2026-12-11-help-photo-questions-section-accordion-design.md`) are complete. **Help**: every page editor field
@@ -800,6 +808,17 @@ A Used in landing inside a closed section opens it (`scroll_to_use.js`). A new s
 under the id the publish gave it. **`/admin/pages/<slug>/open/<section id|new-n>`** is the editor with that section
 drawn open by the server (anything else under `/open/` the 404): without JavaScript an album photo page's way back
 and its Remove return there, with `#section-<id>-album`.
+
+Switches, the centered strip and My account's rows (spec `2026-12-12-switches-strip-account-layout-design.md`) are
+complete. **Every on/off choice is a `ui::form_switch`** (Shared utilities), in forms (an event's All day and its
+parts, every place's Decorative only, a document's roles and Everyone, Board settings' toggles) and where a change
+saves at once (My account's task notifications, "Show read notifications", Manage's Permissions as
+`#<stem>-switch-<id>`, uploading on and disabled with "Included with drafting" while drafting is on, and a person's
+"On the site", `#<kind>-on-site-<n>`, in their popup and page). **My account's Signing in card** is `.signin-grid`:
+rows Display name, Password ("Set" / "Not set") and Google ("Linked to …" / "Not linked"), each label | value |
+small actions ("Change", "Remove", "Link", their full names through `ui::set_button_label` / `ui::set_link_label`),
+spanning two of `.account-cards`' columns from 48rem; the unlink question is "Remove Google sign-in?" and the link
+popup "Link Google sign-in". **Dates and times** is `.prefs-grid`, Clock and Date order each beside its label.
 
 ## Project-specific hazards
 
@@ -1017,7 +1036,8 @@ after the event, because Wt renders inside the base `notify`. See `docs/known-is
 **Links a person may open in a new tab use `bookmarkUrl(path)`, never `url(path)`.** `url()`
 adds this tab's `?wtd=` session id, which another tab is refused with a 403.
 
-**Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`**
+**Never construct a bare `Wt::WCheckBox`; use `ui::form_switch` (or, only where `tests/js/test_switch_system.mjs`
+allows it, `ui::form_checkbox`)**
 (`src/widgets/form_checkbox.hpp`). Without JavaScript, Wt's own checkbox silently ignores an
 un-tick, so a ticked destructive or Published box acts against the visitor's choice. Every scripted
 test passes either way; only a `javaScriptEnabled: false` test sees it. Any checkbox inside a `.field` is
@@ -1268,7 +1288,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Fifty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1318,7 +1338,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1649,6 +1669,20 @@ root, script anywhere, any `on*` attribute, and output with nothing drawable. Ve
 Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are `url(` — and a
 second one is the copy that drifts. **It is not the security boundary**: the media
 CSP is, and the cleaner is never a reason to weaken it.
+
+**`src/widgets/form_switch.hpp` and `resources/scss/_switch.scss` — every on/off choice.** `ui::form_switch` is a
+`form_checkbox` (so without JavaScript a switch left out of a post reads off) with `role="switch"` and the class
+`form-switch`, drawn as a track and knob with a ✓ or ✕ in the knob (colours from the `switch-*` roles and their
+pairs; under `forced-colors` the browser's own checkbox); `ui::add_switch(parent, id, label, on)` is a
+`div.switch-row` holding it and its `<label for>`. In a form it saves with the form's Save or Submit and counts as
+a change like any field; where a change saves at once (My account's task notifications, "Show read
+notifications", Manage's Permissions, a person's "On the site") it carries `data-dialog-ignore` (and
+`data-dirty-ignore` inside a tracked form), re-checks at the press, and a refusal puts it back: said with
+`status_region::alert` and the focus kept on the switch while the rebuilt screen still draws it, else `report()`.
+Manage's Permissions and "On the site" are switches only with scripts (`ui::scripted_slot`); without, the Yes / No
+and Allow / Remove buttons and Publish / Unpublish stay. `tests/js/test_switch_system.mjs` (ctest `switch_system`)
+fails on a plain `form_checkbox` outside its short list (the assignee picker's no-JavaScript list, the people
+editor's photo-question boxes).
 
 **`src/widgets/form_checkbox.hpp` — every checkbox.** `ui::form_checkbox` is a `WCheckBox`
 whose `setFormData` reads "nothing posted" as unticked when Ajax is off. Wt's own box changes

@@ -1,0 +1,112 @@
+@use 'variables' as v;
+
+// A switch (ui::form_switch): a checkbox drawn as a track with a knob that
+// slides right when on. The knob carries a check when on and a cross when
+// off, so the state is never colour alone. The input is the track; ::before
+// is the knob and ::after the mark, drawn by masking in the knob's own
+// colours. The focus ring stays the global :focus-visible rule (_base.scss).
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.form-switch,
+.field input.form-switch[type='checkbox'],
+.field:has(> input[type='checkbox']) > input.form-switch[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  inline-size: 2.75rem;
+  block-size: 1.5rem;
+  align-self: center;
+  margin: 0;
+  border: 2px solid v.role(switch-off-edge);
+  border-radius: 0.75rem;
+  background: v.role(surface);
+  cursor: pointer;
+
+  // The knob.
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 0.125rem;
+    inline-size: 1rem;
+    block-size: 1rem;
+    border-radius: 50%;
+    background: v.role(switch-off-edge);
+    transform: translateY(-50%);
+  }
+
+  // The mark on it: a cross when off, a check when on. currentColor is the
+  // mask's own (opaque) shape, never painted: the mark's colour is the
+  // background it is masked from.
+  &::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 0.125rem;
+    inline-size: 1rem;
+    block-size: 1rem;
+    transform: translateY(-50%);
+    background: v.role(surface);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 5.5l5 5M10.5 5.5l-5 5'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  }
+
+  &:checked {
+    border-color: v.role(switch-on-fill);
+    background: v.role(switch-on-fill);
+
+    &::before {
+      inset-inline-start: calc(100% - 1rem - 0.125rem);
+      background: v.role(switch-knob);
+    }
+
+    &::after {
+      inset-inline-start: calc(100% - 1rem - 0.125rem);
+      background: v.role(switch-knob-mark);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l3 3 5-6'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.switch-row > label {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-switch,
+  .form-switch::before,
+  .form-switch::after {
+    transition:
+      inset-inline-start 0.15s ease,
+      background-color 0.15s ease;
+  }
+}
+
+// Windows high contrast and the like repaint backgrounds away, which would
+// leave no switch at all: fall back to the browser's own checkbox.
+@media (forced-colors: active) {
+  .form-switch,
+  .field input.form-switch[type='checkbox'],
+  .field:has(> input[type='checkbox']) > input.form-switch[type='checkbox'] {
+    appearance: auto;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border: none;
+    border-radius: 0;
+    background: none;
+
+    &::before,
+    &::after {
+      content: none;
+    }
+  }
+}

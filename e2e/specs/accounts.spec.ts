@@ -418,6 +418,18 @@ test.describe('accounts', () => {
       expect(link).toMatch(CLAIM_LINK);
       const full = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).trim();
 
+      // The mint's focus is on the link, and the link is in view (focus
+      // given in place does not scroll by itself).
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const r = document.querySelector('#account-dialog #claim-link')!.getBoundingClientRect();
+            return r.top >= -1 && r.bottom <= window.innerHeight + 1;
+          }),
+        )
+        .toBe(true);
+
       // The text sits in a named scroll region and the page does not scroll sideways.
       const region = page.locator(`${ACCOUNT_DIALOG} [role="region"]:has(#claim-link)`);
       await expect(region).toHaveAttribute('tabindex', '0');
@@ -875,8 +887,9 @@ test.describe('accounts', () => {
 
       // In the popup: not yet granted, and the control is there.
       await openManagePopup(admin, coach.username);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="attendance-editor-state-"]`)).toHaveText('No');
-      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveAccessibleName('Allow attendance editing');
+      const attendanceSwitch = admin.locator(`${ACCOUNT_DIALOG} [id^="attendance-editor-switch-"]`);
+      await expect(attendanceSwitch).not.toBeChecked();
+      await expect(attendanceSwitch).toHaveAccessibleName('Attendance editing');
       await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('View only');
 
       // Granted from a browser with scripting off: the Manage page.
@@ -894,7 +907,7 @@ test.describe('accounts', () => {
       await gotoSettled(admin, `/admin/accounts/find/${coach.username}`);
       await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('Can correct');
       await openManagePopup(admin, coach.username);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveAccessibleName('Remove attendance editing');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="attendance-editor-switch-"]`)).toBeChecked();
 
       // The coach holds manage_users and sees the table, but no grant control
       // in any Manage — not even their own, granted, one.
@@ -932,7 +945,7 @@ test.describe('accounts', () => {
       const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
       await createAccount(admin, student, student, 'Student');
       const coachId = await openManagePage(admin, coach.username);
-      await clickSettled(admin, `#attendance-editor-${coachId}`);
+      await clickSettled(admin, `#attendance-editor-switch-${coachId}`);
       await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
 
       // The admin holds no grant of their own: no number field.
@@ -1001,7 +1014,7 @@ test.describe('accounts', () => {
       const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
       await createAccount(admin, student, student, 'Student');
       const coachId = await openManagePage(admin, coach.username);
-      await clickSettled(admin, `#attendance-editor-${coachId}`);
+      await clickSettled(admin, `#attendance-editor-switch-${coachId}`);
       // Wait for the grant to be saved: moving on at once can leave the press
       // unanswered, and the coach then signs in without the number row.
       await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
@@ -1020,27 +1033,35 @@ test.describe('accounts', () => {
         await claimAccount(coachPage, coachClaim, coach.password);
         await signIn(coachPage, coach);
         await openManagePopup(coachPage, student);
-        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(7);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(3);
         const xs = await column(coachPage);
-        expect(xs.length).toBe(7);
+        expect(xs.length).toBe(3);
         for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
         await expect(coachPage.locator(`${ACCOUNT_DIALOG} h3`, { hasText: 'Permissions' })).toBeVisible();
 
         const studentId = await coachPage
-          .locator(`${ACCOUNT_DIALOG} button[id^="content-drafter-"]`)
+          .locator(`${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`)
           .getAttribute('id')
-          .then((id) => id!.replace('content-drafter-', ''));
-        await expect(coachPage.locator(`#content-drafter-state-${studentId}`)).toHaveText('No');
-        await clickSettled(coachPage, `#content-drafter-${studentId}`);
-        await expect(coachPage.locator(`#content-drafter-state-${studentId}`)).toHaveText('Yes');
-        await expect(coachPage.locator(`#photo-uploader-state-${studentId}`)).toHaveText('Included with drafting');
-        await expect(coachPage.locator(`#photo-uploader-${studentId}`)).toHaveCount(0);
-        const drafting = coachPage.locator(`#content-drafter-${studentId}`);
-        await expect(drafting).toHaveText(/^Remove/);
-        await expect(drafting.locator('.visually-hidden')).toHaveCount(1);
-        await expect(coachPage.getByRole('button', { name: 'Remove drafting site content' })).toBeVisible();
-        await expect(drafting).toHaveAccessibleName('Remove drafting site content');
-        expect(await drafting.evaluate((el) => el.firstChild?.textContent?.trim())).toBe('Remove');
+          .then((id) => id!.replace('content-drafter-switch-', ''));
+        const drafting = coachPage.locator(`#content-drafter-switch-${studentId}`);
+        const photos = coachPage.locator(`#photo-uploader-switch-${studentId}`);
+        await expect(drafting).not.toBeChecked();
+        await expect(photos).not.toBeChecked();
+        await expect(photos).toBeEnabled();
+        await clickSettled(coachPage, drafting);
+        // Drafting is on, and uploading follows: on, disabled, with its reason.
+        await expect(coachPage.locator(`#content-drafter-switch-${studentId}`)).toBeChecked();
+        await expect(coachPage.locator(`#content-drafter-switch-${studentId}`)).toBeFocused();
+        await expect(photos).toBeChecked();
+        await expect(photos).toBeDisabled();
+        await expect(photos).toHaveAccessibleName('Uploading photos');
+        await expect(photos).toHaveAccessibleDescription('Included with drafting');
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(3);
+        // And off again: uploading is its own switch once more.
+        await clickSettled(coachPage, drafting);
+        await expect(coachPage.locator(`#content-drafter-switch-${studentId}`)).not.toBeChecked();
+        await expect(photos).toBeEnabled();
+        await expect(photos).not.toBeChecked();
       } finally {
         await coachContext.close();
       }
@@ -1068,20 +1089,20 @@ test.describe('accounts', () => {
 
       await openManagePopup(admin, student);
       const id = (await accountRow(admin, student).getAttribute('id'))!.slice('account-row-'.length);
-      await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('Yes');
-      await expect(admin.locator(`#name-self-service-${id}`)).toHaveAccessibleName('Remove changing their own name');
-      await expect(admin.locator(`#task-creator-state-${id}`)).toHaveText('No');
-      await expect(admin.locator(`#task-creator-${id}`)).toHaveAccessibleName(
-        'Allow creating, assigning and archiving tasks',
+      await expect(admin.locator(`#name-self-service-switch-${id}`)).toBeChecked();
+      await expect(admin.locator(`#name-self-service-switch-${id}`)).toHaveAccessibleName('Changing their own name');
+      await expect(admin.locator(`#task-creator-switch-${id}`)).not.toBeChecked();
+      await expect(admin.locator(`#task-creator-switch-${id}`)).toHaveAccessibleName(
+        'Creating, assigning and archiving tasks',
       );
-      await clickSettled(admin, `#task-creator-${id}`);
+      await clickSettled(admin, `#task-creator-switch-${id}`);
       await expect(manageStatus(admin)).toContainText(`'${student}' can now create, assign and archive tasks.`);
-      await expect(admin.locator(`#task-creator-state-${id}`)).toHaveText('Yes');
-      await expect(admin.locator(`#task-creator-${id}`)).toBeFocused();
+      await expect(admin.locator(`#task-creator-switch-${id}`)).toBeChecked();
+      await expect(admin.locator(`#task-creator-switch-${id}`)).toBeFocused();
 
       // A parent has the name row and no task row.
       await openManagePopup(admin, parent);
-      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="name-self-service-state-"]`)).toHaveText('Yes');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`)).toBeChecked();
       await expect(admin.locator(`${ACCOUNT_DIALOG} [id^="task-creator-"]`)).toHaveCount(0);
 
       // Without JavaScript: the Manage page's own buttons.
@@ -1124,8 +1145,8 @@ test.describe('accounts', () => {
       const coachClaim = await createAccount(admin, coach.username, coachName, 'Coach');
       await createAccount(admin, student, student, 'Student');
       const id = await openManagePage(admin, student);
-      await clickSettled(admin, `#name-self-service-${id}`);
-      await expect(admin.locator(`#name-self-service-state-${id}`)).toHaveText('No');
+      await clickSettled(admin, `#name-self-service-switch-${id}`);
+      await expect(admin.locator(`#name-self-service-switch-${id}`)).not.toBeChecked();
       await expect(admin.locator('#manage-name-history-empty')).toHaveText('No changes.');
 
       const page = await coachContext.newPage();
@@ -1322,7 +1343,7 @@ test.describe('accounts', () => {
       const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
       await createAccount(admin, student, student, 'Student');
       const coachId = await openManagePage(admin, coach.username);
-      await clickSettled(admin, `#attendance-editor-${coachId}`);
+      await clickSettled(admin, `#attendance-editor-switch-${coachId}`);
       await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
 
       const coachContext = await browser.newContext();

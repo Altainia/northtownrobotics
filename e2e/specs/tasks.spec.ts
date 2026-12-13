@@ -4084,13 +4084,12 @@ test.describe('a student holding the task grant', () => {
     const admin = await grantMembers.adminPage(browser);
     try {
       const id = await openManagePage(admin.page, username);
-      await expect(admin.page.locator(`#task-creator-state-${id}`)).toHaveText('No');
-      await expect(admin.page.locator(`#task-creator-${id}`)).toHaveAccessibleName(
-        'Allow creating, assigning and archiving tasks',
-      );
-      await clickSettled(admin.page, `#task-creator-${id}`);
+      const grant = admin.page.locator(`#task-creator-switch-${id}`);
+      await expect(grant).not.toBeChecked();
+      await expect(grant).toHaveAccessibleName('Creating, assigning and archiving tasks');
+      await clickSettled(admin.page, grant);
       await expect(manageStatus(admin.page)).toContainText('can now create, assign and archive tasks.');
-      await expect(admin.page.locator(`#task-creator-state-${id}`)).toHaveText('Yes');
+      await expect(admin.page.locator(`#task-creator-switch-${id}`)).toBeChecked();
     } finally {
       await admin.context.close();
     }

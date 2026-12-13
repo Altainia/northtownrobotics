@@ -327,7 +327,48 @@ test.describe('member accounts', () => {
 
     await expect(page.locator('.account-card')).toHaveCount(3);
     await expect(page.locator('.account-card h2')).toHaveText(['Signing in', 'Dates and times', 'Task board notifications']);
-    await expect(page.locator('.signin-methods')).toBeVisible();
+    await expect(page.locator('.signin-grid')).toBeVisible();
+    await expect(page.locator('#change-name-open')).toHaveAccessibleName('Change display name');
+    await expect(page.locator('#change-password-open')).toHaveAccessibleName('Change password');
+    // Every row's Change starts at the same left edge, on a laptop and a phone;
+    // so do the two selects of Dates and times.
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      const left = async (selector: string) => (await page.locator(selector).boundingBox())!.x;
+      expect(await left('#change-name-open'), `Change buttons at ${size.width}`).toBe(await left('#change-password-open'));
+      expect(await left('#prefs-clock'), `selects at ${size.width}`).toBe(await left('#prefs-date-order'));
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `sideways scroll at ${size.width}`).toBeLessThanOrEqual(0);
+    }
+    // Inline: at 1280 the actions sit to the right of the value, in its row;
+    // at 390 they sit under it, in the value's column.
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const [value, change] of [
+      ['.signin-name-row .signin-value', '#change-name-open'],
+      ['.signin-password-row .signin-value', '#change-password-open'],
+    ]) {
+      const v = await box(value);
+      const c = await box(change);
+      expect(c.x, `${change} right of its value at 1280`).toBeGreaterThanOrEqual(v.x + v.width - 1);
+      expect(c.y + c.height / 2, `${change} in its value's line at 1280`).toBeLessThan(v.y + v.height + c.height);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [value, change] of [
+      ['.signin-name-row .signin-value', '#change-name-open'],
+      ['.signin-password-row .signin-value', '#change-password-open'],
+    ]) {
+      expect((await box(change)).x, `${change} in the value's column at 390`).toBe((await box(value)).x);
+    }
+    for (const width of [768, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `sideways scroll at ${width}`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     // With JavaScript the cards save as they change: no Save of their own.
     await expect(page.locator('#prefs-save')).toHaveCount(0);
     await expect(page.locator('#task-prefs-save')).toHaveCount(0);

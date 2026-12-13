@@ -12,6 +12,7 @@
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/status_region.hpp"
 
 namespace tasks
@@ -95,7 +96,7 @@ namespace tasks
 		// when nothing is left to mark; the toggle; the status region a
 		// press announces through; and the body rebuild() replaces.
 		Wt::WText*            m_heading{nullptr};
-		Wt::WCheckBox*        m_show_read_box{nullptr};
+		ui::form_switch*      m_show_read_box{nullptr};
 		status_region         m_status;
 		Wt::WContainerWidget* m_body{nullptr};
 		// The rows as rendered, top to bottom: where focus goes after a mark.

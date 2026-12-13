@@ -181,7 +181,7 @@ test.describe("Preview of a person's own copy", () => {
     const admin = await members.adminPage(browser);
     try {
       const id = await openManagePage(admin.page, drafter.username);
-      await clickSettled(admin.page, `#content-drafter-${id}`);
+      await clickSettled(admin.page, `#content-drafter-switch-${id}`);
       await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
     } finally {
       await admin.context.close();
@@ -401,7 +401,7 @@ test.describe("Preview of a person's own copy", () => {
     let photo: { key: string; file: string } | undefined;
     try {
       const id = await openManagePage(admin.page, leaver.username);
-      await clickSettled(admin.page, `#content-drafter-${id}`);
+      await clickSettled(admin.page, `#content-drafter-switch-${id}`);
       await expect(manageStatus(admin.page)).toContainText('can now draft site content.');
       const page = await leaverContext.newPage();
       await signIn(page, leaver);
