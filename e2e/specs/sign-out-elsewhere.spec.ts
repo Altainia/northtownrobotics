@@ -597,7 +597,7 @@ test.describe('sign out elsewhere', () => {
 
       // The popup, from the Signing in card (built on the Ajax upgrade).
       await gotoSettled(a1, '/members');
-      await expect(a1.locator('#signin-card')).toContainText('Password: set');
+      await expect(a1.locator('#signin-card .signin-password-row .signin-value')).toHaveText('Set');
       await clickSettled(a1, '#change-password-open');
       const dialog = a1.locator('dialog#change-password-dialog[open]');
       await expect(dialog).toBeVisible();

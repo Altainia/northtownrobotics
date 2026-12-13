@@ -1026,7 +1026,7 @@ test.describe('Google', () => {
         await useGoogleIdentity(context, google);
         const page = await context.newPage();
         await signInWithPassword(page, account.username);
-        await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+        await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
 
         // A wrong password never leaves for Google.
         await linkInMyAccount(page, javaScriptEnabled, 'not-the-right-one');
@@ -1088,7 +1088,7 @@ test.describe('Google', () => {
             await expect(page.locator('#method-change-done')).toHaveText(UNLINKED);
             await clickSettled(page, '#method-change-back');
           }
-          await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+          await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
           await expect(page.locator('.account-panel')).toBeVisible();
           await expectStillSignedIn(before ?? (await siblingTab(context, false)), javaScriptEnabled);
 
@@ -1214,7 +1214,7 @@ test.describe('Google', () => {
       await linkInMyAccount(page, true);
       await expect(page.locator('#signin-card-summary')).toHaveText(TAKEN);
       await expect(page.locator('#signin-card-summary')).not.toContainText(first.displayName);
-      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+      await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
     } finally {
       await context.close();
     }
@@ -1230,7 +1230,7 @@ test.describe('Google', () => {
       await signInWithPassword(page, account.username);
       await linkInMyAccount(page, true);
       await expect(page.locator('#signin-card-summary')).toHaveText(CANCELLED);
-      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+      await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
 
       await useGoogleIdentity(context, google);
       await linkInMyAccount(page, true);
@@ -1305,7 +1305,7 @@ test.describe('Google', () => {
       try {
         const page = await check.newPage();
         await signInWithPassword(page, account.username);
-        await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+        await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
       } finally {
         await check.close();
       }
@@ -1367,7 +1367,7 @@ test.describe('Google', () => {
 
       // The attacker's account is still unlinked.
       await gotoSettled(page, '/members');
-      await expect(page.locator('#signin-google-status')).toHaveText('not linked');
+      await expect(page.locator('#signin-google-status')).toHaveText('Not linked');
     } finally {
       await attacker.close();
     }

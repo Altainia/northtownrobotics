@@ -93,6 +93,14 @@ namespace ui
 		                                      Wt::Utils::htmlEncode(std::string{hidden_rest}) + "</span>"));
 	}
 
+	void set_link_label(Wt::WAnchor* link, std::string_view shown, std::string_view hidden_rest)
+	{
+		link->setTextFormat(Wt::TextFormat::XHTML);
+		link->setText(Wt::WString::fromUTF8(Wt::Utils::htmlEncode(std::string{shown}) +
+		                                    "<span class=\"visually-hidden\"> " +
+		                                    Wt::Utils::htmlEncode(std::string{hidden_rest}) + "</span>"));
+	}
+
 	std::string_view family_classes(button_family family)
 	{
 		switch(family)

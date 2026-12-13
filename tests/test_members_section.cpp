@@ -3536,6 +3536,15 @@ TEST_CASE("a signed-in member sees the Dates and times section with the two choi
 	CHECK(html.find("Dates and times") != std::string::npos);
 	CHECK(html.find("for=\"prefs-clock\"") != std::string::npos);
 	CHECK(html.find("for=\"prefs-date-order\"") != std::string::npos);
+	// Label and select sit in one two-column grid, not a row each.
+	auto* const grid = find_by_style_class(widget.get(), "prefs-grid");
+	REQUIRE(grid != nullptr);
+	const auto grid_html = render(*grid);
+	CHECK(grid_html.find("for=\"prefs-clock\"") != std::string::npos);
+	CHECK(grid_html.find("for=\"prefs-date-order\"") != std::string::npos);
+	CHECK(grid_html.find("id=\"prefs-clock\"") != std::string::npos);
+	CHECK(grid_html.find("id=\"prefs-date-order\"") != std::string::npos);
+	CHECK(html.find("display-preference-row") == std::string::npos);
 }
 
 TEST_CASE("the Dates and times section shows the member's saved choice")
@@ -4130,14 +4139,15 @@ TEST_CASE("the Signing in card offers Change password, as a link to its own page
 
 	auto* const card = find_by_id(widget.get(), "signin-card");
 	REQUIRE(card != nullptr);
-	CHECK(render(*card).find("Password: set") != std::string::npos);
+	CHECK(render(*card).find("signin-password-row") != std::string::npos);
+	CHECK(render(*card).find("signin-value\">Set<") != std::string::npos);
 	// No scripts, so the slot holds the link.
 	CHECK(find_by_id(widget.get(), "change-password-open") == nullptr);
 	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "change-password-link"));
 	REQUIRE(link != nullptr);
 	INFO(link->link().url());
 	CHECK(link->link().url().find("account/password") != std::string::npos);
-	CHECK(link->text().toUTF8() == "Change password…");
+	CHECK(link->text().toUTF8() == "Change<span class=\"visually-hidden\"> password</span>");
 	// The popup is built with the account panel, and starts closed and empty.
 	auto* const dialog = find_by_id(widget.get(), "change-password-dialog");
 	REQUIRE(dialog != nullptr);
@@ -4205,7 +4215,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("Signing in shows the name and 'Change name…'")
+TEST_CASE("Signing in shows the name and a short 'Change' named for what it changes")
 {
 	SECTION("with JavaScript, a button that opens the popup")
 	{
@@ -4217,7 +4227,10 @@ TEST_CASE("Signing in shows the name and 'Change name…'")
 		CHECK(text_of_id(widget.get(), "signin-name") == "alice");
 		auto* const open = dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "change-name-open"));
 		REQUIRE(open != nullptr);
-		CHECK(open->text().toUTF8() == "Change name…");
+		CHECK(open->text().toUTF8() == "Change<span class=\"visually-hidden\"> display name</span>");
+		auto* const label = find_by_style_class(widget.get(), "signin-label");
+		REQUIRE(label != nullptr);
+		CHECK(dynamic_cast<Wt::WText*>(label)->text().toUTF8() == "Display name");
 		CHECK(find_by_id(widget.get(), "change-name-link") == nullptr);
 		CHECK(find_by_id(widget.get(), "change-name-coach-note") == nullptr);
 		// The popup is there, closed and empty.
@@ -4239,7 +4252,7 @@ TEST_CASE("Signing in shows the name and 'Change name…'")
 		CHECK(find_by_id(widget.get(), "change-name-open") == nullptr);
 		auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "change-name-link"));
 		REQUIRE(link != nullptr);
-		CHECK(link->text().toUTF8() == "Change name…");
+		CHECK(link->text().toUTF8() == "Change<span class=\"visually-hidden\"> display name</span>");
 		CHECK(link->link().url().find("account/name") != std::string::npos);
 	}
 }

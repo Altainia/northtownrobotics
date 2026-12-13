@@ -53,10 +53,8 @@ namespace Wt
 // never a render_context.
 namespace ui
 {
-	inline constexpr std::string_view link_google_label     = "Link Google account";
-	inline constexpr std::string_view unlink_google_label   = "Unlink Google…";
-	inline constexpr std::string_view remove_password_label = "Remove password…";
-	inline constexpr std::string_view google_off_label      = "Google (off)";
+	inline constexpr std::string_view link_google_label = "Link Google account";
+	inline constexpr std::string_view google_off_label  = "Google (off)";
 	inline constexpr std::string_view add_password_note =
 	  "To add a password, ask a coach for a new link. Setting up with a password there replaces Google sign-in; "
 	  "you can link Google again afterwards in My account.";

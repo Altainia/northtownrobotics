@@ -56,7 +56,7 @@ namespace ui
 			case method_change::link_google:
 				return std::string{link_google_label};
 			case method_change::unlink_google:
-				return "Unlink Google";
+				return "Remove Google sign-in";
 			case method_change::remove_password:
 				return "Remove password";
 			}
@@ -79,20 +79,22 @@ namespace ui
 		}
 
 		// The row control for one change: a button with JavaScript (the
-		// popup), a link to its page without.
-		void add_row_control(Wt::WContainerWidget* row, method_change change, std::string_view label, button_kind kind,
-		                     std::function<void()> open)
+		// popup), a link to its page without, both with the same short word
+		// and the same full name.
+		void add_row_control(Wt::WContainerWidget* actions, method_change change, std::string_view shown,
+		                     std::string_view rest, button_kind kind, std::function<void()> open)
 		{
 			const auto prefix = prefix_of(change);
-			row
+			actions
 			  ->addNew<scripted_slot>(
-			    [prefix, label, kind, open](Wt::WContainerWidget* slot) {
-				    auto* const button = add_button(slot, std::string{label}, kind, prefix + "-open");
+			    [prefix, shown, rest, kind, open](Wt::WContainerWidget* slot) {
+				    auto* const button = add_button(slot, std::string{shown}, kind, prefix + "-open");
+				    set_button_label(button, shown, rest);
 				    button->clicked().connect([open] { open(); });
 			    },
-			    [prefix, label, kind, change](Wt::WContainerWidget* slot) {
+			    [prefix, shown, rest, kind, change](Wt::WContainerWidget* slot) {
 				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{path_of(change)}));
-				    set_plain_text(link, label);
+				    set_link_label(link, shown, rest);
 				    link->setId(prefix + "-page");
 				    style_as_button(link, kind);
 				    link->addStyleClass("script-needed");
@@ -207,9 +209,11 @@ namespace ui
 	void add_sign_in_rows(Wt::WContainerWidget* list, const sign_in_offer& offer, const sign_in_row_actions& actions)
 	{
 		auto* const password_row = list->addNew<Wt::WContainerWidget>();
-		password_row->setHtmlTagName("li");
-		password_row->setStyleClass("signin-password-row");
-		add_text(password_row, offer.password_set ? "Password: set" : "Password: not set");
+		password_row->setStyleClass("signin-row signin-password-row");
+		add_text(password_row, "Password")->setStyleClass("signin-label");
+		add_text(password_row, offer.password_set ? "Set" : "Not set")->setStyleClass("signin-value");
+		auto* const password_actions = password_row->addNew<Wt::WContainerWidget>();
+		password_actions->setStyleClass("signin-actions");
 
 		// Change password: the popup with JavaScript, its own page without.
 		// Only while a password is set (password_set, never has_password: a
@@ -217,11 +221,11 @@ namespace ui
 		if(offer.change_password())
 		{
 			auto change = actions.change_password;
-			password_row
+			password_actions
 			  ->addNew<scripted_slot>(
 			    [change](Wt::WContainerWidget* slot) {
-				    auto* const open =
-				      add_button(slot, "Change password…", button_kind::secondary, "change-password-open");
+				    auto* const open = add_button(slot, "Change", button_kind::secondary, "change-password-open");
+				    set_button_label(open, "Change", "password");
 				    open->addStyleClass("change-password-open");
 				    open->clicked().connect([change] {
 					    if(change)
@@ -232,7 +236,7 @@ namespace ui
 			    },
 			    [](Wt::WContainerWidget* slot) {
 				    auto* const link = slot->addNew<Wt::WAnchor>(page_link(std::string{paths::change_password_path}));
-				    set_plain_text(link, "Change password…");
+				    set_link_label(link, "Change", "password");
 				    link->setId("change-password-link");
 				    style_as_button(link, button_kind::secondary);
 				    link->addStyleClass("change-password-open script-needed");
@@ -242,14 +246,15 @@ namespace ui
 		if(offer.remove_password())
 		{
 			auto open = actions.open;
-			add_row_control(password_row, method_change::remove_password, remove_password_label,
+			add_row_control(password_actions, method_change::remove_password, "Remove", "password",
 			                button_kind::destructive, [open] { open(method_change::remove_password); });
 		}
 		// No "Set a password": a Google-only account gains one only by a
 		// coach's claim link (spec revised 2026-12-08; a reset never adds one).
 		if(offer.google_only())
 		{
-			add_paragraph(password_row, add_password_note, "field-help")->setId("signin-add-password-note");
+			add_paragraph(password_row, add_password_note, "field-help signin-row-note")
+			  ->setId("signin-add-password-note");
 		}
 
 		if(!offer.google_row())
@@ -257,25 +262,29 @@ namespace ui
 			return;
 		}
 		auto* const google_row = list->addNew<Wt::WContainerWidget>();
-		google_row->setHtmlTagName("li");
-		google_row->setStyleClass("signin-google-row");
+		google_row->setStyleClass("signin-row signin-google-row");
 		// While Google is off a stored link still shows, for information:
 		// it still counts as a way in, and comes back when Google does.
-		add_text(google_row, offer.google_on ? "Google: " : std::string{google_off_label} + ": ");
+		add_text(google_row, offer.google_on ? "Google" : std::string{google_off_label})
+		  ->setStyleClass("signin-label");
 		// The Google address is Google's, shown only to its owner; plain text.
-		add_text(google_row, offer.google_linked ? linked_to(offer.google_email) : std::string{"not linked"})
-		  ->setId("signin-google-status");
+		auto* const status =
+		  add_text(google_row, offer.google_linked ? linked_to(offer.google_email) : std::string{"Not linked"});
+		status->setId("signin-google-status");
+		status->setStyleClass("signin-value");
+		auto* const google_actions = google_row->addNew<Wt::WContainerWidget>();
+		google_actions->setStyleClass("signin-actions");
 		if(offer.link_google())
 		{
 			auto open = actions.open;
-			add_row_control(google_row, method_change::link_google, link_google_label, button_kind::secondary,
+			add_row_control(google_actions, method_change::link_google, "Link", "Google sign-in", button_kind::secondary,
 			                [open] { open(method_change::link_google); });
 		}
 		if(offer.unlink_google())
 		{
 			auto open = actions.open;
-			add_row_control(google_row, method_change::unlink_google, unlink_google_label, button_kind::destructive,
-			                [open] { open(method_change::unlink_google); });
+			add_row_control(google_actions, method_change::unlink_google, "Remove", "Google sign-in",
+			                button_kind::destructive, [open] { open(method_change::unlink_google); });
 		}
 	}
 
@@ -445,12 +454,12 @@ namespace ui
 	{
 		const bool unlink = m_change == method_change::unlink_google;
 		return confirmation{
-		  .question = unlink ? "Unlink Google?" : "Remove your password?",
+		  .question = unlink ? "Remove Google sign-in?" : "Remove your password?",
 		  .explanation =
 		    std::string{unlink ? "You won't be able to sign in with Google." : "You'll sign in with Google only."} +
 		    " Every other browser signed in to this account will be signed out.",
 		  .safe_label   = "Keep it",
-		  .action_label = unlink ? "Unlink Google" : "Remove password",
+		  .action_label = unlink ? "Remove Google sign-in" : "Remove password",
 		  .action_kind  = button_kind::destructive,
 		  .id           = prefix_of(m_change),
 		  .must_type    = std::nullopt,

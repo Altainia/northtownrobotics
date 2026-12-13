@@ -327,7 +327,23 @@ test.describe('member accounts', () => {
 
     await expect(page.locator('.account-card')).toHaveCount(3);
     await expect(page.locator('.account-card h2')).toHaveText(['Signing in', 'Dates and times', 'Task board notifications']);
-    await expect(page.locator('.signin-methods')).toBeVisible();
+    await expect(page.locator('.signin-grid')).toBeVisible();
+    await expect(page.locator('#change-name-open')).toHaveAccessibleName('Change display name');
+    await expect(page.locator('#change-password-open')).toHaveAccessibleName('Change password');
+    // Every row's Change starts at the same left edge, on a laptop and a phone;
+    // so do the two selects of Dates and times.
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      const left = async (selector: string) => (await page.locator(selector).boundingBox())!.x;
+      expect(await left('#change-name-open'), `Change buttons at ${size.width}`).toBe(await left('#change-password-open'));
+      expect(await left('#prefs-clock'), `selects at ${size.width}`).toBe(await left('#prefs-date-order'));
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `sideways scroll at ${size.width}`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
     // With JavaScript the cards save as they change: no Save of their own.
     await expect(page.locator('#prefs-save')).toHaveCount(0);
     await expect(page.locator('#task-prefs-save')).toHaveCount(0);

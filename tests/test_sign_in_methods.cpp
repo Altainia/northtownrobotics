@@ -91,6 +91,12 @@ namespace
 		return out;
 	}
 
+	// What a short button says to the eye and to a screen reader.
+	std::string short_label(std::string_view shown, std::string_view rest)
+	{
+		return std::string{shown} + "<span class=\"visually-hidden\"> " + std::string{rest} + "</span>";
+	}
+
 	bool contains(const std::string& haystack, std::string_view needle)
 	{
 		return haystack.find(needle) != std::string::npos;
@@ -288,12 +294,18 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	  list, {.google_on = true, .password_set = true, .google_linked = true, .google_email = "a@school.example"},
 	  actions);
 	const auto both = texts(list);
-	CHECK(contains(both, "Password: set"));
-	CHECK(contains(both, "Change password…"));
+	CHECK(contains(both, "Password\n"));
+	CHECK(contains(both, "Set\n"));
+	CHECK(contains(both, short_label("Change", "password")));
 	CHECK(contains(both, "Linked to a@school.example"));
-	CHECK(contains(both, "Unlink Google…"));
-	CHECK(contains(both, "Remove password…"));
-	CHECK_FALSE(contains(both, "Link Google account"));
+	CHECK(contains(both, short_label("Remove", "Google sign-in")));
+	CHECK(contains(both, short_label("Remove", "password")));
+	CHECK_FALSE(contains(both, short_label("Link", "Google sign-in")));
+	// Three cells a row: label, value, actions.
+	for(const auto* const cls: {"signin-label", "signin-value", "signin-actions"})
+	{
+		CHECK(contains(render(*list), cls));
+	}
 	CHECK_FALSE(contains(both, "Google (off)"));
 
 	auto* const unlink = dynamic_cast<Wt::WPushButton*>(find_by_id(list, "google-unlink-open"));
@@ -310,9 +322,10 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	list->clear();
 	ui::add_sign_in_rows(list, {.google_on = true, .password_set = true}, actions);
 	const auto password_only = texts(list);
-	CHECK(contains(password_only, "Link Google account"));
-	CHECK_FALSE(contains(password_only, "Unlink Google…"));
-	CHECK_FALSE(contains(password_only, "Remove password…"));
+	CHECK(contains(password_only, short_label("Link", "Google sign-in")));
+	CHECK(contains(password_only, "Not linked"));
+	CHECK_FALSE(contains(password_only, short_label("Remove", "Google sign-in")));
+	CHECK_FALSE(contains(password_only, short_label("Remove", "password")));
 	REQUIRE(find_by_id(list, "google-link-open") != nullptr);
 
 	list->clear();
@@ -321,9 +334,9 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	const auto off = texts(list);
 	CHECK(contains(off, "Google (off)"));
 	CHECK(contains(off, "Linked to a@x.org"));
-	CHECK_FALSE(contains(off, "Unlink Google…"));
-	CHECK_FALSE(contains(off, "Remove password…"));
-	CHECK_FALSE(contains(off, "Link Google account"));
+	CHECK_FALSE(contains(off, short_label("Remove", "Google sign-in")));
+	CHECK_FALSE(contains(off, short_label("Remove", "password")));
+	CHECK_FALSE(contains(off, short_label("Link", "Google sign-in")));
 
 	list->clear();
 	ui::add_sign_in_rows(list, {.google_on = false, .password_set = true}, actions);
@@ -333,13 +346,14 @@ TEST_CASE("the rows say Linked to, with Unlink and Remove only while both exist 
 	ui::add_sign_in_rows(
 	  list, {.google_on = true, .password_set = false, .google_linked = true, .google_email = "a@x.org"}, actions);
 	const auto google_only = texts(list);
-	CHECK(contains(google_only, "Password: not set"));
-	CHECK_FALSE(contains(google_only, "Change password…"));
+	CHECK(contains(google_only, "Not set"));
+	CHECK_FALSE(contains(google_only, short_label("Change", "password")));
 	CHECK_FALSE(contains(google_only, "Set a password"));
 	CHECK(contains(google_only, "To add a password, ask a coach for a new link. Setting up with a password there "
 	                            "replaces Google sign-in; you can link Google again afterwards in My account."));
 	CHECK_FALSE(contains(google_only, "Forgot your password?"));
 	CHECK_FALSE(contains(google_only, "Unlink Google…"));
+	CHECK_FALSE(contains(google_only, short_label("Remove", "Google sign-in")));
 }
 
 TEST_CASE("without JavaScript each control is a link to its own page")
@@ -359,6 +373,10 @@ TEST_CASE("without JavaScript each control is a link to its own page")
 	const auto html = links;
 	CHECK(contains(html, "account/google/unlink"));
 	CHECK(contains(html, "account/password/remove"));
+	// The same short words, with the same full names.
+	CHECK(contains(texts(list), short_label("Remove", "Google sign-in")));
+	CHECK(contains(texts(list), short_label("Remove", "password")));
+	CHECK(contains(texts(list), short_label("Change", "password")));
 	CHECK(find_by_id(list, "google-unlink-open") == nullptr);
 
 	list->clear();
@@ -368,6 +386,7 @@ TEST_CASE("without JavaScript each control is a link to its own page")
 	REQUIRE(link != nullptr);
 	INFO(link->link().url());
 	CHECK(contains(link->link().url(), "account/google/link"));
+	CHECK(contains(link->text().toUTF8(), short_label("Link", "Google sign-in")));
 }
 
 // ── Unlink and remove: the password, then the question ──
@@ -423,6 +442,8 @@ TEST_CASE("Unlink asks, with Keep it first, naming that Google sign-in stops")
 	const auto words = texts(h.popup);
 	CHECK(contains(words, "You won't be able to sign in with Google."));
 	CHECK(contains(words, "Keep it"));
+	CHECK(contains(words, "Remove Google sign-in?"));
+	CHECK(contains(words, "Remove Google sign-in\n"));
 	const auto html   = render(*h.popup);
 	const auto safe   = html.find("id=\"google-unlink-safe\"");
 	const auto action = html.find("id=\"google-unlink-action\"");
@@ -678,7 +699,7 @@ TEST_CASE("the unlink page shows the form, then the sentence and a link back")
 	f.link();
 	auto* const page = f.app->root()->addNew<ui::method_change_page>(f.deps(), ui::method_change::unlink_google);
 	REQUIRE(page->form() != nullptr);
-	CHECK(contains(texts(page), "Unlink Google"));
+	CHECK(contains(texts(page), "Remove Google sign-in"));
 	dynamic_cast<Wt::WLineEdit*>(page->form()->password_field())->setText(password);
 	page->form()->submit();
 	f.clock_now += 2s;

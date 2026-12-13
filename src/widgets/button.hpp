@@ -39,6 +39,10 @@ namespace ui
 	// are HTML-encoded; the text format is XHTML, never UnsafeXHTML.
 	void set_button_label(Wt::WPushButton* button, std::string_view shown, std::string_view hidden_rest);
 
+	// The same for a link drawn as a button (the no-JavaScript twin of a short
+	// button): the same words, the same full name.
+	void set_link_label(Wt::WAnchor* link, std::string_view shown, std::string_view hidden_rest);
+
 	// For a WAnchor drawn as a button, or a button built elsewhere.
 	void style_as_button(Wt::WInteractWidget* widget, button_kind kind, button_size size = button_size::normal);
 
