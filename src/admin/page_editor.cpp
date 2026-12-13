@@ -1113,6 +1113,7 @@ namespace admin
 
 			auto* const group = parent->addNew<Wt::WContainerWidget>();
 			group->setStyleClass("editor-group editor-group-details");
+			group->setId(std::string{page_details_anchor});
 			add_heading(group, "h3", "Page details");
 
 			auto* const form = group->addNew<Wt::WContainerWidget>();

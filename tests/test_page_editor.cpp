@@ -11,6 +11,7 @@
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/section_list.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
@@ -130,6 +131,23 @@ TEST_CASE("the editor offers every registered section type")
 		INFO("type label: " << info.label);
 		CHECK(html.find(std::string{info.label}) != std::string::npos);
 	}
+}
+
+TEST_CASE("the page editor draws Page details under the id a worklist's Edit lands on")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	fx.add_page("frc", true);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	auto* const details = find_by_id<Wt::WWidget>(*ed, std::string{admin::page_details_anchor});
+	REQUIRE(details != nullptr);
+	const auto html = render(*details);
+	CHECK(html.find("Page details") != std::string::npos);
+	CHECK(html.find("page-slug") != std::string::npos);
 }
 
 TEST_CASE("an unknown slug yields no editor")

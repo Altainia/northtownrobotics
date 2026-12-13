@@ -19,6 +19,9 @@ namespace admin
 		return section_id < 0 ? "section-new-" + std::to_string(-section_id) : "section-" + std::to_string(section_id);
 	}
 
+	// The page editor's Page details block (slug, title, meta description…).
+	inline constexpr std::string_view page_details_anchor = "page-details";
+
 	// The robot editor's hero image field, and its gallery's album block.
 	inline constexpr std::string_view robot_hero_anchor = "robot-hero-image";
 	// The album block's id, album_draft_editor's "<prefix>-album" for the

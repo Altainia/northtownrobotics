@@ -42,6 +42,10 @@ namespace admin
 		// The place is a saved draft ("Draft of the FRC page"), not the live
 		// item: a marker a publish would put on the site.
 		bool in_draft{false};
+		// The element in that editor the marker is in (editor_anchors.hpp):
+		// section-<id>, section-new-<n> or page-details for a page; empty
+		// for the editor's top (a robot, sponsor or event).
+		std::string anchor;
 	};
 
 	// Every page (its own fields, then each section in order), robot,
@@ -67,6 +71,10 @@ namespace admin
 	// for it (its raw text, when it will not parse): the count its hit in
 	// find_needs_input and its row in the drafts list both show.
 	int needs_input_in_draft(const draft_entry& draft);
+
+	// Where in its editor a draft's first marker is: the first marked
+	// section's anchor, else page-details for a page's own fields, else empty.
+	std::string needs_input_anchor_in_draft(const draft_entry& draft);
 
 	// The total over `hits`.
 	int needs_input_total(const std::vector<needs_input_hit>& hits);

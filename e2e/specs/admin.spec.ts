@@ -2213,7 +2213,7 @@ test.describe('the editing cycle', () => {
     );
     expect(markers).toBe(await glanceCount(page, 'count-needs-input'));
     const edit = places.first().getByRole('link', { name: /^Edit / });
-    await expect(edit).toHaveAttribute('href', /admin\/(pages|robots|sponsors|events)\/[^/]+$/);
+    await expect(edit).toHaveAttribute('href', /admin\/(pages|robots|sponsors|events)\/[^/#]+(#[a-z0-9-]+)?$/);
     await clickSettled(page, edit);
     await expect(page.getByRole('heading', { level: 1, name: /^Edit / })).toBeVisible();
 
@@ -2241,9 +2241,9 @@ test.describe('the editing cycle', () => {
       await expect(row).toHaveCount(1);
       await expect(row).toContainText('No description');
       const edit = row.getByRole('link', { name: /^Edit / });
-      await expect(edit).toHaveAttribute('href', new RegExp(`admin/robots/${id}$`));
+      await expect(edit).toHaveAttribute('href', new RegExp(`admin/robots/${id}#robot-hero-image$`));
       await clickSettled(page, edit);
-      await expect(page).toHaveURL(new RegExp(`/admin/robots/${id}$`));
+      await expect(page).toHaveURL(new RegExp(`/admin/robots/${id}(\\?wtd=[^#]*)?#robot-hero-image$`));
       await expect(page.locator('#robot-name')).toHaveValue(name);
 
       // Deleting the robot takes it off the list.
@@ -6427,6 +6427,38 @@ test.describe('adding people', () => {
 });
 
 test.describe('Used in lands on the spot', () => {
+  // The seeded content marks only pages' own fields (a meta description), so
+  // the landing checked here is Page details; a section's is the same script
+  // and anchor, covered by the unit tests and the Used in test below.
+  test("a Needs input Edit on a page's fields lands on Page details, highlighted", async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await gotoSettled(page, '/admin/worklists/needs-input');
+      const edit = page.locator('#dashboard-needs-input a[href$="#page-details"]').first();
+      await expect(edit).toBeVisible();
+      await Promise.all([page.waitForURL(/#page-details$/), edit.click()]);
+      await expect(page.locator('#page-details')).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test("a Missing descriptions Edit lands on the place", async ({ browser }) => {
+    const name = 'E2E undescribed landing robot';
+    const id = plantUndescribedRobot(name, 'e2e-undescribed-landing', 'robot.robbie-2014.hero');
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/worklists/descriptions');
+      const row = page.locator('#dashboard-descriptions > ul > li').filter({ hasText: `Robot: ${name} (2030)` });
+      await Promise.all([page.waitForURL(/#robot-hero-image$/), row.getByRole('link', { name: /^Edit / }).click()]);
+      await expect(page.locator('#robot-hero-image')).toHaveClass(/use-highlight/, { timeout: 10_000 });
+    } finally {
+      removeRobotRow(id);
+      await coach.close();
+    }
+  });
+
   test('a Used in link opens the editor scrolled to the section, highlighted, then not', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {

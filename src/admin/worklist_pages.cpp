@@ -5,6 +5,7 @@
 #include <cctype>
 #include <format>
 
+#include "admin/media_worklist.hpp"
 #include "attendance/team_clock.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
@@ -19,6 +20,14 @@ namespace admin
 		using ui::add_heading;
 		using ui::add_paragraph;
 		using ui::add_text;
+
+		// A page link to an editor, landing on `anchor` in it (none: its top).
+		// Built on bookmark_url, as every link that appends a fragment is.
+		Wt::WLink with_anchor(const std::string& path, const std::string& anchor)
+		{
+			return Wt::WLink{Wt::LinkType::Url,
+			                 anchor.empty() ? ui::bookmark_url(path) : ui::bookmark_url(path) + "#" + anchor};
+		}
 
 		// A section labelled by its own heading, as each image list's is.
 		Wt::WContainerWidget* add_section(Wt::WContainerWidget* parent, const std::string& id,
@@ -66,7 +75,7 @@ namespace admin
 			auto* const action = item->addNew<Wt::WContainerWidget>();
 			action->setStyleClass("worklist-action");
 			// A page link: it works without JavaScript and in a new tab.
-			auto* const edit = action->addNew<Wt::WAnchor>(ui::page_link(hit.editor_path));
+			auto* const edit = action->addNew<Wt::WAnchor>(with_anchor(hit.editor_path, hit.anchor));
 			ui::style_as_button(edit, ui::button_kind::secondary);
 			add_text(edit, "Edit");
 			// The visible word starts the accessible name (WCAG 2.5.3); the
@@ -114,7 +123,7 @@ namespace admin
 				continue;
 			}
 			// A page link: it works without JavaScript and in a new tab.
-			auto* const edit = action->addNew<Wt::WAnchor>(ui::page_link(place.edit_path));
+			auto* const edit = action->addNew<Wt::WAnchor>(with_anchor(place.edit_path, use_anchor(place)));
 			ui::style_as_button(edit, ui::button_kind::secondary);
 			add_text(edit, "Edit");
 			// The visible word starts the accessible name (WCAG 2.5.3); the

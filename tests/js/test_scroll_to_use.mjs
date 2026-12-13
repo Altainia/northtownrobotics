@@ -23,6 +23,7 @@ const is = (hash, expected) => {
 };
 
 is('#section-12', 'section-12');
+is('#page-details', 'page-details');
 is('#section-new-3', 'section-new-3');
 is('#staff-card-0', 'staff-card-0');
 is('#alumni-card-7', 'alumni-card-7');

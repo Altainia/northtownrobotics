@@ -7,6 +7,7 @@
 
 #include "admin/content_export.hpp"
 #include "admin/draft_db.hpp"
+#include "admin/editor_anchors.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/needs_input.hpp"
 #include "content/needs_input.hpp"
@@ -153,6 +154,12 @@ TEST_CASE("find_needs_input says where each marker is and links its editor", "[n
 	REQUIRE(event_hit != nullptr);
 	CHECK(event_hit->editor_path == "/admin/events/" + std::to_string(event_id));
 
+	CHECK(page_fields->anchor == "page-details");
+	CHECK(section->anchor == admin::section_anchor(f.content.load_sections(frc)[1].id));
+	CHECK(robot_hit->anchor.empty());
+	CHECK(sponsor_hit->anchor.empty());
+	CHECK(event_hit->anchor.empty());
+
 	CHECK(hits.size() == 6);
 	CHECK(admin::needs_input_total(hits) == 7);
 }
@@ -208,6 +215,8 @@ TEST_CASE("NEEDS-INPUT in a draft is listed as the draft's", "[needs_input][draf
 	CHECK(hits[1].editor_path == "/admin/pages/frc");
 	CHECK(hits[1].count == 3);
 	CHECK(hits[1].in_draft);
+	// The first marked section of the draft: the live section keeps its id.
+	CHECK(hits[1].anchor == admin::section_anchor(snap.sections[0].id));
 	CHECK(admin::needs_input_total(hits) == 4);
 	CHECK(admin::needs_input_in_draft(*drafts.find(admin::entity_kind::page, frc)) == 3);
 
@@ -329,4 +338,39 @@ TEST_CASE("NEEDS-INPUT in a robot, sponsor or event draft is listed as that draf
 	REQUIRE(hit("Draft of the event Kickoff") != nullptr);
 	CHECK(hit("Draft of the event Kickoff")->count == 2);
 	CHECK(hit("Draft of the event Kickoff")->in_draft);
+}
+
+TEST_CASE("a draft's anchor is its first marked section, else the page details, else the top",
+          "[needs_input][drafts]")
+{
+	content_fixture f;
+	const auto      frc = f.add_page("frc", "FRC", "", true);
+	admin::draft_db drafts{f.path.string()};
+
+	const auto anchor_of = [&](admin::page_snapshot snap) {
+		admin::draft_entry entry;
+		entry.kind                  = admin::entity_kind::page;
+		entry.payload.snapshot_json = admin::to_json(snap);
+		return admin::needs_input_anchor_in_draft(entry);
+	};
+
+	section_entry clean;
+	clean.id            = -1;
+	clean.type          = "text";
+	clean.body          = "Fine.";
+	section_entry added = clean;
+	added.id            = -2;
+	added.body          = "NEEDS-INPUT: new";
+
+	page_entry page;
+	page.slug  = "frc";
+	page.title = "FRC";
+	CHECK(anchor_of({page, {clean, added}}) == "section-new-2");
+	page.title = "NEEDS-INPUT";
+	CHECK(anchor_of({page, {clean}}) == "page-details");
+	CHECK(anchor_of({page, {clean, added}}) == "section-new-2");
+	page.title = "FRC";
+	CHECK(anchor_of({page, {clean}}).empty());
+	(void)frc;
+	(void)drafts;
 }
