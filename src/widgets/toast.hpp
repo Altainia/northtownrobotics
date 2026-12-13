@@ -1,0 +1,78 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Toasts: a confirmation of an action taken ("Saved.", "Added Sam."), said
+// at the foot of the page rather than in the widget that was changed, so
+// nothing on the page moves under the pointer.
+//
+// site_shell builds ONE area per page, on the full render (#toasts): a polite
+// live region (role="status", #toasts-live), which is what a screen reader
+// hears, and the list the toasts are drawn in (#toast-list), each toast an
+// aria-hidden copy of the words (.toast-text) and an X (.toast-dismiss, an
+// icon button named "Dismiss notification"). The live region is built with
+// the page, never in an Ajax update, so it is announced reliably.
+//
+// resources/js/toast.js does the rest in the browser: the list becomes a
+// popover="manual" shown in the top layer (inside the innermost open modal
+// <dialog>, so a toast raised over a popup is above it and clickable, the
+// live region going with it so a popup's inert page does not silence it),
+// the timers (about 5 seconds for one, about 2 for the older ones while
+// several are shown), the pause while the pointer is over a toast or the
+// focus is in it, Escape, and the X returning the focus to where it was.
+//
+// Without JavaScript a toast is drawn with the page and stays until the next
+// navigation; its X is a button whose post removes it.
+//
+// Only a confirmation is a toast. A refusal, a field's error, a summary of
+// problems or instructions stay where the reader can consult them
+// (status_region::report, alert, field errors).
+namespace ui
+{
+	class toast_area: public Wt::WContainerWidget
+	{
+	public:
+		// At most this many are drawn; a new one beyond it removes the oldest.
+		static constexpr std::size_t max_shown = 3;
+
+		toast_area();
+
+		// Says `message` in the live region (the same words twice are still
+		// a change: the repeat mark, as status_region::announce has it) and
+		// draws it as a toast, newest last. The same words already shown are
+		// moved to the end rather than drawn twice.
+		void show_message(std::string_view message);
+
+		// Removes every toast and empties the live region.
+		void clear();
+
+		Wt::WText* live() const { return m_live; }
+
+	private:
+		struct entry
+		{
+			std::string           text;
+			std::string           path; // the internal path it was raised on
+			Wt::WContainerWidget* widget{nullptr};
+		};
+
+		void remove_entry(Wt::WContainerWidget* widget);
+		void drop_before(const std::string& path);
+
+		Wt::WText*            m_live{nullptr};
+		Wt::WContainerWidget* m_list{nullptr};
+		std::vector<entry>    m_entries;
+		// Toasts removed since the last one was raised (see remove_entry).
+		std::vector<std::unique_ptr<Wt::WWidget>> m_retired;
+	};
+
+	// Raises a toast in the current application's toast area. Nothing when
+	// there is none (a unit test that builds a screen without site_shell).
+	void toast(std::string_view message);
+} // namespace ui

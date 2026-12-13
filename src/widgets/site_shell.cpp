@@ -11,6 +11,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -126,6 +127,14 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	link_insert->setAttributeValue("type", "button");
 	link_insert->setAttributeValue("data-link-action", "insert");
 
+	// The toast area (widgets/toast.hpp): every confirmation of an action
+	// taken, said at the foot of the page. Built here, on every page's full
+	// render, so its live region exists before anything is said in it (one
+	// that arrives holding its words is often not read); resources/js/toast.js
+	// shows, times and dismisses the toasts, and lifts the area into an open
+	// popup's top layer.
+	addNew<ui::toast_area>();
+
 	// Built ONCE, marked with the session-start choice, and from then on only
 	// re-pointed: each internal path change updates the three hrefs' `return`
 	// and nothing else. Rebuilding the links, or re-setting aria-current from
@@ -210,6 +219,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/gallery_strip.js?v=" BUILD_VERSION);
 	// The Documents form's Title from the chosen file and its Everyone box.
 	app->require("/js/document_form.js?v=" BUILD_VERSION);
+	// The toasts (ui::toast_area): their timers, pause, Escape and X, and the
+	// lift into an open popup's top layer.
+	app->require("/js/toast.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

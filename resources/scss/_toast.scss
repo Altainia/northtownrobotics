@@ -1,0 +1,73 @@
+@use 'variables' as v;
+
+// The toast area (ui::toast_area, src/widgets/toast.hpp; resources/js/toast.js).
+// #toast-list holds the toasts at the foot of the viewport, centered, newest at
+// the bottom. With scripts it is a popover="manual" in the top layer (the UA's
+// popover box is undone here: no inset, margin, border, padding or fill of its
+// own); without, a fixed box above the page's content.
+.toast-list {
+  position: fixed;
+  inset: auto 0 v.$space-md 0;
+  z-index: 1100;
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100vw - 2 * #{v.$space-md}));
+  block-size: auto;
+  max-block-size: calc(100vh - 2 * #{v.$space-md});
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+  pointer-events: none;
+}
+
+// Nothing shown: no box at all (without scripts the list is never a popover).
+.toast-list:not(:has(> .toast:not([hidden]))) {
+  display: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: v.$space-xs v.$space-xs v.$space-xs v.$space-md;
+  border: 2px solid v.role(toast-border);
+  border-radius: 6px;
+  background: v.role(toast-surface);
+  color: v.role(toast-text);
+  box-shadow: 0 4px 16px v.role(shadow);
+  pointer-events: auto;
+  opacity: 1;
+  transition: opacity 200ms ease;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.toast.is-leaving {
+  opacity: 0;
+}
+
+.toast-text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-dismiss {
+  flex: none;
+  display: inline-flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}

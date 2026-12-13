@@ -497,6 +497,8 @@ catch_discover_tests(test_nav_model)
 # value, with nothing shadowed.
 add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  # The toast area is built with every page.
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # The leave question is built by ui::add_scripted_question.
@@ -514,6 +516,8 @@ catch_discover_tests(test_site_shell)
 add_executable(test_theme_switch test_theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  # The toast area is built with every page.
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # The leave question is built by ui::add_scripted_question.
@@ -676,6 +680,13 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_scroll_to_use
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_scroll_to_use.mjs
+  )
+
+  # toast.js's limit and timers: at most three, the older ones shorter, the
+  # same words restarting a toast, pure.
+  add_test(
+    NAME    js_toast
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_toast.mjs
   )
 
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
@@ -921,6 +932,14 @@ add_executable(test_status_region test_status_region.cpp
 target_include_directories(test_status_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_status_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_status_region)
+
+# test_toast — the toast area: its live region (the repeat mark), at most
+# three toasts, the X without JavaScript, and a navigation taking them.
+add_executable(test_toast test_toast.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
+target_include_directories(test_toast PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_toast PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_toast)
 
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp

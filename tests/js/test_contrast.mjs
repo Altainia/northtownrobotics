@@ -112,6 +112,10 @@ const LIGHT_PAIRS = [
   'ui-switch-on-fill',
   'ui-switch-mark',
   'ui-switch-knob',
+  // A toast: its words and X on its fill, its edge on the page and on a popup.
+  'toast',
+  'ui-toast-border',
+  'ui-toast-border-raised',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

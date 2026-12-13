@@ -11,6 +11,7 @@
 
 #include "build_version.hpp"
 #include "widgets/site_shell.hpp"
+#include "widgets/toast.hpp"
 
 namespace
 {
@@ -270,4 +271,25 @@ TEST_CASE("every page carries the leave question, Keep editing first", "[site_sh
 	CHECK(keep_tag.find("data-confirm-safe") != std::string::npos);
 	CHECK(discard_tag.find("data-confirm-action") != std::string::npos);
 	CHECK(html.find("data-confirm=\"\"", dialog) < keep);
+}
+
+// The toast area (widgets/toast.hpp), built with every page so its live
+// region is announced reliably, and found by ui::toast.
+TEST_CASE("every page carries the toast area and its live region", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auto* const shell =
+	  app.root()->addNew<site_shell>(std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_);
+	const auto html = render(*shell);
+
+	const auto area = html.find("id=\"toasts\"");
+	REQUIRE(area != std::string::npos);
+	const auto live = html.find("id=\"toasts-live\"", area);
+	REQUIRE(live != std::string::npos);
+	CHECK(html.find("id=\"toast-list\"", live) != std::string::npos);
+
+	ui::toast("Saved.");
+	CHECK(render(*shell).find("Saved.") != std::string::npos);
 }

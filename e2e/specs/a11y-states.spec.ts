@@ -36,6 +36,7 @@ import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, revealSection, sectionIds } from '../sections';
+import { holdToasts, raiseToast } from '../toasts';
 import {
   ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
@@ -6508,6 +6509,19 @@ const states: PageState[] = [
       '#documents-back',
     ],
     cleanup: (scheme) => removeAdminDocument('page', scheme),
+  },
+  {
+    // The toast area (src/widgets/toast.hpp) holding as many as it shows.
+    // Raised in the browser (ntrToast.show), the same element the server draws.
+    name: 'three toasts shown',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/');
+      for (const words of ['Saved.', 'Added Sam.', 'Published the page.']) await raiseToast(page, words);
+      await holdToasts(page);
+      await expect(page.locator('#toast-list .toast:not([hidden])')).toHaveCount(3);
+    },
+    present: ['#toasts .toast:nth-child(3)', '#toasts .toast:nth-child(3) .toast-dismiss button'],
   },
   // "documents page, empty" is not here: a parent with nothing to open is
   // global state that documents.spec.ts changes from another worker. It is
