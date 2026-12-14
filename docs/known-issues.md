@@ -669,6 +669,12 @@ What no automated test can show, checked by a person before a release.
   orange bar shows where it lands, a quick swipe still scrolls the page, and a tap still opens or
   closes the section. `section-drag.spec.ts` runs in Chromium and, as `webkit-iphone`, in WebKit with
   synthesised touch, which reaches `drag_gesture.js`'s logic but not iOS's own gestures.
+- **A toast is heard, over a popup too.** With NVDA (Firefox or Chrome) and VoiceOver (Safari): a
+  save's toast is read once; one raised while a popup is open (Manage's switches) is read and the popup
+  stays open; its X returns the focus; and a note kept in place (a History revert that leaves images
+  undescribed) is read after it. `toasts.spec.ts` checks only that the words reach `#toasts-live` after
+  the region has moved into the popup, not what a screen reader says. Inside the people editor's popup
+  the note's region is rebuilt in the update that fills it, so it may be shown but not read there.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 

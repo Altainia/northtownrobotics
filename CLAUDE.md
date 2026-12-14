@@ -114,7 +114,7 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   album's pending tag, and a gallery's Display (Automatic, Grid, Strip) with each photo's 800 px copy
 - `docs/superpowers/specs/2026-12-10-accounts-documents-followups-design.md` — the partner's 2026-12-10
   findings: the claim password twice, Copy on a claim link, what Create account made, Manage's columns,
-  and the documents form (Add per heading, the title from the file name, "Everyone")
+  and the documents form (Add per heading, the title from the file name, "Everyone", since replaced by All / None)
 - `docs/superpowers/specs/2026-12-11-shared-connections-design.md` — one database connection per thread and
   domain rather than per session, and junk paths answered by Caddy without a session
 - `docs/superpowers/specs/2026-12-11-add-people-design.md` — adding a coach or an alumnus on
@@ -129,6 +129,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-12-switches-strip-account-layout-design.md` — switches for every on/off choice
   (in forms too), the Strip gallery centered with its arrows on the edges, My account's Signing in and Dates and
   times as aligned rows, and a worklist's Edit landing on the spot
+- `docs/superpowers/specs/2026-12-13-toasts-drag-batch-design.md` — confirmations as toasts, the strip's last photo
+  centered, Export for Admins, documents dragged between headings, All / None, the Pages list setting the menu order
+  (and a drafter placing a page not on the site), and why `nav_order` left drafts
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -730,10 +733,10 @@ keeps the name), and every e2e claim fills both. **Every claim link has a Copy b
 **Documents**: "+ Add document" under each heading (`#documents-add-<heading id>`,
 `/admin/documents/new/<heading id>` without JavaScript; with no heading, "Add a heading, then add documents
 under it."); choosing a file fills an empty Title with its name less the last extension; and
-`#documents-role-everyone` "Everyone" (a `ui::form_checkbox`) ticks the five with JavaScript
-(`resources/js/document_form.js`) and, without, a ticked Everyone saves all five. **The server never draws
-Everyone ticked**: on a page posted without scripts a ticked box would put back a role just unticked; the
-script ticks it on arrival when all five are.
+"Who can open it" has, with JavaScript only, a joined **All / None** pair (`ui::add_button_pair`, prefix
+`documents-roles`, group "Select roles": `#documents-roles-first` / `-second`) that ticks or unticks the five role
+switches in the browser (`resources/js/document_form.js`, counted as typing); "Everyone" is gone, and without
+scripts there is no pair, only the five switches.
 
 **Adding people** (spec `2026-12-11-add-people-design.md`) is complete. `/admin/media/people` has "+ Add
 coach" (`#staff-add`) after the last Staff row and "+ Add alumnus" (`#alumni-add`) after the last Alumni
@@ -811,7 +814,7 @@ and its Remove return there, with `#section-<id>-album`.
 
 Switches, the centered strip and My account's rows (spec `2026-12-12-switches-strip-account-layout-design.md`) are
 complete. **Every on/off choice is a `ui::form_switch`** (Shared utilities), in forms (an event's All day and its
-parts, every place's Decorative only, a document's roles and Everyone, Board settings' toggles) and where a change
+parts, every place's Decorative only, a document's roles, Board settings' toggles) and where a change
 saves at once (My account's task notifications, "Show read notifications", Manage's Permissions as
 `#<stem>-switch-<id>`, uploading on and disabled with "Included with drafting" while drafting is on, and a person's
 "On the site", `#<kind>-on-site-<n>`, in their popup and page). **My account's Signing in card** is `.signin-grid`:
@@ -819,6 +822,29 @@ rows Display name, Password ("Set" / "Not set") and Google ("Linked to …" / "N
 small actions ("Change", "Remove", "Link", their full names through `ui::set_button_label` / `ui::set_link_label`),
 spanning two of `.account-cards`' columns from 48rem; the unlink question is "Remove Google sign-in?" and the link
 popup "Link Google sign-in". **Dates and times** is `.prefs-grid`, Clock and Date order each beside its label.
+
+The toasts and drag batch (spec `2026-12-13-toasts-drag-batch-design.md`) is complete. **Confirmations are toasts**
+(`ui::toast`, Shared utilities): `status_region::announce()` raises one, while a refusal, a field's error and any
+consequence or instruction the person must act on stay in place. **The Strip's ends are its photos**: a centered track
+ends at the first and last photo's snap positions (`gallery_strip.js`, from layout boxes), so the last photo centers and
+Next is disabled there in every engine. **"Export the site's text" is the Admin role's alone** (`admin::may_export_content`,
+re-checked at the press). **Documents move by drag** (`resources/js/documents_drag.js`, a configuration of
+`drag_gesture.js` with `lists` and `keyboard`): a grip in its own first cell under a visually hidden "Move" header,
+within a heading or to another (an empty heading shows a drop zone), and Move up / Move down as stacked icon buttons
+at the right that cross headings; each heading carries its own stamp (its document ids in order), and
+`document_db::move_document(id, heading, index)` refuses, inside its write lock, only when the source or target
+heading changed ("This list changed since it was shown. Nothing was moved."). **The Pages list sets the menu order**
+(`resources/js/pages_drag.js`, `window.ntrPagesDrop`, `content_db::reorder_pages`, `src/admin/page_order.hpp`): "Pages
+on the site appear in the main navigation in this order.", a page Not on site reads "Not in the menu", and there is no
+Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
+ignored), so a reorder never makes a copy "changed since"; Publish and a History revert leave it, and the Publish
+question names the place ("It will appear in the menu after <label>" / "It will appear first in the menu"). A move
+records History ("Reordered the pages", `admin::reorder_summary`) before writing the order; such a row offers no Revert
+("The order is set on the Pages list.") and `latest_revision_id` skips it. **A drafter moves only pages Not on site**,
+placed among the others without changing their relative order (`admin::place_page`, which refuses a move whose
+neighbours drawn either side of the drop are gone or swapped); a forged move of a live page is refused. A drop back in
+its own place writes and says nothing. **A Needs input Edit link for a draft** lands where the viewer's own working copy
+draws the section (`needs_input_anchor_for(draft, viewer_copy)`), never another person's copy.
 
 ## Project-specific hazards
 
@@ -1288,7 +1314,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Sixty-one headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1338,7 +1364,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -1414,13 +1440,36 @@ failure (alert, shown, focused), `announce()` for a success (polite, and hides t
 `alert()` for a failure nobody pressed for (a working copy's background store: shown as an alert,
 the live region cleared, the focus left where the person is typing), and `withdraw(message)`, which
 silently hides the summary only while it still says `message` (a store that failed, then landed),
-so a press's own refusal said since stays.
+so a press's own refusal said since stays. **`announce(message, note)` raises the message as a
+toast** (`ui::toast`, below) and keeps `note`, when given, in place: a polite region under the summary
+(`<summary id>-note`, `note()`), empty and undrawn until used, holding what the reader must act on or
+remember after the toast fades (a History revert's "N images on this page now need a description…", a
+people Save or Delete that kept a photo, a publish that left a robot's gallery behind or found a newer
+draft), until the screen next speaks. **A consequence or an instruction is a note, never only a toast.**
+A no-JavaScript admin page carries both across its redirect (`render_context::carry_notice` takes an
+`admin::carried_notice` with its `note`; `carried_note`), and `publish_result::note` is a publish's.
 **The two clear each other**, and that is the whole point: `add_live_region` never hides its
 element, so before this existed a failure following a success rendered both, reading as
 though the action had worked and not worked. Twelve screens carried byte-identical
 `report()`/`announce()` methods and eleven were missing the clearing line. `admin_shell`
 exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view`,
 `members_section` and `account_manage` hold one directly.
+
+**`src/widgets/toast.hpp` and `resources/js/toast.js` — every confirmation.** `ui::toast(message)` raises
+one in the page's one `ui::toast_area` (`#toasts`, built by `site_shell` on the full render, never in an Ajax
+update): a polite `#toasts-live` region and `#toast-list`, each toast an `aria-hidden` copy of the words and an
+X (`.toast-dismiss`, "Dismiss notification"), at most `max_shown` (3), the same words moved to the end rather
+than drawn twice; `clear_toasts()` (a sign-in ended) and `withdraw_toast(message)` take them down. A toast
+raised before a path change in the same event is dropped with its path. **With JavaScript the server never
+writes the live region**: it calls `ntrToast.say` / `unsay` after the response's DOM changes, and `toast.js`
+empties the region, moves the area (a `popover="manual"` in the top layer, inside the innermost open modal
+`<dialog>` when there is one, so a toast over a popup is above it, clickable and heard rather than said into the
+inert page) and writes the words about 150 ms later; `toast_area::said()` is what it was last told. The script
+owns the timers (about 5 s, about 2 s for older ones while several show), the pause on hover or focus, Escape,
+and the X returning the focus. **Without JavaScript** a toast is drawn in flow before `<main>` and stays until
+the next navigation, its X a post. Only a confirmation is a toast: a refusal, a field's error, a summary of
+problems or a consequence stays in place (`status_region::report`, `alert`, the note above). Screen-reader
+timing is checked by DOM order only; an NVDA or VoiceOver check before release is in `docs/known-issues.md`.
 
 **`src/widgets/icons.hpp` — every icon, and every control that is only an icon.** `ui::icon` is the
 catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, `ellipsis`, `user`, pinned to
@@ -1900,6 +1949,9 @@ a picture and its words, through `add_container_button`, the one place a contain
 control carries no class of its own**: its layout rule selects it by its id or its container
 (`.picker-grid > li > button`, never a family class, which only `_buttons.scss` may name), and a test
 finds it the same way or by its role and name. A plain-kind button may still carry a hook class.
+**Two buttons that are two sides of one choice** (All / None) are `ui::add_button_pair(parent, group_label, first,
+second, id_prefix)`: a `role="group"` named by `group_label`, `<prefix>-first` / `-second`, the same size and sharing a
+border; the gate follows its buttons only when bound as `auto [a, b] = ui::add_button_pair(...)`.
 **A new button goes through `ui::add_button`**; never `new WPushButton`, never
 `setHtmlTagName("button")`, never a class name in a string. `tests/js/test_button_system.mjs` (ctest
 `button_system`) fails the build on a kind or family class written outside `button.cpp` (`icons.hpp`
@@ -2069,9 +2121,13 @@ preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…�
 **`resources/js/drag_gesture.js` — every drag in a list but the board's.** `window.ntrDragGesture` is the one
 gesture (a mouse or pen lift after 6 px, a touch long press after 450 ms, the copy, auto-scroll, the drop bar from
 `slotAt` / `barBetween`, Escape, blur and `pointercancel` cancelling, the click that ends a lift swallowed, a lift
-cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js` and
-`section_drag.js` are configurations of it (what lifts, the list, the geometry, the report), required after it by
-`site_shell`. A fourth list that drags is a fourth configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
+cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js`,
+`section_drag.js`, `documents_drag.js` and `pages_drag.js` are configurations of it (what lifts, the list, the
+geometry, the report), required after it by `site_shell` (`pages_drag.js` after `documents_drag.js`, whose drop
+geometry it reuses). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
+reports `{list, index}`; an empty list shows a drop zone while a drag is under way) and **`keyboard: true`** (Space or
+Enter on the handle lifts, Up / Down move the bar, across lists too, Enter drops, Escape cancels, each step announced
+politely). Another list that drags is another configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
 The board's `board_drag.js` is its own (columns, the phone's drop bar).
 
 **`src/admin/editor_anchors.hpp` — the id a Used in link lands on.** `section_anchor(id)` (`section-<id>`,
@@ -2092,6 +2148,11 @@ question asks exactly these, and its confirm deletes no other.
 `group_alumni`, `target_of`, `move_staff` (ordinals only), `move_alumnus` / `move_alumnus_to_year` (within or to
 the end of a year), `alumni_insert_at` and the Position sentences; pure, no Wt. The people screen, its drop and the
 public sections use it.
+
+**`src/admin/page_order.hpp` — the pages' menu order.** `reorder_summary` ("Reordered the pages", which History and
+`latest_revision_id` recognise), `page_list_stamp` / `parse_page_stamp` and `place_page` (where a moved page goes among
+the current pages, given the list as drawn; nullopt when the neighbours drawn either side of the drop are gone or
+swapped); pure, no Wt. The Pages list, its drop and its Move buttons use it.
 
 **`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
 names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled
