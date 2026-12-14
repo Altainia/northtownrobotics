@@ -116,6 +116,13 @@ public:
 	bool delete_sponsor(long long sponsor_id);
 	bool delete_event(long long event_id);
 
+	// The main navigation's order: every page's nav_order rewritten as 1..N
+	// in the order given, in one transaction. False, writing nothing, unless
+	// `ids_in_order` names every page exactly once. The caller holds a
+	// transaction_scope over its read of the order and this write, so the
+	// order it computed from is the one replaced.
+	bool reorder_pages(const std::vector<long long>& ids_in_order);
+
 	// Rewrite this page's section ordinals to 1..n in their current order.
 	// Called after a delete or a reorder, because the editor asks a coach to
 	// type an ordinal and gaps make that arithmetic behave unpredictably.

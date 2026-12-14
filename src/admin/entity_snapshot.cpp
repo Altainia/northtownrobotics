@@ -184,15 +184,19 @@ namespace admin
 		return std::nullopt;
 	}
 
-	std::string to_json(const page_snapshot& snap)
+	// A page's snapshot, its order written or not (to_draft_json).
+	static std::string page_json(const page_snapshot& snap, bool with_order)
 	{
 		Wt::Json::Object page_obj;
 		page_obj["slug"]             = put_string(snap.page.slug);
 		page_obj["title"]            = put_string(snap.page.title);
 		page_obj["nav_label"]        = put_string(snap.page.nav_label);
 		page_obj["meta_description"] = put_string(snap.page.meta_description);
-		page_obj["nav_order"]        = snap.page.nav_order;
-		page_obj["published"]        = snap.page.published;
+		if(with_order)
+		{
+			page_obj["nav_order"] = snap.page.nav_order;
+		}
+		page_obj["published"] = snap.page.published;
 
 		Wt::Json::Array sections;
 		for(const auto& section: snap.sections)
@@ -221,6 +225,16 @@ namespace admin
 		root["page"]        = page_obj;
 		root["sections"]    = sections;
 		return Wt::Json::serialize(root);
+	}
+
+	std::string to_json(const page_snapshot& snap)
+	{
+		return page_json(snap, true);
+	}
+
+	std::string to_draft_json(const page_snapshot& snap)
+	{
+		return page_json(snap, false);
 	}
 
 	std::string to_json(const robot_entry& e)

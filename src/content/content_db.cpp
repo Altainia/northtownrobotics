@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <ranges>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -175,7 +176,8 @@ std::vector<page_entry> content_db::load_pages(bool published_only)
 	{
 		query.where("published = ?").bind(true);
 	}
-	query.orderBy("nav_order");
+	// The id breaks a tie, so every reader sees one order.
+	query.orderBy("nav_order, id");
 
 	return db::collect(query.resultList(), [](const auto& r) { return to_entry(r); });
 }
@@ -864,6 +866,33 @@ bool content_db::restore_event(const event_entry& e, long long id)
 	  .bind(e.has_end_time)
 	  .bind(e.has_end_date);
 
+	t.commit();
+	return true;
+}
+
+bool content_db::reorder_pages(const std::vector<long long>& ids_in_order)
+{
+	db::read_then_write t{conn(), dbo()};
+
+	// Checked in full before anything is written, so a refusal leaves
+	// nothing queued for the session's next transaction.
+	auto                rows = dbo().find<page_record>().resultList();
+	std::set<long long> stored;
+	for(const auto& row: rows)
+	{
+		stored.insert(row.id());
+	}
+	const std::set<long long> given{ids_in_order.begin(), ids_in_order.end()};
+	if(given.size() != ids_in_order.size() || given != stored)
+	{
+		return false;
+	}
+	int order = 0;
+	for(const auto id: ids_in_order)
+	{
+		auto row                = dbo().find<page_record>().where("id = ?").bind(id).resultValue();
+		row.modify()->nav_order = ++order;
+	}
 	t.commit();
 	return true;
 }

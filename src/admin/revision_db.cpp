@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "admin/page_order.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 
@@ -174,6 +175,11 @@ namespace admin
 		                       .bind(kind_name)
 		                       .where("entity_id = ?")
 		                       .bind(entity_id)
+		                       // A move on the Pages list changes no content: a
+		                       // draft started before it is not older for it,
+		                       // and a page never published is still new.
+		                       .where("summary <> ?")
+		                       .bind(std::string{reorder_summary})
 		                       .resultValue();
 		if(id == 0)
 		{

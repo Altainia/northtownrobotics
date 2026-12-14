@@ -975,7 +975,7 @@ namespace admin
 						section.asset_key.clear();
 					}
 				}
-				payload.snapshot_json = to_json(*snap);
+				payload.snapshot_json = to_draft_json(*snap);
 			}
 			break;
 		case entity_kind::robot:

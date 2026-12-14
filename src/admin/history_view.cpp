@@ -807,6 +807,8 @@ namespace admin
 			// The snapshot describes what the page said, not which page it
 			// was. The revision is what says which page.
 			restored.id = revision->entity_id;
+			// Its place in the menu is the Pages list's, never a revert's.
+			restored.nav_order = live->nav_order;
 			if(!content.update_page(restored))
 			{
 				// Deleted between the find_page_by_id above and this write, by

@@ -16,6 +16,8 @@
 #include "attendance/team_clock.hpp"
 #include "widgets/date_text.hpp"
 #include "admin/history_view.hpp"
+#include "admin/page_order.hpp"
+#include "admin/draft_publish.hpp"
 #include "auth/capability.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
@@ -2878,7 +2880,9 @@ TEST_CASE("every page detail and section field has its help")
 	expect_help("page-meta-description",
 	            "One or two sentences that search engines may show under the page's name in their results. "
 	            "Visitors don't see it on the page.");
-	expect_help("page-nav-order", "Where the page sits in the site's menu: lower numbers come first.");
+	// The order is the Pages list's (toasts and drag batch §6): no field.
+	CHECK(find_by_id<Wt::WWidget>(*ed, "page-nav-order") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*ed, "page-nav-order-help-button") == nullptr);
 
 	for(const auto id: {text, gal})
 	{
@@ -3739,4 +3743,402 @@ TEST_CASE("the editor's open address draws that section open, and only that one"
 		CHECK_FALSE(drawn_open(*ed, p(second)));
 	}
 	CHECK(admin::make_page_editor("no-such-page", ctx, std::nullopt, std::to_string(first)) == nullptr);
+}
+
+// ── The Pages list sets the menu order (toasts and drag batch §6) ─────────────
+
+namespace
+{
+	// The list as drawn: #pages-admin-list's data-pages-build.
+	std::string pages_stamp(Wt::WWidget& list)
+	{
+		return attribute_of(list, "pages-admin-list", "data-pages-build");
+	}
+
+	// What pages_drag.js sends for a drop: the page, the place it takes in the
+	// list as drawn and that list's stamp.
+	void drop_page(Wt::WWidget& list, long long page, int index, const std::string& build)
+	{
+		auto* const bridge = find_by_id<admin::pages_drop_bridge>(list, "pages-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(std::to_string(page), index, build);
+	}
+
+	std::vector<long long> page_order_of(editor_fixture& fx)
+	{
+		std::vector<long long> ids;
+		for(const auto& p: fx.content.load_pages(false))
+		{
+			ids.push_back(p.id);
+		}
+		return ids;
+	}
+
+	void order_pages(editor_fixture& fx, const std::vector<long long>& ids)
+	{
+		REQUIRE(fx.content.reorder_pages(ids));
+	}
+} // namespace
+
+TEST_CASE("place_page puts a page between the pages drawn either side of its place", "[page_order]")
+{
+	// Drawn 1,2,3,4; page 4 to the front.
+	CHECK(admin::place_page({1, 2, 3, 4}, {1, 2, 3, 4}, 4, 0) == std::vector<long long>{4, 1, 2, 3});
+	// Page 1 between 3 and 4.
+	CHECK(admin::place_page({1, 2, 3, 4}, {1, 2, 3, 4}, 1, 2) == std::vector<long long>{2, 3, 1, 4});
+	// Page 1 last.
+	CHECK(admin::place_page({1, 2, 3, 4}, {1, 2, 3, 4}, 1, 3) == std::vector<long long>{2, 3, 4, 1});
+	// A page added since (5, at the end) and one moved elsewhere (2 after 4)
+	// refuse nothing: the place is still after 3.
+	CHECK(admin::place_page({1, 3, 4, 2, 5}, {1, 2, 3, 4}, 1, 2) == std::vector<long long>{3, 1, 4, 2, 5});
+	// A neighbour gone, the neighbours swapped, the page gone, a place past
+	// the end: stale.
+	CHECK_FALSE(admin::place_page({1, 2, 4}, {1, 2, 3, 4}, 1, 2).has_value());
+	CHECK_FALSE(admin::place_page({1, 2, 4, 3}, {1, 2, 3, 4}, 1, 2).has_value());
+	CHECK_FALSE(admin::place_page({2, 3, 4}, {1, 2, 3, 4}, 1, 2).has_value());
+	CHECK_FALSE(admin::place_page({1, 2, 3, 4}, {1, 2, 3, 4}, 1, 4).has_value());
+	// A page not drawn cannot be moved by a drop on that drawing.
+	CHECK_FALSE(admin::place_page({1, 2, 3, 4, 5}, {1, 2, 3, 4}, 5, 0).has_value());
+
+	CHECK(admin::page_list_stamp({5, 6, 9}) == "5,6,9");
+	CHECK(admin::parse_page_stamp("5,6,9") == std::vector<long long>{5, 6, 9});
+	CHECK(admin::parse_page_stamp("") == std::vector<long long>{});
+	CHECK_FALSE(admin::parse_page_stamp("5,,6").has_value());
+	CHECK_FALSE(admin::parse_page_stamp("5,-6").has_value());
+	CHECK_FALSE(admin::parse_page_stamp("5,5").has_value());
+	CHECK_FALSE(admin::parse_page_stamp("5,x").has_value());
+}
+
+TEST_CASE("the page list says the menu order, has no Navigation order column, and marks a page not in the menu",
+          "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home    = fx.add_page("home", true);
+	const auto hidden  = fx.add_page("hidden", false);
+	const auto marked  = fx.add_page("marked", true);
+	auto       labeled = *fx.content.find_page_by_id(marked);
+	labeled.nav_label  = "NEEDS-INPUT: a label";
+	REQUIRE(fx.content.update_page(labeled));
+	order_pages(fx, {home, hidden, marked});
+
+	auto       ctx  = fx.context();
+	auto       list = admin::make_page_list(ctx);
+	const auto html = render(*list);
+	CHECK(text_of(*list, "pages-order-note") == "Pages on the site appear in the main navigation in this order.");
+	CHECK(html.find("Navigation order") == std::string::npos);
+	CHECK(html.find("page-row-order") == std::string::npos);
+	CHECK(pages_stamp(*list) == admin::page_list_stamp({home, hidden, marked}));
+
+	const auto state = [&](long long id) { return html_of(*list, "pages-row-" + std::to_string(id)); };
+	CHECK(state(home).find("Not in the menu") == std::string::npos);
+	CHECK(state(hidden).find(">Not in the menu<") != std::string::npos);
+	CHECK(state(marked).find(">Not in the menu<") != std::string::npos);
+
+	// A coach's every row has a grip and both moves, the ends disabled.
+	for(const auto id: {home, hidden, marked})
+	{
+		const auto key = std::to_string(id);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-grip-" + key) != nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-up-" + key) != nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-down-" + key) != nullptr);
+	}
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "pages-up-" + std::to_string(home))->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*list, "pages-down-" + std::to_string(home))->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "pages-down-" + std::to_string(marked))->isEnabled());
+	CHECK(html.find(">Move Title hidden up</span>") != std::string::npos);
+}
+
+TEST_CASE(
+  "a coach's drop renumbers every page live, records History and rebuilds the nav, raising no item revision",
+  "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home     = fx.add_page("home", true);
+	const auto about    = fx.add_page("about", true);
+	const auto sponsors = fx.add_page("sponsors", true);
+	order_pages(fx, {home, about, sponsors});
+	const auto revision_before = fx.drafts.item_revision(admin::entity_kind::page, sponsors);
+
+	int  nav_rebuilds  = 0;
+	auto ctx           = fx.context();
+	ctx.on_nav_changed = [&] { ++nav_rebuilds; };
+	auto list          = admin::make_page_list(ctx);
+	drop_page(*list, sponsors, 0, pages_stamp(*list));
+
+	CHECK(page_order_of(fx) == std::vector<long long>{sponsors, home, about});
+	CHECK(fx.content.find_page_by_id(sponsors)->nav_order == 1);
+	CHECK(fx.content.find_page_by_id(home)->nav_order == 2);
+	CHECK(fx.content.find_page_by_id(about)->nav_order == 3);
+	CHECK(nav_rebuilds == 1);
+	CHECK(test_support::toast_said() == "Moved Title sponsors to position 1 of 3.");
+	// Redrawn in the new order.
+	CHECK(pages_stamp(*list) == admin::page_list_stamp({sponsors, home, about}));
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, sponsors);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Reordered the pages");
+	CHECK(history.front().actor_id == fx.session.user_id);
+	// No one's draft or working copy is "changed since".
+	CHECK(fx.drafts.item_revision(admin::entity_kind::page, sponsors) == revision_before);
+	CHECK_FALSE(fx.revisions.latest_revision_id(admin::entity_kind::page, sponsors).has_value());
+
+	// Move down, then up: one step each, in the list as drawn.
+	click(*list, "pages-down-" + std::to_string(sponsors));
+	CHECK(page_order_of(fx) == std::vector<long long>{home, sponsors, about});
+	CHECK(test_support::toast_said() == "Moved Title sponsors down.");
+	click(*list, "pages-up-" + std::to_string(sponsors));
+	CHECK(page_order_of(fx) == std::vector<long long>{sponsors, home, about});
+	CHECK(test_support::toast_said() == "Moved Title sponsors up.");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, sponsors).size() == 3);
+}
+
+TEST_CASE("a drop on a list changed since is refused, and a page added since refuses nothing", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home     = fx.add_page("home", true);
+	const auto about    = fx.add_page("about", true);
+	const auto sponsors = fx.add_page("sponsors", true);
+	order_pages(fx, {home, about, sponsors});
+
+	auto ctx   = fx.context();
+	auto list  = admin::make_page_list(ctx);
+	auto build = pages_stamp(*list);
+
+	// Another tab swapped the pages either side of the place.
+	order_pages(fx, {about, home, sponsors});
+	drop_page(*list, sponsors, 1, build);
+	CHECK(page_order_of(fx) == std::vector<long long>{about, home, sponsors});
+	CHECK(render(*list).find(std::string{admin::stale_list_sentence}) != std::string::npos);
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, sponsors).empty());
+
+	// Drawn again; then someone adds a page at the end.
+	build              = pages_stamp(*list);
+	const auto contact = fx.add_page("contact", false);
+	order_pages(fx, {about, home, sponsors, contact});
+	drop_page(*list, sponsors, 0, build);
+	CHECK(page_order_of(fx) == std::vector<long long>{sponsors, about, home, contact});
+
+	// Ids that do not read: redrawn, nothing moved.
+	drop_page(*list, sponsors, 1, "garbage");
+	CHECK(page_order_of(fx) == std::vector<long long>{sponsors, about, home, contact});
+}
+
+TEST_CASE("a drafter moves only pages not on the site, and the others keep their order", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     home    = fx.add_page("home", true);
+	const auto     about   = fx.add_page("about", true);
+	const auto     draft   = fx.add_page("outreach", false);
+	const auto     contact = fx.add_page("contact", true);
+	order_pages(fx, {home, about, draft, contact});
+	sign_in_drafter(fx);
+
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	for(const auto id: {home, about, contact})
+	{
+		const auto key = std::to_string(id);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-grip-" + key) == nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-up-" + key) == nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "pages-down-" + key) == nullptr);
+	}
+	const auto key = std::to_string(draft);
+	CHECK(find_by_id<Wt::WPushButton>(*list, "pages-grip-" + key) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*list, "pages-up-" + key) != nullptr);
+
+	// Their page to the front: the live pages' own order is unchanged.
+	drop_page(*list, draft, 0, pages_stamp(*list));
+	CHECK(page_order_of(fx) == std::vector<long long>{draft, home, about, contact});
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, draft).front().summary == "Reordered the pages");
+
+	// A forged move of a live page: refused, nothing moved.
+	drop_page(*list, about, 0, pages_stamp(*list));
+	CHECK(page_order_of(fx) == std::vector<long long>{draft, home, about, contact});
+	CHECK(render(*list).find(std::string{admin::live_page_move_sentence}) != std::string::npos);
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, about).empty());
+}
+
+TEST_CASE("a page published between a drafter's drawing and their drop is refused", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     home  = fx.add_page("home", true);
+	const auto     draft = fx.add_page("outreach", false);
+	order_pages(fx, {home, draft});
+	sign_in_drafter(fx);
+
+	auto       ctx   = fx.context();
+	auto       list  = admin::make_page_list(ctx);
+	const auto build = pages_stamp(*list);
+	auto       live  = *fx.content.find_page_by_id(draft);
+	live.published   = true;
+	REQUIRE(fx.content.update_page(live));
+
+	drop_page(*list, draft, 0, build);
+	CHECK(page_order_of(fx) == std::vector<long long>{home, draft});
+	CHECK(render(*list).find(std::string{admin::live_page_move_sentence}) != std::string::npos);
+	// Redrawn: the page has no grip now.
+	CHECK(find_by_id<Wt::WPushButton>(*list, "pages-grip-" + std::to_string(draft)) == nullptr);
+}
+
+TEST_CASE("a drafter's new page moved, then published, is still the new page in History", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     home = fx.add_page("home", true);
+	sign_in_drafter(fx);
+	auto ctx = fx.context();
+	{
+		auto list = admin::make_page_list(ctx);
+		click(*list, "new-page");
+	}
+	const auto created = fx.content.find_page("new-page");
+	REQUIRE(created.has_value());
+	{
+		auto list = admin::make_page_list(ctx);
+		drop_page(*list, created->id, 0, pages_stamp(*list));
+	}
+	CHECK(page_order_of(fx) == std::vector<long long>{created->id, home});
+	// The draft holds no order, so the page's draft is not "changed since".
+	CHECK(fx.drafts.find(admin::entity_kind::page, created->id)->payload.snapshot_json.find("nav_order") ==
+	      std::string::npos);
+
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto       coach_ctx = fx.context();
+	const auto result    = admin::publish_page_draft(coach_ctx, created->id);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary == "Published the new page 'new-page'");
+	CHECK(page_order_of(fx) == std::vector<long long>{created->id, home});
+}
+
+TEST_CASE("a working copy is no change across a reorder, and holds no order", "[page_order][working]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     home = fx.add_page("home", true);
+	const auto     frc  = fx.add_page("frc", true);
+	order_pages(fx, {home, frc});
+	auto ctx = fx.context();
+
+	// Opened, untouched, before a reorder and after: nothing stored.
+	{
+		auto ed = admin::make_page_editor("frc", ctx);
+		store_typing(*ed);
+		order_pages(fx, {frc, home});
+		store_typing(*ed);
+		CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, frc).has_value());
+	}
+
+	// A copy stored before a coach's reorder still submits after it.
+	auto ed = admin::make_page_editor("frc", ctx);
+	type_into(*ed, "page-title", "Typed");
+	store_typing(*ed);
+	const auto copy = fx.drafts.find_unsaved(me, admin::entity_kind::page, frc);
+	REQUIRE(copy.has_value());
+	CHECK(copy->payload.snapshot_json.find("nav_order") == std::string::npos);
+	{
+		auto list = admin::make_page_list(ctx);
+		drop_page(*list, home, 0, pages_stamp(*list));
+	}
+	REQUIRE(page_order_of(fx) == std::vector<long long>{home, frc});
+	click(*ed, "save-draft");
+	CHECK(draft_of(fx, frc).page.title == "Typed");
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, frc).has_value());
+}
+
+TEST_CASE("an old draft holding nav_order is read with the order ignored", "[page_order][working]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     me   = fx.sign_in_as(auth::role::coach);
+	const auto     home = fx.add_page("home", true);
+	const auto     frc  = fx.add_page("frc", true);
+	order_pages(fx, {home, frc});
+	// Written as drafts were before: the whole snapshot, an order in it.
+	save_page_draft(fx, frc, [](admin::page_snapshot& s) {
+		s.page.title     = "Drafted";
+		s.page.nav_order = 9;
+	});
+	REQUIRE(
+	  admin::page_from_json(fx.drafts.find(admin::entity_kind::page, frc)->payload.snapshot_json)->page.nav_order ==
+	  9);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	CHECK(value_of(*ed, "page-title") == "Drafted");
+	// Untouched: no change.
+	store_typing(*ed);
+	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, frc).has_value());
+
+	const auto preview = admin::describe_publish(ctx, frc);
+	CHECK(preview.summary.find("nav order") == std::string::npos);
+	const auto result = admin::publish_page_draft(ctx, frc);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(fx.content.find_page_by_id(frc)->nav_order == 2);
+	CHECK(fx.content.find_page_by_id(frc)->title == "Drafted");
+}
+
+TEST_CASE("the publish question says where a page not on the site will appear in the menu", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home    = fx.add_page("home", true);
+	const auto hidden  = fx.add_page("hidden", false);
+	const auto first   = fx.add_page("first", false);
+	const auto about   = fx.add_page("about", true);
+	const auto outside = fx.add_page("outside", false);
+	order_pages(fx, {first, home, hidden, outside, about});
+	auto unlabeled      = *fx.content.find_page_by_id(outside);
+	unlabeled.nav_label = "";
+	REQUIRE(fx.content.update_page(unlabeled));
+	auto ctx = fx.context();
+
+	// After the menu's page before it, past a page that is not in the menu.
+	CHECK(admin::describe_publish(ctx, hidden).menu_position == "It will appear in the menu after Nav home.");
+	CHECK(admin::describe_publish(ctx, first).menu_position == "It will appear first in the menu.");
+	// Live already, or not going in the menu: nothing said.
+	CHECK(admin::describe_publish(ctx, about).menu_position.empty());
+	CHECK(admin::describe_publish(ctx, outside).menu_position.empty());
+
+	// Said in the confirmation, after its summary.
+	auto ed = admin::make_page_editor("hidden", ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "publish-page");
+	CHECK(text_of(*ed, "publish-menu-position") == "It will appear in the menu after Nav home.");
 }

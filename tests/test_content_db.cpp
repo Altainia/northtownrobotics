@@ -69,6 +69,43 @@ TEST_CASE("load_pages orders by nav_order and honors the published filter")
 	REQUIRE(published[1].slug == "sponsors");
 }
 
+TEST_CASE("load_pages breaks a tie in nav_order by id")
+{
+	content_db db{":memory:"};
+	const auto first  = db.add_page(make_page("first", 1, true));
+	const auto second = db.add_page(make_page("second", 1, true));
+	const auto pages  = db.load_pages(false);
+	REQUIRE(pages.size() == 2);
+	CHECK(pages[0].id == first);
+	CHECK(pages[1].id == second);
+}
+
+TEST_CASE("reorder_pages writes 1..N in the order given, and refuses a list that is not every page once")
+{
+	content_db db{":memory:"};
+	const auto home     = db.add_page(make_page("home", 1, true));
+	const auto alumni   = db.add_page(make_page("alumni", 2, false));
+	const auto sponsors = db.add_page(make_page("sponsors", 7, true));
+
+	REQUIRE(db.reorder_pages({sponsors, home, alumni}));
+	CHECK(db.find_page_by_id(sponsors)->nav_order == 1);
+	CHECK(db.find_page_by_id(home)->nav_order == 2);
+	CHECK(db.find_page_by_id(alumni)->nav_order == 3);
+	// Nothing else about a page changes.
+	CHECK_FALSE(db.find_page_by_id(alumni)->published);
+	CHECK(db.find_page_by_id(home)->title == "Title home");
+
+	// A page left out, one named twice, one that does not exist: nothing is
+	// written.
+	CHECK_FALSE(db.reorder_pages({home, alumni}));
+	CHECK_FALSE(db.reorder_pages({home, home, alumni}));
+	CHECK_FALSE(db.reorder_pages({home, alumni, sponsors, sponsors + 100}));
+	CHECK_FALSE(db.reorder_pages({home, alumni, sponsors + 100}));
+	CHECK(db.find_page_by_id(sponsors)->nav_order == 1);
+	CHECK(db.find_page_by_id(home)->nav_order == 2);
+	CHECK(db.find_page_by_id(alumni)->nav_order == 3);
+}
+
 TEST_CASE("sections load for their page in ordinal order")
 {
 	content_db db{":memory:"};

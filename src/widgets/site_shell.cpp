@@ -206,6 +206,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// or lifting it with Space or Enter (documents_drop_bridge's
 	// ntrDocumentsDrop).
 	app->require("/js/documents_drag.js?v=" BUILD_VERSION);
+	// Dragging a page by its grip on the Pages list, which sets the menu's
+	// order, or lifting it with Space or Enter (pages_drop_bridge's
+	// ntrPagesDrop). After documents_drag.js, whose geometry it shares.
+	app->require("/js/pages_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);

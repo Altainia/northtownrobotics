@@ -71,8 +71,8 @@ async function openEditor(page: Page) {
 }
 
 // A student the admin has granted "May draft site content".
-async function drafterAccount(browser: Browser) {
-  const member = await members.create(browser, 'ava');
+async function drafterAccount(browser: Browser, name = 'ava') {
+  const member = await members.create(browser, name);
   const admin = await members.adminPage(browser);
   try {
     const id = await openManagePage(admin.page, member.username);
@@ -165,6 +165,9 @@ test.describe('Page drafts', () => {
   // username an hour, and `coach` already spends all ten in this file.
   let wordsCoach: { username: string; password: string };
   let drafter: { username: string; password: string };
+  // A second drafter for the menu-order test: `drafter` spends its ten
+  // sign-ins an hour elsewhere here.
+  let orderDrafter: { username: string; password: string };
   const drafted = `FRC drafted ${Date.now().toString(36)}`;
 
   test.afterAll(async ({ browser }) => {
@@ -200,6 +203,7 @@ test.describe('Page drafts', () => {
     coach = await members.create(browser, 'coach', 'Coach');
     wordsCoach = await members.create(browser, 'words-coach', 'Coach');
     drafter = await drafterAccount(browser);
+    orderDrafter = await drafterAccount(browser, 'ora');
   });
 
   // Before any draft of frc exists, so the drafts list has nothing of frc's
@@ -658,6 +662,84 @@ test.describe('Page drafts', () => {
       await expect(one.locator('#discard-mine')).toBeHidden();
     } finally {
       await context.close();
+    }
+  });
+
+  test("a drafter places their new page in the menu order; live pages have no grip; the coach's Publish names the place", async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const drafterContext = await newContext(browser);
+    const drafterPage = await drafterContext.newPage();
+    const coachContext = await newContext(browser);
+    const coachPage = await coachContext.newPage();
+    let live = '';
+    let coachSignedIn = false;
+    try {
+      await signIn(drafterPage, orderDrafter);
+      await gotoSettled(drafterPage, '/admin/pages');
+      await clickSettled(drafterPage, '#new-page');
+      await drafterPage.waitForURL(/\/admin\/pages\/new-page[^/]*$/);
+      live = new URL(drafterPage.url()).pathname.split('/').pop()!;
+
+      await gotoSettled(drafterPage, '/admin/pages');
+      await drafterPage.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const rowOf = (slug: string) =>
+        drafterPage.locator('tr[data-page-id]', { has: drafterPage.locator(`a[aria-label="Edit ${slug}"]`) });
+      const mine = (await rowOf(live).getAttribute('data-page-id'))!;
+      const frc = (await rowOf('frc').getAttribute('data-page-id'))!;
+      // A live page: no grip and no moves, for a drafter.
+      await expect(drafterPage.locator(`#pages-grip-${frc}`)).toHaveCount(0);
+      await expect(drafterPage.locator(`#pages-up-${frc}`)).toHaveCount(0);
+      await expect(rowOf(live).locator('.page-row-state')).toContainText('Not in the menu');
+
+      // Their own page, lifted from the keyboard and moved up to just above
+      // frc: one ArrowUp per row drawn between them. (A pointer drag that far
+      // auto-scrolls the list under the pointer; admin.spec drags.)
+      const drawn = await drafterPage
+        .locator('#pages-admin-list tr[data-page-id]')
+        .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id')));
+      const steps = drawn.indexOf(mine) - drawn.indexOf(frc);
+      expect(steps, 'a new page is drawn after frc').toBeGreaterThan(0);
+      await drafterPage.locator(`#pages-grip-${mine}`).focus();
+      await drafterPage.keyboard.press('Space');
+      await expect(drafterPage.locator(`#pages-row-${mine}.is-drag-origin`)).toBeVisible();
+      for (let i = 0; i < steps; i += 1) await drafterPage.keyboard.press('ArrowUp');
+      await expect(drafterPage.locator('#drag-status')).toHaveText(
+        `Position ${drawn.indexOf(frc) + 1} of ${drawn.length} in the menu order.`,
+      );
+      await drafterPage.keyboard.press('Enter');
+      await expectToastContaining(drafterPage, 'Moved Untitled page to position ');
+      const order = await drafterPage
+        .locator('#pages-admin-list tr[data-page-id]')
+        .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id')));
+      expect(order.indexOf(frc) - order.indexOf(mine)).toBe(1);
+
+      // The coach's Publish says where the menu takes it: after the menu's
+      // page before frc, as a visitor's menu reads now.
+      // wordsCoach: `coach` spends its ten sign-ins an hour elsewhere here.
+      await signIn(coachPage, wordsCoach);
+      coachSignedIn = true;
+      const labels = await coachPage
+        .locator('nav[aria-label="Main"] a')
+        .evaluateAll((links) =>
+          links.map((l) => ({ slug: new URL((l as HTMLAnchorElement).href).pathname.slice(1), label: l.textContent?.trim() ?? '' })),
+        );
+      const at = labels.findIndex((l) => l.slug === 'frc');
+      expect(at, 'frc is in the menu').toBeGreaterThanOrEqual(0);
+      const expected =
+        at === 0 ? 'It will appear first in the menu.' : `It will appear in the menu after ${labels[at - 1].label}.`;
+      await gotoSettled(coachPage, `/admin/pages/${live}`);
+      await clickSettled(coachPage, '#publish-page');
+      await expect(coachPage.locator('#publish-menu-position')).toHaveText(expected);
+      await clickSettled(coachPage, '#confirm-keep');
+    } finally {
+      if (live) {
+        if (!coachSignedIn) await signIn(coachPage, wordsCoach);
+        await deletePageAt(coachPage, live);
+      }
+      await drafterContext.close();
+      await coachContext.close();
     }
   });
 

@@ -82,7 +82,9 @@ namespace admin
 		std::optional<revision_entry> find_revision(long long revision_id);
 
 		// The newest revision's id for that entity (what a draft is based on),
-		// nullopt when it has none.
+		// nullopt when it has none. A move on the Pages list
+		// (page_order.hpp's reorder_summary) is not counted: it changes no
+		// content.
 		std::optional<long long> latest_revision_id(entity_kind kind, long long entity_id);
 
 		int schema_version();

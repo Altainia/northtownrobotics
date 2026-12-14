@@ -6553,6 +6553,28 @@ const states: PageState[] = [
     },
   },
   {
+    // A page lifted by its grip on the Pages list from the keyboard
+    // (pages_drag.js): Space lifts the first page and Down moves the orange
+    // bar one place. Escape puts it back, so the menu's order never changes.
+    name: 'pages drag bar shown',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const grip = page.locator('[data-pages-grip]').first();
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator('#pages-admin-list tr.is-drag-origin')).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .pages-drop-bar')).toBeVisible();
+    },
+    present: ['body > .pages-drop-bar', '#pages-admin-list tr.is-drag-origin', '[data-pages-grip]', '#pages-order-note'],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .pages-drop-bar')).toHaveCount(0);
+    },
+  },
+  {
     // The toast area (src/widgets/toast.hpp) holding as many as it shows.
     // Raised in the browser (ntrToast.show), the same element the server draws.
     name: 'three toasts shown',

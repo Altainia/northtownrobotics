@@ -1316,6 +1316,106 @@ test.describe('the editing cycle', () => {
     await context.close();
   });
 
+  test('the Pages list sets the menu order: a drag, the keyboard, and Move up without JavaScript', async ({
+    browser,
+  }) => {
+    // Two pages of this test's own, published, so they are in the menu. Only
+    // their order relative to each other is checked: other specs add pages
+    // (at the end) and move their own meanwhile, and a move here is placed
+    // between the pages drawn either side of it, which nobody else moves.
+    const stamp = Date.now().toString(36);
+    const first = { slug: `e2e-order-a-${stamp}`, title: `E2E Order A ${stamp}` };
+    const second = { slug: `e2e-order-b-${stamp}`, title: `E2E Order B ${stamp}` };
+    const { context, page } = await coachBrowser(browser);
+    const made: (typeof first)[] = [];
+    try {
+      await createPage(page, { ...first, published: true });
+      made.push(first);
+      await createPage(page, { ...second, published: true });
+      made.push(second);
+
+      await gotoSettled(page, '/admin/pages');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator('#pages-order-note')).toHaveText(
+        'Pages on the site appear in the main navigation in this order.',
+      );
+      expect(await page.locator('#pages-admin-list th').allTextContents()).not.toContain('Navigation order');
+      const rowOf = (slug: string) => page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${slug}"]`) });
+      const idOf = async (slug: string) => (await rowOf(slug).getAttribute('data-page-id'))!;
+      const a = await idOf(first.slug);
+      const b = await idOf(second.slug);
+      const listed = async () =>
+        page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id')));
+      const navSlugs = async (where: Page) =>
+        where
+          .locator('nav[aria-label="Main"] a')
+          .evaluateAll((links) => links.map((l) => new URL((l as HTMLAnchorElement).href).pathname.slice(1)));
+      const adjacent = (order: (string | null)[], x: string, y: string) => order.indexOf(y) - order.indexOf(x) === 1;
+
+      const grip = (id: string) => page.locator(`#pages-grip-${id}`);
+      await expect(grip(b)).toHaveAccessibleName(`Move ${second.title}`);
+      await expect(page.locator(`#pages-up-${b}`)).toHaveAccessibleName(`Move ${second.title} up`);
+
+      // B dragged above A.
+      await grip(b).scrollIntoViewIfNeeded();
+      const from = (await grip(b).boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
+      const target = (await rowOf(first.slug).boundingBox())!;
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.2, { steps: 12 });
+      await expect(page.locator('body > .pages-drop-bar')).toBeVisible();
+      await page.mouse.up();
+      await expectToastContaining(page, `Moved ${second.title} to position `);
+      expect(adjacent(await listed(), b, a)).toBe(true);
+      await expect(grip(b)).toBeFocused();
+      // This tab's menu follows at once.
+      await expect.poll(async () => adjacent(await navSlugs(page), second.slug, first.slug)).toBe(true);
+
+      // From the keyboard: Space lifts, Down moves one place, Enter drops.
+      await page.keyboard.press('Space');
+      await expect(page.locator(`#pages-row-${b}.is-drag-origin`)).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('#drag-status')).toContainText('in the menu order.');
+      await page.keyboard.press('Enter');
+      // The drag's toast may still be showing with the same opening words, so
+      // the order itself is what is waited for.
+      await expect.poll(async () => adjacent(await listed(), a, b)).toBe(true);
+      await expect(grip(b)).toBeFocused();
+
+      // A visitor's menu is the list's order.
+      const anonymous = await browser.newContext();
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/');
+      expect(adjacent(await navSlugs(visitor), first.slug, second.slug)).toBe(true);
+      await anonymous.close();
+
+      // Without JavaScript: no grip, and Move up posts.
+      const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+      try {
+        await gotoSettled(plain.page, '/admin/pages');
+        await expect(plain.page.locator('[data-pages-grip]')).toHaveCount(0);
+        await submitForm(plain.page, [], `#pages-up-${b}`);
+        await expect
+          .poll(async () =>
+            adjacent(
+              await plain.page
+                .locator('#pages-admin-list tr[data-page-id]')
+                .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id'))),
+              b,
+              a,
+            ),
+          )
+          .toBe(true);
+      } finally {
+        await plain.context.close();
+      }
+    } finally {
+      for (const made_ of made) await deletePage(page, made_.slug, made_.title);
+      await context.close();
+    }
+  });
+
   test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });

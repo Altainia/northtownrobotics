@@ -100,6 +100,11 @@ namespace admin
 	{
 		// What History will record.
 		std::string summary;
+		// Where a page not on the site will appear in the main navigation once
+		// published: "It will appear in the menu after <label>." or "It will
+		// appear first in the menu."; empty for a page already live, one the
+		// menu leaves out, and every other kind.
+		std::string menu_position;
 		// Each field still holding a NEEDS-INPUT marker, with what a visitor
 		// sees instead: "Section 2 body: hidden from visitors", "Title: the
 		// page will not be found".

@@ -445,6 +445,31 @@ TEST_CASE("publishing deletes the draft and sets published")
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 }
 
+TEST_CASE("publish writes every field but the page's place in the menu")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-keeps-order"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto home = fx.add_page("home", true);
+	const auto page = fx.add_page("frc", true);
+	REQUIRE(fx.content.reorder_pages({home, page}));
+
+	// A draft written before drafts stopped carrying the order.
+	auto snap           = live_of(fx, page);
+	snap.page.title     = "FRC, drafted";
+	snap.page.nav_order = 9;
+	save_draft(fx, page, snap, fx.session.user_id);
+
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary.find("nav order") == std::string::npos);
+	CHECK(fx.content.find_page_by_id(page)->title == "FRC, drafted");
+	CHECK(fx.content.find_page_by_id(page)->nav_order == 2);
+}
+
 TEST_CASE("publish updates the page's own sections, inserts new ones, deletes removed ones, and never touches "
           "another page's section")
 {

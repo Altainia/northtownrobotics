@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Wt/WContainerWidget.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WWidget.h>
 
 #include <memory>
@@ -20,6 +22,29 @@ namespace admin
 	std::string preview_path(const std::string& slug);
 	// Publish…'s question, for a live page and for one not on the site.
 	std::string page_publish_question(bool live);
+
+	// Where a page's drag on the Pages list reaches the server
+	// (resources/js/pages_drag.js): built once in the screen's constructor,
+	// outside the list it redraws. The browser calls window.ntrPagesDrop(pageId,
+	// index, build), which this defines in its constructor (a session already
+	// running scripts) and again in enableAjax() (a page load's upgrade), never
+	// through a JSlot; `dropped` carries the page's id, the 0-based place it
+	// takes in the list as drawn and that list's stamp (page_order.hpp).
+	class pages_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		pages_drop_bridge();
+
+		Wt::JSignal<std::string, int, std::string>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, int, std::string> m_drop{this, "pagesDrop"};
+	};
 
 	// The pages screen: every page, with "Live" or "Not on site", "Draft"
 	// beside a page that has one, and a link into the editor.
