@@ -392,7 +392,7 @@ namespace admin
 					// Counted over exactly the text an export would write
 					// (admin/needs_input.hpp), plus each draft's own markers, which
 					// a publish would put on the site.
-					hits      = find_needs_input(m_content, m_ctx.drafts);
+					hits      = find_needs_input(m_content, m_ctx.drafts, m_ctx.session.user_id);
 					unhandled = m_ctx.contact_store.unhandled_count();
 
 					// The door terminals are an admin's alone, by role (attendance

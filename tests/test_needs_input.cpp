@@ -344,14 +344,13 @@ TEST_CASE("a draft's anchor is its first marked section, else the page details, 
           "[needs_input][drafts]")
 {
 	content_fixture f;
-	const auto      frc = f.add_page("frc", "FRC", "", true);
-	admin::draft_db drafts{f.path.string()};
+	f.add_page("frc", "FRC", "", true);
 
 	const auto anchor_of = [&](admin::page_snapshot snap) {
 		admin::draft_entry entry;
 		entry.kind                  = admin::entity_kind::page;
 		entry.payload.snapshot_json = admin::to_json(snap);
-		return admin::needs_input_anchor_in_draft(entry);
+		return admin::needs_input_anchor_for(entry, std::nullopt);
 	};
 
 	section_entry clean;
@@ -371,6 +370,46 @@ TEST_CASE("a draft's anchor is its first marked section, else the page details, 
 	CHECK(anchor_of({page, {clean, added}}) == "section-new-2");
 	page.title = "FRC";
 	CHECK(anchor_of({page, {clean}}).empty());
-	(void)frc;
-	(void)drafts;
+}
+
+TEST_CASE("a draft's Edit anchor follows the viewer's own copy, else the draft", "[needs_input][drafts]")
+{
+	section_entry marked;
+	marked.type = "text";
+	marked.body = "NEEDS-INPUT: new";
+	page_entry page;
+	page.slug  = "frc";
+	page.title = "FRC";
+
+	const auto json_of = [&](long long id, bool with_marker) {
+		auto s = marked;
+		s.id   = id;
+		if(!with_marker)
+		{
+			s.body = "Fine.";
+		}
+		return admin::to_json(admin::page_snapshot{page, {s}});
+	};
+
+	admin::draft_entry draft;
+	draft.kind                  = admin::entity_kind::page;
+	draft.payload.snapshot_json = json_of(-1, true);
+
+	// No copy: the draft's.
+	CHECK(admin::needs_input_anchor_for(draft, std::nullopt) == "section-new-1");
+
+	// The viewer's copy numbers the same section differently: the copy's.
+	admin::unsaved_copy copy;
+	copy.kind                  = admin::entity_kind::page;
+	copy.payload.snapshot_json = json_of(-2, true);
+	CHECK(admin::needs_input_anchor_for(draft, copy) == "section-new-2");
+
+	// A copy with no marked section and a clean page: nothing to land on.
+	copy.payload.snapshot_json = json_of(-2, false);
+	CHECK(admin::needs_input_anchor_for(draft, copy).empty());
+
+	// A copy whose page's own fields are marked: the page details.
+	page.title                 = "NEEDS-INPUT";
+	copy.payload.snapshot_json = json_of(-2, false);
+	CHECK(admin::needs_input_anchor_for(draft, copy) == "page-details");
 }
