@@ -1,8 +1,11 @@
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <format>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -26,7 +29,7 @@ namespace admin::changes_detail
 
 		std::string photo_id(const std::string& prefix, const std::vector<album_photo>& photos, std::size_t index)
 		{
-			return prefix + "-" + photos[index].key + "-" + std::to_string(occurrence(photos, index));
+			return album_photo_id(prefix, photos[index].key, occurrence(photos, index));
 		}
 
 		photo_words words_of(const album_photo& p)
@@ -131,15 +134,18 @@ namespace admin::changes_detail
 		const auto                                       count = static_cast<int>(draft.size());
 		std::vector<std::pair<card_order, photo_change>> cards;
 		const auto draft_card = [&](std::size_t j, change_kind kind, std::string before_key,
-		                            std::vector<field_change> words) {
+		                            std::vector<field_change>         words,
+		                            std::optional<media::place_words> before_words = std::nullopt) {
 			cards.emplace_back(card_order{static_cast<long long>(j), 0, 0},
-			                   photo_change{.kind       = kind,
-			                                .before_key = std::move(before_key),
-			                                .after_key  = draft[j].key,
-			                                .position   = static_cast<int>(j) + 1,
-			                                .count      = count,
-			                                .words      = std::move(words),
-			                                .id         = photo_id(id_prefix, draft, j)});
+			                   photo_change{.kind         = kind,
+			                                .before_key   = std::move(before_key),
+			                                .after_key    = draft[j].key,
+			                                .position     = static_cast<int>(j) + 1,
+			                                .count        = count,
+			                                .words        = std::move(words),
+			                                .id           = photo_id(id_prefix, draft, j),
+			                                .before_words = std::move(before_words),
+			                                .after_words  = draft[j].words});
 		};
 
 		// Replaced, added and removed, gap by gap.
@@ -152,7 +158,8 @@ namespace admin::changes_detail
 			{
 				const auto i = gone[n];
 				const auto j = in_draft->second[n];
-				draft_card(j, change_kind::replaced, live[i].key, words_changes(words_of(live[i]), words_of(draft[j])));
+				draft_card(j, change_kind::replaced, live[i].key, words_changes(words_of(live[i]), words_of(draft[j])),
+				           live[i].words);
 			}
 			for(std::size_t n = pairs; n < gone.size(); ++n)
 			{
@@ -168,13 +175,15 @@ namespace admin::changes_detail
 					}
 				}
 				cards.emplace_back(card_order{after, 1, i},
-				                   photo_change{.kind       = change_kind::removed,
-				                                .before_key = live[i].key,
-				                                .after_key  = {},
-				                                .position   = static_cast<int>(i) + 1,
-				                                .count      = static_cast<int>(live.size()),
-				                                .words      = words_changes(words_of(live[i]), std::nullopt),
-				                                .id         = photo_id(id_prefix, live, i)});
+				                   photo_change{.kind         = change_kind::removed,
+				                                .before_key   = live[i].key,
+				                                .after_key    = {},
+				                                .position     = static_cast<int>(i) + 1,
+				                                .count        = static_cast<int>(live.size()),
+				                                .words        = words_changes(words_of(live[i]), std::nullopt),
+				                                .id           = photo_id(id_prefix, live, i),
+				                                .before_words = live[i].words,
+				                                .after_words  = std::nullopt});
 			}
 		}
 		for(const auto& [gap, added]: draft_gaps)
@@ -202,7 +211,7 @@ namespace admin::changes_detail
 			const bool reworded = !words.empty();
 			if(reworded)
 			{
-				draft_card(j, change_kind::words_changed, live[i].key, std::move(words));
+				draft_card(j, change_kind::words_changed, live[i].key, std::move(words), live[i].words);
 			}
 			if(did_move)
 			{
@@ -373,3 +382,24 @@ namespace admin::changes_detail
 		return out;
 	}
 } // namespace admin::changes_detail
+
+namespace admin
+{
+	std::string album_photo_id(std::string_view prefix, std::string_view key, int occurrence)
+	{
+		// FNV-1a, 64 bits, over the key, a separator no key holds, and the
+		// occurrence.
+		std::uint64_t hash = 0xcbf29ce484222325ULL;
+		const auto    feed = [&hash](std::string_view bytes) {
+      for(const char c: bytes)
+      {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 0x100000001b3ULL;
+      }
+		};
+		feed(key);
+		feed("\x1f");
+		feed(std::to_string(occurrence));
+		return std::format("{}-{:016x}", prefix, hash);
+	}
+} // namespace admin

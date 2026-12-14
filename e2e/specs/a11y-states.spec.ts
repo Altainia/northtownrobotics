@@ -473,8 +473,10 @@ async function openAlbumSection(page: Page) {
 }
 
 // In the coach's working copy of the Media page, the gallery's one photo
-// removed and fixture.svg added in its place, so the changes view draws a
-// Replaced card. Undone by discardUnsavedCopy(page, 'media').
+// removed and e2e-gallery.tall added in its place, so the changes view draws
+// a Replaced card. That image is already in a published album, so the copy
+// changes no Unused list another state or spec reads (fixture.svg's, say).
+// Undone by discardUnsavedCopy(page, 'media').
 async function replaceMediaAlbumPhoto(page: Page) {
   await discardUnsavedCopy(page, 'media');
   await openPageEditorScripted(page, 'media');
@@ -488,8 +490,8 @@ async function replaceMediaAlbumPhoto(page: Page) {
   await clickSettled(page, page.locator('[id$="-album-add"]').first());
   const dialog = page.locator('dialog#picker-dialog[open]');
   await expect(dialog).toBeVisible();
-  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
-  await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'e2e-gallery.tall' }));
+  await clickSettled(page, dialog.getByRole('button', { name: 'Use e2e-gallery.tall' }));
   await page.locator('#placement-alt').fill('A11y replaced photo');
   await clickSettled(page, '#placement-done');
   await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);

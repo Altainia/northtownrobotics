@@ -5,6 +5,7 @@
 #include <string>
 
 #include "admin/admin_routes.hpp"
+#include "admin/draft_changes.hpp"
 #include "admin/draft_changes_view.hpp"
 #include "admin/live_payload.hpp"
 #include "admin_test_fixture.hpp"
@@ -559,6 +560,9 @@ TEST_CASE("changes view: a replaced hero is drawn before and after, side by side
 	CHECK(html.find(">Replaced<") != std::string::npos);
 	CHECK(html.find("<s>Old</s>") != std::string::npos);
 	CHECK(html.find("<u>New</u>") != std::string::npos);
+	// Each side's picture described by its own place's words.
+	CHECK(html.find("alt=\"Old hero words\"") != std::string::npos);
+	CHECK(html.find("alt=\"New hero words\"") != std::string::npos);
 	// Each picture opens the full-screen viewer, built once with the view.
 	CHECK(count(html, "id=\"changes-photo-dialog\"") == 1);
 	CHECK(html.find("This image was deleted") == std::string::npos);
@@ -709,8 +713,76 @@ TEST_CASE("changes view: an album's changes as cards in album order, the moves, 
 	CHECK(count(html, "data-change=\"replaced\"") == 1);
 	CHECK(count(html, "data-change=\"added\"") == 1);
 	CHECK(count(html, "data-change=") == 5);
-	// The ids of the cards, and one comment hook per card.
-	CHECK(html.find("id=\"" + admin::change_anchor("section-" + std::to_string(gallery.id) + "-album-rp2-1") +
-	                "\"") != std::string::npos);
-	CHECK(asked.size() == 4);
+	// The ids of the cards (never a key), one comment hook per card, and
+	// one for the moves.
+	const auto album_id = "section-" + std::to_string(gallery.id) + "-album";
+	CHECK(html.find("id=\"" + admin::change_anchor(admin::album_photo_id(album_id, "rp2", 1)) + "\"") !=
+	      std::string::npos);
+	CHECK(asked.size() == 5);
+	CHECK(std::ranges::count(asked, album_id + "-moves") == 1);
+	// Each picture described by its own side's words: the added photo's
+	// alt text.
+	CHECK(html.find("alt=\"An added photo\"") != std::string::npos);
+}
+
+TEST_CASE("changes view: a drafter's album card never names a withheld key, and left-out photos are counted",
+          "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// The live album shows "a" on the published page (visible to a drafter);
+	// the draft adds "staff.jane-smith" (listed, shown by nothing published)
+	// and "secret.unlisted", which the image list lacks.
+	media::manifest_document doc;
+	for(const auto* key: {"a", "staff.jane-smith"})
+	{
+		fx.write_media_file(std::string{"img/"} + key + ".png");
+		doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = std::string{"img/"} + key + ".png"});
+	}
+	doc.media_items.push_back(media_item_entry{.id        = 0,
+	                                           .year      = 2025,
+	                                           .album     = "build",
+	                                           .caption   = "",
+	                                           .asset_key = "a",
+	                                           .ordinal   = 1,
+	                                           .words     = {.decorative = true}});
+	REQUIRE(fx.seed_manifest(doc).ok);
+	auto gallery      = fx.content.load_sections(fx.page_id)[0];
+	gallery.type      = "gallery";
+	gallery.heading   = "Build season";
+	gallery.asset_key = "build";
+	REQUIRE(fx.content.update_section(gallery));
+	const std::vector<admin::album_photo> live{
+	  admin::album_photo{.key = "a", .caption = {}, .words = {.decorative = true}}};
+	auto drafted = live;
+	drafted.push_back(
+	  admin::album_photo{.key = "staff.jane-smith", .caption = "Jane", .words = {.alt_text = "Jane at work"}});
+	drafted.push_back(admin::album_photo{.key = "secret.unlisted", .caption = {}, .words = {.decorative = true}});
+	save_page_draft(fx, fx.page_id, {}, {}, {admin::album_state{.album = "build", .base = live, .photos = drafted}});
+
+	fx.session.capabilities = auth::to_set(auth::capability::draft_content);
+	std::vector<std::string> asked;
+	const auto               drafter = admin::make_page_changes(
+    "frc", fx.context(), draft_view(), [&](Wt::WContainerWidget*, const std::string& id) { asked.push_back(id); });
+	REQUIRE(drafter != nullptr);
+	const auto html = render(*drafter);
+	INFO(html);
+	CHECK(html.find("Photo 2 of 2") != std::string::npos);
+	CHECK(html.find("Photo not shown to you") != std::string::npos);
+	CHECK(html.find("jane") == std::string::npos);
+	CHECK(html.find("Jane") == std::string::npos);
+	CHECK(html.find("staff") == std::string::npos);
+	CHECK(html.find("secret") == std::string::npos);
+	CHECK(html.find("1 photo the draft adds") != std::string::npos);
+	for(const auto& id: asked)
+	{
+		CHECK(id.find("jane") == std::string::npos);
+	}
+
+	// A coach is told the left-out key.
+	fx.session.capabilities = auth::to_set(auth::capability::administer_site);
+	const auto coach        = admin::make_page_changes("frc", fx.context(), draft_view());
+	REQUIRE(coach != nullptr);
+	CHECK(render(*coach).find("secret.unlisted") != std::string::npos);
 }

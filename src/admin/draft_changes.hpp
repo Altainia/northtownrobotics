@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "admin/draft_payload.hpp"
@@ -25,16 +26,16 @@
 // comparison and spelled on editor_anchors.hpp:
 //   a section             section_anchor(id)                 section-12, section-new-1
 //   a section's image     <section anchor>-image             section-12-image
-//   a gallery's photo     <section anchor>-album-<key>-<n>   section-12-album-photo.x-2
+//   a gallery's photo     album_photo_id(<section anchor>-album, key, n)   section-12-album-3f09…
 //   a robot's hero        robot_hero_anchor                  robot-hero-image
-//   a robot's photo       robot_gallery_anchor-<key>-<n>     robot-gallery-album-photo.x-1
+//   a robot's photo       album_photo_id(robot_gallery_anchor, key, n)
 //   a sponsor's logo      sponsor_logo_anchor                sponsor-logo-image
 // where <n> is the photo's occurrence of its key, from 1, on the side it is
 // drawn from (the draft's, or live's for a removed photo), so the same key
 // twice in one album gives two ids. A removed photo's (key, n) is never an
-// unmatched draft photo's, because those would have matched. A photo id holds
-// the asset key as it is: a consumer putting one in a path or a fragment
-// encodes it (ui::bookmark_url, or percent-encoding) first.
+// unmatched draft photo's, because those would have matched. A photo id
+// never holds the key (a drafter may not be shown it): it is hashed, so the
+// same photo has the same id at every reading.
 namespace admin
 {
 	enum class change_kind
@@ -80,6 +81,10 @@ namespace admin
 		// (Decorative only when ticked).
 		std::vector<field_change> words;
 		std::string               id;
+		// Each side's words in full (an album photo's entry, a place's live
+		// words or the draft's placement): what its picture is described
+		// with. nullopt on the side that has none, or a place with no words.
+		std::optional<media::place_words> before_words, after_words;
 	};
 
 	// A photo whose place in the album changed: 1-based positions in live
@@ -136,6 +141,12 @@ namespace admin
 
 		bool empty() const;
 	};
+
+	// An album photo's id: `prefix` ("section-12-album", "robot-gallery-
+	// album"), "-" and 16 hex digits hashed from the key and its occurrence.
+	// The same photo gets the same id at every reading, and no id holds the
+	// key, which a drafter may not be shown.
+	std::string album_photo_id(std::string_view prefix, std::string_view key, int occurrence);
 
 	// Whether Publish's album step will find `key` in the image list: listed
 	// now, or a tray photo this draft's publish lists first.

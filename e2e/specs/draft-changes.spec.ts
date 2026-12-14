@@ -202,8 +202,10 @@ test.describe('The changes view', () => {
 
   // Albums and images as cards (mockup A): in this coach's own working copy
   // of the seeded Guido robot (whose gallery of five nothing else edits, and
-  // a working copy is private), the fifth photo removed and fixture.svg added
-  // in its place, so /changes draws a Replaced card.
+  // a working copy is private), the fifth photo removed and e2e-gallery.tall
+  // added in its place, so /changes draws a Replaced card. That image is in a
+  // published album already, so a working copy using it changes no spec's
+  // Unused list (fixture.svg's, say).
   test('an album change is a card, and a Replaced photo opens full screen', async ({ browser }) => {
     test.setTimeout(120_000);
     const { context, page } = await asCoach(browser);
@@ -225,9 +227,9 @@ test.describe('The changes view', () => {
       await clickSettled(page, '#robot-gallery-album-add');
       const picker = page.locator('dialog#picker-dialog[open]');
       await expect(picker).toBeVisible();
-      await clickSettled(page, picker.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
-      await clickSettled(page, picker.getByRole('button', { name: 'Use fixture.svg' }));
-      await page.locator('#placement-alt').fill('A square in its place');
+      await clickSettled(page, picker.locator('.picker-grid > li > button', { hasText: 'e2e-gallery.tall' }));
+      await clickSettled(page, picker.getByRole('button', { name: 'Use e2e-gallery.tall' }));
+      await page.locator('#placement-alt').fill('The drive base in its place');
       await clickSettled(page, '#placement-done');
       await expect(picker).toHaveCount(0);
       await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
@@ -241,11 +243,14 @@ test.describe('The changes view', () => {
       await expect(card.locator('.changes-card-title')).toHaveText('Photo 5 of 5');
       await expect(card.locator('.changes-tag')).toHaveText('Replaced');
       await expect(card.locator('.changes-side img')).toHaveCount(2);
-      await expect(card.locator('.changes-side').nth(1).locator('img')).toHaveAttribute('src', /fixture\.svg$/);
+      await expect(card.locator('.changes-side').nth(1).locator('img')).toHaveAttribute('src', /e2e-gallery-tall/);
+      // Each picture described by its own side's words.
+      await expect(card.locator('.changes-side').nth(1).locator('img')).toHaveAttribute('alt', 'The drive base in its place');
+      await expect(card.locator('.changes-side').nth(0).locator('img')).not.toHaveAttribute('alt', '');
       // The alt text, word by word against the photo it replaces.
       const alt = card.locator('[id$="-alt-text"] .changes-text');
       await expect(alt).toContainText('added: ');
-      await expect(alt.locator('u').last()).toHaveText('in its place');
+      await expect(alt.locator('u').last()).toContainText('in its place');
       // The whole album as it will be: five tiles, the last outlined and
       // labelled Replaced.
       const tiles = album.locator('.changes-strip-region[role="region"] li.changes-strip-tile');
@@ -261,10 +266,11 @@ test.describe('The changes view', () => {
       await expect(viewer).toBeVisible();
       await expect(viewer.locator('#changes-photo-dialog-title')).toHaveText('Photo 5 of 5');
       await expect(page.locator('#changes-photo-second')).toHaveAttribute('aria-pressed', 'true');
-      await expect(viewer.locator('img.changes-viewer-picture')).toHaveAttribute('src', /fixture\.svg$/);
+      await expect(viewer.locator('img.changes-viewer-picture')).toHaveAttribute('src', /e2e-gallery-tall/);
+      await expect(viewer.locator('img.changes-viewer-picture')).toHaveAttribute('alt', 'The drive base in its place');
       await clickSettled(page, '#changes-photo-first');
       await expect(page.locator('#changes-photo-first')).toHaveAttribute('aria-pressed', 'true');
-      await expect(viewer.locator('img.changes-viewer-picture')).not.toHaveAttribute('src', /fixture\.svg$/);
+      await expect(viewer.locator('img.changes-viewer-picture')).not.toHaveAttribute('src', /e2e-gallery-tall/);
       await expect(viewer.locator('.changes-viewer-caption')).toHaveText('On the site');
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog#changes-photo-dialog[open]')).toHaveCount(0);

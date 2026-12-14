@@ -41,7 +41,7 @@ namespace admin::changes_detail
 	                                        const std::optional<photo_words>& after);
 
 	// An album's photos compared: `live` the album as it is, `draft` as it
-	// will be. Photo ids are `id_prefix` + "-" + key + "-" + occurrence.
+	// will be. Photo ids are album_photo_id(id_prefix, key, occurrence).
 	album_changes compare_album(const std::vector<album_photo>& live, const std::vector<album_photo>& draft,
 	                            const std::string& album, const std::string& heading, const std::string& id_prefix);
 

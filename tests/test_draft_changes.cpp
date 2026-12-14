@@ -276,7 +276,7 @@ TEST_CASE("draft_changes: an album's photos as cards in album order, with the mo
 	CHECK(removed.after_key.empty());
 	CHECK(removed.position == 3);
 	CHECK(removed.count == 9);
-	CHECK(removed.id == "section-20-album-rm-1");
+	CHECK(removed.id == admin::album_photo_id("section-20-album", "rm", 1));
 	REQUIRE(field_named(removed.words, "Caption") != nullptr);
 	CHECK(field_named(removed.words, "Caption")->before == "Gone");
 
@@ -296,7 +296,10 @@ TEST_CASE("draft_changes: an album's photos as cards in album order, with the mo
 	CHECK(replaced.before_key == "rp");
 	CHECK(replaced.after_key == "rp2");
 	CHECK(replaced.position == 6);
-	CHECK(replaced.id == "section-20-album-rp2-1");
+	CHECK(replaced.id == admin::album_photo_id("section-20-album", "rp2", 1));
+	// Each side's own words, for the pictures' alt text.
+	REQUIRE(replaced.before_words.has_value());
+	REQUIRE(replaced.after_words.has_value());
 
 	const auto& added = album.photos[3];
 	CHECK(added.kind == admin::change_kind::added);
@@ -308,6 +311,9 @@ TEST_CASE("draft_changes: an album's photos as cards in album order, with the mo
 	CHECK(field_named(added.words, "Alt text")->after == "An added photo");
 	CHECK(field_named(added.words, "Credit") == nullptr);
 	CHECK(field_named(added.words, "Decorative") == nullptr);
+	REQUIRE(added.after_words.has_value());
+	CHECK(added.after_words->alt_text == "An added photo");
+	CHECK_FALSE(added.before_words.has_value());
 
 	REQUIRE(album.moves.size() == 2);
 	CHECK(album.moves[0].key == "s2");
@@ -355,9 +361,9 @@ TEST_CASE("draft_changes: the same key twice in one album gives two cards with t
 	CHECK(album.photos[0].kind == admin::change_kind::words_changed);
 	CHECK(album.photos[0].words.front().before == "One");
 	CHECK(album.photos[0].words.front().after == "Uno");
-	CHECK(album.photos[0].id == "section-20-album-x-1");
+	CHECK(album.photos[0].id == admin::album_photo_id("section-20-album", "x", 1));
 	CHECK(album.photos[1].kind == admin::change_kind::removed);
-	CHECK(album.photos[1].id == "section-20-album-x-2");
+	CHECK(album.photos[1].id == admin::album_photo_id("section-20-album", "x", 2));
 	CHECK(album.final_keys == std::vector<std::string>{"x"});
 	CHECK(album.moves.empty());
 }
@@ -374,7 +380,7 @@ TEST_CASE("draft_changes: a key twice live and once in the draft: the second is 
 	CHECK(album.photos[0].before_key == "x");
 	CHECK(album.photos[0].position == 3);
 	CHECK(album.photos[0].count == 3);
-	CHECK(album.photos[0].id == "section-20-album-x-2");
+	CHECK(album.photos[0].id == admin::album_photo_id("section-20-album", "x", 2));
 	CHECK(album.unchanged == 2);
 }
 
@@ -419,7 +425,7 @@ TEST_CASE("draft_changes: a gallery added, or pointed at another album, shows th
 		REQUIRE(album.photos.size() == 2);
 		CHECK(album.photos[0].kind == admin::change_kind::added);
 		CHECK(album.photos[0].after_key == "p1");
-		CHECK(album.photos[0].id == "section-new-1-album-p1-1");
+		CHECK(album.photos[0].id == admin::album_photo_id("section-new-1-album", "p1", 1));
 		CHECK(album.photos[1].after_key == "p2");
 	}
 	SECTION("a gallery pointed at another album: the old against the new")
@@ -621,4 +627,15 @@ TEST_CASE("draft_changes: an event's fields by their names")
 	CHECK(names == std::vector<std::string>{"All day", "Location"});
 	CHECK(field_named(changes.fields, "All day")->before == "No");
 	CHECK(field_named(changes.fields, "All day")->after == "Yes");
+}
+
+TEST_CASE("draft_changes: an album photo's id never holds its key, and is the same for the same photo")
+{
+	const auto id = admin::album_photo_id("section-20-album", "staff.jane-smith", 1);
+	CHECK(id.starts_with("section-20-album-"));
+	CHECK(id.find("jane") == std::string::npos);
+	CHECK(id.find("staff") == std::string::npos);
+	CHECK(id == admin::album_photo_id("section-20-album", "staff.jane-smith", 1));
+	CHECK(id != admin::album_photo_id("section-20-album", "staff.jane-smith", 2));
+	CHECK(id != admin::album_photo_id("section-20-album", "staff.jane-smitH", 1));
 }

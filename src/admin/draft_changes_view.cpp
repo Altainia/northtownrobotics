@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -295,7 +296,7 @@ namespace admin
 		// withheld or deleted, `note` said instead).
 		struct viewer_side
 		{
-			std::string button, caption, src, note;
+			std::string button, caption, src, alt, note;
 		};
 
 		// Draws side `shown` of `sides` into the viewer's figure.
@@ -309,7 +310,7 @@ namespace admin
 			else
 			{
 				auto* img = figure->addNew<Wt::WImage>(Wt::WLink{side.src});
-				img->setAlternateText("");
+				img->setAlternateText(Wt::WString::fromUTF8(side.alt));
 				img->setStyleClass("changes-viewer-picture");
 			}
 			ui::add_paragraph(figure, side.caption, "changes-viewer-caption");
@@ -368,37 +369,50 @@ namespace admin
 			return view.images->find_asset(key).has_value() ? picture_state::shown : picture_state::deleted;
 		}
 
+		// What draw_picture drew: the address the viewer shows (the 800 px
+		// copy when the scan found one, else the file) and its alt text; an
+		// empty address when no picture was drawn.
+		struct drawn_picture
+		{
+			std::string src, alt;
+		};
+
 		// The picture `key` names, in `parent`: a drafter's stand-in for a key
 		// they may not see, "This image was deleted" for one the image list
-		// no longer has, else the image (with no alt text: the card's words
-		// say what it is), as a link to the file, which opens `open` in the
-		// viewer with JavaScript. `small` for a tile of the whole album: no
-		// link. Answers the picture's address, or empty when none is drawn.
-		std::string draw_picture(Wt::WContainerWidget* parent, const view_state& view, const std::string& key,
-		                         const std::string& name, bool small, std::function<void()> open = {})
+		// no longer has, else the image described by `words` (its side's own
+		// place words: alt="" only for Decorative, or for a place with none),
+		// as a link to the file, which opens `open` in the viewer with
+		// JavaScript. `small` for a tile of the whole album: no link.
+		drawn_picture draw_picture(Wt::WContainerWidget* parent, const view_state& view, const std::string& key,
+		                           const std::optional<media::place_words>& words, const std::string& name, bool small,
+		                           std::function<void()> open = {})
 		{
-			const auto state = state_of(view, key);
+			const auto standin = small ? "changes-picture-standin changes-picture-small" : "changes-picture-standin";
+			const auto state   = state_of(view, key);
 			if(state != picture_state::shown)
 			{
-				ui::add_block(parent, state == picture_state::withheld ? not_shown_words : deleted_words,
-				              small ? "changes-picture-standin changes-picture-small" : "changes-picture-standin");
+				ui::add_block(parent, state == picture_state::withheld ? not_shown_words : deleted_words, standin);
 				return {};
 			}
-			auto drawn = draw_asset_image(*view.images, key, media::place_words{.decorative = true});
+			const bool described = words.has_value() && words->described();
+			auto       drawn =
+			  draw_asset_image(*view.images, key, described ? *words : media::place_words{.decorative = true});
 			if(drawn.widget == nullptr || drawn.image.src.empty())
 			{
-				ui::add_block(parent, deleted_words, "changes-picture-standin");
+				ui::add_block(parent, deleted_words, standin);
 				return {};
 			}
-			const auto src = drawn.image.src;
+			const drawn_picture out{.src = drawn.image.small_src.empty() ? drawn.image.src : drawn.image.small_src,
+			                        .alt = drawn.image.alt};
 			if(small)
 			{
 				auto* frame = parent->addNew<Wt::WContainerWidget>();
 				frame->setStyleClass("changes-picture changes-picture-small");
 				frame->addWidget(std::move(drawn.widget));
-				return src;
+				return out;
 			}
-			auto* link = parent->addNew<Wt::WAnchor>(ui::page_link(src));
+			const auto src  = drawn.image.src;
+			auto*      link = parent->addNew<Wt::WAnchor>(ui::page_link(src));
 			link->setStyleClass("changes-picture");
 			link->addWidget(std::move(drawn.widget));
 			ui::add_text(link, "Open full size: " + name, "visually-hidden");
@@ -412,7 +426,7 @@ namespace admin
 					}
 				});
 			}
-			return src;
+			return out;
 		}
 
 		std::string kind_slug(change_kind kind)
@@ -483,11 +497,12 @@ namespace admin
 				return [viewer, sides, title, i] { open_viewer(viewer, title, *sides, i); };
 			};
 			const auto side_of = [&](const std::string& key, const std::string& button, const std::string& caption,
-			                         const std::string& src) {
+			                         const drawn_picture& drawn) {
 				const auto state = state_of(view, key);
 				return viewer_side{.button  = button,
 				                   .caption = caption,
-				                   .src     = src,
+				                   .src     = drawn.src,
+				                   .alt     = drawn.alt,
 				                   .note =
 				                     std::string{state == picture_state::withheld ? not_shown_words : deleted_words}};
 			};
@@ -495,17 +510,19 @@ namespace admin
 			{
 				auto* pair = card->addNew<Wt::WContainerWidget>();
 				pair->setStyleClass("changes-pair");
-				std::array<std::string, 2>              srcs;
-				const std::array<const std::string*, 2> keys{&photo.before_key, &photo.after_key};
-				const std::array<std::string, 2>        captions{"On the site", "In the draft"};
+				std::array<drawn_picture, 2>                                  srcs;
+				const std::array<const std::string*, 2>                       keys{&photo.before_key, &photo.after_key};
+				const std::array<const std::optional<media::place_words>*, 2> words{&photo.before_words,
+				                                                                    &photo.after_words};
+				const std::array<std::string, 2>                              captions{"On the site", "In the draft"};
 				for(std::size_t i = 0; i < 2; ++i)
 				{
 					auto* side = pair->addNew<Wt::WContainerWidget>();
 					side->setStyleClass("changes-side");
 					ui::add_block(side, captions[i], "changes-side-label");
 					srcs[i] =
-					  draw_picture(side, view, *keys[i], title + ", " + std::string{i == 0 ? "on the site" : "in the draft"},
-					               false, opener(i));
+					  draw_picture(side, view, *keys[i], *words[i],
+					               title + ", " + std::string{i == 0 ? "on the site" : "in the draft"}, false, opener(i));
 				}
 				sides->push_back(side_of(photo.before_key, "Before", captions[0], srcs[0]));
 				sides->push_back(side_of(photo.after_key, "After", captions[1], srcs[1]));
@@ -520,7 +537,8 @@ namespace admin
 				  removed
 				    ? std::string{"On the site, removed in the draft"}
 				    : std::string{photo.kind == change_kind::added ? "In the draft" : "On the site and in the draft"};
-				const auto src = draw_picture(single, view, key, title, false, opener(0));
+				const auto src = draw_picture(single, view, key, removed ? photo.before_words : photo.after_words, title,
+				                              false, opener(0));
 				sides->push_back(side_of(key, "", caption, src));
 			}
 			if(!view.withheld(photo.before_key) && !view.withheld(photo.after_key))
@@ -588,7 +606,9 @@ namespace admin
 				{
 					tile->setAttributeValue("data-change", Wt::WString::fromUTF8(kind_slug(*kind)));
 				}
-				draw_picture(tile, view, album.final_keys[static_cast<std::size_t>(position - 1)],
+				// No alt text: the tile's number names it, and its card (if it
+				// changed) describes it.
+				draw_picture(tile, view, album.final_keys[static_cast<std::size_t>(position - 1)], std::nullopt,
 				             std::format("Photo {}", position), true);
 				auto* label = tile->addNew<Wt::WContainerWidget>();
 				label->setStyleClass("changes-strip-caption");
@@ -652,21 +672,37 @@ namespace admin
 			{
 				auto* moved = box->addNew<Wt::WContainerWidget>();
 				moved->setStyleClass("changes-album-moves");
+				moved->setId(change_anchor(id + "-moves"));
 				ui::add_text(moved, kind_tag(change_kind::moved), tag_style(change_kind::moved));
 				ui::add_text(moved, " ");
 				ui::add_text(moved, moves_line(view, album.moves));
+				// The moves are one change to comment on.
+				view.ask_comment(moved, id + "-moves");
 			}
 			if(!album.left_out.empty())
 			{
-				std::string keys;
-				for(const auto& key: album.left_out)
+				const auto n = album.left_out.size();
+				if(view.visible.has_value())
 				{
-					keys += (keys.empty() ? "" : ", ") + key;
+					// A drafter: how many, never which keys.
+					ui::add_paragraph(box,
+					                  std::format("{} photo{} the draft adds {} left out when published, because the "
+					                              "image list does not have {}.",
+					                              n, n == 1 ? "" : "s", n == 1 ? "is" : "are", n == 1 ? "it" : "them"),
+					                  "changes-album-left-out");
 				}
-				ui::add_paragraph(box,
-				                  std::format("Left out when published, because the image list does not have {}: {}.",
-				                              album.left_out.size() == 1 ? "it" : "them", keys),
-				                  "changes-album-left-out");
+				else
+				{
+					std::string keys;
+					for(const auto& key: album.left_out)
+					{
+						keys += (keys.empty() ? "" : ", ") + key;
+					}
+					ui::add_paragraph(box,
+					                  std::format("Left out when published, because the image list does not have {}: {}.",
+					                              n == 1 ? "it" : "them", keys),
+					                  "changes-album-left-out");
+				}
 			}
 			draw_strip(box, view, album, id);
 		}

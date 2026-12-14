@@ -228,7 +228,11 @@ namespace admin::changes_detail
 		const auto as_words = [](const std::optional<media::place_words>& w) {
 			return photo_words{.caption = std::nullopt, .words = w.value_or(media::place_words{})};
 		};
-		photo_change out{.before_key = before_key, .after_key = after_key, .id = std::move(id)};
+		photo_change out{.before_key   = before_key,
+		                 .after_key    = after_key,
+		                 .id           = std::move(id),
+		                 .before_words = live_words,
+		                 .after_words  = draft_words};
 		if(before_key == after_key)
 		{
 			out.kind  = change_kind::words_changed;
