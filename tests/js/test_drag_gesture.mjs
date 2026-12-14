@@ -209,6 +209,9 @@ check(g.slotOfPlace(false, 1, 2), 2, 'another list: the slot');
   check(d.barAt([], 0, 0, { left: 10, top: 100, right: 210, bottom: 140 }), { left: 10, top: 120, width: 200 },
     'across an empty heading\'s zone');
   check(d.barAt([], 0, 0, null), null, 'no zone, no bar');
+  check(d.buildFor('5,6', '7', false), '5,6|7', 'a drop to another heading sends both lists');
+  check(d.buildFor('5,6', '5,6', true), '5,6', 'a drop within its heading sends its one list');
+  check(d.buildFor('5', '', false), '5|', 'an empty target heading\'s list is empty');
 }
 
 // releaseWatch: only the same pointer's release or cancel ends the wait.

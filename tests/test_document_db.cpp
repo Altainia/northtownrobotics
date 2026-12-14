@@ -303,6 +303,46 @@ TEST_CASE("move_document to a heading and place: within one, to another, into an
 	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {b, b2, 1}, {b, b1, 2}, {b, a3, 3}, {b, a2, 4}});
 }
 
+TEST_CASE("a move checked against its lists is refused only when the source or target list changed", "[documents]")
+{
+	documents::document_db db{db_path("documents-move-stamped")};
+	const auto             a     = *db.add_heading("A");
+	const auto             b     = *db.add_heading("B");
+	const auto             other = *db.add_heading("Other");
+	const auto             a1    = *db.insert_document(fields(a, "a1", students), "a.pdf", "pdf", 1, 1);
+	const auto             a2    = *db.insert_document(fields(a, "a2", students), "a.pdf", "pdf", 1, 1);
+	const auto             b1    = *db.insert_document(fields(b, "b1", students), "b.pdf", "pdf", 1, 1);
+
+	CHECK(documents::list_stamp({}) == "");
+	CHECK(documents::list_stamp({a1, a2}) == std::to_string(a1) + "," + std::to_string(a2));
+	const auto stamp_a = documents::list_stamp({a1, a2});
+	const auto stamp_b = documents::list_stamp({b1});
+
+	// An unrelated heading's change refuses nothing.
+	REQUIRE(db.insert_document(fields(other, "o1", students), "o.pdf", "pdf", 1, 1).has_value());
+	REQUIRE(db.move_document(a1, b, 1, documents::list_stamps{.source = stamp_a, .target = stamp_b}).has_value());
+	CHECK(placed(db)[1] == std::tuple<long long, long long, int>{b, b1, 1});
+	CHECK(placed(db)[2] == std::tuple<long long, long long, int>{b, a1, 2});
+
+	// The source changed since: refused, nothing moved.
+	const auto now_b = documents::list_stamp({b1, a1});
+	const auto stale = db.move_document(a2, b, 0, documents::list_stamps{.source = stamp_a, .target = now_b});
+	REQUIRE_FALSE(stale.has_value());
+	CHECK(stale.error() == documents::document_error::list_changed);
+	CHECK(documents::sentence_for(documents::document_error::list_changed) ==
+	      "This list changed since it was shown. Nothing was moved.");
+
+	// The target changed since: refused.
+	const auto now_a = documents::list_stamp({a2});
+	CHECK(db.move_document(a2, b, 0, documents::list_stamps{.source = now_a, .target = stamp_b}).error() ==
+	      documents::document_error::list_changed);
+	CHECK(placed(db)[0] == std::tuple<long long, long long, int>{a, a2, 1});
+
+	// Within one heading, its one stamp is the source's and the target's.
+	REQUIRE(db.move_document(b1, b, 1, documents::list_stamps{.source = now_b, .target = now_b}).has_value());
+	CHECK(placed(db)[1] == std::tuple<long long, long long, int>{b, a1, 1});
+}
+
 TEST_CASE("Move up from a heading's first document ends the heading above; Move down from its last starts the one "
           "below, empty headings included",
           "[documents]")

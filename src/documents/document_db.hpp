@@ -118,8 +118,12 @@ namespace documents
 		// To place `index` (0-based, counted with the document taken out,
 		// held to the list) under `heading_id`, its own or another, empty or
 		// not; both headings' documents renumbered from 1. not_found,
-		// heading_not_found.
-		std::expected<void, document_error> move_document(long long id, long long heading_id, int index);
+		// heading_not_found. With `expected`, checked under the same lock
+		// against the document's own heading's list and the target's:
+		// list_changed when either is not as stamped (other headings may have
+		// changed freely).
+		std::expected<void, document_error> move_document(long long id, long long heading_id, int index,
+		                                                  const std::optional<list_stamps>& expected = std::nullopt);
 
 		// The row half of document_store's add_document, in one transaction
 		// under the write lock: checks the fields (empty_title, no_roles,

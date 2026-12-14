@@ -59,8 +59,6 @@ namespace admin
 		  "Files are shared exactly as uploaded, including any location a camera saved in a photo.";
 		// What a refusal of administer_site says it may no longer do.
 		constexpr std::string_view permission_phrase = "manage team documents";
-		// A drop on a list that is no longer what was drawn.
-		constexpr std::string_view stale_drop = "This list changed since it was shown. Nothing was moved.";
 
 		// Move up or Move down, an icon button in a row's (or a heading's)
 		// stack: named "Move <title> up", showing "Move up".
@@ -862,35 +860,6 @@ namespace admin
 		define_drop_function();
 	}
 
-	std::string documents_build_stamp(const std::vector<documents::heading_entry>&  headings,
-	                                  const std::vector<documents::document_entry>& docs)
-	{
-		std::string stamp;
-		for(const auto& h: headings)
-		{
-			if(!stamp.empty())
-			{
-				stamp += ';';
-			}
-			stamp += std::to_string(h.id) + ':';
-			bool first = true;
-			for(const auto& d: docs)
-			{
-				if(d.heading_id != h.id)
-				{
-					continue;
-				}
-				if(!first)
-				{
-					stamp += ',';
-				}
-				first = false;
-				stamp += std::to_string(d.id);
-			}
-		}
-		return stamp;
-	}
-
 	// ── documents_admin ──────────────────────────────────────────────────────
 
 	documents_admin::documents_admin(documents_admin_deps deps): m_deps{std::move(deps)}
@@ -950,9 +919,8 @@ namespace admin
 		m_document_order.clear();
 		m_rename_buttons.clear();
 
-		const auto headings = m_deps.db.headings();
-		auto       docs     = m_deps.db.documents();
-		m_list->setAttributeValue("data-documents-build", documents_build_stamp(headings, docs));
+		const auto                                                  headings = m_deps.db.headings();
+		auto                                                        docs     = m_deps.db.documents();
 		std::map<long long, std::vector<documents::document_entry>> under;
 		for(auto& d: docs)
 		{
@@ -992,6 +960,13 @@ namespace admin
 		section->setStyleClass("documents-admin-heading");
 		// A list documents_drag.js drops into.
 		section->setAttributeValue("data-documents-heading", key);
+		// Its list as drawn, which a drop from or into it is checked against.
+		std::vector<long long> ids;
+		for(const auto& d: docs)
+		{
+			ids.push_back(d.id);
+		}
+		section->setAttributeValue("data-documents-build", documents::list_stamp(ids));
 
 		auto* const bar = section->addNew<Wt::WContainerWidget>();
 		bar->setStyleClass("documents-admin-heading-bar");
@@ -1047,8 +1022,14 @@ namespace admin
 		}
 		else
 		{
-			auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title,
-			                                           {"Document", "Type and size", "Who can open it", "Actions"});
+			Wt::WContainerWidget* header_row = nullptr;
+			auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title, &header_row);
+			// The grips' column: named, but only for a screen reader.
+			ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
+			for(const auto* const label: {"Document", "Type and size", "Who can open it", "Actions"})
+			{
+				ui::add_header_cell(header_row, label);
+			}
 			for(std::size_t i = 0; i < docs.size(); ++i)
 			{
 				add_document_row(rows, docs[i], index == 0 && i == 0, index + 1 == count && i + 1 == docs.size());
@@ -1080,21 +1061,21 @@ namespace admin
 		row->setId("documents-row-" + key);
 		row->setAttributeValue("data-document-id", key);
 
-		auto* const title  = ui::add_row_header(row, d.title);
-		auto* const header = dynamic_cast<Wt::WContainerWidget*>(title->parent());
-		title->setStyleClass("documents-admin-title");
-		// The grip, with scripts only: documents_drag.js lifts the row by it
-		// (a pointer, or Space or Enter), and without scripts the moves post.
-		header->insertWidget(0, std::make_unique<ui::scripted_slot>(
-		                          [key, name = d.title](Wt::WContainerWidget* slot) {
-			                          slot->setStyleClass("documents-grip-slot");
-			                          auto* const grip =
-			                            ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
-			                          grip->setId("documents-grip-" + key);
-			                          grip->setAttributeValue("data-documents-grip", "true");
-			                          grip->setAttributeValue("aria-describedby", "documents-grip-help");
-		                          },
-		                          [](Wt::WContainerWidget*) {}));
+		// The grip, in a cell of its own before the row header, so the header
+		// names the row by its title alone: with scripts only, documents_drag.js
+		// lifting the row by it (a pointer, or Space or Enter); without scripts
+		// the cell is empty and the moves post.
+		auto* const grip_cell = ui::add_data_cell(row, "documents-admin-grip");
+		grip_cell->addNew<ui::scripted_slot>(
+		  [key, name = d.title](Wt::WContainerWidget* slot) {
+			  slot->setStyleClass("documents-grip-slot");
+			  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+			  grip->setId("documents-grip-" + key);
+			  grip->setAttributeValue("data-documents-grip", "true");
+			  grip->setAttributeValue("aria-describedby", "documents-grip-help");
+		  },
+		  [](Wt::WContainerWidget*) {});
+		ui::add_row_header(row, d.title)->setStyleClass("documents-admin-title");
 		ui::add_cell(row, documents::type_and_size(d));
 
 		auto* const roles = ui::add_data_cell(row, "documents-admin-roles");
@@ -1242,17 +1223,20 @@ namespace admin
 		const auto heading_id = parse_id(heading);
 		if(!id.has_value() || !heading_id.has_value() || index < 0)
 		{
-			// Not what documents_drag.js sends: put the outline back.
+			// Not what documents_drag.js sends: redrawn, the outline gone, and
+			// the focus on the page's heading rather than wherever Wt puts it.
 			reload();
+			ui::focus_heading_in_place("main-content");
 			return;
 		}
-		if(build != documents_build_stamp(m_deps.db.headings(), m_deps.db.documents()))
-		{
-			reload();
-			m_status.report(std::string{stale_drop});
-			return;
-		}
-		const auto result = m_deps.db.move_document(*id, *heading_id, index);
+		// The lists the drop touches as drawn: the document's own heading's,
+		// then "|" and the target's when that is another heading. A change to
+		// any other heading refuses nothing.
+		const auto bar      = build.find('|');
+		const auto expected = bar == std::string::npos ? documents::list_stamps{.source = build, .target = build}
+		                                               : documents::list_stamps{.source = build.substr(0, bar),
+		                                                                        .target = build.substr(bar + 1)};
+		const auto result   = m_deps.db.move_document(*id, *heading_id, index, expected);
 		reload();
 		if(!result)
 		{

@@ -257,10 +257,15 @@ html.documents-drag-active [data-documents-zone] {
 }
 
 // The grip: a hand to grab with, and a long press's own callout kept off it.
+// The grip's own narrow first column, so the row header reads the title once.
+.documents-admin-grip {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .documents-grip-slot {
   display: inline-flex;
   vertical-align: middle;
-  margin-inline-end: v.$space-xs;
 }
 
 .documents-grip-slot > button {

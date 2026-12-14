@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "auth/role.hpp"
 #include "auth/session_data.hpp"
@@ -89,6 +90,9 @@ namespace documents
 		// A document could not be added (its file not written, or the
 		// database failed): no row and no file were kept.
 		file_failed,
+		// A move checked against the lists it touches found one changed
+		// since it was drawn: nothing moved.
+		list_changed,
 	};
 
 	// The plan's exact copy. empty_title is the document's ("Give the
@@ -97,6 +101,20 @@ namespace documents
 	// As sentence_for, but empty_title is "Give the heading a title.": the
 	// sentence for add_heading's and rename_heading's refusals.
 	std::string heading_sentence_for(document_error e);
+
+	// A heading's list as drawn, for a move checked against it: its
+	// documents' ids in order, "5,6" ("" for none). Written on each heading
+	// of /admin/documents and sent back with a drag's drop.
+	std::string list_stamp(const std::vector<long long>& ids);
+
+	// What a move expects of the lists it touches: the moved document's own
+	// heading's stamp and the target heading's (the same for a move within
+	// one heading).
+	struct list_stamps
+	{
+		std::string source;
+		std::string target;
+	};
 
 	struct document_fields
 	{

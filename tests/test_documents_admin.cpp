@@ -892,11 +892,19 @@ namespace
 		return out;
 	}
 
-	std::string build_of(Wt::WWidget& screen)
+	// A heading's list as drawn: its data-documents-build.
+	std::string stamp_of(Wt::WWidget& screen, long long heading)
 	{
-		auto* const list = find_by_id<Wt::WContainerWidget>(screen, "documents-admin-list");
-		REQUIRE(list != nullptr);
-		return list->attributeValue("data-documents-build").toUTF8();
+		auto* const section = find_by_id<Wt::WContainerWidget>(screen, "documents-heading-" + std::to_string(heading));
+		REQUIRE(section != nullptr);
+		return section->attributeValue("data-documents-build").toUTF8();
+	}
+
+	// What documents_drag.js sends for a drop from heading `from` to `to`: the
+	// source's stamp, then "|" and the target's when it is another heading.
+	std::string build_for(Wt::WWidget& screen, long long from, long long to)
+	{
+		return from == to ? stamp_of(screen, from) : stamp_of(screen, from) + "|" + stamp_of(screen, to);
 	}
 
 	void drop(Wt::WWidget& screen, long long doc, long long heading, int index, const std::string& build)
@@ -941,7 +949,14 @@ TEST_CASE("with scripts each document has a grip, and Move up and Move down are 
 	CHECK(has(html, ">Move Field trips down</span>"));
 	// Each heading is a list the drag can drop into, and the build is stamped.
 	CHECK(has(html, "data-documents-heading=\"" + t + "\""));
-	CHECK(build_of(*screen) == t + ":" + s + "," + std::to_string(pack));
+	CHECK(stamp_of(*screen, trips) == s + "," + std::to_string(pack));
+	// The grip is in a cell of its own before the row header, which names the
+	// row by its title alone.
+	const auto row    = html.substr(at(html, "id=\"documents-row-" + s + "\""));
+	const auto header = row.substr(at(row, "scope=\"row\""));
+	CHECK(at(row, "id=\"documents-grip-" + s + "\"") < at(row, "scope=\"row\""));
+	CHECK(header.substr(0, at(header, "</th>")).find("Move") == std::string::npos);
+	CHECK(has(html, ">Move</span>"));
 }
 
 TEST_CASE("without scripts there is no grip, and the moves still post", "[documents_admin]")
@@ -1018,22 +1033,23 @@ TEST_CASE("a drop moves a document within its heading, to another, and into an e
 	auto       screen = f.open();
 
 	using placed = std::vector<std::pair<long long, long long>>;
-	drop(*screen, a, first, 1, build_of(*screen));
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
 	CHECK(placement(f.db) == placed{{first, b}, {first, a}, {second, c}});
 	CHECK(toasts.shows("Moved Alpha to position 2 of 2 under First."));
 
-	drop(*screen, a, second, 0, build_of(*screen));
+	drop(*screen, a, second, 0, build_for(*screen, first, second));
 	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {second, c}});
 	CHECK(toasts.shows("Moved Alpha to position 1 of 2 under Second."));
 
 	// An empty heading shows no table, but still takes a drop.
 	CHECK(has(render(*screen), "data-documents-heading=\"" + std::to_string(empty) + "\""));
-	drop(*screen, c, empty, 0, build_of(*screen));
+	drop(*screen, c, empty, 0, build_for(*screen, second, empty));
 	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {empty, c}});
 	CHECK(toasts.shows("Moved Gamma to position 1 of 1 under Empty."));
 }
 
-TEST_CASE("a drop on a list changed since it was shown is refused, and moves nothing", "[documents_admin]")
+TEST_CASE("a drop is refused only when its own heading or its target changed since it was shown",
+          "[documents_admin]")
 {
 	Wt::Test::WTestEnvironment  environment;
 	Wt::WApplication            app{environment};
@@ -1041,21 +1057,43 @@ TEST_CASE("a drop on a list changed since it was shown is refused, and moves not
 	documents_admin_fixture     f;
 
 	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto other  = f.heading("Other");
 	const auto a      = f.document(first, "Alpha");
 	const auto b      = f.document(first, "Beta");
+	const auto c      = f.document(second, "Gamma");
 	auto       screen = f.open();
-	const auto shown  = build_of(*screen);
 
-	// Another session adds a document: the list is not what was shown.
-	f.document(first, "Gamma");
-	drop(*screen, a, first, 1, shown);
+	// Another session adds a document under an unrelated heading: no matter.
+	auto shown = build_for(*screen, first, second);
+	f.document(other, "Unrelated");
+	drop(*screen, a, second, 1, shown);
+	CHECK(summary(*screen).empty());
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{second, c});
+	CHECK(placement(f.db)[2] == std::pair<long long, long long>{second, a});
+
+	// The source heading changed since: refused with the sentence, nothing moved.
+	shown        = build_for(*screen, first, second);
+	const auto d = f.document(first, "Delta");
+	drop(*screen, b, second, 0, shown);
 	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
-	CHECK(f.db.documents().front().id == a);
-	// Redrawn with the new list, so a drop on it is honored.
-	CHECK(build_of(*screen) != shown);
-	drop(*screen, a, first, 1, build_of(*screen));
-	CHECK(f.db.documents()[1].id == a);
-	CHECK(f.db.documents().front().id == b);
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, b});
+
+	// The target heading changed since: refused the same way.
+	shown = build_for(*screen, first, second);
+	f.document(second, "Epsilon");
+	drop(*screen, d, second, 0, shown);
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{first, d});
+
+	// Within one heading, its one stamp; and once redrawn, a drop is honored.
+	drop(*screen, d, first, 0, build_for(*screen, first, first));
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, d});
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{first, b});
+
+	// A forged drop (ids that do not read, no stamp) moves nothing.
+	drop(*screen, d, first, 1, "garbage");
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, d});
 }
 
 TEST_CASE("a drop re-checks the sign-in and administer_site", "[documents_admin]")
@@ -1071,12 +1109,12 @@ TEST_CASE("a drop re-checks the sign-in and administer_site", "[documents_admin]
 	auto screen = f.open();
 
 	f.fixture.demote(f.coach_id, auth::role::mentor);
-	drop(*screen, a, first, 1, build_of(*screen));
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
 	CHECK(f.db.documents().front().id == a);
 	CHECK(summary(*screen).find("you are no longer permitted to manage team documents") != std::string::npos);
 
 	f.fixture.remove_account(f.coach_id);
-	drop(*screen, a, first, 1, build_of(*screen));
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
 	CHECK(f.fixture.signed_out);
 	CHECK(f.db.documents().front().id == a);
 }

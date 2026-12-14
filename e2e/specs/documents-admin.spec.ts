@@ -607,7 +607,14 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
 
 // Documents by drag (spec 2026-12-13-toasts-drag-batch-design.md, §4): two
 // headings of this test's own, seeded with a document each.
-const STALE = 'This list changed since it was shown. Nothing was moved.';
+
+// The id of the heading drawn just above `headingId`.
+async function headingAbove(page: Page, headingId: number): Promise<number> {
+  const order = await headingOrder(page);
+  const at = order.indexOf(String(headingId));
+  expect(at, 'the heading is not the first').toBeGreaterThan(0);
+  return Number(order[at - 1]);
+}
 
 // The ids of the documents drawn under a heading, in order.
 async function documentsUnder(page: Page, headingId: number): Promise<string[]> {
@@ -643,25 +650,17 @@ function partOf(row: Locator, lower: boolean) {
   };
 }
 
-// `act`, then its toast; once more when another spec changed the shared list
-// between the draw and the drop (the stale refusal redraws it).
+// `act`, then its toast. Only the headings a drop touches are checked, and
+// they are this test's own, so documents other specs seed meanwhile never
+// make it stale.
 async function moveAndSay(page: Page, act: () => Promise<void>, words: string) {
-  for (let attempt = 0; ; attempt += 1) {
-    await act();
-    try {
-      await expectToast(page, words, { timeout: 10_000 });
-      return;
-    } catch (error) {
-      const said = ((await page.locator('#documents-admin-summary').textContent()) ?? '').trim();
-      if (attempt >= 2 || said !== STALE) throw error;
-    }
-  }
+  await act();
+  await expectToast(page, words);
 }
 
 test('with scripts, a document is dragged to another heading, within it, into an empty one, and moved by keyboard', async ({
   browser,
 }) => {
-  test.setTimeout(120_000);
   const stamp = Date.now().toString(36);
   const one = seedDocument({
     heading: `E2E tab drag one ${stamp}`,
@@ -738,9 +737,11 @@ test('with scripts, a document is dragged to another heading, within it, into an
     );
     expect(await documentsUnder(page, one.headingId)).toEqual([String(two.id)]);
 
-    // Move up from the top of a heading: the end of the heading above.
+    // Move up from the top of a heading: the end of the heading drawn above
+    // it (another spec may have seeded one between this test's two).
+    const above = await headingAbove(page, two.headingId);
     await moveAndSay(page, () => clickSettled(page, `#documents-up-${one.id}`), `Moved ${alpha} up.`);
-    expect(await documentsUnder(page, one.headingId)).toEqual([String(two.id), String(one.id)]);
+    expect((await documentsUnder(page, above)).at(-1)).toBe(String(one.id));
     // And Move down from the bottom: the start of the heading below.
     await moveAndSay(page, () => clickSettled(page, `#documents-down-${one.id}`), `Moved ${alpha} down.`);
     expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id)]);
@@ -752,7 +753,6 @@ test('with scripts, a document is dragged to another heading, within it, into an
 });
 
 test('without scripts, there is no grip, and Move up posts across a heading', async ({ browser }) => {
-  test.setTimeout(60_000);
   const stamp = Date.now().toString(36);
   const one = seedDocument({
     heading: `E2E tab plain drag one ${stamp}`,
@@ -770,8 +770,9 @@ test('without scripts, there is no grip, and Move up posts across a heading', as
   try {
     await gotoSettled(page, '/admin/documents');
     await expect(page.locator('[data-documents-grip]')).toHaveCount(0);
+    const above = await headingAbove(page, two.headingId);
     await submitForm(page, [], `#documents-up-${two.id}`);
-    await expect.poll(() => documentsUnder(page, one.headingId)).toEqual([String(one.id), String(two.id)]);
+    await expect.poll(async () => (await documentsUnder(page, above)).at(-1)).toBe(String(two.id));
   } finally {
     await context.close();
     removeSeededDocument(one);

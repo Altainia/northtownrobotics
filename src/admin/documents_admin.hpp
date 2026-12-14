@@ -163,12 +163,6 @@ namespace admin
 		Wt::JSignal<std::string, std::string, int, std::string> m_drop{this, "documentsDrop"};
 	};
 
-	// The build stamp of a list: every heading's id in order, each with its
-	// documents' ids in order ("3:5,6;4:;7:8"). A drop carries the stamp the
-	// list was drawn with, and is refused unless a fresh read gives the same.
-	std::string documents_build_stamp(const std::vector<documents::heading_entry>&  headings,
-	                                  const std::vector<documents::document_entry>& docs);
-
 	// /admin/documents (spec 2026-12-07-team-documents-design.md, "The Site
 	// admin tab"), administer_site's alone: a section per heading
 	// (#documents-heading-<id>: its h2, Move up, Move down, Rename…, Delete…,
@@ -195,8 +189,10 @@ namespace admin
 	// below: each is disabled only at the very top and bottom. A drag's drop
 	// (documents_drop_bridge) takes it to any place under any heading, refused
 	// with "This list changed since it was shown. Nothing was moved." unless
-	// the list (#documents-admin-list's data-documents-build, a
-	// documents_build_stamp) is still as drawn.
+	// the lists it touches (the document's own heading and the target, each
+	// section's data-documents-build, a documents::list_stamp) are still as
+	// drawn; other headings may change freely. The check is made under the
+	// move's own write lock (document_db::move_document).
 	class documents_admin: public Wt::WContainerWidget
 	{
 	public:

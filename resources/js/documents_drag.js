@@ -18,10 +18,11 @@
 // (drag_gesture.js's keyboard, said in its polite live region). Letting go
 // calls window.ntrDocumentsDrop(docId, headingId, index, build): the document,
 // the heading it lands under, the 0-based place it takes there (counted with
-// it taken out of its own heading) and the build the list was drawn in
-// (#documents-admin-list's data-documents-build); the server refuses a drop
-// on a list changed since, moves the document, redraws, focuses its grip and
-// says where it went. Nothing happens until window.ntrDocumentsDrop exists:
+// it taken out of its own heading) and the lists it touches as drawn: its own
+// heading's data-documents-build, then "|" and the target heading's when that
+// is another (buildFor). The server refuses a drop when either of those lists
+// changed since (any other heading may have), moves the document, redraws,
+// focuses its grip and says where it went. Nothing happens until window.ntrDocumentsDrop exists:
 // documents_drop_bridge defines it once the session runs scripts
 // (src/admin/documents_admin.cpp), never through a Wt JSlot.
 (function () {
@@ -51,7 +52,13 @@
     return at ? { left: at.top, top: at.x, width: at.height } : null;
   }
 
-  window.ntrDocumentsDrag = { slotAt: slotAt, barAt: barAt };
+  // What a drop sends as its build: the source heading's stamp, then "|" and
+  // the target's when the target is another heading.
+  function buildFor(source, target, same) {
+    return same ? source : source + '|' + target;
+  }
+
+  window.ntrDocumentsDrag = { slotAt: slotAt, barAt: barAt, buildFor: buildFor };
 
   // ── The configuration ──────────────────────────────────────────────────
 
@@ -105,15 +112,20 @@
       var heading = list.querySelector('h2');
       return heading ? heading.textContent : '';
     },
-    describe: function (row) {
-      var all = row.closest('#documents-admin-list');
+    describe: function (row, list) {
       return {
         docId: row.getAttribute('data-document-id'),
-        build: (all && all.getAttribute('data-documents-build')) || '',
+        list: list,
+        source: list.getAttribute('data-documents-build') || '',
       };
     },
     drop: function (described, from, to, list) {
-      window.ntrDocumentsDrop(described.docId, list.getAttribute('data-documents-heading'), to, described.build);
+      var build = buildFor(
+        described.source,
+        list.getAttribute('data-documents-build') || '',
+        list === described.list
+      );
+      window.ntrDocumentsDrop(described.docId, list.getAttribute('data-documents-heading'), to, build);
     },
   });
 })();

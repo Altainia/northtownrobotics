@@ -399,7 +399,8 @@ namespace documents
 		});
 	}
 
-	std::expected<void, document_error> document_db::move_document(long long id, long long heading_id, int index)
+	std::expected<void, document_error> document_db::move_document(long long id, long long heading_id, int index,
+	                                                               const std::optional<list_stamps>& expected)
 	{
 		return write_under_lock(conn(), dbo(), "moving a document", [&]() -> std::expected<void, document_error> {
 			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
@@ -412,6 +413,21 @@ namespace documents
 			if(heading_exists == 0)
 			{
 				return std::unexpected{document_error::heading_not_found};
+			}
+			if(expected.has_value())
+			{
+				const auto stamp_of = [&](long long heading) {
+					std::vector<long long> ids;
+					for(const auto& d: documents_under(dbo(), heading, 0))
+					{
+						ids.push_back(d.id());
+					}
+					return list_stamp(ids);
+				};
+				if(stamp_of(row->heading_id) != expected->source || stamp_of(heading_id) != expected->target)
+				{
+					return std::unexpected{document_error::list_changed};
+				}
 			}
 			place_locked(dbo(), row, heading_id, index);
 			return {};
