@@ -4208,6 +4208,16 @@ frame, and a document load reads as `Infinity`.
 
 ---
 
+## A Strip gallery's first frame
+
+With scripts, a Strip gallery is drawn centred from its first frame (the server's `data-strip` on its track,
+keyed under `html[data-scripted]`), so `gallery_strip.js`'s first run moves nothing. Two cases still move once
+the script has measured: a Strip whose photos all fit (it starts centred, then goes plain when the script sets
+`data-fits`), and an Automatic gallery that is a strip at this width (more than 6 photos wide, more than 3 on a
+phone), which the server cannot know, so it is centred only once the script runs. A strip's ends are its first
+and last photo's snap positions, never the scroll's end alone, because Chromium leaves the track's end padding
+out of the scrollable area and other engines may not.
+
 ## The album editor and the media library
 
 Spec `2026-12-11-media-library-album-editor-design.md`. A gallery is edited where it is shown (the

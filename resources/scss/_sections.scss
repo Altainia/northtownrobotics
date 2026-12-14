@@ -372,7 +372,9 @@ $strip-widest: 2.5;
     // own, as wide as that margin would be (the last photo's width from the
     // server's --last-ratio), less the gap before it, plus the track's own
     // end padding (.scroll-region's), which Chromium leaves out of the
-    // scrollable area.
+    // scrollable area. An engine that counts that padding scrolls a few
+    // pixels past the last photo; snapping still rests on it, and
+    // gallery_strip.js takes the last photo's snap position as the end.
     .gallery-items::after {
       content: '';
       flex: none;

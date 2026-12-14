@@ -188,8 +188,11 @@ namespace ui
 		list->setStyleClass("gallery-items");
 		// The last photo's shape, for the room after it that lets it reach
 		// the middle of a centred strip (_sections.scss).
-		list->setAttributeValue("style",
-		                        "--last-ratio: " + number(ratio_of(photos.back().width, photos.back().height)) + ";");
+		if(track != nullptr)
+		{
+			list->setAttributeValue(
+			  "style", "--last-ratio: " + number(ratio_of(photos.back().width, photos.back().height)) + ";");
+		}
 
 		for(auto& photo: photos)
 		{

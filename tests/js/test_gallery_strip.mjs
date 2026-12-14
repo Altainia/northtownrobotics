@@ -42,6 +42,25 @@ assert.equal(strip.atStart(1.5), false);
 assert.equal(strip.atEnd(599.5, max), true);
 assert.equal(strip.atEnd(500, max), false);
 
+// A centred strip's ends are its first and last photo's snap positions,
+// whatever room an engine leaves past them (one counts the track's end
+// padding in its scrollable area, another does not): with the last photo
+// centred at 600 and 4 px more scroll in the track, the strip is at its end.
+assert.equal(strip.atEnd(600, 604, 600), true);
+assert.equal(strip.atEnd(600, 604), false);
+// The snap positions come from rounded layout boxes: within 2 px counts.
+assert.equal(strip.atEnd(598.5, 604, 600), true);
+assert.equal(strip.atEnd(500, 604, 600), false);
+// The last snap past the scroll's end (an engine with less room) is held to it.
+assert.equal(strip.atEnd(596, 596, 600), true);
+assert.equal(strip.atStart(3, 3), true);
+assert.equal(strip.atStart(1.5, 0), true);
+assert.equal(strip.atStart(300, 0), false);
+// Next from a centred last photo goes nowhere, so it never looks live there.
+assert.equal(strip.target([0, 300, 600], 600, 1, 604), 600);
+// A start 1.5 px off (rounded layout boxes) is the photo already shown.
+assert.equal(strip.target([0, 301.5, 600], 300, 1, 604), 600);
+
 // A track scrolls only when its content is wider than its box by more than
 // the slack; only then is it a region and a tab stop.
 assert.equal(strip.overflows(1100, 500), true);
@@ -118,6 +137,11 @@ strip.markCurrent(narrow);
 assert.equal(narrow.hasAttribute('data-centred'), false);
 assert.equal(narrow.hasAttribute('data-fits'), true);
 assert.equal(narrow.querySelectorAll()[0].classList.contains('is-current'), false);
+
+// snapsOf(): each photo's snap position (its centre less half the track),
+// from layout boxes, never drawn rects: a scaled neighbour keeps its place.
+const snapping = track([photo(4, 300, true), photo(320, 340, false), photo(676, 200, true)], 1000);
+assert.deepEqual([...strip.snapsOf(snapping)], [154 - 500, 490 - 500, 776 - 500]);
 
 console.log('gallery_strip: all assertions passed');
 

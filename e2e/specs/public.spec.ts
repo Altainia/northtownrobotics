@@ -437,9 +437,17 @@ test.describe('galleries at 1280px', () => {
         const b = r.getBoundingClientRect();
         return { off: Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)), current: li.classList.contains('is-current') };
       });
+    // Each press waits for its photo to settle in the middle: a press while
+    // the strip is still scrolling would aim at the photo it is moving to.
+    const offOf = (index: number) =>
+      region.evaluate((r, i) => {
+        const a = r.querySelectorAll('.gallery-items > li')[i].getBoundingClientRect();
+        const b = r.getBoundingClientRect();
+        return Math.abs(a.left + a.width / 2 - (b.left + b.width / 2));
+      }, index);
     for (let i = 1; i < count && (await next.getAttribute('aria-disabled')) !== 'true'; i++) {
       await next.click();
-      await page.waitForTimeout(400);
+      await expect.poll(() => offOf(i)).toBeLessThan(2);
     }
     await expect.poll(async () => (await last()).off).toBeLessThan(2);
     await expect.poll(async () => (await last()).current).toBe(true);
