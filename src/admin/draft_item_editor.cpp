@@ -716,6 +716,9 @@ namespace admin
 		// either, and which would otherwise keep its images in use.
 		m_drafts.discard(traits::kind, m_id);
 		m_drafts.discard_unsaved_for_item(traits::kind, m_id);
+		// Its submissions and sent-back mark too: a record of an item that
+		// is gone. A failure is logged there and never undoes the delete.
+		m_drafts.forget_item(traits::kind, m_id);
 		// Its image's place goes with it, words and all (alt text per use),
 		// once the row is gone: a removal that fails leaves a stale place
 		// nothing draws, and is said here rather than on the list.

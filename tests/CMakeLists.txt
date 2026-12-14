@@ -2830,6 +2830,18 @@ target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_draft_db)
 
+# test_draft_migration — the draft domain's version 2 (draft_submission and
+# draft_sent_back) on a database already at version 1, backed up first.
+add_executable(test_draft_migration test_draft_migration.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_draft_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_draft_migration)
+
 # test_confirm_popup — ui::confirm_popup and ui::add_inline_confirmation: one
 # confirmation (question, explanation, safe button first and focused, the
 # action, an optional must-type field the server re-checks) as a popup that

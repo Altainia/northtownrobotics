@@ -2358,6 +2358,9 @@ namespace admin
 			// either, and which would otherwise keep its images in use.
 			m_drafts.discard(entity_kind::page, m_page_id);
 			m_drafts.discard_unsaved_for_item(entity_kind::page, m_page_id);
+			// Its submissions and sent-back mark too: a record of a page that
+			// is gone. A failure is logged there and never undoes the delete.
+			m_drafts.forget_item(entity_kind::page, m_page_id);
 			// A deleted page leaves the public nav in this tab now.
 			nav_changed();
 			// Its sections' places go with it, words and all (alt text per
