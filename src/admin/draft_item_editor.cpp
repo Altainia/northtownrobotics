@@ -591,7 +591,8 @@ namespace admin
 		              .confirm_id    = "publish-confirm",
 		              .action        = [this, version] { publish_now(version); },
 		              .confirm_kind  = ui::button_kind::primary,
-		              .details       = [preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
+		              .details       = [preview, changes = changes_path(traits::kind, std::to_string(m_id), {})](
+                               Wt::WContainerWidget* host) { add_publish_details(host, preview, changes); }});
 	}
 
 	template<typename Entry>

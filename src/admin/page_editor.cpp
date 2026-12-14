@@ -29,6 +29,7 @@
 #include "admin/album_draft_editor.hpp"
 #include "admin/album_state.hpp"
 #include "admin/draft_checks.hpp"
+#include "admin/draft_changes_view.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/draft_publish.hpp"
@@ -2454,14 +2455,16 @@ namespace admin
 			// What the question describes is what may be published: a draft
 			// saved before the press, where there was none, is refused.
 			const auto version = std::optional<int>{m_draft.has_value() ? m_draft->version : expect_no_draft};
-			m_frame->ask(
-			  {.title         = "Publish page",
-			   .question      = page_publish_question(m_live->published),
-			   .confirm_label = "Publish",
-			   .confirm_id    = "publish-confirm",
-			   .action        = [this, version] { publish_now(version); },
-			   .confirm_kind  = ui::button_kind::primary,
-			   .details       = [this, preview](Wt::WContainerWidget* host) { add_publish_details(host, preview); }});
+			m_frame->ask({.title         = "Publish page",
+			              .question      = page_publish_question(m_live->published),
+			              .confirm_label = "Publish",
+			              .confirm_id    = "publish-confirm",
+			              .action        = [this, version] { publish_now(version); },
+			              .confirm_kind  = ui::button_kind::primary,
+			              .details =
+			                [this, preview](Wt::WContainerWidget* host) {
+				                add_publish_details(host, preview, changes_path(entity_kind::page, m_live->slug, {}));
+			                }});
 		}
 
 		void page_editor_screen::publish_now(std::optional<int> draft_version)

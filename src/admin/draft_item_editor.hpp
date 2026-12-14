@@ -16,6 +16,7 @@
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/draft_changes_view.hpp"
 #include "admin/draft_item.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/revision_db.hpp"

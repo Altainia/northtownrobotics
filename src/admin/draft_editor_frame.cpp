@@ -20,6 +20,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/ui_text.hpp"
@@ -163,6 +164,17 @@ namespace admin
 		auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(state.preview_path + "/draft"));
 		preview->setId("draft-banner-preview");
 		ui::add_text(preview, "Preview the draft");
+
+		// What the draft changes against the live site (the preview path
+		// without its last segment, plus /changes/draft).
+		constexpr std::string_view tail = "/preview";
+		if(state.preview_path.ends_with(tail))
+		{
+			auto* const changes = banner->addNew<Wt::WAnchor>(
+			  ui::page_link(state.preview_path.substr(0, state.preview_path.size() - tail.size()) + "/changes/draft"));
+			changes->setId("draft-changes-link");
+			ui::add_text(changes, "See changes");
+		}
 	}
 
 	void draft_editor_frame::add_unsaved_note(Wt::WContainerWidget* parent, const frame_state& state)
@@ -668,13 +680,20 @@ namespace admin
 		return ended;
 	}
 
-	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview)
+	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview,
+	                         const std::string& changes_path)
 	{
 		auto* const details = host->addNew<Wt::WContainerWidget>();
 		details->setId("publish-details");
 		details->setStyleClass("publish-details");
 
 		ui::add_paragraph(details, preview.summary, "publish-summary")->setId("publish-summary");
+		if(!changes_path.empty())
+		{
+			auto* const see = details->addNew<Wt::WAnchor>(ui::page_link(changes_path));
+			see->setId("publish-see-changes");
+			ui::mark_new_tab(see, "See all changes");
+		}
 		// A page going on the site: where the menu takes it, so the position
 		// is approved with the content.
 		if(!preview.menu_position.empty())

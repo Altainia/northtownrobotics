@@ -494,7 +494,7 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	CHECK(list.find("<caption") != std::string::npos);
 	CHECK(list.find(">Every saved draft, newest first<") != std::string::npos);
 	for(const auto* const column: {">Item<", ">Kind<", ">On the site<", ">Last saved by<", ">Saved<",
-	                               ">Tray photos<", ">NEEDS-INPUT<", ">Preview<"})
+	                               ">Tray photos<", ">NEEDS-INPUT<", ">Preview<", ">Changes<"})
 	{
 		CHECK(list.find(column) != std::string::npos);
 	}
@@ -518,6 +518,10 @@ TEST_CASE("the drafts list shows item, Live/Not on site, last saved by and when,
 	CHECK(frc_preview.find("href=\"admin/pages/frc/preview/draft\"") != std::string::npos);
 	CHECK(frc_preview.find(">Preview<") != std::string::npos);
 	CHECK(frc_preview.find("Title frc") != std::string::npos);
+	const auto frc_changes = html_of(*page, "draft-changes-page-" + std::to_string(frc));
+	CHECK(frc_changes.find("href=\"admin/pages/frc/changes/draft\"") != std::string::npos);
+	CHECK(frc_changes.find(">Changes<") != std::string::npos);
+	CHECK(frc_changes.find("Title frc") != std::string::npos);
 
 	const auto news_row = html_of(*page, "draft-row-page-" + std::to_string(news));
 	CHECK(news_row.find("href=\"admin/pages/news\"") != std::string::npos);

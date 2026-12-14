@@ -137,6 +137,25 @@ TEST_CASE("banner for an unreadable draft says so")
 	CHECK(find_by_id<Wt::WAnchor>(*f.form, "draft-banner-preview") != nullptr);
 }
 
+TEST_CASE("the banner links the draft's changes, and Publish's question links the viewer's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	frame_fixture              f{app};
+
+	f.frame->add_banner(f.form, f.state(true, true));
+	auto* const link = find_by_id<Wt::WAnchor>(*f.form, "draft-changes-link");
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("admin/pages/frc/changes/draft"));
+
+	auto* const host = app.root()->addNew<Wt::WContainerWidget>();
+	admin::add_publish_details(host, admin::publish_preview{}, "/admin/pages/frc/changes");
+	auto* const see = find_by_id<Wt::WAnchor>(*host, "publish-see-changes");
+	REQUIRE(see != nullptr);
+	CHECK(see->link().url().ends_with("admin/pages/frc/changes"));
+	CHECK(see->link().target() == Wt::LinkTarget::NewWindow);
+}
+
 TEST_CASE("banner names the kind: a robot's live robot has not changed")
 {
 	Wt::Test::WTestEnvironment env;

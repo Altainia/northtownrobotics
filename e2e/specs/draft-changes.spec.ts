@@ -151,6 +151,21 @@ test.describe('The changes view', () => {
       await clickSettled(page, '#save-draft');
       await expectToast(page, 'Submitted for review.');
 
+      // The ways in: the banner, the drafts list and Publish's question.
+      await gotoSettled(page, `/admin/pages/${slug}`);
+      await scripted(page);
+      await expect(page.locator('#draft-changes-link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/changes/draft$`));
+      await expect(page.locator('#draft-changes-link')).toHaveText('See changes');
+      await clickSettled(page, '#publish-page');
+      const see = page.locator('#publish-see-changes');
+      await expect(see).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/changes$`));
+      await expect(see).toHaveAttribute('target', '_blank');
+      await clickSettled(page, '#editor-dialog-close, [data-dialog-action="close"]:visible >> nth=0');
+      await gotoSettled(page, '/admin/worklists/drafts');
+      const listed = page.locator('a[id^="draft-changes-page-"][href$="/admin/pages/' + slug + '/changes/draft"]');
+      await expect(listed).toHaveCount(1);
+      await expect(listed).toContainText('Changes');
+
       await gotoSettled(page, `/admin/pages/${slug}/changes/draft`);
       await expect(page.locator('h1#changes-heading')).toHaveText('Changes in the draft');
       const section = page.locator('.changes-section');

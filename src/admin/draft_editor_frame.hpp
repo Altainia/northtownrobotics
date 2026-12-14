@@ -120,7 +120,10 @@ namespace admin
 	// own lead sentence (#publish-details, #publish-summary,
 	// #publish-needs-input, #publish-other-pages, #publish-not-listed,
 	// #publish-photos, #publish-alt-changes).
-	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview);
+	// `changes_path` (the item's /changes) adds #publish-see-changes, "See all
+	// changes", opening in a new tab so the question is not lost.
+	void add_publish_details(Wt::WContainerWidget* host, const publish_preview& preview,
+	                         const std::string& changes_path = {});
 
 	// A question asked before a destructive press acts: in the screen's popup
 	// with JavaScript, in a box at the top of the form without (the same ids
