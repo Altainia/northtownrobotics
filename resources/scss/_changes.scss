@@ -1,0 +1,124 @@
+@use 'variables' as v;
+
+// The changes view (draft changes and review spec, mockup A): a box per
+// changed section, each changed field labelled, removed words struck through
+// on a red tint and added words underlined on a green tint (the strike and the
+// underline carry the meaning; the tint repeats it), and unchanged sections
+// folded where they are.
+
+.draft-changes {
+  max-width: 48rem;
+}
+
+.changes-subject {
+  margin: 0 0 v.$space-sm;
+  color: v.role(text-muted);
+}
+
+.changes-back {
+  display: inline-block;
+  margin-bottom: v.$space-md;
+}
+
+.changes-box {
+  margin: v.$space-md 0;
+  border: 1px solid v.role(border);
+  border-radius: 6px;
+}
+
+.changes-box-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  margin: 0;
+  padding: v.$space-sm v.$space-md;
+  border-bottom: 1px solid v.role(border);
+  border-radius: 6px 6px 0 0;
+  background: v.role(surface);
+  color: v.role(text);
+  font-size: 1rem;
+}
+
+.changes-box-title {
+  // A long heading wraps rather than pushing the page sideways.
+  overflow-wrap: anywhere;
+}
+
+.changes-box-body {
+  padding: v.$space-sm v.$space-md;
+}
+
+.changes-field + .changes-field,
+.changes-image,
+.changes-album {
+  margin-top: v.$space-md;
+}
+
+.changes-field-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: v.role(text-muted);
+  margin-bottom: v.$space-xs;
+}
+
+// The field as a reader sees it: words, with a Markdown field's paragraph
+// breaks kept as they are.
+.changes-text {
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  s,
+  u {
+    padding: 0 0.1em;
+    border-radius: 2px;
+    text-decoration-thickness: 2px;
+  }
+
+  s {
+    background: v.role(diff-removed);
+    color: v.role(diff-removed-ink);
+    text-decoration-line: line-through;
+  }
+
+  u {
+    background: v.role(diff-added);
+    color: v.role(diff-added-ink);
+    text-decoration-line: underline;
+  }
+}
+
+.changes-notes {
+  margin: v.$space-xs 0 0;
+  padding-left: 1.25rem;
+}
+
+.changes-spacing,
+.changes-moved,
+.changes-withheld,
+.changes-album-header {
+  margin: 0;
+}
+
+.changes-unchanged {
+  margin: v.$space-md 0;
+  padding: v.$space-sm v.$space-md;
+  border: 1px dashed v.role(border);
+  border-radius: 6px;
+}
+
+.changes-unchanged-summary {
+  cursor: pointer;
+  color: v.role(text-muted);
+}
+
+.changes-unchanged-section {
+  margin-top: v.$space-md;
+
+  h2 {
+    font-size: 1rem;
+    margin: 0 0 v.$space-xs;
+  }
+}

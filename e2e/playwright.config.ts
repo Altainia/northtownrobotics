@@ -518,6 +518,16 @@ export const previewCopyAdminClaimLinkFile = path.join(TEST_DIR, 'preview-copy-a
 export const previewCopyAdminStateFile = path.join(TEST_DIR, 'preview-copy-admin-storage-state.json');
 export const previewCopyStateFile = (who: string) =>
   path.join(TEST_DIR, `preview-copy-${who}-storage-state.json`);
+// draft-changes.spec.ts's own, for robot-drafts.spec.ts's reason.
+const DRAFT_CHANGES_ADMIN_USERNAME = 'e2e-draft-changes-admin';
+export const draftChangesAdminCredentials = {
+  username: DRAFT_CHANGES_ADMIN_USERNAME,
+  password: 'e2e-draft-changes-passphrase',
+};
+export const draftChangesAdminClaimLinkFile = path.join(TEST_DIR, 'draft-changes-admin-claim.txt');
+export const draftChangesAdminStateFile = path.join(TEST_DIR, 'draft-changes-admin-storage-state.json');
+export const draftChangesStateFile = (who: string) =>
+  path.join(TEST_DIR, `draft-changes-${who}-storage-state.json`);
 // google-sign-in.spec.ts's own, for robot-drafts.spec.ts's reason: it makes
 // the accounts that set up and sign in with the fake Google.
 const GOOGLE_ADMIN_USERNAME = 'e2e-google-admin';
@@ -658,6 +668,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SPONSOR_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/sponsor-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_COPY_ADMIN_USERNAME} > ${TEST_DIR}/preview-copy-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFT_CHANGES_ADMIN_USERNAME} > ${TEST_DIR}/draft-changes-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${FORM_PAGES_ADMIN_USERNAME} > ${TEST_DIR}/form-pages-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${HELP_BUTTON_ADMIN_USERNAME} > ${TEST_DIR}/help-button-admin-claim.txt &&`,

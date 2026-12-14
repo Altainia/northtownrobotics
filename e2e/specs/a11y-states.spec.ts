@@ -3673,6 +3673,31 @@ const states: PageState[] = [
     },
   },
   {
+    // The changes view (draft changes and review spec): a draft's changed
+    // field, its words struck and underlined, and the unchanged section
+    // folded and opened to show it as it is.
+    name: 'draft changes view',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y changes ${scheme}`);
+      await gotoSettled(page, '/admin/pages/ftc-1/changes/draft');
+      await page.locator('#changes-unchanged-1 summary').click();
+      await expect(page.locator('#changes-unchanged-1 details')).toHaveJSProperty('open', true);
+    },
+    present: [
+      'h1#changes-heading',
+      '#changes-back',
+      '.changes-item .changes-tag',
+      '.changes-item .changes-text s',
+      '.changes-item .changes-text u',
+      '#changes-unchanged-1 details[open] .changes-unchanged-section h2',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
     // /admin/worklists/drafts with a row in it (drafts spec §9): the tiles
     // with Drafts waiting for review current, and the table of drafts. With
     // no draft anywhere the page is one sentence, so reach() saves one.

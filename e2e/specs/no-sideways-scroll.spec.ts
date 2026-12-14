@@ -391,6 +391,8 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/pages',
     '/admin/pages/frc',
     '/admin/pages/frc/preview',
+    // The changes view: the viewer's copy, else the draft, else "no draft".
+    '/admin/pages/frc/changes',
     // Galleries in every display (global-setup.ts's GALLERY_PAGE): a strip
     // scrolls inside its own named region, never the page.
     '/e2e-galleries',
@@ -401,12 +403,15 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/robots',
     `/admin/robots/${robotId}`,
     `/admin/robots/${robotId}/preview`,
+    `/admin/robots/${robotId}/changes`,
     '/admin/sponsors',
     `/admin/sponsors/${sponsorId}`,
     `/admin/sponsors/${sponsorId}/preview`,
+    `/admin/sponsors/${sponsorId}/changes`,
     '/admin/events',
     `/admin/events/${eventId}`,
     `/admin/events/${eventId}/preview`,
+    `/admin/events/${eventId}/changes`,
     '/admin/media',
     // The library's other addresses: a chip with a search, a sort, the
     // upload page and an image's own page (the no-JavaScript popup).

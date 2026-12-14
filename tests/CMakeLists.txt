@@ -268,6 +268,15 @@ set(NTR_ADMIN_CORE_SRC
 # links cmark (the loop at the bottom of this file).
 set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/draft_preview.cpp
+  # /admin/<item>/changes (draft_changes_view.cpp): the changes model over
+  # live_payload, and the word and Markdown diffs under it.
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/live_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_fields.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_albums.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
@@ -2751,11 +2760,18 @@ catch_discover_tests(test_draft_preview)
 # test_live_payload — admin::live_payload (src/admin/live_payload.cpp): an
 # item's payload as it is live, which the editors take as their base.
 add_executable(test_live_payload test_live_payload.cpp
-  ${NTR_ADMIN_SCREEN_SRC}
-  ${CMAKE_SOURCE_DIR}/src/admin/live_payload.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_live_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_live_payload PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_live_payload)
+
+# test_draft_changes_view — /admin/<item>/changes (src/admin/draft_changes_view.cpp):
+# the changes view's text, its folding, its routes and its 404s.
+add_executable(test_draft_changes_view test_draft_changes_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_changes_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_changes_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_changes_view)
 
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen
