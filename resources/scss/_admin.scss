@@ -241,6 +241,35 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   padding: 0 v.$space-md v.$space-md;
 }
 
+// A document dragged by its grip (resources/js/documents_drag.js) is drawn as a
+// section is, below: its row outlined where it was, a copy of its title under
+// the pointer and the orange bar across the list; while it is lifted, a
+// heading with no document shows its line as a drop zone.
+#documents-admin-list tr.is-drag-origin {
+  outline: 2px dashed v.role(border);
+  outline-offset: -2px;
+}
+
+html.documents-drag-active [data-documents-zone] {
+  padding: v.$space-sm v.$space-md;
+  outline: 2px dashed v.role(border);
+  outline-offset: 0;
+}
+
+// The grip: a hand to grab with, and a long press's own callout kept off it.
+.documents-grip-slot {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: v.$space-xs;
+}
+
+.documents-grip-slot > button {
+  cursor: grab;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 // A section being dragged by its bar (resources/js/section_drag.js): where it
 // was, a dashed outline (as a photo's and a card's, below); a copy of its bar
 // under the pointer; and the orange bar, lying across the list, where it will
@@ -250,7 +279,8 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   outline-offset: 2px;
 }
 
-.section-drag-copy {
+.section-drag-copy,
+.documents-drag-copy {
   position: fixed;
   z-index: 1000;
   box-sizing: border-box;
@@ -270,12 +300,14 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .section-drag-copy {
+  .section-drag-copy,
+  .documents-drag-copy {
     transform: rotate(-1deg);
   }
 }
 
-.section-drop-bar {
+.section-drop-bar,
+.documents-drop-bar {
   position: fixed;
   z-index: 1001;
   height: 4px;
@@ -286,7 +318,9 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 html.section-drag-active,
-html.section-drag-active * {
+html.section-drag-active *,
+html.documents-drag-active,
+html.documents-drag-active * {
   -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;

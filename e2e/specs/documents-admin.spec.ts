@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -35,6 +35,8 @@ let coach: { username: string; password: string } | undefined;
 // A second coach: the first signs in ten times an hour at most, and is spent by the tests above.
 let formCoach: { username: string; password: string } | undefined;
 let drafter: { username: string; password: string } | undefined;
+// The drag tests' coach: each sign-in counts against the first coach's hour.
+let dragCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
 let full: SeededDocument | undefined;
@@ -87,6 +89,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   }
   coach = await members.create(browser, 'coach', 'Coach');
   formCoach = await members.create(browser, 'formcoach', 'Coach');
+  dragCoach = await members.create(browser, 'dragcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -599,6 +602,180 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
     await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
   } finally {
     await context.close();
+  }
+});
+
+// Documents by drag (spec 2026-12-13-toasts-drag-batch-design.md, §4): two
+// headings of this test's own, seeded with a document each.
+const STALE = 'This list changed since it was shown. Nothing was moved.';
+
+// The ids of the documents drawn under a heading, in order.
+async function documentsUnder(page: Page, headingId: number): Promise<string[]> {
+  return page
+    .locator(`#documents-heading-${headingId} tr[data-document-id]`)
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-document-id') ?? ''));
+}
+
+// A mouse drag of `grip` to `to`, held over it for the bar, then let go.
+async function mouseDrag(page: Page, grip: Locator, to: () => Promise<{ x: number; y: number }>) {
+  await grip.scrollIntoViewIfNeeded();
+  const box = await grip.boundingBox();
+  expect(box, 'no grip').toBeTruthy();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2 + 10, { steps: 3 });
+  const target = await to();
+  await page.mouse.move(target.x, target.y, { steps: 12 });
+  await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+  await page.mouse.up();
+}
+
+// A point in the lower (or upper) part of `row`, where a drop lands after
+// (or before) it.
+function partOf(row: Locator, lower: boolean) {
+  return async () => {
+    const box = await row.boundingBox();
+    expect(box, 'no row').toBeTruthy();
+    return {
+      x: box!.x + box!.width / 2,
+      y: box!.y + box!.height * (lower ? 0.8 : 0.2),
+    };
+  };
+}
+
+// `act`, then its toast; once more when another spec changed the shared list
+// between the draw and the drop (the stale refusal redraws it).
+async function moveAndSay(page: Page, act: () => Promise<void>, words: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    await act();
+    try {
+      await expectToast(page, words, { timeout: 10_000 });
+      return;
+    } catch (error) {
+      const said = ((await page.locator('#documents-admin-summary').textContent()) ?? '').trim();
+      if (attempt >= 2 || said !== STALE) throw error;
+    }
+  }
+}
+
+test('with scripts, a document is dragged to another heading, within it, into an empty one, and moved by keyboard', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now().toString(36);
+  const one = seedDocument({
+    heading: `E2E tab drag one ${stamp}`,
+    title: `E2E drag alpha ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('drag one'),
+  });
+  const two = seedDocument({
+    heading: `E2E tab drag two ${stamp}`,
+    title: `E2E drag beta ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('drag two'),
+  });
+  const alpha = `E2E drag alpha ${stamp}`;
+  const beta = `E2E drag beta ${stamp}`;
+  const headingOne = `E2E tab drag one ${stamp}`;
+  const headingTwo = `E2E tab drag two ${stamp}`;
+  const { context, page } = await signedIn(browser, dragCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    const grip = (doc: { id: number }) => page.locator(`#documents-grip-${doc.id}`);
+    await expect(grip(one)).toHaveAccessibleName(`Move ${alpha}`);
+    await expect(page.locator(`#documents-up-${one.id}`)).toHaveAccessibleName(`Move ${alpha} up`);
+    await expect(page.locator(`#documents-down-${one.id}`)).toHaveAccessibleName(`Move ${alpha} down`);
+
+    // Alpha to another heading, after Beta.
+    await moveAndSay(
+      page,
+      () => mouseDrag(page, grip(one), partOf(page.locator(`#documents-row-${two.id}`), true)),
+      `Moved ${alpha} to position 2 of 2 under ${headingTwo}.`,
+    );
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(two.id), String(one.id)]);
+    await expect(grip(one)).toBeFocused();
+
+    // Within it, before Beta, from the keyboard: Space lifts, Up moves, Enter drops.
+    await moveAndSay(
+      page,
+      async () => {
+        await grip(one).focus();
+        await page.keyboard.press('Space');
+        await expect(page.locator(`#documents-row-${one.id}.is-drag-origin`)).toBeVisible();
+        await expect(page.locator('#drag-status')).toContainText(`Lifted ${alpha}.`);
+        await page.keyboard.press('ArrowUp');
+        await expect(page.locator('#drag-status')).toHaveText(`Position 1 of 2 in ${headingTwo}.`);
+        await page.keyboard.press('Enter');
+      },
+      `Moved ${alpha} to position 1 of 2 under ${headingTwo}.`,
+    );
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id), String(two.id)]);
+    await expect(grip(one)).toBeFocused();
+
+    // Escape puts it back and sends nothing.
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body > .documents-drop-bar')).toHaveCount(0);
+    await expect(page.locator('#drag-status')).toHaveText(`${alpha} put back.`);
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id), String(two.id)]);
+
+    // A document dropped into an empty heading: the first is empty now, and
+    // its line is the drop zone.
+    const zone = page.locator(`#documents-heading-empty-${one.headingId}`);
+    await expect(zone).toBeVisible();
+    await moveAndSay(
+      page,
+      () =>
+        mouseDrag(page, grip(two), async () => {
+          const box = await zone.boundingBox();
+          expect(box, 'no zone').toBeTruthy();
+          return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+        }),
+      `Moved ${beta} to position 1 of 1 under ${headingOne}.`,
+    );
+    expect(await documentsUnder(page, one.headingId)).toEqual([String(two.id)]);
+
+    // Move up from the top of a heading: the end of the heading above.
+    await moveAndSay(page, () => clickSettled(page, `#documents-up-${one.id}`), `Moved ${alpha} up.`);
+    expect(await documentsUnder(page, one.headingId)).toEqual([String(two.id), String(one.id)]);
+    // And Move down from the bottom: the start of the heading below.
+    await moveAndSay(page, () => clickSettled(page, `#documents-down-${one.id}`), `Moved ${alpha} down.`);
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id)]);
+  } finally {
+    await context.close();
+    removeSeededDocument(one);
+    removeSeededDocument(two);
+  }
+});
+
+test('without scripts, there is no grip, and Move up posts across a heading', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const stamp = Date.now().toString(36);
+  const one = seedDocument({
+    heading: `E2E tab plain drag one ${stamp}`,
+    title: `E2E plain alpha ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('plain one'),
+  });
+  const two = seedDocument({
+    heading: `E2E tab plain drag two ${stamp}`,
+    title: `E2E plain beta ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('plain two'),
+  });
+  const { context, page } = await signedIn(browser, dragCoach!, false);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await expect(page.locator('[data-documents-grip]')).toHaveCount(0);
+    await submitForm(page, [], `#documents-up-${two.id}`);
+    await expect.poll(() => documentsUnder(page, one.headingId)).toEqual([String(one.id), String(two.id)]);
+  } finally {
+    await context.close();
+    removeSeededDocument(one);
+    removeSeededDocument(two);
   }
 });
 

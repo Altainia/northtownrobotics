@@ -37,6 +37,7 @@
 #include "widgets/dirty_form.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_switch.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
@@ -58,6 +59,25 @@ namespace admin
 		  "Files are shared exactly as uploaded, including any location a camera saved in a photo.";
 		// What a refusal of administer_site says it may no longer do.
 		constexpr std::string_view permission_phrase = "manage team documents";
+		// A drop on a list that is no longer what was drawn.
+		constexpr std::string_view stale_drop = "This list changed since it was shown. Nothing was moved.";
+
+		// Move up or Move down, an icon button in a row's (or a heading's)
+		// stack: named "Move <title> up", showing "Move up".
+		Wt::WPushButton* add_move_button(Wt::WContainerWidget* stack, documents::move m, const std::string& title,
+		                                 const std::string& id, bool disabled)
+		{
+			const bool  up = m == documents::move::up;
+			auto* const button =
+			  ui::add_icon_button(stack, up ? ui::icon::chevron_up : ui::icon::chevron_down,
+			                      "Move " + title + (up ? " up" : " down"), up ? "Move up" : "Move down");
+			button->setId(id);
+			// add_icon_button's type="button" posts nothing in a page without
+			// JavaScript, where these post as they always have.
+			button->setAttributeValue("type", "submit");
+			button->setDisabled(disabled);
+			return button;
+		}
 
 		std::string heading_path(long long id)
 		{
@@ -819,6 +839,58 @@ namespace admin
 		};
 	} // namespace
 
+	// ── documents_drop_bridge ────────────────────────────────────────────────
+
+	documents_drop_bridge::documents_drop_bridge()
+	{
+		setId("documents-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void documents_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrDocumentsDrop=function(d,h,i,b){" +
+		                                           m_drop.createCall({"d", "h", "i", "b"}) + "};");
+	}
+
+	void documents_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
+	}
+
+	std::string documents_build_stamp(const std::vector<documents::heading_entry>&  headings,
+	                                  const std::vector<documents::document_entry>& docs)
+	{
+		std::string stamp;
+		for(const auto& h: headings)
+		{
+			if(!stamp.empty())
+			{
+				stamp += ';';
+			}
+			stamp += std::to_string(h.id) + ':';
+			bool first = true;
+			for(const auto& d: docs)
+			{
+				if(d.heading_id != h.id)
+				{
+					continue;
+				}
+				if(!first)
+				{
+					stamp += ',';
+				}
+				first = false;
+				stamp += std::to_string(d.id);
+			}
+		}
+		return stamp;
+	}
+
 	// ── documents_admin ──────────────────────────────────────────────────────
 
 	documents_admin::documents_admin(documents_admin_deps deps): m_deps{std::move(deps)}
@@ -830,6 +902,16 @@ namespace admin
 		                  "Files members download from their Documents page, under headings. Each document opens "
 		                  "only for the roles ticked for it; coaches and admins can open every one.",
 		                  "documents-admin-intro");
+
+		// What a grip does, named by each grip's aria-describedby: with
+		// scripts only, as the grips are.
+		addNew<ui::scripted_slot>(
+		  [](Wt::WContainerWidget* slot) {
+			  ui::add_paragraph(slot, "Drag to move it, or press Space or Enter, then the arrow keys.",
+			                    "visually-hidden")
+			    ->setId("documents-grip-help");
+		  },
+		  [](Wt::WContainerWidget*) {});
 
 		m_list = addNew<Wt::WContainerWidget>();
 		m_list->setId("documents-admin-list");
@@ -853,6 +935,10 @@ namespace admin
 		m_dialog          = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
 		m_confirm         = addNew<ui::confirm_popup>("documents-confirm");
 		m_document_dialog = addNew<ui::modal_dialog>("documents-dialog", "Add a document");
+		addNew<documents_drop_bridge>()->dropped().connect(
+		  this, [this](const std::string& doc, const std::string& heading, int index, const std::string& build) {
+			  drop_document(doc, heading, index, build);
+		  });
 
 		reload();
 	}
@@ -862,16 +948,24 @@ namespace admin
 		m_list->clear();
 		m_heading_order.clear();
 		m_document_order.clear();
-		m_heading_of.clear();
 		m_rename_buttons.clear();
 
-		const auto                                                  headings = m_deps.db.headings();
+		const auto headings = m_deps.db.headings();
+		auto       docs     = m_deps.db.documents();
+		m_list->setAttributeValue("data-documents-build", documents_build_stamp(headings, docs));
 		std::map<long long, std::vector<documents::document_entry>> under;
-		for(auto& d: m_deps.db.documents())
+		for(auto& d: docs)
 		{
-			m_document_order[d.heading_id].push_back(d.id);
-			m_heading_of[d.id] = d.heading_id;
 			under[d.heading_id].push_back(std::move(d));
+		}
+		// Every document in the order drawn, the headings' in turn: Move up
+		// and Move down cross from one heading to the next.
+		for(const auto& h: headings)
+		{
+			for(const auto& d: under[h.id])
+			{
+				m_document_order.push_back(d.id);
+			}
 		}
 
 		if(headings.empty())
@@ -896,6 +990,8 @@ namespace admin
 		section->setHtmlTagName("section");
 		section->setId("documents-heading-" + key);
 		section->setStyleClass("documents-admin-heading");
+		// A list documents_drag.js drops into.
+		section->setAttributeValue("data-documents-heading", key);
 
 		auto* const bar = section->addNew<Wt::WContainerWidget>();
 		bar->setStyleClass("documents-admin-heading-bar");
@@ -905,18 +1001,6 @@ namespace admin
 
 		auto* const actions = bar->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("documents-admin-heading-actions");
-
-		auto* const up = ui::add_button(actions, "Move up", ui::button_kind::secondary, "documents-heading-up-" + key,
-		                                ui::button_size::small);
-		ui::set_button_label(up, "Move up", heading.title);
-		up->setDisabled(index == 0);
-		up->clicked().connect([this, id] { move_heading(id, documents::move::up); });
-
-		auto* const down = ui::add_button(actions, "Move down", ui::button_kind::secondary,
-		                                  "documents-heading-down-" + key, ui::button_size::small);
-		ui::set_button_label(down, "Move down", heading.title);
-		down->setDisabled(index + 1 == count);
-		down->clicked().connect([this, id] { move_heading(id, documents::move::down); });
 
 		const auto rename_name = "Rename… " + heading.title;
 		const auto delete_name = "Delete… " + heading.title;
@@ -943,11 +1027,23 @@ namespace admin
 			  add_link_button(slot, "Delete…", heading_delete_path(id), "documents-heading-delete-" + key,
 			                  ui::button_kind::destructive, ui::button_size::small, delete_name);
 		  });
+		auto* const stack = actions->addNew<Wt::WContainerWidget>();
+		stack->setStyleClass("documents-move-stack");
+		add_move_button(stack, documents::move::up, heading.title, "documents-heading-up-" + key, index == 0)
+		  ->clicked()
+		  .connect([this, id] { move_heading(id, documents::move::up); });
+		add_move_button(stack, documents::move::down, heading.title, "documents-heading-down-" + key,
+		                index + 1 == count)
+		  ->clicked()
+		  .connect([this, id] { move_heading(id, documents::move::down); });
 
 		if(docs.empty())
 		{
-			ui::add_paragraph(section, "No documents under this heading yet.", "documents-admin-none")
-			  ->setId("documents-heading-empty-" + key);
+			auto* const none =
+			  ui::add_paragraph(section, "No documents under this heading yet.", "documents-admin-none");
+			none->setId("documents-heading-empty-" + key);
+			// Where a drag drops into this heading (documents_drag.js).
+			none->setAttributeValue("data-documents-zone", "true");
 		}
 		else
 		{
@@ -955,7 +1051,7 @@ namespace admin
 			                                           {"Document", "Type and size", "Who can open it", "Actions"});
 			for(std::size_t i = 0; i < docs.size(); ++i)
 			{
-				add_document_row(rows, docs[i], i, docs.size());
+				add_document_row(rows, docs[i], index == 0 && i == 0, index + 1 == count && i + 1 == docs.size());
 			}
 		}
 
@@ -976,14 +1072,29 @@ namespace admin
 	}
 
 	void documents_admin::add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d,
-	                                       std::size_t index, std::size_t count)
+	                                       bool first, bool last)
 	{
 		const auto  id  = d.id;
 		const auto  key = std::to_string(id);
 		auto* const row = ui::add_row(rows);
 		row->setId("documents-row-" + key);
+		row->setAttributeValue("data-document-id", key);
 
-		ui::add_row_header(row, d.title);
+		auto* const title  = ui::add_row_header(row, d.title);
+		auto* const header = dynamic_cast<Wt::WContainerWidget*>(title->parent());
+		title->setStyleClass("documents-admin-title");
+		// The grip, with scripts only: documents_drag.js lifts the row by it
+		// (a pointer, or Space or Enter), and without scripts the moves post.
+		header->insertWidget(0, std::make_unique<ui::scripted_slot>(
+		                          [key, name = d.title](Wt::WContainerWidget* slot) {
+			                          slot->setStyleClass("documents-grip-slot");
+			                          auto* const grip =
+			                            ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+			                          grip->setId("documents-grip-" + key);
+			                          grip->setAttributeValue("data-documents-grip", "true");
+			                          grip->setAttributeValue("aria-describedby", "documents-grip-help");
+		                          },
+		                          [](Wt::WContainerWidget*) {}));
 		ui::add_cell(row, documents::type_and_size(d));
 
 		auto* const roles = ui::add_data_cell(row, "documents-admin-roles");
@@ -998,21 +1109,9 @@ namespace admin
 			}
 		}
 
-		auto* const actions = ui::add_data_cell(row, "documents-admin-row-actions");
-		auto* const up      = ui::add_button(actions, "Move up", ui::button_kind::secondary, "documents-up-" + key,
-		                                     ui::button_size::small);
-		ui::set_button_label(up, "Move up", d.title);
-		up->setDisabled(index == 0);
-		up->clicked().connect([this, id] { move_document(id, documents::move::up); });
-
-		auto* const down = ui::add_button(actions, "Move down", ui::button_kind::secondary, "documents-down-" + key,
-		                                  ui::button_size::small);
-		ui::set_button_label(down, "Move down", d.title);
-		down->setDisabled(index + 1 == count);
-		down->clicked().connect([this, id] { move_document(id, documents::move::down); });
-
-		const auto edit_name   = "Edit… " + d.title;
-		const auto delete_name = "Delete… " + d.title;
+		auto* const actions     = ui::add_data_cell(row, "documents-admin-row-actions");
+		const auto  edit_name   = "Edit… " + d.title;
+		const auto  delete_name = "Delete… " + d.title;
 		actions->addNew<ui::scripted_slot>(
 		  [this, id, key, title = d.title](Wt::WContainerWidget* slot) {
 			  auto* const edit = ui::add_button(slot, "Edit…", ui::button_kind::secondary, "documents-edit-" + key,
@@ -1035,6 +1134,14 @@ namespace admin
 			  add_link_button(slot, "Delete…", document_delete_path(id), "documents-delete-" + key,
 			                  ui::button_kind::destructive, ui::button_size::small, delete_name);
 		  });
+		auto* const stack = actions->addNew<Wt::WContainerWidget>();
+		stack->setStyleClass("documents-move-stack");
+		add_move_button(stack, documents::move::up, d.title, "documents-up-" + key, first)
+		  ->clicked()
+		  .connect([this, id] { move_document(id, documents::move::up); });
+		add_move_button(stack, documents::move::down, d.title, "documents-down-" + key, last)
+		  ->clicked()
+		  .connect([this, id] { move_document(id, documents::move::down); });
 	}
 
 	bool documents_admin::may_act(const std::string& what_did_not_happen)
@@ -1118,15 +1225,65 @@ namespace admin
 			m_status.report(documents::sentence_for(result.error()));
 			return;
 		}
-		const auto heading = m_heading_of.find(id);
-		if(heading != m_heading_of.end())
-		{
-			refocus_after_move("documents-up-", "documents-down-", "documents-edit-", id, m,
-			                   m_document_order[heading->second]);
-		}
+		refocus_after_move("documents-up-", "documents-down-", "documents-edit-", id, m, m_document_order);
 		const auto entry = m_deps.db.find(id);
 		m_status.announce("Moved " + (entry.has_value() ? entry->title : std::string{"the document"}) +
 		                  (m == documents::move::up ? " up." : " down."));
+	}
+
+	void documents_admin::drop_document(const std::string& doc, const std::string& heading, int index,
+	                                    const std::string& build)
+	{
+		if(!may_act("moved"))
+		{
+			return;
+		}
+		const auto id         = parse_id(doc);
+		const auto heading_id = parse_id(heading);
+		if(!id.has_value() || !heading_id.has_value() || index < 0)
+		{
+			// Not what documents_drag.js sends: put the outline back.
+			reload();
+			return;
+		}
+		if(build != documents_build_stamp(m_deps.db.headings(), m_deps.db.documents()))
+		{
+			reload();
+			m_status.report(std::string{stale_drop});
+			return;
+		}
+		const auto result = m_deps.db.move_document(*id, *heading_id, index);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::sentence_for(result.error()));
+			return;
+		}
+		const auto docs  = m_deps.db.documents();
+		const auto moved = std::ranges::find(docs, *id, &documents::document_entry::id);
+		if(moved == docs.end())
+		{
+			return;
+		}
+		std::size_t place = 0;
+		std::size_t count = 0;
+		for(const auto& d: docs)
+		{
+			if(d.heading_id != moved->heading_id)
+			{
+				continue;
+			}
+			++count;
+			if(d.id == *id)
+			{
+				place = count;
+			}
+		}
+		const auto under = find_heading(m_deps.db, moved->heading_id);
+		ui::focus_in_place({"documents-grip-" + std::to_string(*id)});
+		m_status.announce("Moved " + moved->title + " to position " + std::to_string(place) + " of " +
+		                  std::to_string(count) + " under " + (under.has_value() ? under->title : std::string{}) +
+		                  ".");
 	}
 
 	void documents_admin::open_heading_form(std::optional<long long> id)

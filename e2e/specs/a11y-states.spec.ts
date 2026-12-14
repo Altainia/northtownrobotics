@@ -6509,6 +6509,33 @@ const states: PageState[] = [
     cleanup: (scheme) => removeAdminDocument('page', scheme),
   },
   {
+    // A document lifted by its grip from the keyboard (documents_drag.js):
+    // Space lifts it and Down moves the orange bar into the next heading, a
+    // second seeded one. Escape puts it back, so nothing moves.
+    name: 'documents drag bar shown',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const a = seedAdminDocument('drag-a', scheme);
+      seedAdminDocument('drag-b', scheme);
+      await gotoSettled(page, '/admin/documents');
+      const grip = page.locator(`#documents-grip-${a.id}`);
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator(`#documents-row-${a.id}.is-drag-origin`)).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+    },
+    present: ['body > .documents-drop-bar', '#documents-admin-list tr.is-drag-origin', '[data-documents-grip]'],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .documents-drop-bar')).toHaveCount(0);
+    },
+    cleanup: (scheme) => {
+      removeAdminDocument('drag-a', scheme);
+      removeAdminDocument('drag-b', scheme);
+    },
+  },
+  {
     // The toast area (src/widgets/toast.hpp) holding as many as it shows.
     // Raised in the browser (ntrToast.show), the same element the server draws.
     name: 'three toasts shown',

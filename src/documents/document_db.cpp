@@ -4,11 +4,14 @@
 #include <Wt/Dbo/Transaction.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
@@ -292,6 +295,62 @@ namespace documents
 		});
 	}
 
+	namespace
+	{
+		// The documents under `heading_id` but `except`, in their order.
+		std::vector<Wt::Dbo::ptr<document_record>> documents_under(Wt::Dbo::Session& session, long long heading_id,
+		                                                           long long except)
+		{
+			std::vector<Wt::Dbo::ptr<document_record>> out;
+			for(auto& d: session.find<document_record>()
+			               .where("heading_id = ?")
+			               .bind(heading_id)
+			               .where("id <> ?")
+			               .bind(except)
+			               .orderBy("position, id")
+			               .resultList())
+			{
+				out.push_back(d);
+			}
+			return out;
+		}
+
+		// Positions 1…N in `rows`' order, each row under `heading_id`; a row
+		// already so is not touched.
+		void renumber(std::vector<Wt::Dbo::ptr<document_record>>& rows, long long heading_id)
+		{
+			int position = 0;
+			for(auto& r: rows)
+			{
+				++position;
+				if(r->position != position || r->heading_id != heading_id)
+				{
+					// Scoped to the statement: see update_document.
+					auto m        = r.modify();
+					m->position   = position;
+					m->heading_id = heading_id;
+				}
+			}
+		}
+
+		// Inside a write: `row` to place `index` under `heading_id` (held to
+		// the list), both headings renumbered.
+		void place_locked(Wt::Dbo::Session& session, Wt::Dbo::ptr<document_record>& row, long long heading_id,
+		                  int index)
+		{
+			const long long from    = row->heading_id;
+			auto            target  = documents_under(session, heading_id, row.id());
+			const auto      clamped = static_cast<std::size_t>(std::clamp(index, 0, static_cast<int>(target.size())));
+			target.insert(target.begin() + static_cast<std::ptrdiff_t>(clamped), row);
+			renumber(target, heading_id);
+			if(from != heading_id)
+			{
+				auto source = documents_under(session, from, row.id());
+				renumber(source, from);
+			}
+		}
+	} // namespace
+
 	std::expected<void, document_error> document_db::move_document(long long id, move m)
 	{
 		return write_under_lock(conn(), dbo(), "moving a document", [&]() -> std::expected<void, document_error> {
@@ -315,7 +374,46 @@ namespace documents
 				const int mine               = row->position;
 				row.modify()->position       = neighbour->position;
 				neighbour.modify()->position = mine;
+				return {};
 			}
+			// The first (or last) under its heading: to the end of the heading
+			// above (or the start of the one below), when there is one.
+			const auto here = dbo().find<heading_record>().where("id = ?").bind(row->heading_id).resultValue();
+			if(!here)
+			{
+				return {};
+			}
+			const auto next = dbo()
+			                    .find<heading_record>()
+			                    .where(up ? "position < ?" : "position > ?")
+			                    .bind(here->position)
+			                    .orderBy(up ? "position desc, id desc" : "position asc, id asc")
+			                    .limit(1)
+			                    .resultValue();
+			if(!next)
+			{
+				return {};
+			}
+			place_locked(dbo(), row, next.id(), up ? std::numeric_limits<int>::max() : 0);
+			return {};
+		});
+	}
+
+	std::expected<void, document_error> document_db::move_document(long long id, long long heading_id, int index)
+	{
+		return write_under_lock(conn(), dbo(), "moving a document", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::not_found};
+			}
+			const int heading_exists =
+			  dbo().query<int>("select count(*) from document_heading").where("id = ?").bind(heading_id).resultValue();
+			if(heading_exists == 0)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			place_locked(dbo(), row, heading_id, index);
 			return {};
 		});
 	}

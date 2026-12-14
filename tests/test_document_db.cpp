@@ -4,6 +4,8 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <vector>
 
 #include "auth/role.hpp"
 #include "auth/session_data.hpp"
@@ -163,10 +165,10 @@ TEST_CASE("documents are listed by heading position, then their own", "[document
 	CHECK(docs[0].id == *x);
 	CHECK(docs[1].id == *y);
 
-	// Within a heading; at an end, nothing changes.
+	// Within a heading; at the very top and the very bottom, nothing changes.
 	REQUIRE(db.move_document(*z, documents::move::up).has_value());
-	CHECK(db.move_document(*z, documents::move::up).has_value());
-	CHECK(db.move_document(*x, documents::move::down).has_value());
+	CHECK(db.move_document(*x, documents::move::up).has_value());
+	CHECK(db.move_document(*y, documents::move::down).has_value());
 	docs = db.documents();
 	CHECK(docs[0].id == *x);
 	CHECK(docs[1].id == *z);
@@ -249,6 +251,85 @@ TEST_CASE("a document's roles round-trip every subset", "[documents]")
 		REQUIRE(db.update_document(*id, fields(h, "Doc", documents::role_set(32 - roles))).has_value());
 		CHECK(db.find(*id)->roles == documents::role_set(32 - roles));
 	}
+}
+
+namespace
+{
+	// Each document's (heading, id, position), in the order documents() lists them.
+	std::vector<std::tuple<long long, long long, int>> placed(documents::document_db& db)
+	{
+		std::vector<std::tuple<long long, long long, int>> out;
+		for(const auto& d: db.documents())
+		{
+			out.emplace_back(d.heading_id, d.id, d.position);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("move_document to a heading and place: within one, to another, into an empty one, both renumbered",
+          "[documents]")
+{
+	documents::document_db db{db_path("documents-move-to")};
+	const auto             a  = *db.add_heading("A");
+	const auto             b  = *db.add_heading("B");
+	const auto             c  = *db.add_heading("C");
+	const auto             a1 = *db.insert_document(fields(a, "a1", students), "a.pdf", "pdf", 1, 1);
+	const auto             a2 = *db.insert_document(fields(a, "a2", students), "a.pdf", "pdf", 1, 1);
+	const auto             a3 = *db.insert_document(fields(a, "a3", students), "a.pdf", "pdf", 1, 1);
+	const auto             b1 = *db.insert_document(fields(b, "b1", students), "b.pdf", "pdf", 1, 1);
+	const auto             b2 = *db.insert_document(fields(b, "b2", students), "b.pdf", "pdf", 1, 1);
+
+	using row = std::tuple<long long, long long, int>;
+	// Within its heading: the place is counted with it taken out.
+	REQUIRE(db.move_document(a1, a, 2).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a2, 1}, {a, a3, 2}, {a, a1, 3}, {b, b1, 1}, {b, b2, 2}});
+
+	// To another heading: both renumbered from 1.
+	REQUIRE(db.move_document(a3, b, 1).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a2, 1}, {a, a1, 2}, {b, b1, 1}, {b, a3, 2}, {b, b2, 3}});
+
+	// Into an empty heading.
+	REQUIRE(db.move_document(b2, c, 0).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a2, 1}, {a, a1, 2}, {b, b1, 1}, {b, a3, 2}, {c, b2, 1}});
+
+	// A place past the end is the end, one before the start the start.
+	REQUIRE(db.move_document(a2, b, 99).has_value());
+	REQUIRE(db.move_document(b2, b, -3).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {b, b2, 1}, {b, b1, 2}, {b, a3, 3}, {b, a2, 4}});
+
+	CHECK(db.move_document(9999, a, 0).error() == documents::document_error::not_found);
+	CHECK(db.move_document(a1, 9999, 0).error() == documents::document_error::heading_not_found);
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {b, b2, 1}, {b, b1, 2}, {b, a3, 3}, {b, a2, 4}});
+}
+
+TEST_CASE("Move up from a heading's first document ends the heading above; Move down from its last starts the one "
+          "below, empty headings included",
+          "[documents]")
+{
+	documents::document_db db{db_path("documents-move-across")};
+	const auto             a  = *db.add_heading("A");
+	const auto             e  = *db.add_heading("Empty");
+	const auto             b  = *db.add_heading("B");
+	const auto             a1 = *db.insert_document(fields(a, "a1", students), "a.pdf", "pdf", 1, 1);
+	const auto             a2 = *db.insert_document(fields(a, "a2", students), "a.pdf", "pdf", 1, 1);
+	const auto             b1 = *db.insert_document(fields(b, "b1", students), "b.pdf", "pdf", 1, 1);
+
+	using row = std::tuple<long long, long long, int>;
+	// Down from A's last: into the empty heading below it.
+	REQUIRE(db.move_document(a2, documents::move::down).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {e, a2, 1}, {b, b1, 1}});
+	// Down again: the start of B.
+	REQUIRE(db.move_document(a2, documents::move::down).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {b, a2, 1}, {b, b1, 2}});
+	// Up from B's first: the end of the heading above, empty or not.
+	REQUIRE(db.move_document(a2, documents::move::up).has_value());
+	REQUIRE(db.move_document(a2, documents::move::up).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {a, a2, 2}, {b, b1, 1}});
+	// The very top and the very bottom stay.
+	REQUIRE(db.move_document(a1, documents::move::up).has_value());
+	REQUIRE(db.move_document(b1, documents::move::down).has_value());
+	CHECK(placed(db) == std::vector<row>{{a, a1, 1}, {a, a2, 2}, {b, b1, 1}});
 }
 
 TEST_CASE("move_document waits out a short held write and succeeds", "[documents]")

@@ -1,6 +1,7 @@
 // The drag gesture shared by album_drag.js (an album photo), people_drag.js
-// (a person's card) and section_drag.js (a page section's bar), each of which
-// is a configuration of it, registered with window.ntrDragGesture.register.
+// (a person's card), section_drag.js (a page section's bar) and
+// documents_drag.js (a team document's row), each of which is a configuration
+// of it, registered with window.ntrDragGesture.register.
 // board_drag.js keeps its own copy (it has a phone drop bar and columns).
 //
 // A primary-button press (mouse or pen) on something a kind may lift that then
@@ -45,7 +46,26 @@
 //   barAt(rects, slot, y), the bar's {left, top, width or height}, or null;
 //   menuSelector,          where the long press's own menu is refused;
 //   describe(origin, list, from), what the drop reports, read at the lift;
-//   drop(described, from, to), the report.
+//   drop(described, from, to, list), the report: `to` is the place taken in
+//                          `list` (the lifted item's own list for a kind of
+//                          one list);
+//
+//   and, for a kind whose items may move between lists (documents_drag.js):
+//   find's answer also holds `lists`, every list a drop may land in, in page
+//                          order, the lifted item's among them;
+//   zone(list),            the element whose box takes a drop into `list`
+//                          while it holds no item (null for none);
+//   barAt's fourth argument is that zone's box, for a list with no item.
+//   A drop in another list reports the slot itself as `to` (nothing taken
+//   out there).
+//
+//   and, for a kind lifted from the keyboard as well (keyboard: true): Space
+//   or Enter on what find accepts lifts it, Up and Down move the bar one place
+//   (across the end of a list into the next, through an empty one too), Enter
+//   or Space drops, Escape cancels and Tab puts it back, each said in a polite
+//   live region (body > #drag-status, made by this script):
+//   label(origin),         the item's name, for those sentences;
+//   listLabel(list),       a list's name, for those sentences.
 // }
 (function () {
   if (window.ntrDragGesture) return;
@@ -133,6 +153,72 @@
     return to === from ? null : to;
   }
 
+  // Whether (x, y) is within SLACK pixels of box r, and how far: -1 beyond.
+  function distanceTo(r, x, y) {
+    var dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    var dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    return Math.max(dx, dy);
+  }
+
+  // The slot under (x, y) across several lists: `groups` holds each list's
+  // {rects, zone} (its items' boxes in order, and for a list with no item
+  // the box of its drop zone, else null). The list is the one with an item
+  // (or, empty, a zone) nearest the pointer within SLACK pixels; the slot is
+  // `slotAt`'s in it (0 in an empty one). {list, slot}, or null.
+  function slotAcross(groups, x, y, slotAt) {
+    var best = -1;
+    var bestDistance = Infinity;
+    for (var i = 0; i < groups.length; i += 1) {
+      var g = groups[i];
+      var targets = g.rects.length ? g.rects : g.zone ? [g.zone] : [];
+      for (var j = 0; j < targets.length; j += 1) {
+        var d = distanceTo(targets[j], x, y);
+        if (d < bestDistance) {
+          best = i;
+          bestDistance = d;
+        }
+      }
+    }
+    if (best < 0 || bestDistance > SLACK) return null;
+    if (!groups[best].rects.length) return { list: best, slot: 0 };
+    var slot = slotAt(groups[best].rects, x, y);
+    return slot === null || slot === undefined ? null : { list: best, slot: slot };
+  }
+
+  // The place {list, index} a drop at `target` ({list, slot}, as slotAcross
+  // answers) gives the item lifted from place `from` of list `fromList`: in
+  // its own list finalIndex's (null where it would stay), in another the slot
+  // itself.
+  function placeAcross(fromList, from, target) {
+    if (!target) return null;
+    if (target.list !== fromList) return { list: target.list, index: target.slot };
+    var to = finalIndex(from, target.slot);
+    return to === null ? null : { list: target.list, index: to };
+  }
+
+  // One keyboard step from `place` ({list, index}) in direction `dir` (-1 up,
+  // +1 down), over lists holding `counts` items each (the lifted item not
+  // counted in its own): a list of n items has the places 0…n, the end of one
+  // list is followed by the start of the next, and the very first and very
+  // last places stay.
+  function keyStep(counts, place, dir) {
+    if (dir < 0) {
+      if (place.index > 0) return { list: place.list, index: place.index - 1 };
+      if (place.list > 0) return { list: place.list - 1, index: counts[place.list - 1] };
+      return place;
+    }
+    if (place.index < counts[place.list]) return { list: place.list, index: place.index + 1 };
+    if (place.list < counts.length - 1) return { list: place.list + 1, index: 0 };
+    return place;
+  }
+
+  // The insertion slot (as slotAt counts, the lifted item in its list) where
+  // the bar for keyboard place `index` stands: in the lifted item's own list,
+  // past it for a place after it.
+  function slotOfPlace(own, from, index) {
+    return own && index > from ? index + 1 : index;
+  }
+
   // The wait for the release of a lift cancelled with its pointer still
   // down. `wait(source)` starts it for {pointerId} or {touchId}; each of the
   // others answers whether that event ended it: only the same pointer's or
@@ -205,6 +291,10 @@
     slotAt: slotAt,
     barBetween: barBetween,
     finalIndex: finalIndex,
+    slotAcross: slotAcross,
+    placeAcross: placeAcross,
+    keyStep: keyStep,
+    slotOfPlace: slotOfPlace,
     releaseWatch: releaseWatch,
     stripCopy: stripCopy,
     register: function (kind) {
@@ -214,9 +304,9 @@
 
   // ── The gesture ─────────────────────────────────────────────────────────
 
-  // The mouse or pen press that may become a drag: {kind, origin, list, x, y, pointerId}.
+  // The mouse or pen press that may become a drag: {kind, origin, list, lists, x, y, pointerId}.
   var armed = null;
-  // The touch that may become a drag: {kind, origin, list, id, x, y, timer}.
+  // The touch that may become a drag: {kind, origin, list, lists, id, x, y, timer}.
   var held = null;
   // The item lifted, while a drag is under way.
   var drag = null;
@@ -255,29 +345,39 @@
       var kind = kinds[i];
       if (!kind.ready()) continue;
       var found = kind.find(target);
-      if (found) return { kind: kind, origin: found.origin, list: found.list };
+      if (found) return { kind: kind, origin: found.origin, list: found.list, lists: found.lists };
     }
     return null;
   }
 
   // Lifts `press`'s origin ({kind, origin, list}, as liftable found it).
+  // A keyboard lift (source.keyboard) makes no copy: nothing follows a
+  // pointer.
   function lift(press, x, y, source) {
     var kind = press.kind;
     var origin = press.origin;
     var list = press.list;
     if (!list.isConnected) return false;
+    var lists = press.lists && press.lists.length ? press.lists : [list];
+    var fromList = lists.indexOf(list);
+    if (fromList < 0) return false;
     var from = kind.items(list).indexOf(kind.itemOf(origin));
     if (from < 0) return false;
-    var made = kind.copy(origin);
-    if (!made) return false;
-    var box = made.box.getBoundingClientRect();
-    var copy = made.node;
-    copy.setAttribute('aria-hidden', 'true');
-    copy.setAttribute('inert', '');
-    copy.classList.add(kind.name + '-drag-copy');
-    copy.style.width = box.width + 'px';
-    if (kind.copyHeight) copy.style.height = box.height + 'px';
-    document.body.appendChild(copy);
+    var keyboard = !!(source && source.keyboard);
+    var copy = null;
+    var box = null;
+    if (!keyboard) {
+      var made = kind.copy(origin);
+      if (!made) return false;
+      box = made.box.getBoundingClientRect();
+      copy = made.node;
+      copy.setAttribute('aria-hidden', 'true');
+      copy.setAttribute('inert', '');
+      copy.classList.add(kind.name + '-drag-copy');
+      copy.style.width = box.width + 'px';
+      if (kind.copyHeight) copy.style.height = box.height + 'px';
+      document.body.appendChild(copy);
+    }
 
     var bar = document.createElement('div');
     bar.className = kind.name + '-drop-bar';
@@ -289,23 +389,28 @@
       kind: kind,
       origin: origin,
       list: list,
+      lists: lists,
+      fromList: fromList,
       described: kind.describe(origin, list, from),
       from: from,
       copy: copy,
       bar: bar,
-      dx: x - box.left,
-      dy: y - box.top,
+      dx: box ? x - box.left : 0,
+      dy: box ? y - box.top : 0,
       liftX: x,
       liftY: y,
       travelled: false,
       slot: null,
       pointerId: source && source.pointerId,
       touchId: source && source.touchId,
+      keyboard: keyboard,
+      place: { list: fromList, index: from },
     };
     origin.classList.add('is-drag-origin');
     document.documentElement.classList.add(kind.name + '-drag-active');
     var selection = window.getSelection && window.getSelection();
     if (selection) selection.removeAllRanges();
+    if (keyboard) return true;
     moveTo(x, y);
     scrollFrame = window.requestAnimationFrame(autoScroll);
     return true;
@@ -313,7 +418,7 @@
 
   function autoScroll() {
     scrollFrame = 0;
-    if (!drag) return;
+    if (!drag || drag.keyboard) return;
     // A touch's events go to the element it began on: once Wt has replaced
     // the item, its touchend never reaches the document.
     if (drag.touchId !== undefined && !drag.origin.isConnected) {
@@ -329,24 +434,38 @@
     scrollFrame = window.requestAnimationFrame(autoScroll);
   }
 
-  // The slot the drop would take, or null: nothing until the pointer has
-  // travelled, nothing over a list Wt has since replaced, nothing outside
-  // the list, nothing where the item would stay where it is.
-  function slotNow(x, y) {
-    if (!drag || !drag.list.isConnected || !drag.travelled) return null;
-    var slot = drag.kind.slotAt(boxes(drag.kind.items(drag.list)), x, y);
-    return finalIndex(drag.from, slot) === null ? null : slot;
+  function zoneBox(list) {
+    var zone = drag.kind.zone ? drag.kind.zone(list) : null;
+    if (!zone) return null;
+    var b = zone.getBoundingClientRect();
+    return { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
   }
 
-  function moveTo(x, y) {
-    if (!drag) return;
-    if (!drag.travelled) drag.travelled = beyond(drag.liftX, drag.liftY, x, y, TOUCH_SLOP);
-    drag.copy.style.left = x - drag.dx + 'px';
-    drag.copy.style.top = y - drag.dy + 'px';
-    drag.x = x;
-    drag.y = y;
-    drag.slot = slotNow(x, y);
-    var at = drag.slot === null ? null : drag.kind.barAt(boxes(drag.kind.items(drag.list)), drag.slot, drag.y);
+  // Where a drop would land, {list (an index into drag.lists), slot}, or
+  // null: nothing until the pointer has travelled, nothing over a list Wt has
+  // since replaced, nothing outside the lists, nothing where the item would
+  // stay where it is.
+  function slotNow(x, y) {
+    if (!drag || !drag.list.isConnected || !drag.travelled) return null;
+    if (drag.lists.length === 1) {
+      var slot = drag.kind.slotAt(boxes(drag.kind.items(drag.list)), x, y);
+      return finalIndex(drag.from, slot) === null ? null : { list: 0, slot: slot };
+    }
+    var groups = drag.lists.map(function (l) {
+      return { rects: l.isConnected ? boxes(drag.kind.items(l)) : [], zone: l.isConnected ? zoneBox(l) : null };
+    });
+    var target = slotAcross(groups, x, y, drag.kind.slotAt);
+    return placeAcross(drag.fromList, drag.from, target) === null ? null : target;
+  }
+
+  // The bar at `target` ({list, slot}), or hidden for null.
+  function showBar(target) {
+    var list = target ? drag.lists[target.list] : null;
+    var at = null;
+    if (list) {
+      var rects = boxes(drag.kind.items(list));
+      at = drag.kind.barAt(rects, target.slot, drag.y, rects.length ? null : zoneBox(list));
+    }
     if (!at) {
       drag.bar.hidden = true;
       return;
@@ -358,36 +477,66 @@
     if (at.height !== undefined) drag.bar.style.height = at.height + 'px';
   }
 
+  function moveTo(x, y) {
+    if (!drag) return;
+    if (!drag.travelled) drag.travelled = beyond(drag.liftX, drag.liftY, x, y, TOUCH_SLOP);
+    drag.copy.style.left = x - drag.dx + 'px';
+    drag.copy.style.top = y - drag.dy + 'px';
+    drag.x = x;
+    drag.y = y;
+    drag.slot = slotNow(x, y);
+    showBar(drag.slot);
+  }
+
+  // Where the drop now would land, {list (an element), index}, or null.
+  function placeNow() {
+    if (!drag) return null;
+    var place;
+    if (drag.keyboard) {
+      place = drag.place;
+      if (place.list === drag.fromList && place.index === drag.from) return null;
+    } else {
+      place = placeAcross(drag.fromList, drag.from, slotNow(drag.x, drag.y));
+      if (!place) return null;
+    }
+    var list = drag.lists[place.list];
+    return list && list.isConnected ? { list: list, index: place.index } : null;
+  }
+
   // Ends the drag. With `drop` true and a slot under the pointer, the move
   // is sent and the item keeps its outline until the server's rebuild
   // replaces it (or its answer takes the outline away); otherwise
   // everything is put back. `released` says the pointer is up: else the
   // click its later release makes is waited for.
+  // A keyboard drag waits for no release and swallows no click: its keys
+  // made none.
   function finish(drop, released) {
     if (!drag) return;
-    var slot = drop ? slotNow(drag.x, drag.y) : null;
+    var target = drop ? placeNow() : null;
     var current = drag;
     drag = null;
     if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
     scrollFrame = 0;
-    if (current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
+    if (current.copy && current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
     if (current.bar.parentNode) current.bar.parentNode.removeChild(current.bar);
     document.documentElement.classList.remove(current.kind.name + '-drag-active');
-    if (released) {
+    if (current.keyboard) {
+      // Nothing to wait for.
+    } else if (released) {
       markEnded();
     } else {
       release.wait({ pointerId: current.pointerId, touchId: current.touchId });
     }
 
-    var to = slot === null ? null : finalIndex(current.from, slot);
-    if (to !== null && current.kind.ready()) {
+    if (target !== null && current.kind.ready()) {
       // The server focuses the moved item in place in the same update; a
       // focus left in the old list would only show a ring on what goes.
       var active = document.activeElement;
       if (active && active !== document.body && current.list.contains(active) && active.blur) active.blur();
-      current.kind.drop(current.described, current.from, to);
+      current.kind.drop(current.described, current.from, target.index, target.list);
     } else {
       current.origin.classList.remove('is-drag-origin');
+      if (current.keyboard) say(current.kind.label(current.origin) + ' put back.');
     }
   }
 
@@ -395,6 +544,65 @@
     armed = null;
     disarmTouch();
     finish(false, false);
+  }
+
+  // ── The keyboard ────────────────────────────────────────────────────────
+
+  var statusTimer = 0;
+
+  // Says `words` in the polite live region body > #drag-status, made empty
+  // the first time and filled on a later tick (a region that arrives holding
+  // its words is often not read).
+  function say(words) {
+    var region = document.getElementById('drag-status');
+    if (!region) {
+      region = document.createElement('div');
+      region.id = 'drag-status';
+      region.className = 'visually-hidden';
+      region.setAttribute('aria-live', 'polite');
+      document.body.appendChild(region);
+    }
+    window.clearTimeout(statusTimer);
+    region.textContent = '';
+    statusTimer = window.setTimeout(function () {
+      region.textContent = words;
+    }, 60);
+  }
+
+  // The items each of the drag's lists holds, the lifted one not counted in
+  // its own.
+  function placeCounts() {
+    return drag.lists.map(function (l, i) {
+      var n = l.isConnected ? drag.kind.items(l).length : 0;
+      return i === drag.fromList ? n - 1 : n;
+    });
+  }
+
+  function keyMove(dir) {
+    var counts = placeCounts();
+    var next = keyStep(counts, drag.place, dir);
+    if (next === drag.place) return;
+    drag.place = next;
+    var list = drag.lists[next.list];
+    var own = next.list === drag.fromList;
+    var items = drag.kind.items(list);
+    var shown = items[slotOfPlace(own, drag.from, next.index)] || items[items.length - 1];
+    if (!shown && drag.kind.zone) shown = drag.kind.zone(list);
+    if (shown && shown.scrollIntoView) shown.scrollIntoView({ block: 'nearest' });
+    var stays = own && next.index === drag.from;
+    showBar(stays ? null : { list: next.list, slot: slotOfPlace(own, drag.from, next.index) });
+    var where =
+      'Position ' + (next.index + 1) + ' of ' + (counts[next.list] + 1) + ' in ' + drag.kind.listLabel(list) + '.';
+    say(stays ? where + ' Where it was.' : where);
+  }
+
+  function keyLift(found) {
+    if (!lift(found, 0, 0, { keyboard: true })) return;
+    say(
+      'Lifted ' +
+        found.kind.label(found.origin) +
+        '. Up and Down arrows move it, Enter drops it, Escape puts it back.'
+    );
   }
 
   // ── Touch ───────────────────────────────────────────────────────────────
@@ -431,6 +639,7 @@
         kind: found.kind,
         origin: found.origin,
         list: found.list,
+        lists: found.lists,
         id: touch.identifier,
         x: touch.clientX,
         y: touch.clientY,
@@ -532,6 +741,7 @@
         kind: found.kind,
         origin: found.origin,
         list: found.list,
+        lists: found.lists,
         x: event.clientX,
         y: event.clientY,
         pointerId: event.pointerId,
@@ -586,6 +796,32 @@
   document.addEventListener(
     'keydown',
     function (event) {
+      if (drag && drag.keyboard) {
+        if (event.key === 'Tab') {
+          cancel();
+          return;
+        }
+        var key = event.key;
+        if (key !== 'Escape' && key !== 'Enter' && key !== ' ' && key !== 'ArrowUp' && key !== 'ArrowDown') return;
+        // Ours alone: no scroll, no press, nothing underneath closing.
+        event.preventDefault();
+        event.stopPropagation();
+        if (key === 'Escape') cancel();
+        else if (key === 'ArrowUp') keyMove(-1);
+        else if (key === 'ArrowDown') keyMove(1);
+        else finish(true, true);
+        return;
+      }
+      if (!drag && (event.key === ' ' || event.key === 'Enter')) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.repeat) return;
+        var found = liftable(event.target);
+        if (!found || !found.kind.keyboard) return;
+        event.preventDefault();
+        event.stopPropagation();
+        freshPress();
+        keyLift(found);
+        return;
+      }
       if (event.key !== 'Escape' || !drag) return;
       // Ours alone: nothing underneath closes on this Escape.
       event.preventDefault();

@@ -110,8 +110,16 @@ namespace documents
 
 		// A new heading appends it last there.
 		std::expected<void, document_error> update_document(long long id, const document_fields& f);
-		// Within its heading; at an end, no change and no error.
+		// One place: within its heading, or from a heading's first document
+		// up to the end of the heading above and from its last down to the
+		// start of the heading below (empty or not). At the very top and the
+		// very bottom, no change and no error.
 		std::expected<void, document_error> move_document(long long id, move m);
+		// To place `index` (0-based, counted with the document taken out,
+		// held to the list) under `heading_id`, its own or another, empty or
+		// not; both headings' documents renumbered from 1. not_found,
+		// heading_not_found.
+		std::expected<void, document_error> move_document(long long id, long long heading_id, int index);
 
 		// The row half of document_store's add_document, in one transaction
 		// under the write lock: checks the fields (empty_title, no_roles,

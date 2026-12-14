@@ -190,7 +190,7 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/working_copy.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
-	// The drag gesture the three below are configurations of
+	// The drag gesture the four below are configurations of
 	// (window.ntrDragGesture); before them, which register with it as they load.
 	app->require("/js/drag_gesture.js?v=" BUILD_VERSION);
 	// Dragging an album photo to a new place (album_drop_bridge's ntrAlbumDrop).
@@ -202,6 +202,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// (section_list_bridge's ntrSectionDrop), every open and close reported
 	// (ntrSectionToggle) and the bar following its Heading field.
 	app->require("/js/section_drag.js?v=" BUILD_VERSION);
+	// Dragging a team document by its grip, within its heading or to another,
+	// or lifting it with Space or Enter (documents_drop_bridge's
+	// ntrDocumentsDrop).
+	app->require("/js/documents_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);

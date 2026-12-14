@@ -16,6 +16,7 @@
 #include <memory>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "admin/documents_admin.hpp"
@@ -876,4 +877,206 @@ TEST_CASE("/admin/documents/new/<heading id> shows the form with that heading ch
 	ctx.documents = &f.db;
 	CHECK(admin::make_documents_screen("/admin/documents/new/999999", ctx) == nullptr);
 	CHECK(admin::make_documents_screen("/admin/documents/new/x", ctx) == nullptr);
+}
+
+namespace
+{
+	// Each heading's documents, in the order the database lists them.
+	std::vector<std::pair<long long, long long>> placement(documents::document_db& db)
+	{
+		std::vector<std::pair<long long, long long>> out;
+		for(const auto& d: db.documents())
+		{
+			out.emplace_back(d.heading_id, d.id);
+		}
+		return out;
+	}
+
+	std::string build_of(Wt::WWidget& screen)
+	{
+		auto* const list = find_by_id<Wt::WContainerWidget>(screen, "documents-admin-list");
+		REQUIRE(list != nullptr);
+		return list->attributeValue("data-documents-build").toUTF8();
+	}
+
+	void drop(Wt::WWidget& screen, long long doc, long long heading, int index, const std::string& build)
+	{
+		auto* const bridge = find_by_id<admin::documents_drop_bridge>(screen, "documents-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(std::to_string(doc), std::to_string(heading), index, build);
+	}
+} // namespace
+
+TEST_CASE("with scripts each document has a grip, and Move up and Move down are stacked icon buttons named for it",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips  = f.heading("Field trips");
+	const auto slip   = f.document(trips, "Permission slip");
+	const auto pack   = f.document(trips, "Packing list");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	const auto s      = std::to_string(slip);
+	const auto t      = std::to_string(trips);
+
+	// The grip, a named icon button.
+	CHECK(has(html, "id=\"documents-grip-" + s + "\""));
+	CHECK(has(html, ">Move Permission slip</span>"));
+	CHECK(has(html, "data-documents-grip"));
+	// The two moves, stacked after Edit… and Delete…, named for the document
+	// and showing "Move up" / "Move down".
+	CHECK(has(html, ">Move Permission slip up</span>"));
+	CHECK(has(html, ">Move Permission slip down</span>"));
+	CHECK(has(html, "class=\"icon-tooltip\" aria-hidden=\"true\">Move up</span>"));
+	CHECK(has(html, "class=\"icon-tooltip\" aria-hidden=\"true\">Move down</span>"));
+	CHECK(at(html, "id=\"documents-delete-" + s + "\"") < at(html, "id=\"documents-up-" + s + "\""));
+	CHECK(at(html, "id=\"documents-up-" + s + "\"") < at(html, "id=\"documents-down-" + s + "\""));
+	CHECK(has(html, "documents-move-stack"));
+	// A heading's moves are the same icon buttons.
+	CHECK(has(html, ">Move Field trips up</span>"));
+	CHECK(has(html, ">Move Field trips down</span>"));
+	// Each heading is a list the drag can drop into, and the build is stamped.
+	CHECK(has(html, "data-documents-heading=\"" + t + "\""));
+	CHECK(build_of(*screen) == t + ":" + s + "," + std::to_string(pack));
+}
+
+TEST_CASE("without scripts there is no grip, and the moves still post", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips  = f.heading("Field trips");
+	const auto a      = f.document(trips, "Alpha");
+	const auto b      = f.document(trips, "Beta");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	CHECK_FALSE(has(html, "documents-grip-"));
+	auto* const down = find_by_id<Wt::WPushButton>(*screen, "documents-down-" + std::to_string(a));
+	REQUIRE(down != nullptr);
+	// An icon button is type="button", which posts nothing: these submit.
+	CHECK(down->attributeValue("type") == "submit");
+	click(*screen, "documents-down-" + std::to_string(a));
+	CHECK(placement(f.db) == std::vector<std::pair<long long, long long>>{{trips, b}, {trips, a}});
+}
+
+TEST_CASE("Move up and Move down cross headings, and are disabled only at the very top and bottom",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(second, "Beta");
+	const auto c      = f.document(second, "Gamma");
+	auto       screen = f.open();
+
+	const auto enabled = [&](const std::string& id) {
+		auto* const button = find_by_id<Wt::WPushButton>(*screen, id);
+		REQUIRE(button != nullptr);
+		return button->isEnabled();
+	};
+	CHECK_FALSE(enabled("documents-up-" + std::to_string(a)));
+	CHECK(enabled("documents-down-" + std::to_string(a)));
+	CHECK(enabled("documents-up-" + std::to_string(b)));
+	CHECK_FALSE(enabled("documents-down-" + std::to_string(c)));
+
+	using placed = std::vector<std::pair<long long, long long>>;
+	// Beta, first under Second, up: the end of First.
+	click(*screen, "documents-up-" + std::to_string(b));
+	CHECK(placement(f.db) == placed{{first, a}, {first, b}, {second, c}});
+	CHECK(toasts.shows("Moved Beta up."));
+	// And down again: the start of Second.
+	click(*screen, "documents-down-" + std::to_string(b));
+	CHECK(placement(f.db) == placed{{first, a}, {second, b}, {second, c}});
+	CHECK(toasts.shows("Moved Beta down."));
+}
+
+TEST_CASE("a drop moves a document within its heading, to another, and into an empty one", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto empty  = f.heading("Empty");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	const auto c      = f.document(second, "Gamma");
+	auto       screen = f.open();
+
+	using placed = std::vector<std::pair<long long, long long>>;
+	drop(*screen, a, first, 1, build_of(*screen));
+	CHECK(placement(f.db) == placed{{first, b}, {first, a}, {second, c}});
+	CHECK(toasts.shows("Moved Alpha to position 2 of 2 under First."));
+
+	drop(*screen, a, second, 0, build_of(*screen));
+	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {second, c}});
+	CHECK(toasts.shows("Moved Alpha to position 1 of 2 under Second."));
+
+	// An empty heading shows no table, but still takes a drop.
+	CHECK(has(render(*screen), "data-documents-heading=\"" + std::to_string(empty) + "\""));
+	drop(*screen, c, empty, 0, build_of(*screen));
+	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {empty, c}});
+	CHECK(toasts.shows("Moved Gamma to position 1 of 1 under Empty."));
+}
+
+TEST_CASE("a drop on a list changed since it was shown is refused, and moves nothing", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	auto       screen = f.open();
+	const auto shown  = build_of(*screen);
+
+	// Another session adds a document: the list is not what was shown.
+	f.document(first, "Gamma");
+	drop(*screen, a, first, 1, shown);
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+	CHECK(f.db.documents().front().id == a);
+	// Redrawn with the new list, so a drop on it is honored.
+	CHECK(build_of(*screen) != shown);
+	drop(*screen, a, first, 1, build_of(*screen));
+	CHECK(f.db.documents()[1].id == a);
+	CHECK(f.db.documents().front().id == b);
+}
+
+TEST_CASE("a drop re-checks the sign-in and administer_site", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first = f.heading("First");
+	const auto a     = f.document(first, "Alpha");
+	f.document(first, "Beta");
+	auto screen = f.open();
+
+	f.fixture.demote(f.coach_id, auth::role::mentor);
+	drop(*screen, a, first, 1, build_of(*screen));
+	CHECK(f.db.documents().front().id == a);
+	CHECK(summary(*screen).find("you are no longer permitted to manage team documents") != std::string::npos);
+
+	f.fixture.remove_account(f.coach_id);
+	drop(*screen, a, first, 1, build_of(*screen));
+	CHECK(f.fixture.signed_out);
+	CHECK(f.db.documents().front().id == a);
 }
