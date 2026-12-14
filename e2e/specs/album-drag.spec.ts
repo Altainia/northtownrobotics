@@ -13,6 +13,7 @@ import { GALLERY_PAGE } from '../global-setup';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { revealSection } from '../sections';
+import { expectToast } from '../toasts';
 
 // Dragging an album photo to a new place in its album
 // (resources/js/album_drag.js; the album editor spec). The script calls
@@ -155,7 +156,7 @@ test.describe('dragging a photo', () => {
     await waitForDomQuiet(page);
 
     await expect.poll(() => order(grid)).toEqual(moved(before, 0, 2));
-    await expect(page.getByText(`Moved ${name} to position 3 of 8.`)).toBeAttached();
+    await expectToast(page, `Moved ${name} to position 3 of 8.`);
     await expect(tile(grid, 3)).toBeFocused();
     await expect(page.locator('.album-drop-bar, .album-drag-copy, .is-drag-origin')).toHaveCount(0);
     // The drop's click opened no popup.
@@ -210,7 +211,7 @@ test.describe('dragging a photo', () => {
     await waitForDomQuiet(page);
 
     await expect.poll(() => order(grid)).toEqual(moved(before, 0, 3));
-    await expect(page.getByText(`Moved ${name} to position 4 of 8.`)).toBeAttached();
+    await expectToast(page, `Moved ${name} to position 4 of 8.`);
     await expect(page.locator('.album-drop-bar, .album-drag-copy, .is-drag-origin')).toHaveCount(0);
     await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
   });
