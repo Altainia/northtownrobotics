@@ -91,7 +91,7 @@ namespace
 			ben_id =
 			  fixture.users.create_user("ben.t", "Ben Tarrow", auth::role::student, auth::actor::system())->user_id;
 			mona_id = fixture.users.create_user("mona", "Mona", auth::role::mentor, auth::actor::system())->user_id;
-			REQUIRE_FALSE(store.assign_number(ava_id, "101").has_value());
+			REQUIRE_FALSE(store.assign_number(ava_id, "000101").has_value());
 			REQUIRE(fixture.users.set_attendance_editor(auth::actor::user(admin_id), coach_id, true));
 		}
 
@@ -201,7 +201,7 @@ TEST_CASE("a row shows the name over the username, a role badge, and what applie
 	CHECK(ava.find("ava.q") != std::string::npos);
 	CHECK(ava.find("role-badge-student") != std::string::npos);
 	// A student's number, and no editing state.
-	CHECK(ava.find(">101<") != std::string::npos);
+	CHECK(ava.find(">000101<") != std::string::npos);
 	CHECK(ava.find("Can correct") == std::string::npos);
 	CHECK(ava.find("View only") == std::string::npos);
 	CHECK(ava.find("Not yet: link created ") != std::string::npos);

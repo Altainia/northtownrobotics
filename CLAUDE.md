@@ -183,7 +183,10 @@ endpoint `POST /attendance/terminal` and the admin's `/attendance/terminals`, th
 by day and each student's record with logged corrections (`src/attendance/`), and a forgotten
 sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected into
 `notification_badge` as an attendance source). `docs/attendance-terminal-protocol.md` is the
-contract for the separate Pi terminal project.
+contract for the separate Pi terminal project. **An attendance number is the student's school ID: exactly six ASCII digits**
+(`attendance::number_digits`, `valid_number`; kept as typed, so leading zeros survive), refused otherwise by
+Manage (whose field carries the hint `#attendance-number-hint-<id>`, "The student's 6-digit school ID.") and
+answered `malformed` by the terminal endpoint.
 Its display follow-up (spec `2026-11-26-attendance-display-design.md`) is complete: every date and
 time the attendance screens print goes through `src/display/date_format.hpp`, in the order and
 clock a member chose under "Dates and times" on `/members` (or their browser's); the student's

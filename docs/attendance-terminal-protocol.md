@@ -28,7 +28,7 @@ that is a bug in one of them; report it rather than coding around it.
 
 ## 1. What the terminal does
 
-Each student has an **attendance number** of 1 to 8 digits. A student types it on arriving and
+Each student has an **attendance number**: the student's school ID, **exactly six digits**. A student types it on arriving and
 again on leaving. The terminal:
 
 - **answers at once**, from its own list of numbers and names. It never waits for the network to
@@ -87,7 +87,7 @@ Content-Type: application/json
 ```json
 { "roster_after": 57,
   "entries": [ { "id": "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
-                 "number": "1234",
+                 "number": "001234",
                  "at": "2026-11-21T22:14:03Z" } ] }
 ```
 
@@ -96,7 +96,7 @@ Content-Type: application/json
 | `roster_after` | integer, 0 or more | no | The `through` value from the last reply whose roster the terminal applied (section 7). Omitted, `null` or `0` asks for the whole list. |
 | `entries` | array | **yes** | The entries being sent, oldest first, at most 500. May be empty (`[]`): the terminal still checks in to fetch roster changes. |
 | `entries[].id` | string | yes | The terminal's own id for this entry: a UUID in its 36-character text form, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, hex digits. Generate it (a random version 4 UUID) **once**, when the key is pressed, store it with the entry, and send **exactly the same string** every time the entry is sent. Use lowercase. (The site compares ids ignoring letter case, so a resend whose hex digits changed case is still the same entry, but the reply echoes the id exactly as this request sent it.) |
-| `entries[].number` | string | yes | The number exactly as typed: 1 to 8 digits, nothing else. A string, not a JSON number: `"0088"` and `"88"` are different numbers. |
+| `entries[].number` | string | yes | The number exactly as typed: the student's school ID, **exactly six digits** (`0`–`9`), nothing else. A string, not a JSON number, so that leading zeros survive: `"004211"` is not `4211`. |
 | `entries[].at` | string | yes | The moment the student pressed Enter, in **UTC**, as `YYYY-MM-DDTHH:MM:SSZ`. A fraction of a second (`2026-11-21T22:14:03.250Z`) is accepted and dropped. A time with an offset (`+00:00`, `-06:00`) or without the `Z` is not accepted. |
 
 Any other field is ignored.
@@ -111,8 +111,8 @@ A request the site accepted gets **`200`** with a JSON body:
                  "name": "Sam" } ],
   "roster": { "full": false,
               "through": 63,
-              "changes": [ { "seq": 58, "kind": "upsert", "number": "1234", "name": "Sam" },
-                           { "seq": 59, "kind": "remove", "number": "88" } ] } }
+              "changes": [ { "seq": 58, "kind": "upsert", "number": "001234", "name": "Sam" },
+                           { "seq": 59, "kind": "remove", "number": "000088" } ] } }
 ```
 
 | Field | Type | Meaning |
@@ -160,7 +160,7 @@ that counts. The terminal only logs it.
 | `unknown_number` | Nobody held that number at the time it was typed. Usually a mistyped number. | Remove from the queue. If it happens for a number the terminal's own list knew, the list was stale; it will be corrected by the roster. |
 | `before_terminal_registered` | The entry's time is earlier than the moment this terminal was registered. Almost always a clock that reset, for example to 1970. | Remove from the queue. **Fix the clock** (section 10): every entry typed until it is fixed is refused the same way. |
 | `in_future` | The entry's time is more than 5 minutes ahead of the site's clock. The terminal's clock is fast. | Remove from the queue. **Fix the clock.** |
-| `malformed` | The site could not read the entry: a missing or invalid `id`, a `number` that is not 1 to 8 digits, or an `at` that is not a UTC time in the form above, or the entry was not a JSON object. | Remove from the queue, and treat it as a bug in the terminal software: the site has no way to record it. |
+| `malformed` | The site could not read the entry: a missing or invalid `id`, a `number` that is not exactly six digits, or an `at` that is not a UTC time in the form above, or the entry was not a JSON object. | Remove from the queue, and treat it as a bug in the terminal software: the site has no way to record it. |
 
 A refused entry is not lost: the site lists it, with what was typed and when, so a coach can add the
 entry by hand on the student's record if it was real.
@@ -218,8 +218,8 @@ it is simply sent the whole list again.
 
 **Why removals matter.** When a student leaves the team, changes role, or has their number taken
 away or changed, the site sends a `remove` for that number. The terminal must stop greeting that
-number at once. A number changed from `1234` to `5678` arrives as a `remove` of `1234` followed by
-an `upsert` of `5678`.
+number at once. A number changed from `001234` to `005678` arrives as a `remove` of `001234` followed by
+an `upsert` of `005678`.
 
 The list exists only to greet students quickly. It never decides whether an entry is recorded:
 the terminal sends every entry, whatever its list says (section 8), and the site decides.
@@ -334,7 +334,7 @@ For the terminal this means one thing: reset everyone's Welcome/Goodbye count at
 |---|---|---|
 | Entries per request | 500 | `400`, nothing recorded |
 | Body size | 256 KB (262,144 bytes) | `400`, nothing recorded |
-| Number | 1–8 digits | that entry `refused`, `malformed` |
+| Number | exactly 6 digits | that entry `refused`, `malformed` |
 | Clock ahead of the site | 5 minutes | that entry `refused`, `in_future` |
 | Age of an entry | none | always sent and recorded |
 
@@ -350,11 +350,11 @@ site's list on Friday afternoon, at `through` 57. Its list holds, among others:
 
 | Number | Name |
 |---|---|
-| `1234` | Sam |
-| `0088` | Ria |
+| `001234` | Sam |
+| `008800` | Ria |
 
 **Friday 20 November.** Sam arrived at 15:45 local; the terminal sent that entry at once and the
-site answered `arrived`. At **17:29:50** Sam types `1234` again to leave. The terminal shows
+site answered `arrived`. At **17:29:50** Sam types `001234` again to leave. The terminal shows
 "Goodbye, Sam", queues the entry and sends it. The site records it — and at that moment the
 school's internet connection goes down, so the reply never arrives. The terminal cannot tell
 whether the site got the entry, so the entry stays in the queue.
@@ -366,18 +366,18 @@ keeps working from its own list.
 
 | # | Local time | Number | The terminal showed | `at` (UTC) | `id` |
 |---|---|---|---|---|---|
-| 1 | Fri 17:29:50 | `1234` | Goodbye, Sam | `2026-11-20T23:29:50Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01` |
-| 2 | Fri 18:15 | `0088` | Welcome, Ria | `2026-11-21T00:15:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02` |
-| 3 | Sat 09:00 | `1234` | Welcome, Sam | `2026-11-21T15:00:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03` |
-| 4 | Sat 09:01 | `5555` | Number not recognised… | `2026-11-21T15:01:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04` |
-| 5 | Sat 12:00 | `1234` | Goodbye, Sam | `2026-11-21T18:00:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05` |
-| 6 | Sat 12:00:20 | `1234` | Got it, Sam (a double press) | `2026-11-21T18:00:20Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06` |
+| 1 | Fri 17:29:50 | `001234` | Goodbye, Sam | `2026-11-20T23:29:50Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01` |
+| 2 | Fri 18:15 | `008800` | Welcome, Ria | `2026-11-21T00:15:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02` |
+| 3 | Sat 09:00 | `001234` | Welcome, Sam | `2026-11-21T15:00:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03` |
+| 4 | Sat 09:01 | `005555` | Number not recognised… | `2026-11-21T15:01:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04` |
+| 5 | Sat 12:00 | `001234` | Goodbye, Sam | `2026-11-21T18:00:00Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05` |
+| 6 | Sat 12:00:20 | `001234` | Got it, Sam (a double press) | `2026-11-21T18:00:20Z` | `0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06` |
 
 Entry 2 is on **Saturday** in UTC but **Friday** in Chicago. The day is the local one: it is Ria's
 Friday arrival. Ria never signs out on Friday.
 
-**Saturday 14:00 local**, from home, a coach moves number `0088` from Ria to a new student, Max.
-The site writes two roster changes: seq 58 removes `0088` (from Ria), and seq 59 gives `0088` to
+**Saturday 14:00 local**, from home, a coach moves number `008800` from Ria to a new student, Max.
+The site writes two roster changes: seq 58 removes `008800` (from Ria), and seq 59 gives `008800` to
 Max. The terminal does not hear of this yet.
 
 **Sunday**: nothing is typed.
@@ -395,12 +395,12 @@ Content-Type: application/json
 ```json
 { "roster_after": 57,
   "entries": [
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "1234", "at": "2026-11-20T23:29:50Z" },
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02", "number": "0088", "at": "2026-11-21T00:15:00Z" },
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03", "number": "1234", "at": "2026-11-21T15:00:00Z" },
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04", "number": "5555", "at": "2026-11-21T15:01:00Z" },
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05", "number": "1234", "at": "2026-11-21T18:00:00Z" },
-    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06", "number": "1234", "at": "2026-11-21T18:00:20Z" }
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "001234", "at": "2026-11-20T23:29:50Z" },
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02", "number": "008800", "at": "2026-11-21T00:15:00Z" },
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03", "number": "001234", "at": "2026-11-21T15:00:00Z" },
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04", "number": "005555", "at": "2026-11-21T15:01:00Z" },
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05", "number": "001234", "at": "2026-11-21T18:00:00Z" },
+    { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06", "number": "001234", "at": "2026-11-21T18:00:20Z" }
   ] }
 ```
 
@@ -416,18 +416,18 @@ The site answers `200`:
     { "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06", "status": "duplicate", "name": "Sam" }
   ],
   "roster": { "full": false, "through": 59,
-              "changes": [ { "seq": 58, "kind": "remove", "number": "0088" },
-                           { "seq": 59, "kind": "upsert", "number": "0088", "name": "Max" } ] } }
+              "changes": [ { "seq": 58, "kind": "remove", "number": "008800" },
+                           { "seq": 59, "kind": "upsert", "number": "008800", "name": "Max" } ] } }
 ```
 
 Reading it:
 
 - **1** is `duplicate`: the site recorded it on Friday, and the lost reply cost nothing. Sam's
   Friday visit is 15:45 to 17:29, as it was before the outage.
-- **2** is credited to **Ria**, although `0088` is Max's by Monday. An entry belongs to whoever held
+- **2** is credited to **Ria**, although `008800` is Max's by Monday. An entry belongs to whoever held
   the number when it was typed, however late it arrives.
 - **3** and **5** are Sam's Saturday visit, 09:00 to 12:00.
-- **4** is refused, `unknown_number`: nobody held `5555` on Saturday. It appears on the site's
+- **4** is refused, `unknown_number`: nobody held `005555` on Saturday. It appears on the site's
   terminals page.
 - **6** is `duplicate`: a double press, 20 seconds after entry 5, which counted. It is recorded
   and never counted.
@@ -435,9 +435,9 @@ Reading it:
   sign-out**, with unknown hours, until a coach adds her departure.
 
 The terminal now, in one local transaction: removes all six entries from its queue; applies the
-roster (removes `0088`, then adds `0088` = Max); stores `through` = 59.
+roster (removes `008800`, then adds `008800` = Max); stores `through` = 59.
 
-**Monday 08:10**: Max types `0088`. The terminal greets **"Welcome, Max"**, from the list it
+**Monday 08:10**: Max types `008800`. The terminal greets **"Welcome, Max"**, from the list it
 updated twenty minutes ago.
 
 **If Monday's reply had been lost too**, the terminal would have kept all six entries and sent the
@@ -485,7 +485,7 @@ key still works.
       and `Content-Type: application/json`.
 - [ ] An entry is written durably, with a new UUID and the UTC time, before the greeting is shown.
 - [ ] The UUID never changes, and every resend uses it.
-- [ ] The number is sent as a string, exactly as typed.
+- [ ] The number is sent as a string, exactly as typed: the student's school ID, exactly six digits.
 - [ ] `at` is UTC, `YYYY-MM-DDTHH:MM:SSZ`.
 - [ ] The queue is sent oldest first, at most 500 per request.
 - [ ] An entry is removed only after a parsed `200` reply with its result, whatever the status.

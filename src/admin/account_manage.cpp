@@ -810,17 +810,22 @@ namespace admin
 		auto* const label = row->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Attendance number");
 		label->setStyleClass("attendance-number-label account-manage-label");
+		auto* const value = add_div(row, "account-manage-value");
 		auto* const edit =
-		  add_div(row, "account-manage-value")
-		    ->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
+		  value->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
 		edit->setId("attendance-number-" + id);
 		edit->setStyleClass("attendance-number");
 		label->setBuddy(edit);
 		edit->setAttributeValue("inputmode", "numeric");
 		edit->setAttributeValue("autocomplete", "off");
-		// No maxlength: a pasted nine-digit number cut to eight would be
+		// No maxlength: a pasted seven-digit number cut to six would be
 		// saved as somebody's real number. assign_number refuses it with a
 		// sentence instead.
+		// The rule in a line under the field, named by it. Server-built, so
+		// a browser without scripts has it too.
+		auto* const hint = ui::add_paragraph(value, "The student's 6-digit school ID.", "field-help");
+		hint->setId("attendance-number-hint-" + id);
+		edit->setAttributeValue("aria-describedby", "attendance-number-hint-" + id);
 
 		auto* const save = ui::add_button(add_div(row, "account-manage-action"), "Save number",
 		                                  ui::button_kind::secondary, "attendance-number-save-" + id);

@@ -930,7 +930,7 @@ also the only place the archived-task freeze is lifted.
 
 ## Attendance
 
-Students sign in and out at the door by typing their attendance number on the terminal (see
+Students sign in and out at the door by typing their attendance number (their six-digit school ID) on the terminal (see
 [The door terminal](#the-door-terminal)); the site records each entry against whoever held that
 number at the time it was typed, and works out visits from the raw entries every time it shows
 them. Nothing about a visit is stored, so a late entry or a correction simply changes the next
@@ -939,7 +939,7 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
 - **Numbers** are assigned in each student account's **Manage** on `/admin/accounts`, by a coach
   or admin holding the per-person **attendance editing** grant (an admin gives it, in the same
   Manage, to a coach or admin — admins do not hold it implicitly). The Accounts table shows each
-  student's number, and for each coach and admin whether they "Can correct" or are "View only". Digits only, one to eight of them; a number
+  student's number, and for each coach and admin whether they "Can correct" or are "View only". The number is the student's school ID: exactly six digits, leading zeros kept; a number
   already taken is refused, naming who holds it. Only student accounts get one.
 - **Coaches and admins** see the **Attendance** member link: a table of every student with
   entries in a date range (the current school year, 1 August to 31 July, by default) with total
