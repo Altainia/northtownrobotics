@@ -2739,6 +2739,15 @@ target_include_directories(test_draft_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_preview PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_draft_preview)
 
+# test_live_payload — admin::live_payload (src/admin/live_payload.cpp): an
+# item's payload as it is live, which the editors take as their base.
+add_executable(test_live_payload test_live_payload.cpp
+  ${NTR_ADMIN_SCREEN_SRC}
+  ${CMAKE_SOURCE_DIR}/src/admin/live_payload.cpp)
+target_include_directories(test_live_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_live_payload PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_live_payload)
+
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen
 # targets pull it in through NTR_AUTH_SRC and the next one will too.
@@ -2894,3 +2903,20 @@ add_executable(test_md_runs test_md_runs.cpp
 target_include_directories(test_md_runs PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_md_runs PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
 catch_discover_tests(test_md_runs)
+
+# test_draft_changes — admin::compare (src/admin/draft_changes.cpp): what a
+# draft changes against live, field by field, section by section and photo by
+# photo, over payloads built in the test. No database.
+add_executable(test_draft_changes test_draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_fields.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_albums.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_draft_changes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_changes PRIVATE Catch2::Catch2WithMain Wt::Wt PkgConfig::CMARK)
+catch_discover_tests(test_draft_changes)
+
