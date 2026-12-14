@@ -11,13 +11,13 @@
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
-TEST_CASE("a fresh database is stamped at the tasks baseline")
+TEST_CASE("a fresh database is stamped at the tasks domain's newest version")
 {
 	// createTables() builds every mapped table in one pass on a fresh file.
 	temp_db        file{"tasks-baseline"};
 	tasks::task_db db{file.path()};
 
-	CHECK(db.schema_version() == db::migrator::baseline_version);
+	CHECK(db.schema_version() == tasks::tasks_schema_version);
 }
 
 TEST_CASE("a created task is readable back with its fields intact")

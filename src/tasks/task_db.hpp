@@ -14,6 +14,7 @@
 
 #include "attachment_guard.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/migrator.hpp"
 #include "db/shared_connection.hpp"
 #include "db/immediate_transaction.hpp"
 #include "mentions.hpp"
@@ -67,7 +68,18 @@ namespace tasks
 		// click. Distinct from `archived`, which is the BLOCKED task's own
 		// freeze.
 		blocker_satisfied,
+		// The task reviews a draft (task_entry::review), and moves only with
+		// it: update_task, move_task, archive_task and unarchive_task refuse
+		// it, writing nothing. Checked under each write's own lock.
+		review_locked,
 	};
+
+	// The tasks domain's newest schema version: 2 added task_review and
+	// task_review_settings (task_migrations()).
+	inline constexpr int tasks_schema_version = 2;
+	// The tasks domain's migrations, each guarded for a database that already
+	// has what it adds.
+	std::vector<db::migrator::migration> task_migrations();
 
 	// The outcome of a refused write: what the row looks like NOW, so the
 	// caller can show the truth instead of a bare failure.
@@ -310,6 +322,47 @@ namespace tasks
 		// last_transaction_was_immediate() for anyone still meaning to inspect
 		// that write's own transaction. Read it before calling current_state().
 		std::optional<task_entry> current_state(long long id) { return find_task(id); }
+
+		// ── Review tasks: one per draft, locked to it ────────────────────
+		//
+		// A review task is an ordinary task row with a task_review row naming
+		// the draft (review_link.hpp). These three writes are the only paths
+		// that change its status, title, description, assignees or archive
+		// flag; each runs under BEGIN IMMEDIATE (nested_transaction when the
+		// caller holds one) and writes the same task_event rows, field changes
+		// and notifications the ordinary edit, move and archive write, through
+		// the same locked bodies. Comments, watching and attachments are as on
+		// any task.
+
+		// The "Site review" type's id: the one task_review_settings names,
+		// made (and stored) when there is none or the type it names was
+		// deleted. Never found by name: a coach may rename it, and a type a
+		// coach made called "Site review" is not it. 0 only when the caller
+		// already holds a transaction.
+		long long review_type_id();
+
+		// The live (unarchived) review task for this draft, if any.
+		std::optional<task_entry> review_task_for(const review_of& review);
+
+		// With no live review task: creates one (the title and description,
+		// in Review, of the review type, unassigned, created by `actor`, each
+		// of `watchers` watching it). With one: retitles it (an edit, as
+		// update_task records one) and moves it to Review when it is not
+		// there. Nothing differing writes nothing.
+		std::expected<task_entry, task_error> submit_review(const review_of& review, const std::string& title,
+		                                                    const std::string& description, long long actor,
+		                                                    const std::vector<long long>& watchers);
+
+		// In progress, assigned to `author` alone (who is told "assigned you
+		// to this task" as by any assignment). not_found with no live task.
+		std::expected<task_entry, task_error> send_back_review(const review_of& review, long long author,
+		                                                       long long actor);
+
+		// Done, then archived with `reason` ("Published", "Draft discarded",
+		// "Deleted") as its note. not_found with no live task; the next
+		// submit_review makes a new one.
+		std::expected<task_entry, task_error> close_review(const review_of& review, const std::string& reason,
+		                                                   long long actor);
 
 		// ── Part B: comments (task_db_collab.cpp) ─────────────────────────
 		//
@@ -673,6 +726,10 @@ namespace tasks
 
 		// Assumes the caller holds a transaction.
 		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>& row);
+		// The same with the review link taken from `links` (list_tasks reads
+		// them all once) rather than looked up.
+		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>&      row,
+		                             const std::map<long long, review_of>& links);
 		// Writes the event and, in the same transaction, one notification of
 		// kind `event_type` for every watcher except the actor and anyone in
 		// `not_notified` (update_task's assigned and removed people, who get
@@ -784,6 +841,33 @@ namespace tasks
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.
 		void renumber_column_locked(status column, long long moved_id, int target_index);
+
+		// The bodies of update_task, move_task and set_archived_flag after
+		// their checks, shared with the review writes so a review task's
+		// history and notifications are the board's own. Each assumes the
+		// write lock is held and the row checked. apply_update_locked answers
+		// the members it newly assigned (for the auto-watch after the commit),
+		// or nullopt when nothing differed and nothing was written;
+		// apply_archive_locked answers the note it posted.
+		// create_task's body before its commit and auto-watch: the row, its
+		// assignees, the "created" event and the assignees' "assigned".
+		long long                             create_task_locked(const create_fields& fields, long long actor_id);
+		std::optional<std::vector<long long>> apply_update_locked(Wt::Dbo::ptr<task_record>& row,
+		                                                          const update_fields& fields, long long actor_id);
+		void           apply_move_locked(Wt::Dbo::ptr<task_record>& row, status new_status, int target_index,
+		                                 long long actor_id);
+		posted_comment apply_archive_locked(Wt::Dbo::ptr<task_record>& row, bool archived, long long actor_id,
+		                                    const std::optional<archive_note>& note);
+
+		// The draft a task reviews, if it is a review task. Assumes a
+		// transaction.
+		std::optional<review_of> review_of_locked(long long task_id);
+		// Every review link, by task id: list_tasks' one read for the board.
+		std::map<long long, review_of> review_links_locked();
+		// The live review task's row for a draft, or null.
+		Wt::Dbo::ptr<task_record> live_review_row_locked(const review_of& review);
+		// review_type_id's body. Assumes the write lock.
+		long long review_type_locked();
 
 		// Appends a field_change row per differing field. Assumes a transaction.
 		void record_changes_locked(long long event_id, const std::vector<field_change_entry>& changes);

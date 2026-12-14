@@ -1,0 +1,23 @@
+#pragma once
+
+#include <string>
+
+namespace tasks
+{
+	// Which draft a review task reviews: the item's kind ("page", "robot",
+	// "sponsor" or "event", admin::to_string(entity_kind)'s spelling) and its
+	// id. Stored in the task_review table, one row per review task; a task
+	// carrying one is locked to its draft (task_db::submit_review,
+	// send_back_review and close_review are the only writes that change its
+	// status, title, description, assignees or archive flag).
+	//
+	// The kind is text rather than admin::entity_kind so the tasks domain
+	// depends on nothing in admin/.
+	struct review_of
+	{
+		std::string kind;
+		long long   entity_id{0};
+
+		bool operator==(const review_of&) const = default;
+	};
+} // namespace tasks

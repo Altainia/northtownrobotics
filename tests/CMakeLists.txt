@@ -1777,6 +1777,15 @@ target_include_directories(test_task_notification_rows PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(test_task_notification_rows PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notification_rows)
 
+# test_task_review — a review task locked to its draft (submit, send back,
+# close; the board's own writes refused), and the tasks domain's version 2.
+add_executable(test_task_review test_task_review.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_task_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_review PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_review)
+
 # test_task_blockers — the link store: the join table, its refusals (self,
 # duplicate, satisfied, cycle) and the two reads the board and the editor use.
 # Not the transitions: those are test_task_blocking_transitions, because a

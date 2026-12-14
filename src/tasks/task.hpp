@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "review_link.hpp"
+
 namespace tasks
 {
 	// The refusal both task forms give an End before the Start, on the End
@@ -429,6 +431,39 @@ namespace tasks
 		}
 	};
 
+	// Which draft a review task reviews (review_link.hpp). One row per
+	// review task, task_id unique (idx_task_review_task); kept when the task
+	// is archived, so a closed review still says what it was. Tasks version 2.
+	struct task_review_record
+	{
+		long long   task_id{0};
+		std::string entity_kind;
+		long long   entity_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, entity_kind, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+		}
+	};
+
+	// One row: the id of the "Site review" type review tasks are made with,
+	// so the type is found by id, never by name (a coach may rename it). A
+	// type deleted since is made again at the next need. Tasks version 2; a
+	// table of its own so no existing table gains a column.
+	struct task_review_settings_record
+	{
+		long long review_type_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, review_type_id, "review_type_id");
+		}
+	};
+
 	// ---- Entry structs (plain data, no Dbo) ----
 
 	struct task_entry
@@ -447,6 +482,10 @@ namespace tasks
 		std::vector<long long> assignee_ids;
 		// What a version-checked write must be given back. See task_db.
 		int version{-1};
+		// The draft this task reviews, when it is a review task: then only
+		// task_db's review writes change its status, title, description,
+		// assignees or archive flag.
+		std::optional<review_of> review;
 	};
 
 	struct create_fields

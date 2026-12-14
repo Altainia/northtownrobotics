@@ -45,11 +45,11 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("a fresh tasks database is stamped at the baseline")
+TEST_CASE("a fresh tasks database is stamped at its newest version")
 {
 	temp_db        file{"task-schema-stamp"};
 	tasks::task_db store{file.path()};
-	CHECK(store.schema_version() == db::migrator::baseline_version);
+	CHECK(store.schema_version() == tasks::tasks_schema_version);
 }
 
 TEST_CASE("a fresh tasks database has every task table")
@@ -58,10 +58,10 @@ TEST_CASE("a fresh tasks database has every task table")
 	{
 		tasks::task_db store{file.path()};
 	}
-	for(const char* table:
-	    {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
-	     "task_settings_event", "task_comment", "task_comment_event", "task_watch", "task_mention",
-	     "task_user_prefs", "task_attachment", "task_blocker", "task_notification"})
+	for(const char* table: {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
+	                        "task_settings_event", "task_comment", "task_comment_event", "task_watch",
+	                        "task_mention", "task_user_prefs", "task_attachment", "task_blocker",
+	                        "task_notification", "task_review", "task_review_settings"})
 	{
 		INFO(table);
 		CHECK(exists(file.path(), "table", table));
