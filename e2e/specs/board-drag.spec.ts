@@ -14,7 +14,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { openNewTaskPopup } from '../task-board';
+import { addAssignee, openNewTaskPopup } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
@@ -74,10 +74,15 @@ function uniqueTitle(what: string): string {
   return `Drag ${what} ${randomUUID().slice(0, 8)}`;
 }
 
-// Created through the board's New task popup, staying on the board.
-async function createTask(page: Page, title: string) {
+// Created through the board's New task popup, staying on the board; with
+// `mine`, assigned to this project's own coach, for a test that measures the
+// board on /tasks/mine.
+async function createTask(page: Page, title: string, mine = false) {
   await gotoSettled(page, '/tasks');
   await openNewTaskPopup(page);
+  if (mine) {
+    await addAssignee(page, accounts().coach.username, '#task-assignees');
+  }
   await submitForm(page, [['#task-title', title]], '#task-create');
   await expect(page.locator('#board-dialog')).toBeHidden();
   await expectToast(page, 'Created.');
@@ -770,8 +775,13 @@ test.describe('on a phone', () => {
     browser,
   }) => {
     const title = uniqueTitle('phone strip');
-    await createTask(page, title);
-    await gotoSettled(page, '/tasks');
+    // On the board of tasks assigned to this project's own coach: the whole
+    // board is shared with every spec running at the same time, and the
+    // refusal redraws it, so a card another spec added to a column above
+    // Review in the meantime moves Review by its height (CLAUDE.md, "Two e2e
+    // races that look like flakes").
+    await createTask(page, title, true);
+    await gotoSettled(page, '/tasks/mine');
     // Moved to Review first, the third stacked column, well below the board's
     // summary. A move is a toast at the foot of the screen, in sight already,
     // so it draws no strip.
@@ -795,9 +805,13 @@ test.describe('on a phone', () => {
       await other.close();
     }
 
-    from = await placeCard(page, title, 300);
-    const region = await page.locator('.board > .form-summary').boundingBox();
-    expect(region === null || region.y + region.height < 0, 'the summary is still in sight').toBe(true);
+    from = await placeCard(page, title);
+    // The summary is hidden until the refusal, so it is the board's top that
+    // must be far enough above the window for the summary, once shown at it,
+    // to stay out of sight.
+    const board = await page.locator('.board').boundingBox();
+    expect(board, 'no board').toBeTruthy();
+    expect(board!.y + 160, 'the summary, once shown, would be in sight').toBeLessThan(0);
     // Measured with the card held over the bar's entry, just before letting
     // go: on its way there the finger crosses the band above the bar, which
     // auto-scrolls the window for as long as it is in it (longer the slower
