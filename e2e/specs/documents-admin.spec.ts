@@ -37,6 +37,8 @@ let formCoach: { username: string; password: string } | undefined;
 let drafter: { username: string; password: string } | undefined;
 // The drag tests' coach: each sign-in counts against the first coach's hour.
 let dragCoach: { username: string; password: string } | undefined;
+// The layout tests' coach (tooltips, a long title's row), for the same reason.
+let layoutCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
 let full: SeededDocument | undefined;
@@ -90,6 +92,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   coach = await members.create(browser, 'coach', 'Coach');
   formCoach = await members.create(browser, 'formcoach', 'Coach');
   dragCoach = await members.create(browser, 'dragcoach', 'Coach');
+  layoutCoach = await members.create(browser, 'layoutcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -809,6 +812,161 @@ test('without scripts, there is no grip, and Move up posts across a heading', as
     removeSeededDocument(two);
   }
 });
+
+// How much of `target` is drawn, 0 to 1, after every clip on the way to the
+// viewport (a scrolling box's included): an IntersectionObserver's ratio,
+// which a bounding box, unclipped, cannot say.
+async function drawnRatio(target: Locator): Promise<number> {
+  return target.evaluate(
+    (el) =>
+      new Promise<number>((resolve) => {
+        const observer = new IntersectionObserver((entries) => {
+          observer.disconnect();
+          resolve(entries[0].intersectionRatio);
+        });
+        observer.observe(el);
+      }),
+  );
+}
+
+// Hovers `control` and checks its tooltip is shown whole: inside the
+// viewport, past an edge of the scroll region holding the control (so the
+// region would clip it), and not clipped. Moves the mouse away after.
+async function expectTooltipUnclipped(page: Page, control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, -200));
+  await control.hover();
+  const tip = control.locator('.icon-tooltip');
+  await expect(tip).toBeVisible();
+  const box = (await tip.boundingBox())!;
+  const region = (await control.locator('xpath=ancestor::*[contains(@class, "scroll-region")][1]').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  // Centred under its control, as the stylesheet alone places it, the
+  // tooltip would cross an edge of the region (its first column's, or its
+  // last row's): where the region clipped it.
+  const own = (await control.boundingBox())!;
+  const middle = own.x + own.width / 2;
+  const wouldCross =
+    middle - box.width / 2 < region.x ||
+    middle + box.width / 2 > region.x + region.width ||
+    own.y + own.height + box.height > region.y + region.height;
+  expect(
+    wouldCross,
+    `${await control.getAttribute('id')}'s tooltip ${JSON.stringify(box)} fits in its region ${JSON.stringify(region)}`,
+  ).toBe(true);
+  expect(await drawnRatio(tip)).toBeGreaterThan(0.99);
+  await page.mouse.move(0, 0);
+}
+
+test('with scripts, an icon control in a table that scrolls shows its whole tooltip: Documents and Pages', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36);
+  const title = `E2E tooltip document with a title long enough to wrap its tooltip ${stamp}`;
+  const doc = seedDocument({
+    heading: `E2E tab tooltip ${stamp}`,
+    title,
+    roles: ['parent'],
+    bytes: pdfBytes('tooltip'),
+  });
+  const { context, page } = await signedIn(browser, layoutCoach!);
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoSettled(page, '/admin/documents');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    // Its heading's only row, so the region ends just under it.
+    await expectTooltipUnclipped(page, page.locator(`#documents-grip-${doc.id}`));
+    await expectTooltipUnclipped(page, page.locator(`#documents-up-${doc.id}`));
+
+    await gotoSettled(page, '/admin/pages');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const last = page.locator('#pages-admin-list tr[data-page-id]').last();
+    const id = (await last.getAttribute('data-page-id'))!;
+    // The grip, in the first column: its tooltip, centred, runs past the region's left.
+    await expectTooltipUnclipped(page, page.locator(`#pages-grip-${id}`));
+  } finally {
+    await context.close();
+    removeSeededDocument(doc);
+  }
+});
+
+// Each of a row's grip, title and Move up / Move down stack, measured from the
+// row's top: one row's offsets are every row's, however long its title.
+async function rowOffsets(page: Page, id: number) {
+  const row = (await page.locator(`#documents-row-${id}`).boundingBox())!;
+  const at = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return { top: Math.round(box.y - row.y), right: Math.round(row.x + row.width - (box.x + box.width)) };
+  };
+  return {
+    height: row.height,
+    grip: (await at(`#documents-grip-${id}`)).top,
+    title: (await at(`#documents-row-${id} .documents-admin-title`)).top,
+    edit: (await at(`#documents-edit-${id}`)).top,
+    stack: await at(`#documents-row-${id} .documents-move-stack`),
+  };
+}
+
+for (const width of [390, 1280]) {
+  test(`with scripts at ${width}px, a long title's row keeps its grip, title and Move arrows in line with a short one's`, async ({
+    browser,
+  }) => {
+    const stamp = Date.now().toString(36);
+    const short = seedDocument({
+      heading: `E2E tab align short ${stamp}`,
+      title: `E2E short ${stamp}`,
+      roles: ['parent'],
+      bytes: pdfBytes('align short'),
+    });
+    const long = seedDocument({
+      heading: `E2E tab align long ${stamp}`,
+      title: `E2E Programming Captain Description, a title long enough to wrap over several lines ${stamp}`,
+      description: 'A description long enough to wrap, as the partner saw it.',
+      roles: ['parent', 'student', 'mentor', 'coach', 'admin'],
+      bytes: pdfBytes('align long'),
+    });
+    const { context, page } = await signedIn(browser, layoutCoach!);
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await gotoSettled(page, '/admin/documents');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator(`#documents-grip-${long.id}`)).toBeVisible();
+      await page.locator(`#documents-row-${long.id}`).scrollIntoViewIfNeeded();
+      await page
+        .locator(`#documents-row-${long.id}`)
+        .evaluate((r) => r.closest('.scroll-region')!.scrollBy(10000, 0));
+      const a = await rowOffsets(page, short.id);
+      const b = await rowOffsets(page, long.id);
+      expect(b.height, 'the long title wraps').toBeGreaterThan(a.height + 10);
+      // Top alignment: everything starts the same distance from its row's top.
+      expect(b.grip).toBe(a.grip);
+      expect(b.title).toBe(a.title);
+      expect(b.edit).toBe(a.edit);
+      expect(b.stack.top).toBe(a.stack.top);
+      // The arrows beside Edit and Delete, at the row's right, never wrapped under them.
+      expect(b.stack.right).toBe(a.stack.right);
+      // Edit's middle the arrows' middle, on one line.
+      const stackBox = (await page.locator(`#documents-row-${long.id} .documents-move-stack`).boundingBox())!;
+      const editBox = (await page.locator(`#documents-edit-${long.id}`).boundingBox())!;
+      const deleteBox = (await page.locator(`#documents-delete-${long.id}`).boundingBox())!;
+      expect(Math.abs(stackBox.y + stackBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThanOrEqual(1);
+      expect(Math.round(deleteBox.y)).toBe(Math.round(editBox.y));
+      expect(stackBox.x).toBeGreaterThanOrEqual(deleteBox.x + deleteBox.width);
+      // The actions' cell is a cell of the row: its bottom (and border) the row's.
+      const cell = (await page.locator(`#documents-row-${long.id} > td:last-child`).boundingBox())!;
+      const rowBox = (await page.locator(`#documents-row-${long.id}`).boundingBox())!;
+      expect(Math.round(cell.y + cell.height)).toBe(Math.round(rowBox.y + rowBox.height));
+    } finally {
+      await context.close();
+      removeSeededDocument(short);
+      removeSeededDocument(long);
+    }
+  });
+}
 
 test('the tab and every page under it is the ordinary 404 for a drafter, and not in their tab bar', async ({
   browser,

@@ -57,7 +57,7 @@
   var EDGE = 8;
   function clamp(event) {
     var control = event.target.closest && event.target.closest(SELECTOR);
-    if (!control) return;
+    if (!control || control.matches(PLACED)) return;
     var tip = control.querySelector('.icon-tooltip');
     if (!tip) return;
     tip.style.marginLeft = '';
@@ -71,11 +71,11 @@
   }
   document.addEventListener('mouseover', function (event) {
     clamp(event);
-    placeHelpFrom(event);
+    placeFrom(event);
   });
   document.addEventListener('focusin', function (event) {
     clamp(event);
-    placeHelpFrom(event);
+    placeFrom(event);
   });
 
   function dismiss(control) {
@@ -108,6 +108,15 @@
   // dialog.js's own) closes only the bubble.
   var HELP = '[data-help-button]';
   var pinned = null;
+
+  // Every icon control's tooltip (an icon button's, an icon link's; a help
+  // button is an icon button) is placed by place(), below, position: fixed
+  // in the viewport, rather than by the stylesheet alone: an icon control
+  // sits in a scrolling box (a table's .scroll-region: the Pages list's and
+  // Documents' grips and Move arrows, Accounts' Set up) as often as not, and
+  // the box clipped a tooltip that ran past its edge, or cut it off below
+  // its last row. Without JavaScript the stylesheet's placement stands.
+  var PLACED = '.icon-button, .icon-link';
 
   function pin(button) {
     if (pinned && pinned !== button) unpin();
@@ -205,7 +214,8 @@
   }
   window.ntrTooltipPlace = { vertical: vertical };
 
-  // The bubble is placed position: fixed under the button (above it when
+  // The tooltip (a help bubble, or any icon control's: PLACED, above) is
+  // placed position: fixed under the button (above it when
   // there is no room below; see vertical() for when neither has room),
   // centred on it and held EDGE pixels inside the viewport, so a scrolling
   // box (the Accounts table's region) neither clips it nor scrolls because
@@ -250,16 +260,23 @@
     return isNaN(line) ? 1.2 * (parseFloat(style.fontSize) || 16) : line;
   }
 
-  function placeHelpFrom(event) {
-    var button = event.target.closest && event.target.closest(HELP);
-    if (button) place(button);
+  function placeFrom(event) {
+    var control = event.target.closest && event.target.closest(PLACED);
+    if (control) place(control);
   }
 
-  // Scrolling or resizing moves the button, so a bubble on screen follows it.
+  // Scrolling or resizing moves the control, so a tooltip on screen follows
+  // it. Only the controls that can be showing one are asked.
+  var SHOWN =
+    '.icon-button:is(:hover, :focus-visible), .icon-link:is(:hover, :focus-visible), ' +
+    '[data-help-button][aria-expanded="true"]';
   function placeShown() {
-    var buttons = document.querySelectorAll(HELP);
-    for (var i = 0; i < buttons.length; ++i) place(buttons[i]);
+    var controls = document.querySelectorAll(SHOWN);
+    for (var i = 0; i < controls.length; ++i) place(controls[i]);
   }
   window.addEventListener('scroll', placeShown, { capture: true, passive: true });
   window.addEventListener('resize', placeShown);
+  // A key can show a tooltip with no focusin: a control a script focused
+  // becomes :focus-visible at the next key press.
+  document.addEventListener('keyup', placeShown);
 })();

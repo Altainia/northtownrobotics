@@ -3301,10 +3301,16 @@ namespace admin
 				add_photo_kept_note(form, kind, index_text, asset_key);
 			}
 
+			// One row: "On the site" (or, without JavaScript, Publish /
+			// Unpublish) at the left, Save and Delete pushed to the right.
 			auto* const actions = form->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
+			actions->setStyleClass("admin-actions person-actions");
+			auto* const on_site = actions->addNew<Wt::WContainerWidget>();
+			on_site->setStyleClass("person-actions-on-site");
+			auto* const buttons = actions->addNew<Wt::WContainerWidget>();
+			buttons->setStyleClass("person-actions-buttons");
 			auto* const save_button =
-			  ui::add_button(actions, "Save", ui::button_kind::primary, kind + "-save-" + index_text);
+			  ui::add_button(buttons, "Save", ui::button_kind::primary, kind + "-save-" + index_text);
 			ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
 			save_button->clicked().connect(this, [this, save, kind, form, actions, save_button] {
 				run_save(save, kind, form, actions, save_button, std::nullopt);
@@ -3326,7 +3332,7 @@ namespace admin
 				}
 				return m_writes != writes && m_open.has_value();
 			};
-			actions->addNew<ui::scripted_slot>(
+			on_site->addNew<ui::scripted_slot>(
 			  [this, set_published, kind, index_text, published](Wt::WContainerWidget* slot) {
 				  auto* const sw = ui::add_switch(slot, kind + "-on-site-" + index_text, "On the site", published);
 				  // It acts at once, so it is no unsaved work for the form or the popup.
@@ -3399,7 +3405,7 @@ namespace admin
 				return;
 			}
 			auto* const delete_button =
-			  ui::add_button(actions, "Delete", ui::button_kind::destructive, kind + "-delete-" + index_text);
+			  ui::add_button(buttons, "Delete", ui::button_kind::destructive, kind + "-delete-" + index_text);
 			delete_button->clicked().connect(this, [this, form, actions, delete_button, staff, kind, index_text] {
 				const auto r = *m_open;
 				// The photo the question is about: the person's as this

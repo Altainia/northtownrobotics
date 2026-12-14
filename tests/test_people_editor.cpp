@@ -2993,7 +2993,7 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 			REQUIRE(previous != nullptr);
 			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-save-photo-replaced") == nullptr);
 			CHECK(previous->isChecked());
-			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->isHidden());
+			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->parent()->isHidden());
 
 			// The post leaves the previous-photo box out: unticked.
 			previous->setChecked(false);
@@ -3029,7 +3029,7 @@ TEST_CASE("without JavaScript Cancel on the Save question saves nothing and puts
 	REQUIRE(find_by_id<Wt::WWidget>(*widget, "person-save-photo-safe") != nullptr);
 	click(*widget, "person-save-photo-safe");
 	CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-action") == nullptr);
-	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-save-0")->parent()->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-save-0")->parent()->parent()->isHidden());
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == "coach.photo");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0")->valueText() == "spare.photo");
 }
@@ -3149,12 +3149,12 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 			CHECK(find_by_id<Wt::WPushButton>(*form, confirm_id + "-action") != nullptr);
 			CHECK(text_of(*form, confirm_id + "-question") == "Delete " + row.name + "?");
 			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-delete-photo") != nullptr);
-			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-delete-0")->parent()->isHidden());
+			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-delete-0")->parent()->parent()->isHidden());
 
 			// Cancel puts the buttons back and removes nobody.
 			click(*widget, confirm_id + "-safe");
 			CHECK(find_by_id<Wt::WWidget>(*widget, confirm_id + "-action") == nullptr);
-			CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, row.prefix + "-delete-0")->parent()->isHidden());
+			CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, row.prefix + "-delete-0")->parent()->parent()->isHidden());
 			CHECK(person_listed(fixture.manifest.load().document, row));
 
 			click(*widget, row.prefix + "-delete-0");
@@ -3198,7 +3198,7 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-delete-confirm-0-question") == nullptr);
 	auto* const opener = find_by_id<Wt::WWidget>(*widget, "staff-delete-0");
 	REQUIRE(opener != nullptr);
-	CHECK_FALSE(opener->parent()->isHidden());
+	CHECK_FALSE(opener->parent()->parent()->isHidden());
 }
 
 namespace

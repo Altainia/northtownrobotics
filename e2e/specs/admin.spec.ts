@@ -6517,6 +6517,66 @@ test.describe('adding people', () => {
     }
   });
 
+  // The person form's last row: what is on the left (the "On the site" switch,
+  // or Publish without JavaScript) and Save and Delete at the right edge.
+  async function expectOnSiteLeftButtonsRight(page: Page, left: Locator, i: number, shot: string, wide: boolean) {
+    const row = (await page.locator('.person-actions').boundingBox())!;
+    const leftBox = (await left.boundingBox())!;
+    const save = (await page.locator(`#staff-save-${i}`).boundingBox())!;
+    const remove = (await page.locator(`#staff-delete-${i}`).boundingBox())!;
+    await left.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `test-results/${shot}.png` });
+    expect(Math.abs(leftBox.x - row.x)).toBeLessThanOrEqual(1);
+    expect(save.x + save.width).toBeLessThanOrEqual(remove.x);
+    expect(Math.abs(save.y - remove.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(remove.x + remove.width - (row.x + row.width))).toBeLessThanOrEqual(1);
+    if (save.y < leftBox.y + leftBox.height) {
+      // One line: space between them.
+      expect(save.x - (leftBox.x + leftBox.width)).toBeGreaterThan(16);
+    } else {
+      // Wrapped (a phone): the buttons on the line below, still at the right.
+      expect(wide, `${shot}: wrapped on a wide screen`).toBe(false);
+    }
+  }
+
+  test('a person\'s "On the site" is at the left of the buttons\' row, Save and Delete at its right, with and without scripts', async ({
+    browser,
+  }) => {
+    const name = 'E2E Layout Coach';
+    const { context: coach, page } = await coachBrowser(browser);
+    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await addPerson(page, 'staff', name);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/admin/media/people');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        const i = await openPerson(page, 'staff', name);
+        const onSite = page.locator(`.person-actions .switch-row:has(#staff-on-site-${i})`);
+        await expectOnSiteLeftButtonsRight(page, onSite, i, `person-actions-popup-${width}`, width > 390);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
+
+        await plain.page.setViewportSize({ width, height: 900 });
+        const n = await gotoPersonPage(plain.page, 'staff', name);
+        await expectOnSiteLeftButtonsRight(
+          plain.page,
+          plain.page.locator(`#staff-publish-${n}`),
+          n,
+          `person-actions-page-${width}`,
+          width > 390,
+        );
+      }
+    } finally {
+      try {
+        await deletePerson(page, 'staff', name);
+      } finally {
+        await plain.context.close();
+        await coach.close();
+      }
+    }
+  });
+
   test("an alumnus's year changed in the popup moves their card to that year's group", async ({ browser }) => {
     const name = 'E2E Moving Alumnus';
     const { context: coach, page } = await coachBrowser(browser);

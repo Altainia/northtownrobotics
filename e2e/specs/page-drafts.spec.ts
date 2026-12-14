@@ -691,7 +691,9 @@ test.describe('Page drafts', () => {
       // A live page: no grip and no moves, for a drafter.
       await expect(drafterPage.locator(`#pages-grip-${frc}`)).toHaveCount(0);
       await expect(drafterPage.locator(`#pages-up-${frc}`)).toHaveCount(0);
-      await expect(rowOf(live).locator('.page-row-state')).toContainText('Not in the menu');
+      // Not on site, so never in the menu: that pill alone, no "Not in the menu".
+      await expect(rowOf(live).locator('.page-row-state')).toContainText('Not on site');
+      await expect(rowOf(live).locator('.page-row-state')).not.toContainText('Not in the menu');
 
       // Their own page, lifted from the keyboard and moved up to just above
       // frc: one ArrowUp per row drawn between them. (A pointer drag that far

@@ -820,7 +820,8 @@ complete. **Every on/off choice is a `ui::form_switch`** (Shared utilities), in 
 parts, every place's Decorative only, a document's roles, Board settings' toggles) and where a change
 saves at once (My account's task notifications, "Show read notifications", Manage's Permissions as
 `#<stem>-switch-<id>`, uploading on and disabled with "Included with drafting" while drafting is on, and a person's
-"On the site", `#<kind>-on-site-<n>`, in their popup and page). **My account's Signing in card** is `.signin-grid`:
+"On the site", `#<kind>-on-site-<n>`, in their popup and page, at the left of the form's last row with Save and Delete
+at its right, `.person-actions`). **My account's Signing in card** is `.signin-grid`:
 rows Display name, Password ("Set" / "Not set") and Google ("Linked to …" / "Not linked"), each label | value |
 small actions ("Change", "Remove", "Link", their full names through `ui::set_button_label` / `ui::set_link_label`),
 spanning two of `.account-cards`' columns from 48rem; the unlink question is "Remove Google sign-in?" and the link
@@ -838,8 +839,8 @@ at the right that cross headings; each heading carries its own stamp (its docume
 `document_db::move_document(id, heading, index)` refuses, inside its write lock, only when the source or target
 heading changed ("This list changed since it was shown. Nothing was moved."). **The Pages list sets the menu order**
 (`resources/js/pages_drag.js`, `window.ntrPagesDrop`, `content_db::reorder_pages`, `src/admin/page_order.hpp`): "Pages
-on the site appear in the main navigation in this order.", a page Not on site reads "Not in the menu", and there is no
-Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
+on the site appear in the main navigation in this order.", a page on the site that `nav::build` leaves out (a NEEDS-INPUT title or nav label) carries a "Not in the menu"
+state pill (a page Not on site shows only its Not on site pill), and there is no Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
 ignored), so a reorder never makes a copy "changed since"; Publish and a History revert leave it, and the Publish
 question names the place ("It will appear in the menu after <label>" / "It will appear first in the menu"). A move
 records History ("Reordered the pages", `admin::reorder_summary`) before writing the order; such a row offers no Revert
@@ -1486,7 +1487,9 @@ sufficient. **No `title` attribute**: it never shows on keyboard focus and canno
 the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS shows
 (`_icons.scss`, and for an icon button `_buttons.scss`)
 on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
-moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). A
+moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). With scripts,
+every icon button's and icon link's tooltip is placed `position: fixed` inside the viewport by `tooltip.js`'s `place()`
+(as the help bubble is), so a scrolling region never clips it; without scripts the stylesheet's placement stands. A
 label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 **Help for a field is `ui::add_help_button(parent, field_id, field_name, help)`**, or
