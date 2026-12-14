@@ -421,6 +421,60 @@ test.describe('galleries at 1280px', () => {
     await expect(previous).toHaveAttribute('aria-disabled', 'true');
   });
 
+  // The partner's report of 2026-12-13: the strip's last photo never reached
+  // the middle, so it was never current and stayed dimmed.
+  test("a strip's last photo reaches the middle and is the current one", async ({ page }) => {
+    await gotoSettled(page, GALLERY_PAGE);
+    const strip = gallery(page, GALLERY_SECTIONS.strip);
+    const region = page.getByRole('region', { name: GALLERY_SECTIONS.strip });
+    const next = strip.getByRole('button', { name: `Next photo in ${GALLERY_SECTIONS.strip}` });
+    const count = await region.locator('.gallery-items > li').count();
+    const last = () =>
+      region.evaluate((r) => {
+        const items = r.querySelectorAll('.gallery-items > li');
+        const li = items[items.length - 1] as HTMLElement;
+        const a = li.getBoundingClientRect();
+        const b = r.getBoundingClientRect();
+        return { off: Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)), current: li.classList.contains('is-current') };
+      });
+    for (let i = 1; i < count && (await next.getAttribute('aria-disabled')) !== 'true'; i++) {
+      await next.click();
+      await page.waitForTimeout(400);
+    }
+    await expect.poll(async () => (await last()).off).toBeLessThan(2);
+    await expect.poll(async () => (await last()).current).toBe(true);
+    await expect(region.locator('li.is-current')).toHaveCount(1);
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  // The first photo used to start at the left and jump to the middle once the
+  // script measured the strip: a Strip is centred from its first frame.
+  test("a strip's first photo does not move after the page loads", async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { ntrFirstBoxes?: number[] };
+      document.addEventListener('DOMContentLoaded', () => {
+        w.ntrFirstBoxes = [...document.querySelectorAll('.gallery[data-display="strip"] .gallery-track')].map((t) => {
+          const li = t.querySelector('.gallery-items > li')!;
+          return li.getBoundingClientRect().left - t.getBoundingClientRect().left;
+        });
+      });
+    });
+    await page.goto(GALLERY_PAGE);
+    const first = await page.evaluate(() => (window as unknown as { ntrFirstBoxes?: number[] }).ntrFirstBoxes);
+    expect(first && first.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const later = await page.evaluate(() =>
+      [...document.querySelectorAll('.gallery[data-display="strip"] .gallery-track')].map((t) => {
+        const li = t.querySelector('.gallery-items > li')!;
+        return li.getBoundingClientRect().left - t.getBoundingClientRect().left;
+      }),
+    );
+    expect(later).toHaveLength(first!.length);
+    for (let i = 0; i < later.length; i++) {
+      expect(Math.abs(later[i] - first![i])).toBeLessThanOrEqual(1);
+    }
+  });
+
   test('every photo offers its 800 px copy and the original, and the copy is served', async ({ page, request }) => {
     await gotoSettled(page, GALLERY_PAGE);
     const sets = await page.locator('.gallery-photo img').evaluateAll((all) =>

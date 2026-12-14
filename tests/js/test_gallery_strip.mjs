@@ -93,5 +93,31 @@ const band = track([photo(0, 340, true), photo(340, 340, false), photo(680, 340,
 assert.equal(strip.scrolls(band), true);
 assert.equal(strip.scrolls(track([photo(0, 300, false), photo(300, 300, false)], 1000)), false);
 
+// markCurrent(): a track that scrolls is centred (data-centred) and one whose
+// photos fit is marked data-fits, which turns off a Strip's centring that the
+// stylesheet starts from the server's data-strip before this script runs.
+const attributed = (items, clientWidth) => {
+  const attrs = new Map([['data-strip', 'strip']]);
+  return Object.assign(track(items, clientWidth), {
+    scrollLeft: 0,
+    setAttribute: (name, value) => attrs.set(name, value),
+    removeAttribute: (name) => attrs.delete(name),
+    hasAttribute: (name) => attrs.has(name),
+  });
+};
+const classed = (p) => {
+  const set = new Set();
+  return Object.assign(p, { classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) } });
+};
+const wide = attributed([classed(photo(0, 340, false)), classed(photo(340, 340, false)), classed(photo(680, 340, false))], 1000);
+strip.markCurrent(wide);
+assert.equal(wide.hasAttribute('data-centred'), true);
+assert.equal(wide.hasAttribute('data-fits'), false);
+const narrow = attributed([classed(photo(0, 300, false)), classed(photo(300, 300, false))], 1000);
+strip.markCurrent(narrow);
+assert.equal(narrow.hasAttribute('data-centred'), false);
+assert.equal(narrow.hasAttribute('data-fits'), true);
+assert.equal(narrow.querySelectorAll()[0].classList.contains('is-current'), false);
+
 console.log('gallery_strip: all assertions passed');
 

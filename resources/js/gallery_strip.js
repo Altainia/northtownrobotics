@@ -90,8 +90,8 @@
   }
 
   // The scroll position that puts each photo in the middle of the track.
-  // (The track's inline padding, set while it is centred, lets the first and
-  // last photo get there.)
+  // (The room before the first photo and after the last, set while it is
+  // centred, lets those two get there.)
   function startsOf(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     var box = track.getBoundingClientRect();
@@ -108,8 +108,8 @@
   // their layout boxes (offsetLeft / offsetWidth), which ignore the
   // neighbours' scale(0.9) (a drawn rect would shrink the span once centring
   // is on and flip it off again), and not from scrollWidth, which the
-  // centring margins on the first and last photo would always push past the
-  // track.
+  // centring room before the first photo and after the last would always push
+  // past the track.
   function scrolls(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     if (!items.length) return false;
@@ -130,10 +130,14 @@
   function markCurrent(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     var on = scrolls(track);
+    // data-fits turns off a Strip's centring, which the stylesheet starts
+    // from the server's data-strip so that this first run moves nothing.
     if (on) {
       track.setAttribute('data-centred', '');
+      track.removeAttribute('data-fits');
     } else {
       track.removeAttribute('data-centred');
+      track.setAttribute('data-fits', '');
     }
     var at = -1;
     if (on) {
@@ -150,6 +154,8 @@
       }
     }
   }
+
+  window.ntrGalleryStrip.markCurrent = markCurrent;
 
   function maxOf(track) {
     return Math.max(0, track.scrollWidth - track.clientWidth);
