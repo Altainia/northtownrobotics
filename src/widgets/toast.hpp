@@ -9,8 +9,9 @@
 #include <vector>
 
 // Toasts: a confirmation of an action taken ("Saved.", "Added Sam."), said
-// at the foot of the page rather than in the widget that was changed, so
-// nothing on the page moves under the pointer.
+// at the foot of the page (with JavaScript; without, where the page opens)
+// rather than in the widget that was changed, so nothing on the page moves
+// under the pointer.
 //
 // site_shell builds ONE area per page, on the full render (#toasts): a polite
 // live region (role="status", #toasts-live), which is what a screen reader
@@ -27,8 +28,10 @@
 // several are shown), the pause while the pointer is over a toast or the
 // focus is in it, Escape, and the X returning the focus to where it was.
 //
-// Without JavaScript a toast is drawn with the page and stays until the next
-// navigation; its X is a button whose post removes it.
+// Without JavaScript a toast is drawn with the page, in its flow before
+// <main> (the area is built there), and stays until the next navigation; its
+// X is a button whose post removes it. It is not fixed at the foot of the
+// page: nothing fades it there, so it would cover controls for good.
 //
 // Only a confirmation is a toast. A refusal, a field's error, a summary of
 // problems or instructions stay where the reader can consult them

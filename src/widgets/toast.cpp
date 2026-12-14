@@ -81,7 +81,7 @@ namespace ui
 		m_live->setAttributeValue("aria-live", "polite");
 
 		// toast.js makes this a popover="manual" in the top layer; without
-		// JavaScript it is a fixed box at the foot of the page.
+		// JavaScript it is a static list in the page's flow, before <main>.
 		m_list = addNew<Wt::WContainerWidget>();
 		m_list->setId("toast-list");
 		m_list->setStyleClass("toast-list");
