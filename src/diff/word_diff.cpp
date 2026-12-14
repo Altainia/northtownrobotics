@@ -69,6 +69,36 @@ namespace diff
 		const std::size_t n = a.size() - head - tail;
 		const std::size_t m = b.size() - head - tail;
 
+		std::vector<run> out;
+		for(std::size_t i = 0; i < head; ++i)
+		{
+			append(out, op::same, a[i]);
+		}
+
+		// The table is n * m cells, and a student can type a field of any size. Past the cap the middle is
+		// given as one removed run and one added run: coarse, but both texts still rebuild exactly.
+		constexpr std::size_t max_cells = 4'000'000;
+		if(n != 0 && m != 0 && (n + 1) * (m + 1) > max_cells)
+		{
+			std::string removed;
+			std::string added;
+			for(std::size_t i = 0; i < n; ++i)
+			{
+				removed += a[head + i];
+			}
+			for(std::size_t j = 0; j < m; ++j)
+			{
+				added += b[head + j];
+			}
+			append(out, op::removed, removed);
+			append(out, op::added, added);
+			for(std::size_t k = a.size() - tail; k < a.size(); ++k)
+			{
+				append(out, op::same, a[k]);
+			}
+			return out;
+		}
+
 		// lcs[i][j]: length of the longest common subsequence of a-middle[i..] and b-middle[j..].
 		const std::size_t          width = m + 1;
 		std::vector<std::uint32_t> lcs((n + 1) * width, 0);
@@ -80,12 +110,6 @@ namespace diff
 				                       ? lcs[(i + 1) * width + j + 1] + 1
 				                       : std::max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
 			}
-		}
-
-		std::vector<run> out;
-		for(std::size_t i = 0; i < head; ++i)
-		{
-			append(out, op::same, a[i]);
 		}
 
 		// Walk the table; collect each changed stretch so its removals are emitted before its additions.

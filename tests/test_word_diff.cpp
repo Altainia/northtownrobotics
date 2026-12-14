@@ -121,17 +121,57 @@ TEST_CASE("a 2,000-word text with one change is quick", "[word_diff]")
 	CHECK(got.size() == 4);
 }
 
-TEST_CASE("two wholly different 2,000-word texts are still quick", "[word_diff]")
+namespace
 {
-	std::string before;
-	std::string after;
-	for(int i = 0; i < 2000; ++i)
+
+	void check_rebuilds(const std::string& before, const std::string& after, const std::vector<run>& runs)
 	{
-		before += "a" + std::to_string(i) + " ";
-		after += "b" + std::to_string(i) + " ";
+		std::string b;
+		std::string a;
+		for(const auto& r: runs)
+		{
+			if(r.kind != op::added)
+			{
+				b += r.text;
+			}
+			if(r.kind != op::removed)
+			{
+				a += r.text;
+			}
+		}
+		CHECK(b == before);
+		CHECK(a == after);
 	}
-	const auto start = std::chrono::steady_clock::now();
-	const auto got   = diff::word_diff(before, after);
+
+	std::string numbered(const std::string& stem, int words)
+	{
+		std::string out;
+		for(int i = 0; i < words; ++i)
+		{
+			out += stem + std::to_string(i) + " ";
+		}
+		return out;
+	}
+
+} // namespace
+
+TEST_CASE("two wholly different 2,000-word texts are still quick and rebuild", "[word_diff]")
+{
+	const auto before = numbered("a", 2000);
+	const auto after  = numbered("b", 2000);
+	const auto start  = std::chrono::steady_clock::now();
+	const auto got    = diff::word_diff(before, after);
 	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
-	CHECK_FALSE(got.empty());
+	check_rebuilds(before, after, got);
+}
+
+TEST_CASE("a middle far over the cap falls back to one removed and one added run", "[word_diff]")
+{
+	const auto before = numbered("a", 10000);
+	const auto after  = numbered("b", 10000);
+	const auto start  = std::chrono::steady_clock::now();
+	const auto got    = diff::word_diff(before, after);
+	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
+	CHECK(got.size() == 3); // removed, added, the shared trailing space
+	check_rebuilds(before, after, got);
 }
