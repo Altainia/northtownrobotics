@@ -104,6 +104,63 @@ TEST_CASE("the Needs input tile counts every marker and leads to its page", "[da
 	CHECK(current->attributeValue("aria-current") == "page");
 }
 
+TEST_CASE("the Needs input page's draft link lands where the signed-in viewer's own copy draws it", "[dashboard]")
+{
+	// The overview hands find_needs_input the session's own account: the
+	// link follows that person's working copy, never another person's.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-needs-input-viewer"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto other =
+	  fixture.users.create_user("ava", "Ava Quill", auth::role::coach, auth::actor::system())->user_id;
+	const auto frc = fixture.add_page("frc", true);
+
+	const auto marked = [](long long id) {
+		return [id](admin::page_snapshot& snap) {
+			section_entry s;
+			s.id   = id;
+			s.type = "text";
+			s.body = "NEEDS-INPUT: new";
+			snap.sections.push_back(s);
+		};
+	};
+	save_page_draft(fixture, frc, marked(-1));
+	const auto draft = fixture.drafts.find(admin::entity_kind::page, frc);
+	REQUIRE(draft.has_value());
+	const auto copy_of = [&](long long id) {
+		auto page = fixture.content.find_page_by_id(frc);
+		REQUIRE(page.has_value());
+		admin::page_snapshot snap{*page, fixture.content.load_sections(frc)};
+		marked(id)(snap);
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(snap);
+		return payload;
+	};
+	// Someone else's copy numbers the section -3; the viewer's own, -2.
+	REQUIRE(
+	  fixture.drafts.store_working(other, admin::entity_kind::page, frc, copy_of(-3), draft->payload, 0).outcome ==
+	  admin::store_outcome::stored);
+
+	auto ctx  = fixture.context();
+	auto page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
+	REQUIRE(page != nullptr);
+	auto list = html_of(*page, "dashboard-needs-input");
+	// No copy of the viewer's: the draft's own numbering, never Ava's.
+	CHECK(list.find("href=\"admin/pages/frc#section-new-1\"") != std::string::npos);
+	CHECK(list.find("section-new-3") == std::string::npos);
+
+	REQUIRE(fixture.drafts
+	          .store_working(fixture.session.user_id, admin::entity_kind::page, frc, copy_of(-2), draft->payload, 0)
+	          .outcome == admin::store_outcome::stored);
+	page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::needs_input)}, ctx);
+	REQUIRE(page != nullptr);
+	list = html_of(*page, "dashboard-needs-input");
+	CHECK(list.find("href=\"admin/pages/frc#section-new-2\"") != std::string::npos);
+	CHECK(list.find("section-new-3") == std::string::npos);
+}
+
 TEST_CASE("the Needs input page says so when nothing is marked", "[dashboard]")
 {
 	Wt::Test::WTestEnvironment env;
