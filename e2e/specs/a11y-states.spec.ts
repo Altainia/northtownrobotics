@@ -916,7 +916,7 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page, scheme) => {
       const holder = attendanceStudent('number-holder', scheme);
-      const number = scheme === 'light' ? '91001' : '91002';
+      const number = scheme === 'light' ? '910010' : '910020';
       await createAccount(page, holder, holder, 'Student');
       await setAttendanceNumber(page, holder, number);
       await openManagePopup(page, A11Y_STUDENT);
@@ -1328,8 +1328,8 @@ const states: PageState[] = [
         data: JSON.stringify({
           roster_after: 0,
           entries: [
-            { id: randomUUID(), number: '1234', at: '1970-01-01T00:00:07Z' },
-            { id: randomUUID(), number: '1234', at: new Date(Date.now() + 3_600_000).toISOString() },
+            { id: randomUUID(), number: '123400', at: '1970-01-01T00:00:07Z' },
+            { id: randomUUID(), number: '123400', at: new Date(Date.now() + 3_600_000).toISOString() },
           ],
         }),
       });

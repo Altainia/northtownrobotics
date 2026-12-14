@@ -25,9 +25,9 @@ namespace auth
 // work adds entries, visits and corrections on top of the same tables.
 namespace attendance
 {
-	// Digits only, 1 to 8 of them (global constraint). Kept as typed: "0012"
-	// and "12" are different numbers, because they are different key presses.
-	inline constexpr std::size_t max_number_digits = 8;
+	// A student's school ID: exactly six ASCII digits (global constraint).
+	// Kept as typed, so leading zeros survive ("004211").
+	inline constexpr std::size_t number_digits = 6;
 	bool                         valid_number(std::string_view number);
 
 	// A terminal's id for an entry: a UUID in its 36-character text form, hex
@@ -246,7 +246,7 @@ namespace attendance
 		void set_clock(clock_fn clock);
 
 		// An error sentence, or nullopt when the account now holds `number`.
-		// Refuses an account that is not a student, a number that is not 1–8
+		// Refuses an account that is not a student, a number that is not exactly 6
 		// digits, and a number another account holds (naming them). Assigning
 		// the number an account already holds changes nothing and writes
 		// nothing. A change from one number to another closes the old history
@@ -328,7 +328,7 @@ namespace attendance
 		//   before_terminal_registered.
 		// - occurred_at more than future_tolerance after received_at:
 		//   in_future.
-		// - a number that is not 1–8 digits: malformed.
+		// - a number that is not exactly 6 digits: malformed.
 		// - nobody held the number at occurred_at: unknown_number.
 		// - otherwise the entry is credited to whoever held the number AT
 		//   occurred_at (not whoever holds it now), and the student's day in

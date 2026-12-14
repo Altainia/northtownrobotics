@@ -197,9 +197,9 @@ TEST_CASE("refused entries are listed with a sentence for each reason", "[termin
 	terminals_fixture           f;
 	const auto                  registered = f.store.register_terminal("Front door");
 	const auto now = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
-	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000001", "5555", now, now,
+	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000001", "005555", now, now,
 	               *attendance::team_zone());
-	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000002", "5555",
+	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000002", "005555",
 	               attendance::sys_seconds{std::chrono::seconds{7}}, now, *attendance::team_zone());
 
 	const auto html = render(*f.open());

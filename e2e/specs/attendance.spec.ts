@@ -42,11 +42,11 @@ const COACH_PASSWORD = 'northtown-fixture-seven';
 const STUDENT = 'e2e-attendance-view-student';
 const STUDENT_NAME = 'E2E Attendance Student';
 const STUDENT_PASSWORD = 'northtown-fixture-eight';
-const NUMBER = '73021';
+const NUMBER = '730210';
 const TERMINAL = 'E2E attendance views door';
 const PLAIN_TERMINAL = 'E2E attendance views side door';
 // The number the coach changes the student's to with JavaScript off.
-const PLAIN_NUMBER = '73022';
+const PLAIN_NUMBER = '730220';
 
 function utc(at: Date): string {
   return at.toISOString().replace(/\.\d{3}Z$/, 'Z');

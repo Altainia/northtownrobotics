@@ -293,7 +293,7 @@ namespace attendance
 
 	bool valid_number(std::string_view number)
 	{
-		return !number.empty() && number.size() <= max_number_digits &&
+		return !number.empty() && number.size() == number_digits &&
 		       std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; });
 	}
 
@@ -431,7 +431,7 @@ namespace attendance
 	{
 		if(!valid_number(number))
 		{
-			return "An attendance number is 1 to 8 digits, with nothing else in it.";
+			return "An attendance number is the student's 6-digit school ID, with nothing else in it.";
 		}
 
 		// The write lock first, so the role read below and the write after it

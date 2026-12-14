@@ -1372,10 +1372,23 @@ TEST_CASE("an attendance editor sees a number field for students only")
 	}
 }
 
+TEST_CASE("the attendance number field has a hint that its aria-describedby names")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	const auto id = std::to_string(f.student_id);
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	CHECK(f.field_for(f.student_id)->attributeValue("aria-describedby").toUTF8() == "attendance-number-hint-" + id);
+	const auto* const hint = find_by_id<Wt::WText>(*f.widget, "attendance-number-hint-" + id);
+	REQUIRE(hint != nullptr);
+	CHECK(hint->text().toUTF8() == "The student's 6-digit school ID.");
+	CHECK(hint->textFormat() == Wt::TextFormat::Plain);
+}
+
 TEST_CASE("a viewer without edit_attendance sees no number field")
 {
 	number_fixture f;
-	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "001234").has_value());
 	for(const auto viewer: {f.coach_id, f.admin_id})
 	{
 		INFO("viewer " << viewer);
@@ -1383,7 +1396,7 @@ TEST_CASE("a viewer without edit_attendance sees no number field")
 		CHECK(f.field_for(f.student_id) == nullptr);
 		const auto html = render(*f.widget);
 		CHECK(html.find("attendance-number") == std::string::npos);
-		CHECK(html.find("1234") == std::string::npos);
+		CHECK(html.find("001234") == std::string::npos);
 	}
 }
 
@@ -1399,14 +1412,14 @@ TEST_CASE("an attendance editor assigns, changes and removes a number from Manag
 	number_fixture f;
 	f.view(f.editor_id, f.student_id, &f.store);
 
-	f.save(f.student_id, "1234");
-	CHECK(f.store.number_of(f.student_id) == "1234");
-	CHECK(f.said() == "'sam' now has attendance number 1234.");
+	f.save(f.student_id, "001234");
+	CHECK(f.store.number_of(f.student_id) == "001234");
+	CHECK(f.said() == "'sam' now has attendance number 001234.");
 	REQUIRE(f.field_for(f.student_id) != nullptr);
-	CHECK(f.field_for(f.student_id)->text().toUTF8() == "1234");
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "001234");
 
-	f.save(f.student_id, " 5678 ");
-	CHECK(f.store.number_of(f.student_id) == "5678");
+	f.save(f.student_id, " 005678 ");
+	CHECK(f.store.number_of(f.student_id) == "005678");
 
 	f.save(f.student_id, "");
 	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
@@ -1421,14 +1434,14 @@ TEST_CASE("a refused number is reported, and nothing is assigned")
 {
 	number_fixture f;
 	f.view(f.editor_id, f.student_id, &f.store);
-	f.save(f.student_id, "1234");
+	f.save(f.student_id, "001234");
 
-	f.save(f.other_student_id, "1234");
+	f.save(f.other_student_id, "001234");
 	CHECK(f.said() == "That number already belongs to Sam.");
 	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
 
 	f.save(f.other_student_id, "12-34");
-	CHECK(f.said() == "An attendance number is 1 to 8 digits, with nothing else in it.");
+	CHECK(f.said() == "An attendance number is the student's 6-digit school ID, with nothing else in it.");
 	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
 }
 
@@ -1438,7 +1451,7 @@ TEST_CASE("a Manage left open after the grant is removed cannot change a number"
 	f.view(f.editor_id, f.student_id, &f.store);
 	REQUIRE(f.db.set_attendance_editor(auth::actor::user(f.admin_id), f.editor_id, false));
 
-	f.save(f.student_id, "1234");
+	f.save(f.student_id, "001234");
 	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
 	CHECK(f.said() == "You cannot change attendance numbers.");
 }
@@ -1446,7 +1459,7 @@ TEST_CASE("a Manage left open after the grant is removed cannot change a number"
 TEST_CASE("a grant removed between the widget's check and the write writes nothing")
 {
 	number_fixture f;
-	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "001234").has_value());
 	f.view(f.editor_id, f.other_student_id, &f.store);
 
 	// The widget's own read still says yes; the store's read, under the write
@@ -1457,13 +1470,13 @@ TEST_CASE("a grant removed between the widget's check and the write writes nothi
 		return actor != f.editor_id && f.db.is_attendance_editor(actor);
 	});
 
-	f.save(f.other_student_id, "5678");
+	f.save(f.other_student_id, "005678");
 	CHECK(removed);
 	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
 	CHECK(f.said() == "You cannot change attendance numbers.");
 
 	f.save(f.student_id, "");
-	CHECK(f.store.number_of(f.student_id) == "1234");
+	CHECK(f.store.number_of(f.student_id) == "001234");
 	CHECK(f.said() == "You cannot change attendance numbers.");
 }
 

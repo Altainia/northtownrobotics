@@ -942,7 +942,7 @@ test.describe('accounts', () => {
     test.setTimeout(120_000);
     const coach = { username: `${PREFIX}number-coach`, password: 'northtown-accounts-number' };
     const student = `${PREFIX}numbered`;
-    const number = '40418';
+    const number = '404180';
     const { context, page: admin } = await adminContext(browser);
     try {
       const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
@@ -1446,11 +1446,11 @@ test.describe('accounts', () => {
         await expect(save).toBeDisabled();
         await expect(save).toHaveText('Save number');
 
-        await input.pressSequentially('40419');
+        await input.pressSequentially('404190');
         await expect(save).toBeEnabled();
         await expect(save).toHaveText('Save number');
         await clickSettled(page, save);
-        await expect(manageStatus(page)).toContainText(`'${student}' now has attendance number 40419.`);
+        await expect(manageStatus(page)).toContainText(`'${student}' now has attendance number 404190.`);
         await expect(save).toHaveText('Saved ✓');
         await expect(save).toBeDisabled();
         // Focus left the disabled button for the number, never <body>.

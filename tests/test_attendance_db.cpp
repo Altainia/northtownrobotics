@@ -126,45 +126,53 @@ namespace
 	};
 } // namespace
 
-TEST_CASE("an attendance number is 1 to 8 digits")
+TEST_CASE("an attendance number is exactly 6 digits")
 {
-	CHECK(attendance::valid_number("1"));
-	CHECK(attendance::valid_number("0012"));
-	CHECK(attendance::valid_number("12345678"));
+	CHECK(attendance::valid_number("123456"));
+	CHECK(attendance::valid_number("000000"));
+	CHECK(attendance::valid_number("004211"));
+	CHECK_FALSE(attendance::valid_number("12345"));
+	CHECK_FALSE(attendance::valid_number("1234567"));
 	CHECK_FALSE(attendance::valid_number(""));
-	CHECK_FALSE(attendance::valid_number("123456789"));
-	CHECK_FALSE(attendance::valid_number("12a4"));
-	CHECK_FALSE(attendance::valid_number(" 1234"));
-	CHECK_FALSE(attendance::valid_number("-1"));
+	CHECK_FALSE(attendance::valid_number("12a456"));
+	CHECK_FALSE(attendance::valid_number(" 12345"));
+	CHECK_FALSE(attendance::valid_number("12345 "));
+	CHECK_FALSE(attendance::valid_number("-12345"));
+	CHECK_FALSE(attendance::valid_number("+12345"));
+	// Arabic-Indic digits (U+0661...), six of them: digits, but not ASCII.
+	CHECK_FALSE(attendance::valid_number("\xD9\xA1\xD9\xA2\xD9\xA3\xD9\xA4\xD9\xA5\xD9\xA6"));
+	// Fullwidth digits (U+FF11...), six of them.
+	CHECK_FALSE(
+	  attendance::valid_number("\xEF\xBC\x91\xEF\xBC\x92\xEF\xBC\x93\xEF\xBC\x94\xEF\xBC\x95\xEF\xBC\x96"));
 }
 
 TEST_CASE(
-  "assign_number refuses a non-student, a 9-digit number, a non-digit and a taken number (naming the holder)")
+  "assign_number refuses a non-student, a 7-digit number, a non-digit and a taken number (naming the holder)")
 {
 	fixture f{"ntr-test-attendance-refusals"};
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 
-	const auto mentor = f.store.assign_number(f.mentor, "4321");
+	const auto mentor = f.store.assign_number(f.mentor, "004321");
 	REQUIRE(mentor.has_value());
 	CHECK(*mentor == "Only a student can have an attendance number.");
 	CHECK_FALSE(f.store.number_of(f.mentor).has_value());
 
 	// An account that does not exist is not a student either.
-	CHECK(f.store.assign_number(999'999, "4321").has_value());
+	CHECK(f.store.assign_number(999'999, "004321").has_value());
 
-	const auto nine = f.store.assign_number(f.ria, "123456789");
+	const auto nine = f.store.assign_number(f.ria, "1234567");
 	REQUIRE(nine.has_value());
-	CHECK(*nine == "An attendance number is 1 to 8 digits, with nothing else in it.");
-	CHECK(f.store.assign_number(f.ria, "12a4") == nine);
+	CHECK(*nine == "An attendance number is the student's 6-digit school ID, with nothing else in it.");
+	CHECK(f.store.assign_number(f.ria, "12a456") == nine);
 
-	const auto taken = f.store.assign_number(f.ria, "1234");
+	const auto taken = f.store.assign_number(f.ria, "001234");
 	REQUIRE(taken.has_value());
 	CHECK(*taken == "That number already belongs to Sam Student.");
 
 	// None of the refusals wrote anything.
 	CHECK_FALSE(f.store.number_of(f.ria).has_value());
-	CHECK(f.store.number_of(f.sam) == "1234");
+	CHECK(f.store.number_of(f.sam) == "001234");
 	CHECK(f.store.roster_after(0).changes.size() == 1);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 1);
 }
@@ -173,7 +181,7 @@ TEST_CASE("assign_number refuses everyone when no person lookup was given")
 {
 	temp_db_file              file{"ntr-test-attendance-no-lookup"};
 	attendance::attendance_db store{file.path()};
-	CHECK(store.assign_number(1, "1234") == "Only a student can have an attendance number.");
+	CHECK(store.assign_number(1, "001234") == "Only a student can have an attendance number.");
 }
 
 TEST_CASE("a blank display name gives the terminal the username")
@@ -188,7 +196,7 @@ TEST_CASE("a blank display name gives the terminal the username")
 		session.execute("update auth_user set display_name = '', display_name_key = '' where id = ?").bind(f.ria);
 		t.commit();
 	}
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "77").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000077").has_value());
 	const auto page = f.store.roster_after(0);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].name == "ria");
@@ -199,12 +207,12 @@ TEST_CASE("a full roster is oldest first, by seq, as the protocol says")
 	// docs/attendance-terminal-protocol.md: roster.changes is "Oldest
 	// first" and each seq "Strictly increasing", full or not (review #13).
 	fixture f{"ntr-test-attendance-full-order"};
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "0088").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "008800").has_value());
 	const auto page = f.store.roster_after(0);
 	REQUIRE(page.full);
 	REQUIRE(page.changes.size() == 2);
-	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].number == "001234");
 	CHECK(page.changes[0].seq < page.changes[1].seq);
 	CHECK(page.changes[1].seq == page.through);
 }
@@ -222,14 +230,14 @@ TEST_CASE("assign_number_as and remove_number_as re-check the actor's grant and 
 	bool    grant = true;
 	f.store.set_editors([&](long long actor) { return actor == 42 && grant; });
 
-	CHECK_FALSE(f.store.assign_number_as(42, f.sam, "1234").has_value());
-	CHECK(f.store.number_of(f.sam) == "1234");
+	CHECK_FALSE(f.store.assign_number_as(42, f.sam, "001234").has_value());
+	CHECK(f.store.number_of(f.sam) == "001234");
 
 	grant = false;
-	CHECK(f.store.assign_number_as(42, f.sam, "5678") == std::string{attendance::numbers_refused});
-	CHECK(f.store.assign_number_as(42, f.ria, "77") == std::string{attendance::numbers_refused});
+	CHECK(f.store.assign_number_as(42, f.sam, "005678") == std::string{attendance::numbers_refused});
+	CHECK(f.store.assign_number_as(42, f.ria, "000077") == std::string{attendance::numbers_refused});
 	CHECK(f.store.remove_number_as(42, f.sam) == std::string{attendance::numbers_refused});
-	CHECK(f.store.number_of(f.sam) == "1234");
+	CHECK(f.store.number_of(f.sam) == "001234");
 	CHECK_FALSE(f.store.number_of(f.ria).has_value());
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 1);
 
@@ -241,30 +249,31 @@ TEST_CASE("assign_number_as and remove_number_as re-check the actor's grant and 
 TEST_CASE("assign_number_as refuses every actor until an editor lookup is given")
 {
 	fixture f{"ntr-test-attendance-number-no-editors"};
-	CHECK(f.store.assign_number_as(1, f.sam, "1234") == std::string{attendance::numbers_refused});
+	CHECK(f.store.assign_number_as(1, f.sam, "001234") == std::string{attendance::numbers_refused});
 	CHECK_FALSE(f.store.number_of(f.sam).has_value());
 }
 
 TEST_CASE("reassignment closes the old history row")
 {
 	fixture f{"ntr-test-attendance-reassign-history"};
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	f.clock += 24h;
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "5678").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "005678").has_value());
 
-	CHECK(f.store.number_of(f.sam) == "5678");
+	CHECK(f.store.number_of(f.sam) == "005678");
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number") == 1);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 2);
 	// Exactly one row is open, and it is the new number's.
 	CHECK(count_rows(
 	        f.file.path(),
-	        "select count(*) from attendance_number_history where held_until is null and number = '5678'") == 1);
+	        "select count(*) from attendance_number_history where held_until is null and number = '005678'") == 1);
 	CHECK(count_rows(
 	        f.file.path(),
-	        "select count(*) from attendance_number_history where held_until is not null and number = '1234'") == 1);
+	        "select count(*) from attendance_number_history where held_until is not null and number = '001234'") ==
+	      1);
 
 	// The old number is free again.
-	CHECK_FALSE(f.store.assign_number(f.ria, "1234").has_value());
+	CHECK_FALSE(f.store.assign_number(f.ria, "001234").has_value());
 }
 
 TEST_CASE("holder_at returns who held a number at a time, across a reassignment")
@@ -274,23 +283,23 @@ TEST_CASE("holder_at returns who held a number at a time, across a reassignment"
 	// student who held the number when it was typed.
 	fixture    f{"ntr-test-attendance-holder-at"};
 	const auto friday = f.clock;
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 
 	// Monday: Sam's number is taken away and given to Ria.
 	f.clock = friday + 72h;
 	f.store.remove_number(f.sam);
 	f.clock = friday + 73h;
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "001234").has_value());
 
-	CHECK_FALSE(f.store.holder_at("1234", friday - 1s).has_value());
-	CHECK(f.store.holder_at("1234", friday) == f.sam);
-	CHECK(f.store.holder_at("1234", friday + 26h) == f.sam); // Saturday
-	CHECK(f.store.holder_at("1234", friday + 72h - 1s) == f.sam);
+	CHECK_FALSE(f.store.holder_at("001234", friday - 1s).has_value());
+	CHECK(f.store.holder_at("001234", friday) == f.sam);
+	CHECK(f.store.holder_at("001234", friday + 26h) == f.sam); // Saturday
+	CHECK(f.store.holder_at("001234", friday + 72h - 1s) == f.sam);
 	// The hour between: nobody held it, so an entry then is unknown_number.
-	CHECK_FALSE(f.store.holder_at("1234", friday + 72h).has_value());
-	CHECK(f.store.holder_at("1234", friday + 73h) == f.ria);
-	CHECK(f.store.holder_at("1234", friday + 1000h) == f.ria);
-	CHECK_FALSE(f.store.holder_at("9999", friday + 26h).has_value());
+	CHECK_FALSE(f.store.holder_at("001234", friday + 72h).has_value());
+	CHECK(f.store.holder_at("001234", friday + 73h) == f.ria);
+	CHECK(f.store.holder_at("001234", friday + 1000h) == f.ria);
+	CHECK_FALSE(f.store.holder_at("009999", friday + 26h).has_value());
 }
 
 TEST_CASE("every assignment, change and removal writes its roster changes, with strictly increasing seq")
@@ -301,22 +310,22 @@ TEST_CASE("every assignment, change and removal writes its roster changes, with 
 	fixture f{"ntr-test-attendance-roster-writes"};
 	using attendance::roster_kind;
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	auto page = f.store.roster_after(0);
 	REQUIRE(page.changes.size() == 1);
 	const auto first = page.through;
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	CHECK(f.store.roster_after(first).changes.empty());
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "5678").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "005678").has_value());
 	page = f.store.roster_after(first);
 	REQUIRE(page.changes.size() == 2);
 	CHECK(page.changes[0].kind == roster_kind::remove);
-	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].number == "001234");
 	CHECK(page.changes[0].name.empty());
 	CHECK(page.changes[1].kind == roster_kind::upsert);
-	CHECK(page.changes[1].number == "5678");
+	CHECK(page.changes[1].number == "005678");
 	CHECK(page.changes[1].name == "Sam Student");
 	const auto second = page.through;
 
@@ -324,7 +333,7 @@ TEST_CASE("every assignment, change and removal writes its roster changes, with 
 	page = f.store.roster_after(second);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].kind == roster_kind::remove);
-	CHECK(page.changes[0].number == "5678");
+	CHECK(page.changes[0].number == "005678");
 
 	// Removing a number nobody holds writes nothing.
 	f.store.remove_number(f.sam);
@@ -354,8 +363,8 @@ TEST_CASE(
 	CHECK(empty.through == 0);
 	CHECK(empty.changes.empty());
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000088").has_value());
 	const auto n = f.store.roster_after(0).through;
 	f.store.remove_number(f.ria);
 
@@ -366,7 +375,7 @@ TEST_CASE(
 	// removes in it.
 	REQUIRE(full.changes.size() == 1);
 	CHECK(full.changes[0].kind == roster_kind::upsert);
-	CHECK(full.changes[0].number == "1234");
+	CHECK(full.changes[0].number == "001234");
 	CHECK(full.changes[0].name == "Sam Student");
 	CHECK(full.changes[0].seq > 0);
 
@@ -382,7 +391,7 @@ TEST_CASE(
 	CHECK(later.through == full.through);
 	REQUIRE(later.changes.size() == 1);
 	CHECK(later.changes[0].kind == roster_kind::remove);
-	CHECK(later.changes[0].number == "88");
+	CHECK(later.changes[0].number == "000088");
 
 	// Up to date: nothing, and not full.
 	const auto current = f.store.roster_after(full.through);
@@ -397,8 +406,8 @@ TEST_CASE("removing the account purges every attendance row and writes a roster 
 	using attendance::roster_kind;
 	const auto path = f.file.path();
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000088").has_value());
 	add_attendance_rows(path, f.sam);
 	add_attendance_rows(path, f.ria);
 	const auto before = f.store.roster_after(0).through;
@@ -424,17 +433,17 @@ TEST_CASE("removing the account purges every attendance row and writes a roster 
 	const auto page = f.store.roster_after(before);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].kind == roster_kind::remove);
-	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].number == "001234");
 	const auto full = f.store.roster_after(0);
 	REQUIRE(full.changes.size() == 1);
-	CHECK(full.changes[0].number == "88");
-	CHECK_FALSE(f.store.holder_at("1234", f.clock).has_value());
+	CHECK(full.changes[0].number == "000088");
+	CHECK_FALSE(f.store.holder_at("001234", f.clock).has_value());
 }
 
 TEST_CASE("removing an account with no number writes no roster change")
 {
 	fixture f{"ntr-test-attendance-purge-unnumbered"};
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000088").has_value());
 	const auto before = f.store.roster_after(0).through;
 	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(f.store.roster_after(before).changes.empty());
@@ -447,7 +456,7 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	using attendance::roster_kind;
 	const auto path = f.file.path();
 
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	add_attendance_rows(path, f.sam);
 	const auto before   = f.store.roster_after(0).through;
 	const auto assigned = f.clock;
@@ -459,9 +468,9 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	const auto page = f.store.roster_after(before);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].kind == roster_kind::remove);
-	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].number == "001234");
 	// The history is closed, not deleted: entries from before still credit Sam.
-	CHECK(f.store.holder_at("1234", assigned) == f.sam);
+	CHECK(f.store.holder_at("001234", assigned) == f.sam);
 	CHECK(count_rows(path, "select count(*) from attendance_number_history where held_until is null") == 0);
 	// The entries, voids, log and marks stay.
 	const auto sam = std::to_string(f.sam);
@@ -470,10 +479,10 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	CHECK(count_rows(path, "select count(*) from attendance_correction_log where user_id = " + sam) == 1);
 
 	// A mentor may not take a number back.
-	CHECK(f.store.assign_number(f.sam, "1234").has_value());
+	CHECK(f.store.assign_number(f.sam, "001234").has_value());
 
 	// A change between two other roles touches nothing.
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000088").has_value());
 	const auto now = f.store.roster_after(0).through;
 	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, auth::actor::user(f.admin)) ==
 	        auth::admin_error::none);
@@ -486,7 +495,7 @@ TEST_CASE("a rename of a numbered student writes a roster upsert under the new n
 	// future rename function calls, inside its own transaction.
 	fixture f{"ntr-test-attendance-rename"};
 	using attendance::roster_kind;
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	const auto before = f.store.roster_after(0).through;
 
 	{
@@ -501,7 +510,7 @@ TEST_CASE("a rename of a numbered student writes a roster upsert under the new n
 	const auto page = f.store.roster_after(before);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].kind == roster_kind::upsert);
-	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].number == "001234");
 	CHECK(page.changes[0].name == "Samantha");
 	// Stamped with the time it was handed.
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_roster_change where name = 'Samantha' and "
@@ -526,7 +535,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 		attendance::attendance_db store{file.path(), attendance::people_from(users)};
 		CHECK(store.schema_version() == db::migrator::baseline_version);
 		sam = users.find_user("sam")->id;
-		REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
+		REQUIRE_FALSE(store.assign_number(sam, "001234").has_value());
 	}
 	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
 	                        "attendance_correction_log", "attendance_notice_seen", "attendance_terminal",
@@ -541,7 +550,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	auth::user_db             users{file.path()};
 	attendance::attendance_db again{file.path(), attendance::people_from(users)};
 	CHECK(again.schema_version() == db::migrator::baseline_version);
-	CHECK(again.number_of(sam) == "1234");
+	CHECK(again.number_of(sam) == "001234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The indexes are there (six unique, and one for the bell's and the
 	// record's lookups), and creating them again was harmless.
@@ -558,7 +567,7 @@ TEST_CASE("a removal hook that writes a roster row and then throws leaves no ros
 	// too — or the terminal drops a student who still exists.
 	fixture    f{"ntr-test-attendance-failing-hook"};
 	const auto path = f.file.path();
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	add_attendance_rows(path, f.sam);
 	const auto roster_rows = count_rows(path, "select count(*) from attendance_roster_change");
 	const auto events      = count_rows(path, "select count(*) from auth_event");
@@ -569,7 +578,7 @@ TEST_CASE("a removal hook that writes a roster row and then throws leaves no ros
 	// A later, unrelated write on the same user_db and on the store, so that
 	// anything left queued on either session would have been written by now.
 	REQUIRE(f.users.create_user("later", "Later", auth::role::student, auth::actor::user(f.admin)).has_value());
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "000088").has_value());
 
 	CHECK(count_rows(path, "select count(*) from attendance_roster_change") == roster_rows + 1); // Ria's upsert only
 	CHECK(count_rows(path, "select count(*) from attendance_roster_change where kind = 'remove'") == 0);
@@ -588,20 +597,20 @@ TEST_CASE("a role-change hook closes the number's history at the time it is hand
 	// The fixture's clock is in 2025. A history row closed from the system
 	// clock would still be open at the supplied time.
 	fixture f{"ntr-test-attendance-hook-clock"};
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	const auto assigned = f.clock;
 	f.clock += 48h;
 	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
 
-	CHECK(f.store.holder_at("1234", assigned) == f.sam);
-	CHECK(f.store.holder_at("1234", f.clock - 1s) == f.sam);
-	CHECK_FALSE(f.store.holder_at("1234", f.clock).has_value());
+	CHECK(f.store.holder_at("001234", assigned) == f.sam);
+	CHECK(f.store.holder_at("001234", f.clock - 1s) == f.sam);
+	CHECK_FALSE(f.store.holder_at("001234", f.clock).has_value());
 }
 
 TEST_CASE("a removal hook stamps its roster remove with the time it is handed")
 {
 	fixture f{"ntr-test-attendance-purge-clock"};
-	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	f.clock += 72h;
 	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_roster_change where kind = 'remove' and "
@@ -1073,7 +1082,7 @@ TEST_CASE("each attendance_db keeps its own person lookup on a shared connection
 	// (db/shared_connection.hpp), but what a store was given is its own.
 	fixture                   f{"ntr-test-attendance-own-lookup"};
 	attendance::attendance_db bare{f.file.path()};
-	CHECK(bare.assign_number(f.sam, "1234") == "Only a student can have an attendance number.");
-	CHECK_FALSE(f.store.assign_number(f.sam, "1234").has_value());
-	CHECK(bare.number_of(f.sam) == "1234");
+	CHECK(bare.assign_number(f.sam, "001234") == "Only a student can have an attendance number.");
+	CHECK_FALSE(f.store.assign_number(f.sam, "001234").has_value());
+	CHECK(bare.number_of(f.sam) == "001234");
 }

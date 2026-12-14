@@ -28,7 +28,7 @@ import { expectToastContaining } from '../toasts';
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 const STUDENT = 'e2e-terminal-student';
 const STUDENT_NAME = 'E2E Terminal Student';
-const NUMBER = '73019';
+const NUMBER = '730190';
 const TERMINAL = 'E2E front door';
 
 // The protocol document's time format: UTC, to the second, with a Z.
@@ -183,14 +183,14 @@ test.describe('the door terminal endpoint', () => {
 
       // §5: an entry whose number nobody holds is refused, per entry, and the
       // terminals screen lists it.
-      const typo = { id: randomUUID(), number: '9999999', at: utc(leftAt) };
+      const typo = { id: randomUUID(), number: '999999', at: utc(leftAt) };
       const refused = (await (await post(request, key, { roster_after: through, entries: [typo] })).json()) as Reply;
       expect(refused.results).toEqual([{ id: typo.id, status: 'refused', reason: 'unknown_number' }]);
 
       // §14: the terminals page shows when the terminal was last heard from.
       await gotoSettled(page, '/attendance/terminals');
       await expect(terminalRow(page).locator('.terminal-last-seen')).not.toHaveText('Never');
-      await expect(page.locator('#refusals-table .refusal-row', { hasText: '9999999' })).toContainText(
+      await expect(page.locator('#refusals-table .refusal-row', { hasText: '999999' })).toContainText(
         'Nobody held this number at that time.',
       );
       // The key is shown once and only once.

@@ -29,7 +29,7 @@ import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 const STUDENT = 'e2e-overflow-student';
 const STUDENT_NAME = 'E2E Overflow Student';
-const NUMBER = '73091';
+const NUMBER = '730910';
 const TERMINAL = 'E2E overflow door';
 const TASK = 'E2E overflow timeline task';
 // A coach who assigns the admin a task with a long title, so the admin's

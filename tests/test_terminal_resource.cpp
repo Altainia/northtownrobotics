@@ -103,8 +103,8 @@ namespace
 		return out + "]}";
 	}
 
-	// A user_db and an attendance_db on one file; Sam (number 1234) and Ria
-	// (number 88) are students. The site's clock is `now`; the terminal was
+	// A user_db and an attendance_db on one file; Sam (number 001234) and Ria
+	// (number 000088) are students. The site's clock is `now`; the terminal was
 	// registered at `registered`.
 	struct fixture
 	{
@@ -115,8 +115,8 @@ namespace
 			admin = users.create_user("root", "Root", auth::role::admin, auth::actor::system())->user_id;
 			sam   = users.create_user("sam", "Sam Student", auth::role::student, auth::actor::system())->user_id;
 			ria   = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
-			REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
-			REQUIRE_FALSE(store.assign_number(ria, "88").has_value());
+			REQUIRE_FALSE(store.assign_number(sam, "001234").has_value());
+			REQUIRE_FALSE(store.assign_number(ria, "000088").has_value());
 			registered = clock;
 			terminal   = store.register_terminal("Front door");
 			// An evening a few days after registration.
@@ -251,7 +251,7 @@ TEST_CASE("an unset time zone gets 503 and records nothing, but the terminal sti
 	const auto reply = attendance::answer_terminal(
 	  attendance::terminal_request{.method        = "POST",
 	                               .authorization = "Bearer " + f.terminal.plaintext_key,
-	                               .body          = body_of(0, {{uuid(1), "1234", f.clock - 1h}})},
+	                               .body          = body_of(0, {{uuid(1), "001234", f.clock - 1h}})},
 	  f.store, f.clock, std::nullopt);
 	CHECK(reply.status == 503);
 	CHECK(std::string{parse(reply).get("error").orIfNull(std::string{})} == "time_zone_not_configured");
@@ -293,7 +293,7 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 		const Wt::Json::Object& c = value;
 		CHECK(static_cast<std::string>(c.get("kind")) == "upsert");
 		const std::string number = c.get("number");
-		CHECK(static_cast<std::string>(c.get("name")) == (number == "1234" ? "Sam Student" : "Ria"));
+		CHECK(static_cast<std::string>(c.get("name")) == (number == "001234" ? "Sam Student" : "Ria"));
 	}
 
 	// Nothing since: an empty page, not a full one.
@@ -312,7 +312,7 @@ TEST_CASE("the first contact gets a full roster; roster_after=n gets the later c
 	REQUIRE(removed.size() == 1);
 	const Wt::Json::Object& remove = removed.front();
 	CHECK(static_cast<std::string>(remove.get("kind")) == "remove");
-	CHECK(static_cast<std::string>(remove.get("number")) == "88");
+	CHECK(static_cast<std::string>(remove.get("number")) == "000088");
 	CHECK(static_cast<long long>(remove.get("seq")) == through + 1);
 	CHECK(remove.find("name") == remove.end());
 
@@ -328,8 +328,8 @@ TEST_CASE("arrived then left for two entries; a third within 60 s is duplicate")
 {
 	fixture    f{"ntr-test-terminal-arrived-left"};
 	const auto arrive = f.clock - 3h;
-	const auto reply  = f.post(
-    body_of(0, {{uuid(1), "1234", arrive}, {uuid(2), "1234", arrive + 2h}, {uuid(3), "1234", arrive + 2h + 30s}}));
+	const auto reply  = f.post(body_of(
+    0, {{uuid(1), "001234", arrive}, {uuid(2), "001234", arrive + 2h}, {uuid(3), "001234", arrive + 2h + 30s}}));
 	REQUIRE(reply.status == 200);
 	CHECK(header(reply, "Content-Type").starts_with("application/json"));
 	const auto results = results_of(reply);
@@ -348,7 +348,7 @@ TEST_CASE("arrived then left for two entries; a third within 60 s is duplicate")
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 3);
 
 	// The next arrival starts a new visit.
-	const auto again = results_of(f.post(body_of(0, {{uuid(4), "1234", arrive + 2h + 10min}})));
+	const auto again = results_of(f.post(body_of(0, {{uuid(4), "001234", arrive + 2h + 10min}})));
 	REQUIRE(again.size() == 1);
 	CHECK(again[0].status == "arrived");
 }
@@ -357,8 +357,10 @@ TEST_CASE("a resent batch returns duplicate for every entry and records nothing 
 {
 	fixture                  f{"ntr-test-terminal-resend"};
 	const auto               t = f.clock - 4h;
-	const std::vector<entry> batch{
-	  {uuid(1), "1234", t}, {uuid(2), "88", t + 5min}, {uuid(3), "1234", t + 3h}, {uuid(4), "88", t + 3h + 1min}};
+	const std::vector<entry> batch{{uuid(1), "001234", t},
+	                               {uuid(2), "000088", t + 5min},
+	                               {uuid(3), "001234", t + 3h},
+	                               {uuid(4), "000088", t + 3h + 1min}};
 
 	const auto first = results_of(f.post(body_of(0, batch)));
 	REQUIRE(first.size() == 4);
@@ -378,7 +380,7 @@ TEST_CASE("a resent batch returns duplicate for every entry and records nothing 
 		INFO(i);
 		CHECK(again[i].id == batch[i].id);
 		CHECK(again[i].status == "duplicate");
-		CHECK(again[i].name == (batch[i].number == "1234" ? "Sam Student" : "Ria"));
+		CHECK(again[i].name == (batch[i].number == "001234" ? "Sam Student" : "Ria"));
 	}
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == entries);
 	// The counts are unchanged: Sam's day is still one 3-hour visit.
@@ -403,14 +405,14 @@ TEST_CASE("a resend whose UUID differs only in letter case is the same entry, ec
 	}
 	REQUIRE(upper != lower);
 
-	const auto first = results_of(f.post(body_of(0, {{upper, "1234", t}})));
+	const auto first = results_of(f.post(body_of(0, {{upper, "001234", t}})));
 	REQUIRE(first.size() == 1);
 	CHECK(first[0].id == upper);
 	CHECK(first[0].status == "arrived");
 	const auto entries = count_rows(f.file.path(), "select count(*) from attendance_entry");
 
 	f.clock += 15min;
-	const auto again = results_of(f.post(body_of(0, {{lower, "1234", t}})));
+	const auto again = results_of(f.post(body_of(0, {{lower, "001234", t}})));
 	REQUIRE(again.size() == 1);
 	CHECK(again[0].id == lower);
 	CHECK(again[0].status == "duplicate");
@@ -423,26 +425,26 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 	const auto path  = f.file.path();
 	const auto reply = f.post(R"({"roster_after": 0, "entries": [)"
 	                          R"({"id": ")" +
-	                          uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) +
+	                          uuid(1) + R"(", "number": "005555", "at": ")" + iso(f.clock - 1h) +
 	                          R"("},)"
 	                          R"({"id": ")" +
 	                          uuid(2) +
-	                          R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
+	                          R"(", "number": "001234", "at": "1970-01-01T00:00:07Z"},)"
 	                          R"({"id": ")" +
-	                          uuid(3) + R"(", "number": "1234", "at": ")" + iso(f.clock + 1h) +
+	                          uuid(3) + R"(", "number": "001234", "at": ")" + iso(f.clock + 1h) +
 	                          R"("},)"
-	                          R"({"number": "1234", "at": ")" +
+	                          R"({"number": "001234", "at": ")" +
 	                          iso(f.clock - 1h) +
 	                          R"("},)"
 	                          R"({"id": ")" +
-	                          uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) +
+	                          uuid(5) + R"(", "number": "12a456", "at": ")" + iso(f.clock - 1h) +
 	                          R"("},)"
 	                          R"({"id": ")" +
 	                          uuid(6) +
-	                          R"(", "number": "1234", "at": "yesterday"},)"
+	                          R"(", "number": "001234", "at": "yesterday"},)"
 	                          R"("not an object",)"
 	                          R"({"id": ")" +
-	                          uuid(8) + R"(", "number": "1234", "at": ")" + iso(f.clock + 5min) + R"("}]})");
+	                          uuid(8) + R"(", "number": "001234", "at": ")" + iso(f.clock + 5min) + R"("}]})");
 	REQUIRE(reply.status == 200);
 	const auto results = results_of(reply);
 	REQUIRE(results.size() == 8);
@@ -473,7 +475,7 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 	// Newest first; one request shares a received time, so by id.
 	CHECK(listed.front().reason == attendance::refusal_reason::malformed);
 	CHECK(listed.back().reason == attendance::refusal_reason::unknown_number);
-	CHECK(listed.back().number == "5555");
+	CHECK(listed.back().number == "005555");
 	CHECK(listed.back().occurred_at == f.clock - 1h);
 	CHECK(listed.back().terminal_id == f.terminal.id);
 	CHECK(listed.back().received_at == f.clock);
@@ -490,13 +492,13 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 	const auto again =
 	  results_of(f.post(R"({"entries": [)"
 	                    R"({"id": ")" +
-	                    uuid(1) + R"(", "number": "5555", "at": ")" + iso(f.clock - 1h) +
+	                    uuid(1) + R"(", "number": "005555", "at": ")" + iso(f.clock - 1h) +
 	                    R"("},)"
 	                    R"({"id": ")" +
 	                    uuid(2) +
-	                    R"(", "number": "1234", "at": "1970-01-01T00:00:07Z"},)"
+	                    R"(", "number": "001234", "at": "1970-01-01T00:00:07Z"},)"
 	                    R"({"id": ")" +
-	                    uuid(5) + R"(", "number": "12a4", "at": ")" + iso(f.clock - 1h) + R"("}]})"));
+	                    uuid(5) + R"(", "number": "12a456", "at": ")" + iso(f.clock - 1h) + R"("}]})"));
 	REQUIRE(again.size() == 3);
 	CHECK(again[0].reason == "unknown_number");
 	CHECK(again[1].reason == "before_terminal_registered");
@@ -505,10 +507,25 @@ TEST_CASE("refusals: each reason, stored once and listed newest first")
 
 	// An id that is a string but not a UUID is malformed too, echoed back.
 	const auto not_uuid = results_of(
-	  f.post(R"({"entries": [{"id": "entry-1", "number": "1234", "at": ")" + iso(f.clock - 2h) + R"("}]})"));
+	  f.post(R"({"entries": [{"id": "entry-1", "number": "001234", "at": ")" + iso(f.clock - 2h) + R"("}]})"));
 	REQUIRE(not_uuid.size() == 1);
 	CHECK(not_uuid[0].id == "entry-1");
 	CHECK(not_uuid[0].reason == "malformed");
+}
+
+TEST_CASE("an entry whose number is not exactly six digits is malformed, beside an accepted six-digit one")
+{
+	fixture    f{"ntr-test-terminal-six-digits"};
+	const auto t       = f.clock - 1h;
+	const auto results = results_of(
+	  f.post(body_of(0, {{uuid(1), "00123", t}, {uuid(2), "0012345", t + 1min}, {uuid(3), "001234", t + 2min}})));
+	REQUIRE(results.size() == 3);
+	CHECK(results[0].status == "refused");
+	CHECK(results[0].reason == "malformed");
+	CHECK(results[1].status == "refused");
+	CHECK(results[1].reason == "malformed");
+	CHECK(results[2].status == "arrived");
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 1);
 }
 
 TEST_CASE("an hour-fast clock is refused as in_future and a reset one as before_terminal_registered")
@@ -516,12 +533,12 @@ TEST_CASE("an hour-fast clock is refused as in_future and a reset one as before_
 	fixture f{"ntr-test-terminal-clocks"};
 	// The second the terminal was registered is fine; the one before is not.
 	const auto edge =
-	  results_of(f.post(body_of(0, {{uuid(1), "1234", f.registered}, {uuid(2), "88", f.registered - 1s}})));
+	  results_of(f.post(body_of(0, {{uuid(1), "001234", f.registered}, {uuid(2), "000088", f.registered - 1s}})));
 	REQUIRE(edge.size() == 2);
 	CHECK(edge[0].status == "arrived");
 	CHECK(edge[1].reason == "before_terminal_registered");
 
-	const auto fast = results_of(f.post(body_of(0, {{uuid(3), "88", f.clock + 5min + 1s}})));
+	const auto fast = results_of(f.post(body_of(0, {{uuid(3), "000088", f.clock + 5min + 1s}})));
 	REQUIRE(fast.size() == 1);
 	CHECK(fast[0].reason == "in_future");
 }
@@ -534,7 +551,7 @@ TEST_CASE("501 entries is a 400; 500 is accepted")
 	std::vector<entry> batch;
 	for(int i = 0; i < 501; ++i)
 	{
-		batch.push_back(entry{uuid(i), "1234", f.registered + std::chrono::minutes{5 * i}});
+		batch.push_back(entry{uuid(i), "001234", f.registered + std::chrono::minutes{5 * i}});
 	}
 
 	const auto too_many = f.post(body_of(0, batch));
@@ -551,17 +568,17 @@ TEST_CASE("501 entries is a 400; 500 is accepted")
 TEST_CASE("an entry for a number reassigned since it was typed credits the earlier holder")
 {
 	fixture f{"ntr-test-terminal-reassigned"};
-	// Friday evening Sam types 1234 twice; the terminal is offline.
+	// Friday evening Sam types 001234 twice; the terminal is offline.
 	const auto friday = f.clock - 48h;
-	// Saturday a coach moves 1234 from Sam to Ria.
+	// Saturday a coach moves 001234 from Sam to Ria.
 	f.clock -= 24h;
 	f.store.remove_number(f.sam);
 	f.store.remove_number(f.ria);
-	REQUIRE_FALSE(f.store.assign_number(f.ria, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "001234").has_value());
 	// Monday the queue drains, alongside one of Ria's own presses.
 	f.clock += 24h;
-	const auto results = results_of(f.post(
-	  body_of(0, {{uuid(1), "1234", friday}, {uuid(2), "1234", friday + 2h}, {uuid(3), "1234", f.clock - 1h}})));
+	const auto results = results_of(f.post(body_of(
+	  0, {{uuid(1), "001234", friday}, {uuid(2), "001234", friday + 2h}, {uuid(3), "001234", f.clock - 1h}})));
 	REQUIRE(results.size() == 3);
 	CHECK(results[0].status == "arrived");
 	CHECK(results[0].name == "Sam Student");
@@ -578,13 +595,13 @@ TEST_CASE("an entry for a number reassigned since it was typed credits the earli
 TEST_CASE("record refuses an unknown terminal and an empty client id rather than recording")
 {
 	fixture f{"ntr-test-terminal-record-args"};
-	CHECK_THROWS_AS(f.store.record(f.terminal.id + 7, uuid(1), "1234", f.clock, f.clock, chicago()),
+	CHECK_THROWS_AS(f.store.record(f.terminal.id + 7, uuid(1), "001234", f.clock, f.clock, chicago()),
 	                std::invalid_argument);
-	CHECK_THROWS_AS(f.store.record(f.terminal.id, "", "1234", f.clock, f.clock, chicago()), std::invalid_argument);
+	CHECK_THROWS_AS(f.store.record(f.terminal.id, "", "001234", f.clock, f.clock, chicago()), std::invalid_argument);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
 
 	// record() checks the number's shape itself, not only the endpoint.
-	const auto letters = f.store.record(f.terminal.id, uuid(1), "12a4", f.clock - 1h, f.clock, chicago());
+	const auto letters = f.store.record(f.terminal.id, uuid(1), "12a456", f.clock - 1h, f.clock, chicago());
 	CHECK(letters.status == attendance::entry_status::refused);
 	CHECK(letters.reason == attendance::refusal_reason::malformed);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
@@ -656,7 +673,7 @@ TEST_CASE("the same UUID resent under a second terminal is a duplicate, or its s
 	fixture    f{"ntr-test-terminal-rotation"};
 	const auto path = f.file.path();
 	// The terminal's first key: one entry recorded, one refused.
-	const std::vector<entry> batch{{uuid(1), "1234", f.clock - 2h}, {uuid(2), "5555", f.clock - 2h}};
+	const std::vector<entry> batch{{uuid(1), "001234", f.clock - 2h}, {uuid(2), "005555", f.clock - 2h}};
 	const auto               first = results_of(f.post(body_of(0, batch)));
 	REQUIRE(first.size() == 2);
 	CHECK(first[0].status == "arrived");
@@ -702,9 +719,9 @@ TEST_CASE("a GET and a request with no usable Authorization header are answered 
 TEST_CASE("record refuses a client id that is not a UUID, so it can never match a correction's")
 {
 	fixture f{"ntr-test-terminal-record-id"};
-	CHECK_THROWS_AS(f.store.record(f.terminal.id, "correction-1", "1234", f.clock - 1h, f.clock, chicago()),
+	CHECK_THROWS_AS(f.store.record(f.terminal.id, "correction-1", "001234", f.clock - 1h, f.clock, chicago()),
 	                std::invalid_argument);
-	CHECK_THROWS_AS(f.store.record(f.terminal.id, "entry-1", "1234", f.clock - 1h, f.clock, chicago()),
+	CHECK_THROWS_AS(f.store.record(f.terminal.id, "entry-1", "001234", f.clock - 1h, f.clock, chicago()),
 	                std::invalid_argument);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
 }
@@ -756,8 +773,8 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	const auto sam = users.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 	const auto ria = users.create_user("ria", "Ria", auth::role::student, auth::actor::system())->user_id;
 	const auto max = users.create_user("max", "Max", auth::role::student, auth::actor::system())->user_id;
-	REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
-	REQUIRE_FALSE(store.assign_number(ria, "0088").has_value());
+	REQUIRE_FALSE(store.assign_number(sam, "001234").has_value());
+	REQUIRE_FALSE(store.assign_number(ria, "008800").has_value());
 	const auto terminal = store.register_terminal("Front door");
 	const auto post     = [&](const std::string& body) {
     return attendance::answer_terminal(
@@ -771,7 +788,7 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	REQUIRE(
 	  results_of(
 	    post(
-	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a00", "number": "1234", "at": "2026-11-20T21:45:00Z"}]})"))
+	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a00", "number": "001234", "at": "2026-11-20T21:45:00Z"}]})"))
 	    .front()
 	    .status == "arrived");
 	// Friday 17:29:50 Chicago: Sam leaves. The site records it; the reply is
@@ -780,28 +797,28 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	REQUIRE(
 	  results_of(
 	    post(
-	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "1234", "at": "2026-11-20T23:29:50Z"}]})"))
+	      R"({"entries": [{"id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "001234", "at": "2026-11-20T23:29:50Z"}]})"))
 	    .front()
 	    .status == "left");
 	const auto      friday_reply   = parse(post(R"({"entries": []})"));
 	const long long friday_through = static_cast<const Wt::Json::Object&>(friday_reply.get("roster")).get("through");
 
-	// Saturday 14:00 Chicago: 0088 moves from Ria to Max.
+	// Saturday 14:00 Chicago: 008800 moves from Ria to Max.
 	clock = sys_days{year{2026} / 11 / 21} + 20h;
 	store.remove_number(ria);
-	REQUIRE_FALSE(store.assign_number(max, "0088").has_value());
+	REQUIRE_FALSE(store.assign_number(max, "008800").has_value());
 
 	// Monday 07:50 Chicago: the queue drains.
 	clock = sys_days{year{2026} / 11 / 23} + 13h + 50min;
 
 	const std::string monday = std::format(R"({{ "roster_after": {},
   "entries": [
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "1234", "at": "2026-11-20T23:29:50Z" }},
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02", "number": "0088", "at": "2026-11-21T00:15:00Z" }},
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03", "number": "1234", "at": "2026-11-21T15:00:00Z" }},
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04", "number": "5555", "at": "2026-11-21T15:01:00Z" }},
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05", "number": "1234", "at": "2026-11-21T18:00:00Z" }},
-    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06", "number": "1234", "at": "2026-11-21T18:00:20Z" }}
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a01", "number": "001234", "at": "2026-11-20T23:29:50Z" }},
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a02", "number": "008800", "at": "2026-11-21T00:15:00Z" }},
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a03", "number": "001234", "at": "2026-11-21T15:00:00Z" }},
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a04", "number": "005555", "at": "2026-11-21T15:01:00Z" }},
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a05", "number": "001234", "at": "2026-11-21T18:00:00Z" }},
+    {{ "id": "0b6f0a6e-6c1c-4d2a-9a51-0f0c3c9e1a06", "number": "001234", "at": "2026-11-21T18:00:20Z" }}
   ] }})",
 	                                       friday_through);
 
@@ -832,9 +849,9 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 		const Wt::Json::Object& removed = changes[0];
 		const Wt::Json::Object& added   = changes[1];
 		CHECK(static_cast<std::string>(removed.get("kind")) == "remove");
-		CHECK(static_cast<std::string>(removed.get("number")) == "0088");
+		CHECK(static_cast<std::string>(removed.get("number")) == "008800");
 		CHECK(static_cast<std::string>(added.get("kind")) == "upsert");
-		CHECK(static_cast<std::string>(added.get("number")) == "0088");
+		CHECK(static_cast<std::string>(added.get("number")) == "008800");
 		CHECK(static_cast<std::string>(added.get("name")) == "Max");
 		CHECK(static_cast<long long>(roster.get("through")) == static_cast<long long>(added.get("seq")));
 	}
@@ -857,7 +874,7 @@ TEST_CASE("the protocol document's double-press example: 0 s, 50 s and 100 s are
 	fixture    f{"ntr-test-terminal-double-press-doc"};
 	const auto t       = f.clock - 1h;
 	const auto results = results_of(
-	  f.post(body_of(0, {{uuid(1), "1234", t}, {uuid(2), "1234", t + 50s}, {uuid(3), "1234", t + 100s}})));
+	  f.post(body_of(0, {{uuid(1), "001234", t}, {uuid(2), "001234", t + 50s}, {uuid(3), "001234", t + 100s}})));
 	REQUIRE(results.size() == 3);
 	CHECK(results[0].status == "arrived");
 	CHECK(results[1].status == "duplicate");
