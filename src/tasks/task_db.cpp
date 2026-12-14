@@ -1278,14 +1278,25 @@ namespace tasks
 		return id;
 	}
 
-	long long task_db::review_type_id()
+	long long task_db::review_type_for_locked(long long current)
+	{
+		// The task's type while it is still there (a coach may have renamed
+		// or recoloured it); the review type again when it was deleted.
+		if(current > 0 && dbo().find<task_type_record>().where("id = ?").bind(current).resultValue())
+		{
+			return current;
+		}
+		return review_type_locked();
+	}
+
+	std::optional<long long> task_db::review_type_id()
 	{
 		// It may write (the type, the setting), so the write lock is taken
 		// before the read, as for every read-then-write here.
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
-			return 0;
+			return std::nullopt;
 		}
 		const auto id = review_type_locked();
 		guard->commit();
@@ -1377,6 +1388,15 @@ namespace tasks
 				watch->is_watching = true;
 				dbo().add(std::move(watch));
 			}
+
+			// The "created" event notifies nobody (record_event_locked), but a
+			// review exists to reach the coaches: its watchers, less the
+			// submitter, are told on that event, once. A resubmit is told as
+			// the edit and the move it is.
+			dbo().flush();
+			const auto created =
+			  dbo().find<task_event_record>().where("task_id = ? and event_type = 'created'").bind(id).resultValue();
+			notify_locked(id, actor, "review_submitted", created.id(), 0, created->occurred_at, watchers_locked(id));
 			row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
 		}
 		else
@@ -1385,6 +1405,7 @@ namespace tasks
 			auto fields        = fields_of(entry_from_locked(row));
 			fields.title       = title;
 			fields.description = description;
+			fields.type_id     = review_type_for_locked(fields.type_id);
 			if(auto added = apply_update_locked(row, fields, actor))
 			{
 				newly_assigned = std::move(*added);
@@ -1426,6 +1447,7 @@ namespace tasks
 		// "removed you from this task".
 		auto fields         = fields_of(entry_from_locked(row));
 		fields.assignee_ids = {author};
+		fields.type_id      = review_type_for_locked(fields.type_id);
 		std::vector<long long> newly_assigned;
 		if(auto added = apply_update_locked(row, fields, actor))
 		{
@@ -1465,8 +1487,6 @@ namespace tasks
 		if(row->status_name != to_string(status::done))
 		{
 			apply_move_locked(row, status::done, column_end, actor);
-			// The archive samples blocked-ness afresh: the move must be in
-			// the database first.
 			dbo().flush();
 		}
 		// The board's own archive with a note. The reason is fixed words, so

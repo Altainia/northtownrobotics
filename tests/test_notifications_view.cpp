@@ -1107,9 +1107,9 @@ TEST_CASE("the new kinds have sentences", "[notifications_view]")
 
 TEST_CASE("every kind the backfill can write has its own sentence", "[notifications_view]")
 {
-	for(const std::string kind:
-	    {"commented", "mentioned", "created", "edited", "moved", "archived", "unarchived", "assignee_purged",
-	     "blocked", "unblocked", "blocker_added", "blocker_removed", "assigned", "unassigned", "attachment_removed"})
+	for(const std::string kind: {"commented", "mentioned", "created", "edited", "moved", "archived", "unarchived",
+	                             "assignee_purged", "blocked", "unblocked", "blocker_added", "blocker_removed",
+	                             "assigned", "unassigned", "attachment_removed", "review_submitted"})
 	{
 		INFO(kind);
 		const auto phrase = tasks::verb_phrase(kind);
@@ -1139,6 +1139,7 @@ TEST_CASE("every notification kind is spelled in the exact words the screen uses
 	  {"blocker_added", "added a blocker to this task"},
 	  {"blocker_removed", "removed a blocker from this task"},
 	  {"attachment_removed", "removed an attachment from this task"},
+	  {"review_submitted", "submitted this task for review"},
 	};
 	for(const auto& [kind, words]: table)
 	{

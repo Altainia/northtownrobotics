@@ -46,7 +46,8 @@ namespace tasks
 	// "mentioned", "comment_edited", "comment_deleted", "assigned", "unassigned", or a task_event type:
 	// "created", "edited", "moved", "archived", "unarchived",
 	// "assignee_purged", "blocked", "unblocked", "blocker_added",
-	// "blocker_removed", "attachment_removed") — never person-typed — but the raw
+	// "blocker_removed", "attachment_removed"; and "review_submitted", a review
+	// task's first submit) — never person-typed — but the raw
 	// token is not fit to show a member, so every one of them is spelled out
 	// as a verb phrase here rather than printed as-is.
 	std::string verb_phrase(const std::string& kind)
@@ -123,6 +124,12 @@ namespace tasks
 		if(kind == "attachment_removed")
 		{
 			return "removed an attachment from this task";
+		}
+		// A review task's first Submit for review, told to its watchers (the
+		// coaches): its "created" event notifies nobody.
+		if(kind == "review_submitted")
+		{
+			return "submitted this task for review";
 		}
 		// Unreachable through the fixed set above, but a raw token is still
 		// nothing a screen reader should be handed if task_db ever grows a

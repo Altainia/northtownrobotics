@@ -70,7 +70,7 @@ TEST_CASE("task_review: a first submit makes one task in Review, of the Site rev
 	CHECK(made->task_status == tasks::status::review);
 	CHECK(made->title == "Review: Draft of the FRC page");
 	CHECK(made->description == "See the changes.");
-	CHECK(made->type_id == db.review_type_id());
+	CHECK(made->type_id == db.review_type_id().value_or(-1));
 	CHECK(made->assignee_ids.empty());
 	CHECK_FALSE(made->is_archived);
 	REQUIRE(made->review.has_value());
@@ -81,7 +81,7 @@ TEST_CASE("task_review: a first submit makes one task in Review, of the Site rev
 	const auto types = db.list_types();
 	REQUIRE(types.size() == 1);
 	CHECK(types.front().name == "Site review");
-	CHECK(types.front().id == db.review_type_id());
+	CHECK(types.front().id == db.review_type_id().value_or(-1));
 
 	auto watchers = db.watchers_of(made->id);
 	std::ranges::sort(watchers);
@@ -263,7 +263,7 @@ TEST_CASE("task_review: the type is found by its stored id, renamed or not, and 
 	temp_db        file{"task-review-type"};
 	tasks::task_db db{file.path()};
 
-	const auto first = db.review_type_id();
+	const auto first = db.review_type_id().value_or(0);
 	CHECK(first > 0);
 	CHECK(db.review_type_id() == first);
 
@@ -275,7 +275,8 @@ TEST_CASE("task_review: the type is found by its stored id, renamed or not, and 
 	REQUIRE(db.delete_type(first));
 	const auto hand_made = db.create_type("Site review", "#abcdef");
 	REQUIRE(hand_made.has_value());
-	const auto second = db.review_type_id();
+	const auto second = db.review_type_id().value_or(0);
+	CHECK(second > 0);
 	CHECK(second != first);
 	CHECK(second != *hand_made);
 	CHECK(db.review_type_id() == second);
@@ -283,6 +284,70 @@ TEST_CASE("task_review: the type is found by its stored id, renamed or not, and 
 	const auto made = db.submit_review(frc_page, "Review: Draft of the FRC page", "", author, {author});
 	REQUIRE(made.has_value());
 	CHECK(made->type_id == second);
+}
+
+TEST_CASE("task_review: a first submit tells each watcher but the submitter, once")
+{
+	temp_db        file{"task-review-bell"};
+	tasks::task_db db{file.path()};
+
+	const auto made =
+	  db.submit_review(frc_page, "Review: Draft of the FRC page", "", author, {author, coach, coach2});
+	REQUIRE(made.has_value());
+	for(const long long watcher: {coach, coach2})
+	{
+		INFO(watcher);
+		const auto rows = db.unread_for(watcher, 50);
+		REQUIRE(rows.size() == 1);
+		CHECK(rows.front().task_id == made->id);
+		CHECK(rows.front().kind == "review_submitted");
+		CHECK(rows.front().actor_id == author);
+	}
+	CHECK(db.unread_for(author, 50).empty());
+
+	// A resubmit is told as the edit and the move it is, never a second
+	// "submitted".
+	REQUIRE(db.send_back_review(frc_page, author, coach).has_value());
+	REQUIRE(db.submit_review(frc_page, "Review: Draft of the Robotics page", "", author, {author, coach, coach2})
+	          .has_value());
+	const auto all = db.notifications_for(coach2, true, 0, 50);
+	CHECK(std::ranges::count_if(all, [](const auto& n) { return n.kind == "review_submitted"; }) == 1);
+	CHECK(has_kind(all, made->id, "moved"));
+}
+
+TEST_CASE("task_review: a live review whose type was deleted is given the type again")
+{
+	temp_db        file{"task-review-retype"};
+	tasks::task_db db{file.path()};
+
+	const auto made = db.submit_review(frc_page, "Review: Draft of the FRC page", "", author, {author, coach});
+	REQUIRE(made.has_value());
+	const auto first_type = made->type_id;
+	REQUIRE(db.delete_type(first_type));
+	REQUIRE(db.find_task(made->id)->type_id == 0);
+
+	// Send back puts it back, recorded as an ordinary edit.
+	const auto sent = db.send_back_review(frc_page, author, coach);
+	REQUIRE(sent.has_value());
+	const auto second_type = db.review_type_id();
+	REQUIRE(second_type.has_value());
+	CHECK(*second_type != first_type);
+	CHECK(sent->type_id == *second_type);
+	const auto events  = db.events_for(made->id);
+	const bool retyped = std::ranges::any_of(events, [&](const auto& e) {
+		return e.event_type == "edited" && std::ranges::any_of(e.changes, [&](const auto& c) {
+			       return c.field_name == "type_id" && c.new_value == std::to_string(*second_type);
+		       });
+	});
+	CHECK(retyped);
+
+	// And so does a resubmit.
+	REQUIRE(db.delete_type(*second_type));
+	const auto again = db.submit_review(frc_page, "Review: Draft of the FRC page", "", author, {author, coach});
+	REQUIRE(again.has_value());
+	const auto third_type = db.review_type_id();
+	REQUIRE(third_type.has_value());
+	CHECK(again->type_id == *third_type);
 }
 
 namespace

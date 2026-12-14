@@ -76,6 +76,11 @@ namespace tasks
 			return "added a blocker";
 		if(kind == "blocker_removed")
 			return "removed a blocker";
+		// The template appends " on \"title\"", and a review task's title
+		// already says what is reviewed: "submitted changes for review on
+		// \"Review: Draft of the FRC page\"".
+		if(kind == "review_submitted")
+			return "submitted changes for review";
 		// Unreachable through the fixed set task_db writes today, but a
 		// raw token is still nothing to hand someone's inbox if that
 		// set ever grows a kind this chain has not caught up with --

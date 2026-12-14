@@ -409,8 +409,9 @@ namespace tasks
 		long long user_id{0};
 		long long task_id{0};
 		long long actor_id{0}; // 0 = the system, as assignee_purged uses
-		// "commented" | "mentioned" | "comment_edited" | "comment_deleted" | "assigned" | "unassigned" | a
-		// task_event type ("edited", "moved", "archived", …)
+		// "commented" | "mentioned" | "comment_edited" | "comment_deleted" | "assigned" | "unassigned" |
+		// "review_submitted" (a review task's first submit, on its "created" event) | a task_event type
+		// ("edited", "moved", "archived", …)
 		std::string   kind;
 		long long     event_id{0};
 		long long     comment_id{0};

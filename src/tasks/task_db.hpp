@@ -337,9 +337,9 @@ namespace tasks
 		// The "Site review" type's id: the one task_review_settings names,
 		// made (and stored) when there is none or the type it names was
 		// deleted. Never found by name: a coach may rename it, and a type a
-		// coach made called "Site review" is not it. 0 only when the caller
-		// already holds a transaction.
-		long long review_type_id();
+		// coach made called "Site review" is not it. nullopt when the caller
+		// already holds a transaction (the write lock cannot be taken first).
+		std::optional<long long> review_type_id();
 
 		// The live (unarchived) review task for this draft, if any.
 		std::optional<task_entry> review_task_for(const review_of& review);
@@ -868,6 +868,9 @@ namespace tasks
 		Wt::Dbo::ptr<task_record> live_review_row_locked(const review_of& review);
 		// review_type_id's body. Assumes the write lock.
 		long long review_type_locked();
+		// A live review task's type: `current` while that type exists, else
+		// the review type (made again when deleted). Assumes the write lock.
+		long long review_type_for_locked(long long current);
 
 		// Appends a field_change row per differing field. Assumes a transaction.
 		void record_changes_locked(long long event_id, const std::vector<field_change_entry>& changes);
