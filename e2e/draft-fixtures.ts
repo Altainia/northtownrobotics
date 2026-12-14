@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 import { serverDatabaseFile } from './playwright.config';
 import { clickSettled, gotoSettled } from './wt-helpers';
+import { expectToastContaining } from './toasts';
 
 // Reading the tray from the server's database: the neutral key and stored file
 // name of a photo a spec has just uploaded, which the UI shows only as a tile
@@ -179,7 +180,7 @@ export async function uploadToTray(page: Page, name: string) {
     buffer: TRAY_JPEG,
   });
   await clickSettled(page, '#photo-tray-submit');
-  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
 }
 
 // The Photos tab's card for the tray file `file`.

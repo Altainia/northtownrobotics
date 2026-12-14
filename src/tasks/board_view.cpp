@@ -155,12 +155,11 @@ namespace tasks
 	{
 		setStyleClass("board");
 
-		// role="status" + aria-live="polite", through status_region, whose
-		// announce() makes the same words twice (two cards of one title moved
-		// in a row) a change the browser still sends. Created once and never
-		// rebuilt: a live region replaced wholesale is a NEW element as far as
-		// the accessibility tree is concerned, and its content is then not
-		// announced at all.
+		// A move or a create is confirmed in a toast (status_region's
+		// announce); a refused move is said here, in the board's summary
+		// (alert, the focus left where the drop or the menu put it). Created
+		// once and never rebuilt, so a refusal survives the rebuild it
+		// causes.
 		m_status.attach(this, "board-summary");
 
 		build_create_control(m_options.header_actions != nullptr ? m_options.header_actions : this);
@@ -204,6 +203,7 @@ namespace tasks
 		    },
 		    .fallback_focus = [this]() -> const Wt::WWidget& { return focus_elsewhere(); },
 		    .announce       = [this](const std::string& words) { m_status.announce(words); },
+		    .alert          = [this](const std::string& words) { m_status.alert(words); },
 		    .held           = [this](const auth::capability_set& held) { m_viewer_capabilities = held; },
 		    // A task deleted outright is named as this board last drew it.
 		    .known_title = [this](long long task_id) -> std::optional<std::string> {
@@ -260,11 +260,6 @@ namespace tasks
 			return;
 		}
 		perform_move(id, *destination, move_origin::drag);
-	}
-
-	std::string board_view::live_message() const
-	{
-		return m_status.live()->text().toUTF8();
 	}
 
 	std::string board_view::focus_target_id() const
@@ -889,10 +884,10 @@ namespace tasks
 			m_create_slot->removeFromParent();
 			m_create_slot = nullptr;
 		}
-		m_status.announce("You are no longer permitted to create tasks.");
+		m_status.alert("You are no longer permitted to create tasks.");
 		rebuild();
-		// The pressed "+ New task" or "+ Add" is gone: the live region, which
-		// holds the words just announced, takes the focus without a scroll.
+		// The pressed "+ New task" or "+ Add" is gone: the summary, which
+		// holds the refusal, takes the focus without a scroll.
 		ui::focus_in_place({focus_elsewhere().id()});
 	}
 
@@ -912,9 +907,16 @@ namespace tasks
 		{
 			return *m_new_task_button;
 		}
-		// The live region holds the words just announced; dialog.js and
-		// ui::focus_in_place make it focusable (tabindex -1) at that moment.
-		return *m_status.live();
+		// A refusal just said: its summary (focusable, tabindex -1).
+		auto* const summary = m_status.summary();
+		if(!summary->isHidden() || m_options.heading == nullptr)
+		{
+			return *summary;
+		}
+		// Else the page's heading, made focusable without joining the tab
+		// order; never <body>.
+		m_options.heading->setAttributeValue("tabindex", "-1");
+		return *m_options.heading;
 	}
 
 	void board_view::created(long long id, bool open)
@@ -964,7 +966,7 @@ namespace tasks
 		if(!fresh.move_cards)
 		{
 			m_permissions = fresh;
-			m_status.announce("You are no longer permitted to move cards.");
+			m_status.alert("You are no longer permitted to move cards.");
 			rebuild();
 			focus_after_drop(task_id, origin);
 			return;
@@ -976,7 +978,7 @@ namespace tasks
 		const auto before_it = m_rendered.find(task_id);
 		if(before_it == m_rendered.end())
 		{
-			m_status.announce("That task no longer exists. The board has been updated.");
+			m_status.alert("That task no longer exists. The board has been updated.");
 			rebuild();
 			focus_after_drop(task_id, origin);
 			return;
@@ -996,18 +998,18 @@ namespace tasks
 				// never invent a destination the card never left.
 				if(now->task_status != before.task_status)
 				{
-					m_status.announce(before.title + " was not moved: someone else moved it to " +
-					                  std::string{status_label(now->task_status)} + ". The board has been updated.");
+					m_status.alert(before.title + " was not moved: someone else moved it to " +
+					               std::string{status_label(now->task_status)} + ". The board has been updated.");
 				}
 				else
 				{
-					m_status.announce(before.title + " was not moved: someone else changed it while you were "
-					                                 "looking. The board has been updated.");
+					m_status.alert(before.title + " was not moved: someone else changed it while you were "
+					                              "looking. The board has been updated.");
 				}
 			}
 			else
 			{
-				m_status.announce(before.title + " could not be moved. The board has been updated.");
+				m_status.alert(before.title + " could not be moved. The board has been updated.");
 			}
 			rebuild();
 			focus_after_drop(task_id, origin);
@@ -1055,8 +1057,8 @@ namespace tasks
 		else
 		{
 			// A filter hides the card, it is gone, or the viewer may no
-			// longer move cards: the live region holds the words just
-			// announced, or the New task button stands in.
+			// longer move cards: the New task button stands in, else the
+			// summary holding a refusal, else the page's heading.
 			m_focus_target_id = focus_elsewhere().id();
 		}
 		ui::focus_in_place({m_focus_target_id});

@@ -24,6 +24,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/google_sign_in.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/sign_in_methods.hpp"
 #include "pages/claim_page.hpp"
 #include "widgets/change_name_page.hpp"
@@ -405,6 +406,9 @@ void northtown_app::end_sign_in()
 		m_sign_in_notice = std::string{account_gone_notice};
 	}
 	forget_session(sign_in_ended ? ending::sign_in_ended : ending::account_gone);
+	// A toast raised in this event belongs to the page being left; the
+	// sign-in page says only why it is there.
+	ui::clear_toasts();
 
 	// Renders /members now, in this response. setInternalPath does nothing for
 	// the path the tab is already on, so /members itself is redrawn directly.

@@ -155,7 +155,7 @@ test('the contact form submits without JavaScript', async ({ browser }) => {
   // keeps the same "at least one of the two got a real response" check
   // without that mechanical collision.
   await expect(
-    page.locator('.form-success, #form-summary').filter({ hasText: /\S/ }),
+    page.locator('#toast-list .toast, #form-summary').filter({ hasText: /\S/ }),
   ).not.toHaveCount(0);
 
   await context.close();

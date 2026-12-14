@@ -10,6 +10,7 @@ import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, reloadSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToastContaining } from '../toasts';
 
 // My account's "Remove my email" asks before it removes anything, in a popup
 // with JavaScript and in place without (specs 2026-11-30-confirm-remove-email
@@ -144,6 +145,9 @@ test.describe('Remove my email', () => {
       const { context, page } = await memberWithAddress(browser, `geo${viewport.width}`, address);
       try {
         await page.setViewportSize(viewport);
+        // Measured where it is pressed: in view. A box below the fold has no
+        // element at its centre for elementFromPoint, which read as a hit.
+        await page.locator('#email-remove').scrollIntoViewIfNeeded();
         const before = await page.locator('#email-remove').boundingBox();
         expect(before).not.toBeNull();
         await clickSettled(page, '#email-remove');
@@ -184,7 +188,7 @@ test.describe('Remove my email', () => {
       await clickSettled(page, '#email-remove');
       await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#account-page-confirm')).toBeHidden();
-      await expect(page.locator('#signin-card-status')).toContainText('Email removed.');
+      await expectToastContaining(page, 'Email removed.');
       await expect(page.locator('#email-address')).toHaveValue('');
       await expect(page.locator('#email-address')).toBeFocused();
       await expect(page.locator('#email-remove')).toHaveCount(0);

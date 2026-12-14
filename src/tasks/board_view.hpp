@@ -82,6 +82,9 @@ namespace tasks
 		// Where "+ New task" goes: the shell's heading row, opposite the
 		// heading. Unset, the board puts it at its own top.
 		Wt::WContainerWidget* header_actions{nullptr};
+		// The page's <h1>: where the focus goes when the control that held it
+		// is gone and nothing stands in for it. Unset, the board's summary.
+		Wt::WWidget* heading{nullptr};
 		// For the quick look's task editor, as the task page passes them:
 		// where attachments are stored, and which host is "ours".
 		std::filesystem::path media_dir;
@@ -122,7 +125,6 @@ namespace tasks
 		// HTML string cannot show that setFocus() was called on the right
 		// widget, and that is the assertion this widget most needs.
 		void        move_for_test(long long task_id, status destination);
-		std::string live_message() const;
 		std::string focus_target_id() const;
 		std::string move_button_id_for(long long task_id) const;
 		// As pressing "+ New task" (nullopt) or a column's "+ Add".

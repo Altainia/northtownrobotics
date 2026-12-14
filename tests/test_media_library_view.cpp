@@ -22,6 +22,7 @@
 #include "request_limit_guard.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "toast_capture.hpp"
 
 // /admin/media as a library (admin/media_library_view.cpp): the grid, its
 // search, chips, sort and paging, the image popup and its Delete and Replace
@@ -99,8 +100,9 @@ namespace
 
 TEST_CASE("the library shows a tile per image, named by its key and saying where it is used", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-tiles"};
 	fixture.write_media_file("img/logo.png");
@@ -133,8 +135,9 @@ TEST_CASE("the library shows a tile per image, named by its key and saying where
 // served page then crashed on (the e2e server died at /admin/media).
 TEST_CASE("the screen is loaded by Wt's own load()", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-load"};
 	fixture.write_media_file("img/logo.png");
@@ -149,8 +152,9 @@ TEST_CASE("the screen is loaded by Wt's own load()", "[media_library]")
 
 TEST_CASE("an empty library says so", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-empty"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
@@ -162,8 +166,9 @@ TEST_CASE("an empty library says so", "[media_library]")
 
 TEST_CASE("typing a search filters the grid in place, and a search that finds nothing says so", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-search"};
 	fixture.sign_in_as(auth::role::admin);
@@ -202,8 +207,9 @@ TEST_CASE("typing a search filters the grid in place, and a search that finds no
 
 TEST_CASE("the search and the sort each have a visible label, and the chips follow them", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-toolbar"};
 	fixture.sign_in_as(auth::role::admin);
@@ -238,8 +244,9 @@ TEST_CASE("the search and the sort each have a visible label, and the chips foll
 
 TEST_CASE("a chip's address shows only its images, and the chips count the whole library", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-chips"};
 	fixture.write_media_file("img/logo.png");
@@ -275,8 +282,9 @@ TEST_CASE("a chip's address shows only its images, and the chips count the whole
 
 TEST_CASE("the library shows sixty at a time, and Show more adds the next sixty in place", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-paging"};
 	fixture.sign_in_as(auth::role::admin);
@@ -308,7 +316,8 @@ TEST_CASE("without JavaScript a tile is a link to the image's own page, and Show
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-plain"};
 	REQUIRE(fixture.seed_manifest(many_images(fixture, 61)).ok);
@@ -324,8 +333,9 @@ TEST_CASE("without JavaScript a tile is a link to the image's own page, and Show
 
 TEST_CASE("with JavaScript Add an image opens the upload form in a popup", "[media_library][upload]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-upload-ajax"};
 	fixture.sign_in_as(auth::role::admin);
@@ -344,7 +354,8 @@ TEST_CASE("without JavaScript Add an image is a page, which says what to do inst
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-upload-noajax"};
 	auto           ctx  = fixture.context();
@@ -361,8 +372,9 @@ TEST_CASE("without JavaScript Add an image is a page, which says what to do inst
 TEST_CASE("the upload file control is nested inside its own label, not pointed at by a for=",
           "[media_library][upload]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"upload-label"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
@@ -396,8 +408,9 @@ TEST_CASE("the upload file control is nested inside its own label, not pointed a
 
 TEST_CASE("a file the server refused on the media screen names the server's limit", "[media_library][upload]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(20LL * 1024 * 1024);
@@ -418,8 +431,9 @@ TEST_CASE("a file the server refused on the media screen names the server's limi
 TEST_CASE("an image's popup has its facts and where it is used, with each place's words and editor",
           "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-popup"};
 	fixture.sign_in_as(auth::role::admin);
@@ -477,8 +491,9 @@ TEST_CASE("an image's popup has its facts and where it is used, with each place'
 
 TEST_CASE("a draft's use is named by what it is a draft of, and a working copy's by nobody", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-popup-draft"};
 	fixture.sign_in_as(auth::role::admin);
@@ -507,8 +522,9 @@ TEST_CASE("a draft's use is named by what it is a draft of, and a working copy's
 
 TEST_CASE("one press of an image's Delete asks first over its popup, and Cancel keeps it", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"delete-asks"};
 	fixture.sign_in_as(auth::role::admin);
@@ -549,8 +565,9 @@ TEST_CASE("one press of an image's Delete asks first over its popup, and Cancel 
 
 TEST_CASE("Delete's question lists the places that lose the image", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"delete-lists-places"};
 	fixture.sign_in_as(auth::role::admin);
@@ -572,7 +589,8 @@ TEST_CASE("without JavaScript an image's page asks before Delete, in place, with
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"delete-asks-plain"};
 	fixture.sign_in_as(auth::role::admin);
@@ -599,15 +617,16 @@ TEST_CASE("without JavaScript an image's page asks before Delete, in place, with
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 	// Nothing used it: no count of no gallery entries.
-	CHECK(text_of(*widget, "media-editor-live") == "Deleted logo.site. Its image file was deleted too.");
+	CHECK(test_support::toast_said() == "Deleted logo.site. Its image file was deleted too.");
 	// The way back stays.
 	CHECK(find_by_id<Wt::WWidget>(*widget, "media-back") != nullptr);
 }
 
 TEST_CASE("deleting an asset removes it from the manifest and from the store", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -631,8 +650,9 @@ TEST_CASE("deleting an asset removes it from the manifest and from the store", "
 
 TEST_CASE("deleting an asset deletes its file, and says so", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-delete-file"};
 	fixture.sign_in_as(auth::role::admin);
@@ -645,7 +665,7 @@ TEST_CASE("deleting an asset deletes its file, and says so", "[media_library]")
 
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img/logo.png"));
-	const auto confirmation = text_of(*widget, "media-editor-live");
+	const auto confirmation = test_support::toast_said();
 	CHECK(confirmation.find("image file was deleted") != std::string::npos);
 	CHECK(text_of(*widget, "media-editor-summary").empty());
 }
@@ -653,8 +673,9 @@ TEST_CASE("deleting an asset deletes its file, and says so", "[media_library]")
 TEST_CASE("deleting an image removes every place whose words were written for it, in the same save",
           "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-delete-places"};
 	fixture.sign_in_as(auth::role::admin);
@@ -687,8 +708,9 @@ TEST_CASE("deleting an image removes every place whose words were written for it
 
 TEST_CASE("deleting one of two entries naming a file keeps the file, and says so", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-delete-shared"};
 	fixture.sign_in_as(auth::role::admin);
@@ -703,7 +725,7 @@ TEST_CASE("deleting one of two entries naming a file keeps the file, and says so
 	auto widget = library(ctx);
 	delete_through_popup(*widget, "logo_2efooter");
 	CHECK(std::filesystem::exists(fixture.media_root / "img/logo.png"));
-	CHECK(text_of(*widget, "media-editor-live").find("kept") != std::string::npos);
+	CHECK(test_support::toast_said().find("kept") != std::string::npos);
 }
 
 // The CONTRACT THAT MATTERS MOST: a delete sends the WHOLE manifest document
@@ -711,8 +733,9 @@ TEST_CASE("deleting one of two entries naming a file keeps the file, and says so
 // alone would silently delete every staff member and every alumnus.
 TEST_CASE("deleting an image does not touch staff or alumni entries", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-preserves-people"};
 	fixture.sign_in_as(auth::role::admin);
@@ -751,8 +774,9 @@ TEST_CASE("deleting an image does not touch staff or alumni entries", "[media_li
 TEST_CASE("deleting an asset announces the gallery count actually on disk, not the stale render",
           "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-delete-count"};
 	fixture.sign_in_as(auth::role::admin);
@@ -774,7 +798,7 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	click(*widget, "asset-delete-logo_2esite");
 	click(*widget, "asset-delete-confirm-logo_2esite-action");
 
-	const auto confirmation = text_of(*widget, "media-editor-live");
+	const auto confirmation = test_support::toast_said();
 	CHECK(confirmation.find("the 1 album photo that") != std::string::npos);
 	CHECK(confirmation.find("2 album photos") == std::string::npos);
 	CHECK(fixture.manifest.load().document.media_items.empty());
@@ -782,8 +806,9 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 
 TEST_CASE("the library says so when the manifest on disk is already broken, and offers nothing", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-broken"};
 	{
@@ -808,8 +833,9 @@ TEST_CASE("the library says so when the manifest on disk is already broken, and 
 
 TEST_CASE("a manifest broken while the popup is open gets the hand-repair guidance", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-breaks-midsession"};
 	fixture.sign_in_as(auth::role::admin);
@@ -835,8 +861,9 @@ TEST_CASE("a manifest broken while the popup is open gets the hand-repair guidan
 
 TEST_CASE("a failure clears the confirmation from the press before it", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-live-cleared"};
 	fixture.sign_in_as(auth::role::admin);
@@ -854,7 +881,7 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 
 	// A success first, so the live region has something in it.
 	delete_through_popup(*widget, "logo_2esite");
-	REQUIRE_FALSE(text_of(*widget, "media-editor-live").empty());
+	REQUIRE_FALSE(test_support::toast_said().empty());
 
 	// Then a failure: someone else deleted the banner, and its tile is pressed.
 	REQUIRE(fixture.manifest.save(media::manifest_document{}, fixture.manifest.load().on_disk_text).ok);
@@ -863,7 +890,7 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	CHECK_FALSE(text_of(*widget, "media-editor-summary").empty());
 	// status_region::report() makes the two exclusive: a failure never sits
 	// beside "Deleted …" from a moment earlier.
-	CHECK(text_of(*widget, "media-editor-live").empty());
+	CHECK(test_support::toast_said().empty());
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "media-image-dialog")->is_open());
 }
 
@@ -873,8 +900,9 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 // delete's reload and its write, which a thread rewriting the file drives.
 TEST_CASE("a delete that loses the race against a concurrent edit is not treated as a success", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-race"};
 	fixture.sign_in_as(auth::role::admin);
@@ -922,8 +950,9 @@ TEST_CASE("a delete that loses the race against a concurrent edit is not treated
 TEST_CASE("Replace file takes a new file under the same key, and a changed key is refused",
           "[media_library][upload]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-replace"};
 	fixture.sign_in_as(auth::role::admin);
@@ -951,7 +980,8 @@ TEST_CASE("Replace file is offered only where scripts run", "[media_library][upl
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-replace-plain"};
 	fixture.write_media_file("img/logo.png");
@@ -964,8 +994,9 @@ TEST_CASE("Replace file is offered only where scripts run", "[media_library][upl
 
 TEST_CASE("the library links onward to both tier-2 screens", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"media-onward-links"};
 	auto           ctx  = fixture.context();
@@ -976,8 +1007,9 @@ TEST_CASE("the library links onward to both tier-2 screens", "[media_library]")
 
 TEST_CASE("a coach demoted in another tab can no longer open an image, search or page through", "[media_library]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-demoted"};
 	const auto     coach = fixture.sign_in_as(auth::role::admin);
@@ -1012,8 +1044,9 @@ TEST_CASE("a coach demoted in another tab can no longer open an image, search or
 TEST_CASE("Used in links land on the section, gallery, field or card that uses the image",
           "[media_library][anchors]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-used-in-anchors"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1078,8 +1111,9 @@ TEST_CASE("Used in links land on the section, gallery, field or card that uses t
 
 TEST_CASE("a draft's Used in link opens its editor at the top", "[media_library][anchors]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"library-draft-anchor"};
 	fixture.sign_in_as(auth::role::admin);

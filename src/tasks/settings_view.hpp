@@ -183,7 +183,6 @@ namespace tasks
 		type_form*  type_form_for_test() const { return m_type_form; }
 		bool        dialog_open_for_test() const;
 		std::string dialog_text_for_test() const;
-		std::string live_message_for_test() const;
 		std::string summary_for_test() const;
 		// Opens Add, fills it and saves: the old add form's seam.
 		void add_type_for_test(const std::string& name, const std::string& color);

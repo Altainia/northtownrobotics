@@ -14,6 +14,7 @@ import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitFor
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { removeUnusedImage } from '../media-cleanup';
 import { scanBothSchemes } from '../axe-scan';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The sponsor editor on drafts (drafts Part B): Submit for review writes the
 // sponsor's draft (its tier and order among it) and never the live sponsor; a
@@ -73,7 +74,7 @@ async function uploadToTray(page: Page, name: string) {
     buffer: JPEG,
   });
   await clickSettled(page, '#photo-tray-submit');
-  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
 }
 
 async function deleteTrayPhoto(page: Page, file: string) {
@@ -118,7 +119,7 @@ async function publish(page: Page) {
   await clickSettled(page, '#publish-sponsor');
   await expect(page.locator('dialog#editor-dialog[open] #publish-confirm')).toBeVisible();
   await clickSettled(page, '#publish-confirm');
-  await expect(page.locator('#sponsor-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
 }
 
 // Deletes the sponsor whose editor is at `path`, through Delete sponsor… and
@@ -204,7 +205,7 @@ test.describe('Sponsor drafts', () => {
       await expect(page.locator('#sponsor-state-text')).toHaveText('Not on site');
       await page.locator('#sponsor-tier').selectOption('Education');
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await expect(page.locator('#draft-banner-text')).toContainText('This sponsor is not on the site yet.');
 
       // The list says so in words (the row is the live sponsor's, under the
@@ -244,7 +245,7 @@ test.describe('Sponsor drafts', () => {
       // Unpublish takes it off the sponsors page again.
       await clickSettled(page, '#unpublish-sponsor');
       await clickSettled(page, '#unpublish-confirm');
-      await expect(page.locator('#sponsor-editor-live')).toContainText('Unpublished.');
+      await expectToastContaining(page, 'Unpublished.');
       seen = await visit(browser);
       try {
         await expect(seen.page.locator('main')).not.toContainText(name);
@@ -296,7 +297,7 @@ test.describe('Sponsor drafts', () => {
       await expect(page.locator('#sponsor-logo-placement')).toBeVisible();
       await expect(page.locator('#sponsor-logo-alt')).toHaveValue(alt);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
 
       await visitorSeesLogo(false);
       // The preview draws the tray photo with the draft's words.
@@ -308,7 +309,7 @@ test.describe('Sponsor drafts', () => {
       await clickSettled(page, '#publish-sponsor');
       await expect(page.locator('#publish-photos img')).toHaveAttribute('alt', alt);
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#sponsor-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       published = true;
       await visitorSeesLogo(true);
     } finally {
@@ -364,7 +365,7 @@ test.describe('Sponsor drafts', () => {
       await clickSettled(page, '#sponsor-logo-asset-key-choose');
       await placeFromTray(page, photo.key, alt);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await visitorSeesLogo(false);
 
       await gotoSettled(coachSide.page, path);
@@ -372,7 +373,7 @@ test.describe('Sponsor drafts', () => {
       await clickSettled(coachSide.page, '#publish-sponsor');
       await expect(coachSide.page.locator('#publish-photos img')).toHaveAttribute('alt', alt);
       await clickSettled(coachSide.page, '#publish-confirm');
-      await expect(coachSide.page.locator('#sponsor-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachSide.page, 'Published.');
       published = true;
       await visitorSeesLogo(true);
     } finally {
@@ -401,14 +402,14 @@ test.describe('Sponsor drafts', () => {
     try {
       path = await newSponsor(first.page, `E2E Stale Sponsor ${stamp}`);
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(first.page, 'Submitted for review.');
 
       // Both open the draft; the first saves again, then the second saves.
       await gotoSettled(second.page, path);
       await scripted(second.page);
       await first.page.locator('#sponsor-url').fill('https://saved-first.example.org');
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(first.page, 'Submitted for review.');
 
       await second.page.locator('#sponsor-url').fill('https://typed-second.example.org');
       await clickSettled(second.page, '#save-draft');
@@ -452,7 +453,7 @@ test.describe('Sponsor drafts', () => {
       await gotoSettled(drafterSide.page, path);
       await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
       await submitForm(drafterSide.page, [['#sponsor-url', website]], '#save-draft');
-      await expect(drafterSide.page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafterSide.page, 'Submitted for review.');
       await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
 
       // The coach, also without scripts, publishes the drafter's draft:
@@ -463,7 +464,7 @@ test.describe('Sponsor drafts', () => {
       await expect(coachSide.page.locator('#editor-confirm #publish-confirm')).toBeVisible();
       await expect(coachSide.page.locator('#publish-summary')).toContainText("'s draft: changed website");
       await clickSettled(coachSide.page, '#publish-confirm');
-      await expect(coachSide.page.locator('#sponsor-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachSide.page, 'Published.');
       await expect(coachSide.page.locator('#draft-banner')).toHaveCount(0);
       const seen = await visit(browser);
       try {
@@ -500,12 +501,12 @@ test.describe('Sponsor drafts', () => {
       await gotoSettled(page, path);
       await expect(page.locator('#save-draft')).toBeEnabled();
       await submitForm(page, [['#sponsor-name', name]], '#save-draft');
-      await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
 
       await clickSettled(page, '#publish-sponsor');
       await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#sponsor-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       const seen = await visit(browser);
       try {
         await expect(seen.page.locator('main')).toContainText(name);

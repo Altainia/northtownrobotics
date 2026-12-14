@@ -17,6 +17,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -50,6 +51,7 @@ namespace
 			    .link_for       = [this](long long) -> Wt::WWidget* { return link_shown ? anchor : nullptr; },
 			    .fallback_focus = [this]() -> const Wt::WWidget& { return *fallback; },
 			    .announce       = [this](const std::string& words) { announced.push_back(words); },
+			    .alert          = [this](const std::string& words) { alerted.push_back(words); },
 			    .held           = [this](const auth::capability_set&) { ++held_calls; },
 			  });
 		}
@@ -67,6 +69,7 @@ namespace
 		int                                redraws{0};
 		int                                held_calls{0};
 		std::vector<std::string>           announced;
+		std::vector<std::string>           alerted;
 	};
 
 	ui::actor_check coach()
@@ -77,8 +80,9 @@ namespace
 
 TEST_CASE("opening marks the task viewed and calls on_viewed")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"quick-look-viewed"};
 	tasks::task_db db{file.path()};
@@ -104,8 +108,9 @@ TEST_CASE("opening marks the task viewed and calls on_viewed")
 
 TEST_CASE("an archived task does not open, redraws and announces that it is gone")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"quick-look-archived"};
 	tasks::task_db db{file.path()};
@@ -119,14 +124,17 @@ TEST_CASE("an archived task does not open, redraws and announces that it is gone
 	CHECK(host.look->editor() == nullptr);
 	CHECK(host.redraws == 1);
 	CHECK(host.viewed == 0);
-	REQUIRE(host.announced.size() == 1);
-	CHECK(host.announced.front() == "Fix the intake is no longer on the timeline.");
+	// Said in place, not as a toast: the reader asked for a task that is gone.
+	CHECK(host.announced.empty());
+	REQUIRE(host.alerted.size() == 1);
+	CHECK(host.alerted.front() == "Fix the intake is no longer on the timeline.");
 }
 
 TEST_CASE("closing redraws and returns focus to the task's link, or the fallback when it has none")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"quick-look-close"};
 	tasks::task_db db{file.path()};
@@ -157,8 +165,9 @@ TEST_CASE("closing redraws and returns focus to the task's link, or the fallback
 
 TEST_CASE("archiving from inside announces it and retires the editor until the next open")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"quick-look-archive"};
 	tasks::task_db db{file.path()};
@@ -189,8 +198,9 @@ TEST_CASE("archiving from inside announces it and retires the editor until the n
 
 TEST_CASE("a signed-out check opens nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"quick-look-signed-out"};
 	tasks::task_db db{file.path()};

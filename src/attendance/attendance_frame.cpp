@@ -117,7 +117,6 @@ namespace attendance
 		m_body = addNew<Wt::WContainerWidget>();
 		m_body->setStyleClass("admin-body");
 		m_status.attach(m_body, status_id + "-summary");
-		m_status.live()->setId(status_id + "-live");
 	}
 
 	void add_no_zone(Wt::WContainerWidget* parent)

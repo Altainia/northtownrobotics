@@ -14,6 +14,7 @@ import { clickSettled, expectAllSaved, gotoSettled, setForm, submitForm, waitFor
 import { newestTrayPhotoOf } from '../draft-fixtures';
 import { deleteListedImage } from '../media-cleanup';
 import { openSection } from '../sections';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The release gates of drafts (drafts spec, "Anti-goals"):
 //
@@ -125,7 +126,7 @@ async function uploadToTray(page: Page, name: string) {
     buffer: JPEG,
   });
   await clickSettled(page, '#photo-tray-submit');
-  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
 }
 
 // Choose the tray photo `key` in the open picker and write its words.
@@ -314,10 +315,10 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-asset-key', album],
       ]);
       await clickSettled(coach.page, '#save-draft');
-      await expect(coach.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(coach.page, 'Submitted for review.');
       await clickSettled(coach.page, '#publish-page');
       await clickSettled(coach.page, '#publish-confirm');
-      await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(coach.page, 'Published.');
       // Published under liveSlug: its generated new-page[-N] slug is free
       // again and may be another worker's page by the time this cleans up.
       liveCreated = '';
@@ -345,17 +346,15 @@ test.describe('Drafts and visitors', () => {
       await placeFromTray(drafter.page, sectionPhoto.key, { alt: sectionAlt });
       await expect(drafter.page.locator('#section-new-1-asset-key')).toHaveValue(sectionPhoto.key);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafter.page, 'Submitted for review.');
 
       await openSection(drafter.page, (await gallerySection(drafter.page).getAttribute('id'))!);
       await clickSettled(drafter.page, gallerySection(drafter.page).locator('[id$="-album-add"]'));
       await placeFromTray(drafter.page, albumPhoto.key, { alt: albumAlt, caption });
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText(
-        'Added to your changes. It goes on the site when the page is published.',
-      );
+      await expectToast(drafter.page, 'Added to your changes. It goes on the site when the page is published.');
       // The album add is in the drafter's own copy until they submit it.
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafter.page, 'Submitted for review.');
 
       // Both are in the saved draft: a fresh load of the editor has them.
       await gotoSettled(drafter.page, `/admin/pages/${liveSlug}`);
@@ -383,7 +382,7 @@ test.describe('Drafts and visitors', () => {
         ['#section-new-1-body', newBody],
       ]);
       await clickSettled(drafter.page, '#save-draft');
-      await expect(drafter.page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafter.page, 'Submitted for review.');
 
       // The visitor sees none of it.
       await visitorSees(false);
@@ -396,7 +395,7 @@ test.describe('Drafts and visitors', () => {
         await clickSettled(coach.page, '#publish-page');
         await clickSettled(coach.page, '#publish-confirm');
         published = true;
-        await expect(coach.page.locator('#page-editor-live')).toContainText('Published.');
+        await expectToastContaining(coach.page, 'Published.');
         // As liveCreated above: the generated slug is not this page's now.
         if (editor === newPageLive) newPageLive = '';
       }
@@ -509,7 +508,7 @@ test.describe('Drafts and visitors', () => {
       await scripted(page);
       await setForm(page, fields);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator(`#${kind}-editor-live`)).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       return path;
     };
 

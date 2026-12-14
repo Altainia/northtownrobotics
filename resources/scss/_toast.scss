@@ -25,6 +25,19 @@
   pointer-events: none;
 }
 
+// Without scripts nothing fades and the X is a post, so a toast stays until it
+// is dismissed or the page changes: drawn fixed, it would sit over the controls
+// at the foot of the screen (a form's Save) with nothing to move it. It is drawn
+// in the page's flow instead, before <main> (site_shell), where the page opens.
+html:not([data-scripted]) .toast-list {
+  position: static;
+  inline-size: auto;
+  max-inline-size: 35rem;
+  max-block-size: none;
+  margin: v.$space-md auto 0;
+  padding: 0 v.$space-md;
+}
+
 // Nothing shown: no box at all (without scripts the list is never a popover).
 .toast-list:not(:has(> .toast:not([hidden]))) {
   display: none;

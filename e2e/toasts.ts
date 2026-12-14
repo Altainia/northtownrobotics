@@ -9,17 +9,44 @@ import { expect, type Page } from '@playwright/test';
 // trailing no-break space when the same words came twice, which toHaveText
 // trims).
 
-/** The shown toast with exactly these words. */
-export function toast(page: Page, text: string) {
+/** The shown toast with exactly these words (a RegExp: words matching it). */
+export function toast(page: Page, text: string | RegExp) {
   return page.locator('#toast-list .toast:not([hidden])').filter({
-    has: page.locator('.toast-text', { hasText: new RegExp(`^\\s*${escape(text)}\\s*$`) }),
+    has: page.locator('.toast-text', {
+      hasText: typeof text === 'string' ? new RegExp(`^\\s*${escape(text)}\\s*$`) : text,
+    }),
   });
 }
 
-/** A toast says `text`, and the live region has said it. */
-export async function expectToast(page: Page, text: string) {
-  await expect(toast(page, text)).toBeVisible();
-  await expect(page.locator('#toasts-live')).toHaveText(text);
+/** A shown toast whose words contain `text`. */
+export function toastContaining(page: Page, text: string) {
+  return page.locator('#toast-list .toast:not([hidden])').filter({
+    has: page.locator('.toast-text', { hasText: text }),
+  });
+}
+
+/**
+ * A toast says `text` (exactly, or matching a RegExp), and the live region has
+ * said it. `timeout` is for a confirmation that follows a slow step (an upload).
+ */
+export async function expectToast(page: Page, text: string | RegExp, options: { timeout?: number } = {}) {
+  await expect(toast(page, text)).toBeVisible(options);
+  if (typeof text === 'string') {
+    await expect(page.locator('#toasts-live')).toHaveText(text, options);
+  } else {
+    // The repeat mark (a trailing no-break space) is not part of the words.
+    await expect
+      .poll(async () => ((await page.locator('#toasts-live').textContent()) ?? '').trim(), options)
+      .toMatch(text);
+  }
+}
+
+/** A toast whose words contain `text` (a confirmation with more after it). */
+export async function expectToastContaining(page: Page, text: string, options: { timeout?: number } = {}) {
+  // The newest: an earlier toast may contain the same words ("Published."
+  // twice, each with more after it) while it is still shown.
+  await expect(toastContaining(page, text).last()).toBeVisible(options);
+  await expect(page.locator('#toasts-live')).toContainText(text, options);
 }
 
 /** Every shown toast dismissed by its X, so none covers what a test presses next. */

@@ -58,6 +58,7 @@ namespace tasks
 			// whatever format is current at that instant, so the reverse
 			// order escapes nothing.
 			ui::set_plain_text(heading, title);
+			m_heading         = heading;
 			m_heading_actions = heading_row->addNew<Wt::WContainerWidget>();
 			m_heading_actions->setStyleClass("tasks-heading-actions");
 		}
@@ -133,6 +134,7 @@ namespace tasks
 			options.formats        = ctx.formats;
 			options.zone           = attendance::team_zone().value_or(nullptr);
 			options.header_actions = shell->heading_actions();
+			options.heading        = shell->heading();
 			// For the quick look's editor, as the task page passes them.
 			options.media_dir = ctx.media_dir;
 			options.site_url  = ctx.site_url;

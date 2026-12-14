@@ -825,7 +825,6 @@ namespace admin
 	{
 		setStyleClass("documents-admin");
 		m_status.attach(this, "documents-admin-summary");
-		m_status.live()->setId("documents-admin-live");
 
 		ui::add_paragraph(this,
 		                  "Files members download from their Documents page, under headings. Each document opens "

@@ -52,6 +52,10 @@ namespace ui
 		// Removes every toast and empties the live region.
 		void clear();
 
+		// Takes down the toast saying `message`, and empties the live region
+		// while it still says it: a failure said since contradicts it.
+		void withdraw(std::string_view message);
+
 		Wt::WText* live() const { return m_live; }
 
 	private:
@@ -75,4 +79,14 @@ namespace ui
 	// Raises a toast in the current application's toast area. Nothing when
 	// there is none (a unit test that builds a screen without site_shell).
 	void toast(std::string_view message);
+
+	// Takes every toast down: a sign-in ended in this event
+	// (northtown_app::end_sign_in), so nothing the screen confirmed before
+	// the re-check found it is carried to the sign-in page. Nothing when there
+	// is no area.
+	void clear_toasts();
+
+	// toast_area::withdraw on the current application's area. Nothing when
+	// there is none.
+	void withdraw_toast(std::string_view message);
 } // namespace ui

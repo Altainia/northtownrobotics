@@ -69,8 +69,11 @@ namespace tasks
 		// or null when the page no longer shows it.
 		std::function<Wt::WWidget*(long long task_id)> link_for;
 		// Where focus goes when there is no link to return to.
-		std::function<const Wt::WWidget&()>     fallback_focus;
+		std::function<const Wt::WWidget&()> fallback_focus;
+		// A confirmation (a toast), and a refusal said in place (the task
+		// pressed has vanished): the host's status_region announce / alert.
 		std::function<void(const std::string&)> announce;
+		std::function<void(const std::string&)> alert;
 		// The re-check's result, at each open and close (the board adopts it
 		// as the capabilities its New task form is drawn for).
 		std::function<void(const auth::capability_set&)> held;

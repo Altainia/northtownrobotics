@@ -30,6 +30,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "zone_scope.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -88,8 +89,9 @@ namespace
 
 TEST_CASE("nothing unread renders a real sentence, not an empty list", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-empty"};
 	tasks::task_db db{file.path()};
@@ -105,8 +107,9 @@ TEST_CASE("nothing unread renders a real sentence, not an empty list", "[notific
 
 TEST_CASE("unread notifications render newest first", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-order"};
 	tasks::task_db db{file.path()};
@@ -137,8 +140,9 @@ TEST_CASE("unread notifications render newest first", "[notifications_view]")
 
 TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-mark-all"};
 	tasks::task_db db{file.path()};
@@ -193,8 +197,9 @@ TEST_CASE("group_by_task keeps one group per task, ordered by its newest item, i
 
 TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-group-heading"};
 	tasks::task_db db{file.path()};
@@ -224,8 +229,9 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 
 TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-anchor"};
 	tasks::task_db db{file.path()};
@@ -260,8 +266,9 @@ TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view
 
 TEST_CASE("an actor id with no account renders 'a removed member'", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-removed-actor"};
 	tasks::task_db db{file.path()};
@@ -289,8 +296,9 @@ TEST_CASE("an actor id with no account renders 'a removed member'", "[notificati
 
 TEST_CASE("rows are <li> in a <ul> inside a <section> with an <h2>", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-structure"};
 	tasks::task_db db{file.path()};
@@ -315,8 +323,9 @@ TEST_CASE("rows are <li> in a <ul> inside a <section> with an <h2>", "[notificat
 
 TEST_CASE("each notification kind renders as a readable sentence, not its raw token", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-kinds"};
 	tasks::task_db db{file.path()};
@@ -346,8 +355,9 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	// verb_phrase's last two branches. Unreachable until the Archive button
 	// existed — there was no UI that could produce either kind — so neither
 	// had ever been rendered by anything, here or in the e2e suite.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-archive"};
 	tasks::task_db db{file.path()};
@@ -374,8 +384,9 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 
 TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-focus-all"};
 	tasks::task_db db{file.path()};
@@ -392,16 +403,15 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	REQUIRE(mark_all != nullptr);
 	mark_all->clicked().emit(Wt::WMouseEvent{});
 	CHECK(view.focus_target_id() == "notifications-heading");
-	auto* const region = find_by_id(&view, "notifications-live");
-	REQUIRE(region != nullptr);
-	CHECK(render(*region).find("All marked read.") != std::string::npos);
+	CHECK(toasts.said().find("All marked read.") != std::string::npos);
 }
 
 TEST_CASE("a notification's time is in the reader's format and the team's zone", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	team_zone_in_scope         zone{"America/Chicago"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	team_zone_in_scope          zone{"America/Chicago"};
 
 	temp_db        file{"notifications-format"};
 	tasks::task_db db{file.path()};
@@ -457,11 +467,11 @@ namespace
 		button->clicked().emit(Wt::WMouseEvent{});
 	}
 
+	// What the page's toasts last said: a confirmation is a toast now.
 	std::string live_text(Wt::WWidget* view)
 	{
-		auto* const region = find_by_id(view, "notifications-live");
-		REQUIRE(region != nullptr);
-		return render(*region);
+		(void)view;
+		return test_support::toast_said();
 	}
 
 	// The row's time as the row prints it, which its button's name ends with.
@@ -521,8 +531,9 @@ namespace
 
 TEST_CASE("each row has its own mark button named for its row", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-row-buttons"};
 	tasks::task_db db{file.path()};
@@ -559,8 +570,9 @@ TEST_CASE("each row has its own mark button named for its row", "[notifications_
 
 TEST_CASE("marking one row leaves its sibling", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-row-sibling"};
 	tasks::task_db db{file.path()};
@@ -589,8 +601,9 @@ TEST_CASE("marking one row leaves its sibling", "[notifications_view]")
 TEST_CASE("focus after a mark: the next row's button, the previous one's, then the heading",
           "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-row-focus"};
 	tasks::task_db db{file.path()};
@@ -612,8 +625,9 @@ TEST_CASE("focus after a mark: the next row's button, the previous one's, then t
 
 TEST_CASE("read rows are hidden by default and shown with the toggle", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-row-read-shown"};
 	tasks::task_db db{file.path()};
@@ -659,8 +673,9 @@ TEST_CASE("read rows are hidden by default and shown with the toggle", "[notific
 
 TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db                 file{"notifications-toggle-saved"};
 	tasks::task_db          db{file.path()};
@@ -693,10 +708,11 @@ TEST_CASE("the toggle is saved for the member", "[notifications_view]")
 	CHECK(render(view).find("You have no notifications.") != std::string::npos);
 }
 
-TEST_CASE("toggling Show read clears an earlier status rather than leaving it standing", "[notifications_view]")
+TEST_CASE("toggling Show read says nothing new and leaves no status standing", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-toggle-clears"};
 	tasks::task_db db{file.path()};
@@ -715,16 +731,21 @@ TEST_CASE("toggling Show read clears an earlier status rather than leaving it st
 	REQUIRE(box != nullptr);
 	box->setChecked(true);
 	box->changed().emit();
-	// "Marked read." was about the earlier press, not this one.
-	CHECK(live_text(&view).find("Marked read.") == std::string::npos);
+	// The toggle raises no toast of its own: the one toast is still the
+	// earlier press's, which times out in the browser, and no summary stands.
+	CHECK(toasts.shown().size() == 1);
 	CHECK(live_text(&view).find("Saved.") == std::string::npos);
+	auto* const summary = find_by_id(&view, "notifications-summary");
+	REQUIRE(summary != nullptr);
+	CHECK(summary->isHidden());
 }
 
 TEST_CASE("without JavaScript the toggle's own Save still says Saved.", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-toggle-nojs-saved"};
 	tasks::task_db db{file.path()};
@@ -794,8 +815,9 @@ TEST_CASE("set_digest_prefs leaves show_read_notifications alone", "[notificatio
 
 TEST_CASE("an unread row says so in text", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-unread-text"};
 	tasks::task_db db{file.path()};
@@ -827,8 +849,9 @@ TEST_CASE("an unread row says so in text", "[notifications_view]")
 
 TEST_CASE("empty states", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-empty-states"};
 	tasks::task_db db{file.path()};
@@ -870,8 +893,9 @@ TEST_CASE("empty states", "[notifications_view]")
 
 TEST_CASE("fifty rows then Show older", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-paging"};
 	tasks::task_db db{file.path()};
@@ -906,7 +930,8 @@ TEST_CASE("without JavaScript, Show older is a page link below the oldest row sh
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-paging-nojs"};
 	tasks::task_db db{file.path()};
@@ -927,8 +952,9 @@ TEST_CASE("without JavaScript, Show older is a page link below the oldest row sh
 
 TEST_CASE("marking an already-read row is a no-op that rebuilds", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-already-read"};
 	tasks::task_db db{file.path()};
@@ -956,8 +982,9 @@ TEST_CASE("marking an already-read row is a no-op that rebuilds", "[notification
 
 TEST_CASE("a row that is no longer the viewer's says so and goes", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-not-theirs"};
 	tasks::task_db db{file.path()};
@@ -991,7 +1018,8 @@ TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notif
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-toggle-reset-nojs"};
 	tasks::task_db db{file.path()};
@@ -1017,8 +1045,9 @@ TEST_CASE("without JavaScript, a row press puts an unsaved toggle back", "[notif
 
 TEST_CASE("a press after the sign-in ended writes nothing", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-signed-out"};
 	tasks::task_db db{file.path()};
@@ -1040,8 +1069,9 @@ TEST_CASE("a press after the sign-in ended writes nothing", "[notifications_view
 
 TEST_CASE("the new kinds have sentences", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-new-kinds"};
 	tasks::task_db db{file.path()};
@@ -1119,8 +1149,9 @@ TEST_CASE("every notification kind is spelled in the exact words the screen uses
 
 TEST_CASE("before_id starts the page below that id", "[notifications_view]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"notifications-before-id"};
 	tasks::task_db db{file.path()};

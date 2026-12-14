@@ -26,6 +26,29 @@
 #include "widgets/status_region.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
+#include "toast_capture.hpp"
+
+namespace
+{
+	// What the board said last, as a person meets it: a refusal in its
+	// summary (status_region::alert, shown in place), else the toast area's
+	// live region (a confirmation, status_region::announce), raw: the repeat
+	// mark included.
+	std::string board_says(tasks::board_view& board)
+	{
+		if(auto* const summary = dynamic_cast<Wt::WText*>(board.findById("board-summary"));
+		   summary != nullptr && !summary->isHidden())
+		{
+			return summary->text().toUTF8();
+		}
+		auto* const app = Wt::WApplication::instance();
+		if(auto* const area = dynamic_cast<ui::toast_area*>(app->findWidget("toasts")))
+		{
+			return area->live()->text().toUTF8();
+		}
+		return {};
+	}
+} // namespace
 
 namespace
 {
@@ -169,8 +192,9 @@ namespace
 
 TEST_CASE("every column renders with a heading and its count")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-columns"};
 	tasks::task_db db{file.path()};
@@ -195,8 +219,9 @@ TEST_CASE("every column renders with a heading and its count")
 
 TEST_CASE("a card title is a real link to its editor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-link"};
 	tasks::task_db db{file.path()};
@@ -230,8 +255,9 @@ TEST_CASE("a card title is a real link to its editor")
 
 TEST_CASE("a card title containing markup renders as literal text, not markup")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-title-escaped"};
 	tasks::task_db db{file.path()};
@@ -259,8 +285,9 @@ TEST_CASE("a card title containing markup renders as literal text, not markup")
 
 TEST_CASE("the type name renders as text, not only as a colour")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-type-name"};
 	tasks::task_db db{file.path()};
@@ -286,8 +313,9 @@ TEST_CASE("the type name renders as text, not only as a colour")
 
 TEST_CASE("a member who may not move sees no move control")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-no-move"};
 	tasks::task_db db{file.path()};
@@ -318,8 +346,9 @@ TEST_CASE("a member who may not move sees no move control")
 
 TEST_CASE("moving a card announces the destination and restores focus")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move"};
 	tasks::task_db db{file.path()};
@@ -335,7 +364,7 @@ TEST_CASE("moving a card announces the destination and restores focus")
 
 	board.move_for_test(id, tasks::status::in_progress);
 
-	CHECK(board.live_message() == "Chassis mount moved to In progress.");
+	CHECK(board_says(board) == "Chassis mount moved to In progress.");
 
 	// Wt rebuilds the board on every move. Without explicit restoration a
 	// keyboard user lands at the top of the document each time — the most
@@ -351,8 +380,9 @@ TEST_CASE("moving a card announces the destination and restores focus")
 // (two cards with one title, moved one after the other).
 TEST_CASE("an identical second move is announced again")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move-twice"};
 	tasks::task_db db{file.path()};
@@ -368,11 +398,11 @@ TEST_CASE("an identical second move is announced again")
 	                        1};
 
 	board.move_for_test(first, tasks::status::in_progress);
-	const auto once = board.live_message();
+	const auto once = board_says(board);
 	CHECK(once == "Chassis mount moved to In progress.");
 
 	board.move_for_test(second, tasks::status::in_progress);
-	const auto twice = board.live_message();
+	const auto twice = board_says(board);
 	CHECK(twice != once);
 	CHECK(twice.starts_with(once));
 	CHECK(twice.substr(once.size()) == "\u00a0");
@@ -381,8 +411,9 @@ TEST_CASE("an identical second move is announced again")
 
 TEST_CASE("a stale move is refused and announces where the card actually is")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-stale"};
 	tasks::task_db db{file.path()};
@@ -402,15 +433,16 @@ TEST_CASE("a stale move is refused and announces where the card actually is")
 
 	board.move_for_test(id, tasks::status::review);
 
-	CHECK(board.live_message() == "Chassis mount was not moved: someone else moved it to Done. The board has been "
-	                              "updated.");
+	CHECK(board_says(board) == "Chassis mount was not moved: someone else moved it to Done. The board has been "
+	                           "updated.");
 	CHECK(db.find_task(id)->task_status == tasks::status::done);
 }
 
 TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column change")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-stale-edit"};
 	tasks::task_db db{file.path()};
@@ -437,16 +469,17 @@ TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column cha
 	// "someone else moved it to To do": nobody moved anything.
 	board.move_for_test(id, tasks::status::in_progress);
 
-	CHECK(board.live_message() == "Chassis mount was not moved: someone else changed it while you were looking. The "
-	                              "board has been updated.");
-	CHECK(board.live_message().find("moved it to") == std::string::npos);
+	CHECK(board_says(board) == "Chassis mount was not moved: someone else changed it while you were looking. The "
+	                           "board has been updated.");
+	CHECK(board_says(board).find("moved it to") == std::string::npos);
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 }
 
 TEST_CASE("a toggle tightened after render is honoured at move time, not the render-time rules")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-write-time-permissions"};
 	tasks::task_db db{file.path()};
@@ -471,7 +504,7 @@ TEST_CASE("a toggle tightened after render is honoured at move time, not the ren
 
 	board.move_for_test(id, tasks::status::in_progress);
 
-	CHECK(board.live_message() == "You are no longer permitted to move cards.");
+	CHECK(board_says(board) == "You are no longer permitted to move cards.");
 	// The write must not have gone through under the stale, render-time rules.
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 }
@@ -645,8 +678,9 @@ TEST_CASE("a card shows up to three initials, then +N, and says who in words")
 
 TEST_CASE("the board no longer starts with a form; '+ New task' and each column's '+ Add' open the popup")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-new-controls"};
 	tasks::task_db db{file.path()};
@@ -673,7 +707,8 @@ TEST_CASE("without JavaScript, '+ New task' and '+ Add' are links to /tasks/new"
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-new-links"};
 	tasks::task_db db{file.path()};
@@ -695,8 +730,9 @@ TEST_CASE("without JavaScript, '+ New task' and '+ Add' are links to /tasks/new"
 
 TEST_CASE("a member who may not create tasks sees no create controls")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-no-create"};
 	tasks::task_db db{file.path()};
@@ -724,8 +760,9 @@ TEST_CASE("a member who may not create tasks sees no create controls")
 
 TEST_CASE("a student holding the task grant sees the create controls")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-task-grant"};
 	tasks::task_db db{file.path()};
@@ -745,8 +782,9 @@ TEST_CASE("a holder made a parent in another tab is refused at '+ New task', and
 {
 	// Review Focus 4: the press re-derives the permissions from what the
 	// re-check reads now, never the render's.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-task-grant-lost"};
 	tasks::task_db db{file.path()};
@@ -763,7 +801,7 @@ TEST_CASE("a holder made a parent in another tab is refused at '+ New task', and
 
 	CHECK_FALSE(board.dialog_open_for_test());
 	CHECK(board.new_task_form_for_test() == nullptr);
-	CHECK(board.live_message() == "You are no longer permitted to create tasks.");
+	CHECK(board_says(board) == "You are no longer permitted to create tasks.");
 	CHECK(button_with_id(board, "board-new-task") == nullptr);
 	CHECK(button_with_id(board, "board-add-todo") == nullptr);
 	CHECK(render(board).find("+ New task") == std::string::npos);
@@ -771,8 +809,9 @@ TEST_CASE("a holder made a parent in another tab is refused at '+ New task', and
 
 TEST_CASE("a holder whose grant was removed is refused at '+ Add to' too")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-task-grant-removed"};
 	tasks::task_db db{file.path()};
@@ -787,15 +826,16 @@ TEST_CASE("a holder whose grant was removed is refused at '+ Add to' too")
 	board.open_new_task_for_test(tasks::status::review);
 
 	CHECK_FALSE(board.dialog_open_for_test());
-	CHECK(board.live_message() == "You are no longer permitted to create tasks.");
+	CHECK(board_says(board) == "You are no longer permitted to create tasks.");
 	CHECK(button_with_id(board, "board-add-review") == nullptr);
 	CHECK(button_with_id(board, "board-new-task") == nullptr);
 }
 
 TEST_CASE("a card carries its type chip, due text, marks and initials, and says who in words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-card-meta"};
 	tasks::task_db db{file.path()};
@@ -845,8 +885,9 @@ TEST_CASE("a card carries its type chip, due text, marks and initials, and says 
 
 TEST_CASE("a Done card says when it finished")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-finished"};
 	tasks::task_db db{file.path()};
@@ -871,8 +912,9 @@ TEST_CASE("a Done card says when it finished")
 
 TEST_CASE("Move is an icon button named for its card")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move-icon"};
 	tasks::task_db db{file.path()};
@@ -901,8 +943,9 @@ TEST_CASE("Move is an icon button named for its card")
 
 TEST_CASE("a press outside the open move menu closes it, and opening another card's closes the first")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move-outside"};
 	tasks::task_db db{file.path()};
@@ -955,7 +998,8 @@ TEST_CASE("without JavaScript, a card offers Move… as a link to its task page,
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move-nojs"};
 	tasks::task_db db{file.path()};
@@ -1001,8 +1045,9 @@ TEST_CASE("without JavaScript, a card offers Move… as a link to its task page,
 
 TEST_CASE("with JavaScript, a card has the move button and no Move… link")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-move-js"};
 	tasks::task_db db{file.path()};
@@ -1021,8 +1066,9 @@ TEST_CASE("with JavaScript, a card has the move button and no Move… link")
 
 TEST_CASE("Create closes the popup, adds the card in the chosen column and announces it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-create"};
 	tasks::task_db db{file.path()};
@@ -1045,7 +1091,7 @@ TEST_CASE("Create closes the popup, adds the card in the chosen column and annou
 	form->create_for_test(/*open=*/false);
 
 	CHECK_FALSE(board.dialog_open_for_test());
-	CHECK(board.live_message() == "Created.");
+	CHECK(board_says(board) == "Created.");
 	const auto all = db.list_tasks(false);
 	REQUIRE(all.size() == 1);
 	CHECK(all.front().title == "Practice field netting");
@@ -1056,8 +1102,9 @@ TEST_CASE("Create closes the popup, adds the card in the chosen column and annou
 
 TEST_CASE("Create and open opens the new task")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-open"};
 	tasks::task_db db{file.path()};
@@ -1084,8 +1131,9 @@ TEST_CASE("Create and open opens the new task")
 
 TEST_CASE("a blank title is refused with the existing message, and the popup stays open")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-blank"};
 	tasks::task_db db{file.path()};
@@ -1111,8 +1159,9 @@ TEST_CASE("a blank title is refused with the existing message, and the popup sta
 
 TEST_CASE("the new-task form saves type, dates and assignees")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-fields"};
 	tasks::task_db db{file.path()};
@@ -1148,8 +1197,9 @@ TEST_CASE("the new-task form saves type, dates and assignees")
 
 TEST_CASE("an unreadable date is refused, never dropped")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-bad-date"};
 	tasks::task_db db{file.path()};
@@ -1176,8 +1226,9 @@ TEST_CASE("an end date before the start date is refused")
 {
 	// A reversed task broke the timeline's row (a negative colspan), and
 	// "Nov 25 – Nov 20" means nothing to anyone (review #19).
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-popup-reversed-dates"};
 	tasks::task_db db{file.path()};
@@ -1209,7 +1260,8 @@ TEST_CASE("the page form: Create stays on the page, empties the title and says C
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"new-task-page"};
 	tasks::task_db db{file.path()};
@@ -1237,13 +1289,14 @@ TEST_CASE("the page form: Create stays on the page, empties the title and says C
 	REQUIRE(all.size() == 1);
 	CHECK(all.front().task_status == tasks::status::done);
 	CHECK(form->title_for_test().empty());
-	CHECK(render(host).find("Created.") != std::string::npos);
+	CHECK(test_support::toast_said() == "Created.");
 }
 
 TEST_CASE("the form refuses once its viewer may no longer create tasks")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"new-task-refused"};
 	tasks::task_db db{file.path()};
@@ -1270,8 +1323,9 @@ TEST_CASE("the form refuses once its viewer may no longer create tasks")
 
 TEST_CASE("filters: Mine, Unassigned and a type each narrow every column")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-filters"};
 	tasks::task_db db{file.path()};
@@ -1331,8 +1385,9 @@ TEST_CASE("filters: Mine, Unassigned and a type each narrow every column")
 
 TEST_CASE("a filter with no matches says so, with a link back to All")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-filter-empty"};
 	tasks::task_db db{file.path()};
@@ -1367,8 +1422,9 @@ TEST_CASE("a filter with no matches says so, with a link back to All")
 
 TEST_CASE("a blocked card carries the is-blocked class and the count")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-blocked"};
 	tasks::task_db db{file.path()};
@@ -1396,8 +1452,9 @@ TEST_CASE("a blocked card carries the is-blocked class and the count")
 
 TEST_CASE("two blockers say two")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-two-blockers"};
 	tasks::task_db db{file.path()};
@@ -1424,8 +1481,9 @@ TEST_CASE("two blockers say two")
 
 TEST_CASE("a card with no live blocker carries neither")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-no-live-blocker"};
 	tasks::task_db db{file.path()};
@@ -1457,8 +1515,9 @@ TEST_CASE("a card with no live blocker carries neither")
 
 TEST_CASE("a card holding another up says so, in its own class")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-holding-up"};
 	tasks::task_db db{file.path()};
@@ -1488,7 +1547,8 @@ TEST_CASE("the board's own links are page links, never this tab's session")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-page-links"};
 	tasks::task_db db{file.path()};
@@ -1521,8 +1581,9 @@ TEST_CASE("the board's own links are page links, never this tab's session")
 
 TEST_CASE("choosing a type does not redraw the board; Apply goes to the filter")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-type-apply"};
 	tasks::task_db db{file.path()};
@@ -1555,8 +1616,9 @@ TEST_CASE("choosing a type does not redraw the board; Apply goes to the filter")
 
 TEST_CASE("creating a task after the sign-in ended writes nothing and touches no widget")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"new-task-signed-out"};
 	tasks::task_db db{file.path()};
@@ -1578,7 +1640,7 @@ TEST_CASE("creating a task after the sign-in ended writes nothing and touches no
 	CHECK(db.list_tasks(false).empty());
 	// Neither emptied nor told anything.
 	CHECK(form->title_for_test() == "Bag the bumpers");
-	CHECK(status.live()->text().empty());
+	CHECK(toasts.said().empty());
 	CHECK(status.summary()->text().empty());
 }
 
@@ -1610,8 +1672,9 @@ namespace
 
 TEST_CASE("a viewer who may not create tasks can open a quick look")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-student"};
 	tasks::task_db db{file.path()};
@@ -1635,8 +1698,9 @@ TEST_CASE("a viewer who may not create tasks can open a quick look")
 
 TEST_CASE("the quick look's title is the task's")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-title"};
 	tasks::task_db db{file.path()};
@@ -1658,8 +1722,9 @@ TEST_CASE("the quick look's title is the task's")
 
 TEST_CASE("a status change in the quick look then a board Move is not stale")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-status"};
 	tasks::task_db db{file.path()};
@@ -1680,14 +1745,15 @@ TEST_CASE("a status change in the quick look then a board Move is not stale")
 	CHECK_FALSE(board.dialog_open_for_test());
 
 	board.move_for_test(id, tasks::status::done);
-	CHECK(board.live_message() == "Fix the intake moved to Done.");
+	CHECK(board_says(board) == "Fix the intake moved to Done.");
 	CHECK(db.find_task(id)->task_status == tasks::status::done);
 }
 
 TEST_CASE("a save after someone else's edit shows What changed in the quick look")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-conflict"};
 	tasks::task_db db{file.path()};
@@ -1717,8 +1783,9 @@ TEST_CASE("a save after someone else's edit shows What changed in the quick look
 
 TEST_CASE("archiving from the quick look closes it and the card leaves the board")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-archive"};
 	tasks::task_db db{file.path()};
@@ -1739,14 +1806,15 @@ TEST_CASE("archiving from the quick look closes it and the card leaves the board
 	CHECK_FALSE(board.dialog_open_for_test());
 	CHECK(board.quick_look_for_test() == nullptr);
 	CHECK(find_card_for(&board, id) == nullptr);
-	CHECK(board.live_message() == "Fix the intake was archived.");
+	CHECK(board_says(board) == "Fix the intake was archived.");
 	CHECK(editors_in(board) == 0);
 }
 
 TEST_CASE("a task archived before the click does not open")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-gone"};
 	tasks::task_db db{file.path()};
@@ -1765,14 +1833,15 @@ TEST_CASE("a task archived before the click does not open")
 	board.open_quick_look_for_test(id);
 	CHECK_FALSE(board.dialog_open_for_test());
 	CHECK(board.quick_look_for_test() == nullptr);
-	CHECK(board.live_message() == "Fix the intake is no longer on the board.");
+	CHECK(board_says(board) == "Fix the intake is no longer on the board.");
 	CHECK(find_card_for(&board, id) == nullptr);
 }
 
 TEST_CASE("a task gone before the click gives focus to + New task, else the live region")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-gone-focus"};
 	tasks::task_db db{file.path()};
@@ -1810,8 +1879,9 @@ TEST_CASE("a task gone before the click gives focus to + New task, else the live
 
 TEST_CASE("the quick look's heading and archive announcement follow a save after a stale refusal")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-stale-title"};
 	tasks::task_db db{file.path()};
@@ -1840,13 +1910,14 @@ TEST_CASE("the quick look's heading and archive announcement follow a save after
 	CHECK(board.dialog_title_for_test() == "Fix the roller intake");
 
 	editor->press_archive_for_test();
-	CHECK(board.live_message() == "Fix the roller intake was archived.");
+	CHECK(board_says(board) == "Fix the roller intake was archived.");
 }
 
 TEST_CASE("closing a quick look after the sign-in ended does not redraw the board")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-close-signed-out"};
 	tasks::task_db db{file.path()};
@@ -1882,8 +1953,9 @@ TEST_CASE("closing a quick look after the sign-in ended does not redraw the boar
 
 TEST_CASE("a quick look after the sign-in ended opens nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-signed-out"};
 	tasks::task_db db{file.path()};
@@ -1895,13 +1967,14 @@ TEST_CASE("a quick look after the sign-in ended opens nothing")
 	board.open_quick_look_for_test(id);
 	CHECK_FALSE(board.dialog_open_for_test());
 	CHECK(board.quick_look_for_test() == nullptr);
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 }
 
 TEST_CASE("New task after a quick look is not wide and titled New task")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-then-new"};
 	tasks::task_db db{file.path()};
@@ -1930,8 +2003,9 @@ TEST_CASE("New task after a quick look is not wide and titled New task")
 
 TEST_CASE("a second quick look shows only the second task")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-second"};
 	tasks::task_db db{file.path()};
@@ -1957,8 +2031,9 @@ TEST_CASE("a second quick look shows only the second task")
 
 TEST_CASE("a card's title opens the quick look on a plain click only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-click"};
 	tasks::task_db db{file.path()};
@@ -2011,8 +2086,9 @@ namespace
 
 TEST_CASE("opening the quick look marks that task read and calls on_viewed")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-viewed"};
 	tasks::task_db db{file.path()};
@@ -2052,8 +2128,9 @@ TEST_CASE("opening the quick look marks that task read and calls on_viewed")
 
 TEST_CASE("the quick look on an archived or vanished task marks nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-viewed-gone"};
 	tasks::task_db db{file.path()};
@@ -2106,8 +2183,9 @@ namespace
 
 TEST_CASE("a drop moves the card to the top of its new column and announces it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop"};
 	tasks::task_db db{file.path()};
@@ -2127,7 +2205,7 @@ TEST_CASE("a drop moves the card to the top of its new column and announces it")
 
 	board.drop_for_test(std::to_string(id), "in_progress");
 
-	CHECK(board.live_message() == "Chassis mount moved to In progress.");
+	CHECK(board_says(board) == "Chassis mount moved to In progress.");
 	CHECK(db.find_task(id)->task_status == tasks::status::in_progress);
 	const auto column = ids_in(db, tasks::status::in_progress);
 	REQUIRE(column.size() == 3);
@@ -2136,8 +2214,9 @@ TEST_CASE("a drop moves the card to the top of its new column and announces it")
 
 TEST_CASE("a drop with an unknown status, a non-numeric id or onto its own column does nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-noop"};
 	tasks::task_db db{file.path()};
@@ -2153,21 +2232,22 @@ TEST_CASE("a drop with an unknown status, a non-numeric id or onto its own colum
 	                        1};
 
 	board.drop_for_test(std::to_string(id), "sideways");
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 	board.drop_for_test("abc", "done");
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 	board.drop_for_test(std::to_string(id) + "x", "done");
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 	board.drop_for_test(std::to_string(id), "todo");
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 	CHECK(db.find_task(id)->version == version);
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 }
 
 TEST_CASE("a stale drop gives the menu's sentence")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-stale"};
 	tasks::task_db db{file.path()};
@@ -2185,14 +2265,15 @@ TEST_CASE("a stale drop gives the menu's sentence")
 
 	board.drop_for_test(std::to_string(id), "done");
 
-	CHECK(board.live_message() ==
+	CHECK(board_says(board) ==
 	      "Chassis mount was not moved: someone else moved it to Review. The board has been updated.");
 }
 
 TEST_CASE("a drop by a viewer no longer permitted is refused")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-refused"};
 	tasks::task_db db{file.path()};
@@ -2212,7 +2293,7 @@ TEST_CASE("a drop by a viewer no longer permitted is refused")
 
 	board.drop_for_test(std::to_string(id), "in_progress");
 
-	CHECK(board.live_message() == "You are no longer permitted to move cards.");
+	CHECK(board_says(board) == "You are no longer permitted to move cards.");
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 	// The refusal's rebuild takes dragging away from the board.
 	CHECK(render(board).find("data-drag=\"off\"") != std::string::npos);
@@ -2221,8 +2302,9 @@ TEST_CASE("a drop by a viewer no longer permitted is refused")
 
 TEST_CASE("after a drop, focus goes to the moved card's move button without setFocus")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-focus"};
 	tasks::task_db db{file.path()};
@@ -2251,8 +2333,9 @@ TEST_CASE("after a drop, focus goes to the moved card's move button without setF
 
 TEST_CASE("cards and columns carry the drag data, and the board says whether dragging is allowed")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drag-markup"};
 	tasks::task_db db{file.path()};
@@ -2295,8 +2378,9 @@ TEST_CASE("cards and columns carry the drag data, and the board says whether dra
 // last element it saw focused (a tab or chip at the top) and the page jumps.
 TEST_CASE("a refused drop focuses in place: the card's move button when it is still there")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-stale-focus"};
 	tasks::task_db db{file.path()};
@@ -2313,7 +2397,7 @@ TEST_CASE("a refused drop focuses in place: the card's move button when it is st
 	REQUIRE(db.move_task(id, tasks::status::review, 0, db.find_task(id)->version, 1));
 	board.drop_for_test(std::to_string(id), "done");
 
-	REQUIRE(board.live_message().starts_with("Chassis mount was not moved"));
+	REQUIRE(board_says(board).starts_with("Chassis mount was not moved"));
 	CHECK_FALSE(board.move_button_id_for(id).empty());
 	CHECK(board.focus_target_id() == board.move_button_id_for(id));
 	CHECK(app.focus().empty());
@@ -2321,8 +2405,9 @@ TEST_CASE("a refused drop focuses in place: the card's move button when it is st
 
 TEST_CASE("a drop on a task that is archived or was not on the board focuses in place")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-gone-focus"};
 	tasks::task_db db{file.path()};
@@ -2342,7 +2427,7 @@ TEST_CASE("a drop on a task that is archived or was not on the board focuses in 
 		board.drop_for_test(std::to_string(id), "done");
 		// Archiving bumps the version: refused as stale, and the card is no
 		// longer on the board to take focus.
-		CHECK(board.live_message() ==
+		CHECK(board_says(board) ==
 		      "Chassis mount was not moved: someone else changed it while you were looking. The board has been "
 		      "updated.");
 		CHECK(board.move_button_id_for(id).empty());
@@ -2354,7 +2439,7 @@ TEST_CASE("a drop on a task that is archived or was not on the board focuses in 
 	{
 		const auto later = db.create_task(minimal_task("Later"), 1);
 		board.drop_for_test(std::to_string(later), "done");
-		CHECK(board.live_message() == "That task no longer exists. The board has been updated.");
+		CHECK(board_says(board) == "That task no longer exists. The board has been updated.");
 		CHECK_FALSE(board.move_button_id_for(later).empty());
 		CHECK(board.focus_target_id() == board.move_button_id_for(later));
 		CHECK(app.focus().empty());
@@ -2363,8 +2448,9 @@ TEST_CASE("a drop on a task that is archived or was not on the board focuses in 
 
 TEST_CASE("a drop by a viewer no longer permitted focuses the board's fallback in place")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-refused-focus"};
 	tasks::task_db db{file.path()};
@@ -2384,7 +2470,7 @@ TEST_CASE("a drop by a viewer no longer permitted focuses the board's fallback i
 
 	board.drop_for_test(std::to_string(id), "in_progress");
 
-	REQUIRE(board.live_message() == "You are no longer permitted to move cards.");
+	REQUIRE(board_says(board) == "You are no longer permitted to move cards.");
 	CHECK_FALSE(board.focus_elsewhere_id_for_test().empty());
 	CHECK(board.focus_target_id() == board.focus_elsewhere_id_for_test());
 	CHECK(app.focus().empty());
@@ -2392,8 +2478,9 @@ TEST_CASE("a drop by a viewer no longer permitted focuses the board's fallback i
 
 TEST_CASE("a drop after the sign-in ended focuses nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-drop-signed-out-focus"};
 	tasks::task_db db{file.path()};
@@ -2405,7 +2492,7 @@ TEST_CASE("a drop after the sign-in ended focuses nothing")
 
 	board.drop_for_test(std::to_string(id), "done");
 
-	CHECK(board.live_message().empty());
+	CHECK(board_says(board).empty());
 	CHECK(board.focus_target_id().empty());
 	CHECK(app.focus().empty());
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
@@ -2414,8 +2501,9 @@ TEST_CASE("a drop after the sign-in ended focuses nothing")
 TEST_CASE("inside the quick look, Revert changes… and a comment's Delete ask over it, in the board's popup",
           "[confirm]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	temp_db        file{"board-quick-look-confirm"};
 	tasks::task_db db{file.path()};

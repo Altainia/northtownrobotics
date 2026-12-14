@@ -27,6 +27,7 @@ import { allowWorkingCopyStores, newestTrayPhotoOf, refuseWorkingCopyStores, wor
 import { deleteListedImage, removeUnusedImage } from '../media-cleanup';
 import { placementWords, restorePlacementWords } from '../placement-words';
 import { scanBothSchemes } from '../axe-scan';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // A 16 x 16 JPEG, for the tray.
 const JPEG = Buffer.from(
@@ -93,7 +94,7 @@ async function uploadToTray(page: Page, name: string) {
     buffer: JPEG,
   });
   await clickSettled(page, '#photo-tray-submit');
-  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
 }
 
 // Deletes the tray photo stored as `file`, through the Photos tab (scripted).
@@ -141,10 +142,10 @@ async function publishGalleryPage(page: Page, fields: { slug: string; title: str
     ['#section-new-1-asset-key', fields.album],
   ]);
   await clickSettled(page, '#save-draft');
-  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
   await clickSettled(page, '#publish-page');
   await clickSettled(page, '#publish-confirm');
-  await expect(page.locator('#page-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
   return live;
 }
 
@@ -293,7 +294,7 @@ test.describe('Page drafts', () => {
       // is left behind.
       await setForm(page, [['#page-title', drafted]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await expect(page.locator('#publish-page')).toHaveText('Publish draft…');
       await expect(page.locator('#draft-banner')).toContainText('The live page has not changed.');
       await expect(page.locator('#discard-draft')).toBeVisible();
@@ -461,7 +462,7 @@ test.describe('Page drafts', () => {
       await revealSection(page, body);
       await setForm(page, [[`#${bodyId}`, 'Typed into a section, not yet saved']]);
       await clickSettled(page, '#add-section');
-      await expect(page.locator('#page-editor-live')).toContainText('Added a section.');
+      await expectToastContaining(page, 'Added a section.');
       await expect(added).toHaveCount(before + 1);
       await expect(page.locator(`#${bodyId}`)).toHaveValue('Typed into a section, not yet saved');
       // Stored in this person's copy with the new section.
@@ -687,7 +688,7 @@ test.describe('Page drafts', () => {
         buffer: JPEG,
       });
       await clickSettled(drafterPage, '#photo-tray-submit');
-      await expect(drafterPage.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+      await expectToastContaining(drafterPage, 'Added 1 photo.', { timeout: 20_000 });
       photo = newestTrayPhotoOf(drafter.username);
 
       await gotoSettled(drafterPage, '/admin/pages');
@@ -732,7 +733,7 @@ test.describe('Page drafts', () => {
       await expect(drafterPage.locator('#section-new-1-asset-key')).toHaveValue(photo.key);
       await expect(drafterPage.locator('#section-new-1-asset-key-preview')).toContainText(alt);
       await clickSettled(drafterPage, '#save-draft');
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafterPage, 'Submitted for review.');
 
       // The drafter previews it: the tray photo with the alt text they wrote.
       await gotoSettled(drafterPage, `/admin/pages/${live}/preview`);
@@ -761,7 +762,7 @@ test.describe('Page drafts', () => {
       await clickSettled(coachPage, '#publish-confirm');
       published = true;
       await expect(dialog).toHaveCount(0);
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachPage, 'Published.');
       await expect(coachPage.locator('#page-state-text')).toHaveText('Live');
       // This tab's nav, without a reload.
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
@@ -794,7 +795,7 @@ test.describe('Page drafts', () => {
       await clickSettled(coachPage, '#unpublish-page');
       await expect(dialog).toContainText(`Take ${title} off the site? It stays here and can be published again.`);
       await clickSettled(coachPage, '#unpublish-confirm');
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Unpublished.');
+      await expectToastContaining(coachPage, 'Unpublished.');
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveCount(0);
       expect((await visitor.request.get(`/${slug}`)).status()).toBe(404);
 
@@ -804,7 +805,7 @@ test.describe('Page drafts', () => {
       await clickSettled(coachPage, '#publish-page');
       await expect(coachPage.locator('#publish-summary')).toHaveText(`Published the page '${slug}'`);
       await clickSettled(coachPage, '#publish-confirm');
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachPage, 'Published.');
       await expect(coachPage.locator('#site-nav a[data-slug="' + slug + '"]')).toHaveText(title);
       expect((await visitor.request.get(`/${slug}`)).status()).toBe(200);
     } finally {
@@ -864,7 +865,7 @@ test.describe('Page drafts', () => {
         ['#page-meta-description', 'NEEDS-INPUT: a description'],
       ]);
       await clickSettled(drafterPage, '#save-draft');
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafterPage, 'Submitted for review.');
 
       // The drafter's overview: the drafts tile and nothing else.
       await gotoSettled(drafterPage, '/admin');
@@ -896,7 +897,7 @@ test.describe('Page drafts', () => {
       await expect(coachPage.locator('dialog#editor-dialog[open]')).toBeVisible();
       await clickSettled(coachPage, '#publish-confirm');
       published = true;
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachPage, 'Published.');
       await gotoSettled(coachPage, '/admin/worklists/drafts');
       await expect(rowFor(coachPage)).toHaveCount(0);
     } finally {
@@ -985,9 +986,7 @@ test.describe('Page drafts', () => {
       await picker.locator('#placement-caption').fill(caption);
       await clickSettled(drafterPage, '#placement-done');
       await expect(picker).toHaveCount(0);
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText(
-        'Added to your changes. It goes on the site when the page is published.',
-      );
+      await expectToast(drafterPage, 'Added to your changes. It goes on the site when the page is published.');
       await expect(photos).toContainText('Added, not on the site yet');
       await expect(photos).toContainText(caption);
       const added = photos.locator(`li button[data-album-key="${photo.key}"]`);
@@ -1007,7 +1006,7 @@ test.describe('Page drafts', () => {
 
       // In the drafter's own copy until they submit it for review.
       await clickSettled(drafterPage, '#save-draft');
-      await expect(drafterPage.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafterPage, 'Submitted for review.');
 
       // The coach publishes the draft: the photo goes into the image list and
       // the album, and the public gallery shows it.
@@ -1018,7 +1017,7 @@ test.describe('Page drafts', () => {
       await expect(coachPage.locator('#publish-confirm')).toBeVisible();
       await clickSettled(coachPage, '#publish-confirm');
       albumPublished = true;
-      await expect(coachPage.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(coachPage, 'Published.');
       await expect(gallerySection(coachPage).locator('[id$="-album-photos"]')).not.toContainText(/Added, not on the site yet|still on the site until published/);
       await visitorSees(true);
     } finally {
@@ -1090,9 +1089,7 @@ test.describe('Page drafts', () => {
         ],
         `#${prefix}-album-new-submit`,
       );
-      await expect(page.locator('#page-editor-live')).toHaveText(
-        'Added to your changes. It goes on the site when the page is published.',
-      );
+      await expectToast(page, 'Added to your changes. It goes on the site when the page is published.');
       await expect(list).toContainText('Added, not on the site yet');
       await expect(list).toContainText(caption);
       // A tile's picture is alt="" (its caption and name are beside it); the words are the place's, in the popup.
@@ -1179,7 +1176,7 @@ test.describe('Page drafts', () => {
         ],
         '#save-draft',
       );
-      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await gotoSettled(page, EDITOR);
       await expect(page.locator(`#${field}`)).toHaveValue(photo.key);
       await expect(page.locator(`#${prefix}-alt`)).toHaveValue(alt);
@@ -1242,7 +1239,7 @@ test.describe('Page drafts', () => {
           ['#section-new-1-body', `A page with its own words for one photo ${stamp}`],
         ]);
         await clickSettled(page, '#save-draft');
-        await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+        await expectToast(page, 'Submitted for review.');
 
         // The image, then its words here: the fields follow the key, empty,
         // never the other page's words for the same photo. (The draft's slug
@@ -1257,10 +1254,10 @@ test.describe('Page drafts', () => {
         await expect(page.locator('#section-new-1-alt')).toHaveValue('');
         await setForm(page, [['#section-new-1-alt', target.alt]]);
         await clickSettled(page, '#save-draft');
-        await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+        await expectToast(page, 'Submitted for review.');
         await clickSettled(page, '#publish-page');
         await clickSettled(page, '#publish-confirm');
-        await expect(page.locator('#page-editor-live')).toContainText('Published.');
+        await expectToastContaining(page, 'Published.');
         made[made.length - 1] = target.slug;
       }
 
@@ -1313,7 +1310,7 @@ test.describe('Page drafts', () => {
       await gotoSettled(page, EDITOR);
       await expect(page.locator('#page-meta-description')).toHaveValue(`${words}, previewed`);
       await submitForm(page, [['#page-meta-description', words]], '#save-draft');
-      await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       expect(workingCopyOf(coach.username, 'page')).toBeNull();
       await gotoSettled(page, EDITOR);
       await expect(page.locator('#page-meta-description')).toHaveValue(words);

@@ -77,6 +77,7 @@
   var openDialogs = [];
   var lastOutside = null;
   var popovers = false;
+  var ownCount = 0; // toasts this script raised, for their words' ids
 
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -194,7 +195,8 @@
   }
 
   function focusHeading() {
-    var main = document.getElementById('main-content');
+    // The page's h1, else its <main> (made focusable); never <body>.
+    var main = document.getElementById('main-content') || document.querySelector('main');
     var target = (main && main.querySelector('h1')) || main;
     if (!target) return;
     if (!target.matches('a[href], button, input, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
@@ -251,7 +253,13 @@
     el.className = 'toast';
     el.setAttribute('data-toast', '');
     el.ntrOwn = true;
-    el.querySelector('.toast-text').textContent = text;
+    var said = el.querySelector('.toast-text');
+    said.textContent = text;
+    // The X is described by its toast's words, as the server's are.
+    ownCount += 1;
+    said.id = 'toast-text-own-' + ownCount;
+    var x = el.querySelector('button');
+    if (x) x.setAttribute('aria-describedby', said.id);
     list.appendChild(el);
     refresh();
   }
@@ -354,8 +362,19 @@
     true,
   );
 
+  // Called by the server BEFORE a response's DOM changes (toast_area, through
+  // doJavaScript(..., false)) whenever that response touches the toasts: the
+  // area may sit inside a popup the same response removes (the quick look's
+  // editor, holding the archive question), which would take the live region
+  // and the list with it before Wt writes the new toast into them. Home first;
+  // the observer places it in whatever popup is still open afterwards.
+  function goHome() {
+    if (area && home && home.isConnected && area.parentNode !== home) home.appendChild(area);
+  }
+
   window.ntrToast = {
     show: show,
+    home: goHome,
     limitAndTimers: limitAndTimers,
     SINGLE_MS: SINGLE_MS,
     OLDER_MS: OLDER_MS,

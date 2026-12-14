@@ -23,6 +23,7 @@
 #include "mail/mail_service.hpp"
 #include "sign_in_fixture.hpp"
 #include "widgets/change_password_form.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -62,8 +63,9 @@ namespace
 
 	struct fixture
 	{
-		Wt::Test::WTestEnvironment env;
-		Wt::WApplication           app{env};
+		Wt::Test::WTestEnvironment  env;
+		Wt::WApplication            app{env};
+		test_support::toast_capture toasts;
 
 		std::filesystem::path                     mail_db{unique_mail_db()};
 		auth::user_db                             db{":memory:"};
@@ -154,7 +156,7 @@ namespace
 
 		std::string summary() { return form->status().summary()->text().toUTF8(); }
 		bool        summary_shown() { return !form->status().summary()->isHidden(); }
-		std::string announced() { return form->status().live()->text().toUTF8(); }
+		std::string announced() { return toasts.said(); }
 
 		bool signs_in_with(const std::string& password)
 		{

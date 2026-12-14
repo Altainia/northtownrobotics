@@ -209,3 +209,31 @@ TEST_CASE("a navigation takes the toasts raised before it, not one raised on arr
 	f.app->setInternalPath("/two", true);
 	CHECK(with_class(f.area, "toast").size() == 1);
 }
+
+TEST_CASE("a toast's X is described by the toast's words", "[toast]")
+{
+	fixture f{true};
+	f.area->show_message("Saved.");
+	const auto toasts = with_class(f.area, "toast");
+	REQUIRE(toasts.size() == 1);
+	auto* const button = first_button(toasts.front());
+	REQUIRE(button != nullptr);
+	const auto texts = with_class(toasts.front(), "toast-text");
+	REQUIRE(texts.size() == 1);
+	CHECK(button->attributeValue("aria-describedby").toUTF8() == texts.front()->id());
+	CHECK(has(render(*toasts.front()), "id=\"" + texts.front()->id() + "\""));
+}
+
+TEST_CASE("a toast's X posts past the page's required fields", "[toast]")
+{
+	// Without JavaScript the whole page is one form: an X that is a plain
+	// submit is blocked by any empty required field on the page (the contact
+	// form after it sent), and the toast could never be dismissed.
+	fixture f{false};
+	f.area->show_message("Thank you.");
+	const auto toasts = with_class(f.area, "toast");
+	REQUIRE(toasts.size() == 1);
+	auto* const button = first_button(toasts.front());
+	REQUIRE(button != nullptr);
+	CHECK(button->attributeValue("formnovalidate") == "formnovalidate");
+}

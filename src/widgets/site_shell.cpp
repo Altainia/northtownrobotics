@@ -69,6 +69,16 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	m_member_area->setAttributeValue("aria-label", "Member");
 	m_member_area->hide();
 
+	// The toast area (widgets/toast.hpp): every confirmation of an action
+	// taken. Built here, on every page's full render, so its live region
+	// exists before anything is said in it (one that arrives holding its words
+	// is often not read); resources/js/toast.js shows, times and dismisses the
+	// toasts at the foot of the screen, and lifts the area into an open
+	// popup's top layer. It sits before <main> for a browser without scripts,
+	// where a toast is drawn in the page's flow (_toast.scss) rather than over
+	// the controls at the foot of the screen, and is seen where the page opens.
+	addNew<ui::toast_area>();
+
 	m_main = add_landmark(this, "main", "site-main");
 	m_main->setId("main-content");
 	// Focusable by script so the skip link moves focus, but not in tab order.
@@ -126,14 +136,6 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	auto* const link_insert = ui::add_button(link_actions, "Insert link", ui::button_kind::primary, "link-insert");
 	link_insert->setAttributeValue("type", "button");
 	link_insert->setAttributeValue("data-link-action", "insert");
-
-	// The toast area (widgets/toast.hpp): every confirmation of an action
-	// taken, said at the foot of the page. Built here, on every page's full
-	// render, so its live region exists before anything is said in it (one
-	// that arrives holding its words is often not read); resources/js/toast.js
-	// shows, times and dismisses the toasts, and lifts the area into an open
-	// popup's top layer.
-	addNew<ui::toast_area>();
 
 	// Built ONCE, marked with the session-start choice, and from then on only
 	// re-pointed: each internal path change updates the three hrefs' `return`

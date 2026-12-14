@@ -38,6 +38,7 @@
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/sign_in_methods.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -202,15 +203,6 @@ members_section::members_section(const section_entry& section, auth::user_db& us
 		heading->setHtmlTagName("h2");
 	}
 
-	// The browser's call back, a moment after a removal's update has put the
-	// rebuilt card's status region on the page (focus_after_removal).
-	m_email_removed.connect([this] {
-		if(m_session.logged_in)
-		{
-			m_signin_status.announce("Email removed.");
-		}
-	});
-
 	m_body    = addNew<Wt::WContainerWidget>();
 	m_confirm = addNew<ui::confirm_popup>("account-page-confirm");
 	// However it closes, nothing typed stays in the closed <dialog>'s markup,
@@ -249,18 +241,9 @@ void members_section::keep_email_draft()
 
 void members_section::focus_after_removal()
 {
-	// rebuild() made the card's live region anew, and text written into a
-	// live region in the update that creates it is often not spoken. With
-	// JavaScript the browser asks for the announcement once that update has
-	// landed; without, the page this post returns simply shows it.
-	if(Wt::WApplication::instance()->environment().ajax())
-	{
-		doJavaScript("setTimeout(function(){" + m_email_removed.createCall({}) + "},100);");
-	}
-	else
-	{
-		m_signin_status.announce("Email removed.");
-	}
+	// A toast: said in the page's one live region, which the card's rebuild
+	// does not touch.
+	m_signin_status.announce("Email removed.");
 	ui::focus_in_place({"email-address"});
 }
 
@@ -369,14 +352,15 @@ void members_section::rebuild()
 void members_section::build_signin_form()
 {
 	// Why this tab is on the sign-in page, when the application says: its
-	// sign-in ended elsewhere, or its account is gone. Above the form, in a
-	// polite live region (status_region's announcement), so it is read
-	// before the fields rather than interrupting them.
+	// sign-in ended elsewhere, or its account is gone. Not a toast: it says
+	// what to do, so it stays above the form where it can be read again, in
+	// a polite live region, so it is read before the fields rather than
+	// interrupting them.
 	if(!m_sign_in_notice.empty())
 	{
-		status_region notice;
-		notice.attach(m_body, "signin-notice-summary");
-		notice.announce(m_sign_in_notice);
+		auto* const notice = add_live_region(m_body);
+		notice->setId("signin-notice");
+		ui::set_plain_text(notice, m_sign_in_notice);
 	}
 
 	// Sign in with Google, above the username and password (spec
@@ -754,12 +738,10 @@ void members_section::build_account_panel()
 	panel->setStyleClass("account-panel");
 
 	// Once, on the page the finish step of a claim set up with Google lands
-	// on: what just happened, above everything else.
+	// on: what just happened, as a toast.
 	if(!m_account_notice.empty())
 	{
-		auto* const notice = ui::add_paragraph(panel, std::exchange(m_account_notice, std::string{}), "form-success");
-		notice->setId("account-notice");
-		notice->setAttributeValue("role", "status");
+		ui::toast(std::exchange(m_account_notice, std::string{}));
 	}
 
 	build_header_card(panel);
@@ -886,7 +868,6 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	// The card's status first, so a password change's confirmation is read
 	// where the button that opened the popup is.
 	m_signin_status.attach(card, "signin-card-summary");
-	m_signin_status.live()->setId("signin-card-status");
 
 	// The display name, and the way to change it: the popup with JavaScript,
 	// /account/name without. Without the permission, who can.

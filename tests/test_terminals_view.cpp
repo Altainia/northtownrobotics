@@ -11,6 +11,7 @@
 #include "attendance/team_clock.hpp"
 #include "auth/role.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "toast_capture.hpp"
 
 // /attendance/terminals (admin/terminals_view.cpp): register a terminal and
 // see its key once, revoke one behind a confirmation, and every press
@@ -52,10 +53,11 @@ namespace
 
 TEST_CASE("an admin registers a terminal, and its key is shown once and works", "[terminals_view]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	terminals_fixture          f;
-	auto                       widget = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	auto                        widget = f.open();
 
 	CHECK(render(*widget).find("No terminal has been registered yet.") != std::string::npos);
 	type_into(*widget, "terminal-name", "  Front door ");
@@ -66,7 +68,7 @@ TEST_CASE("an admin registers a terminal, and its key is shown once and works", 
 	const auto terminal = f.store.terminal_for_key(key);
 	REQUIRE(terminal.has_value());
 	CHECK(terminal->name == "Front door");
-	CHECK(render(*widget).find("Registered Front door.") != std::string::npos);
+	CHECK(test_support::toast_said().find("Registered Front door.") != std::string::npos);
 
 	// The next press that redraws the screen does not draw the key again,
 	// and neither does opening the screen afresh.
@@ -79,10 +81,11 @@ TEST_CASE("an admin registers a terminal, and its key is shown once and works", 
 
 TEST_CASE("a terminal with no name is refused and nothing is registered", "[terminals_view]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	terminals_fixture          f;
-	auto                       widget = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	auto                        widget = f.open();
 
 	type_into(*widget, "terminal-name", "   ");
 	click(*widget, "terminal-register");
@@ -92,11 +95,12 @@ TEST_CASE("a terminal with no name is refused and nothing is registered", "[term
 
 TEST_CASE("revoke asks first in the screen's popup, then stops the key", "[terminals_view]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	terminals_fixture          f;
-	const auto                 registered = f.store.register_terminal("Front door");
-	auto                       widget     = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	const auto                  registered = f.store.register_terminal("Front door");
+	auto                        widget     = f.open();
 
 	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
 	// Asked, not done, and asked in the popup rather than in the row.
@@ -127,7 +131,7 @@ TEST_CASE("revoke asks first in the screen's popup, then stops the key", "[termi
 	click(*widget, "terminal-revoke-action");
 	CHECK_FALSE(dialog->is_open());
 	CHECK_FALSE(f.store.terminal_for_key(registered.plaintext_key).has_value());
-	CHECK(render(*widget).find("Revoked Front door. Its key no longer works.") != std::string::npos);
+	CHECK(test_support::toast_said().find("Revoked Front door. Its key no longer works.") != std::string::npos);
 	// A revoked terminal has no Revoke button.
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "terminal-revoke-" + std::to_string(registered.id)) == nullptr);
 }
@@ -136,10 +140,11 @@ TEST_CASE("without JavaScript revoke asks in the terminal's row, with the same i
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication  app{environment};
-	terminals_fixture f;
-	const auto        registered = f.store.register_terminal("Front door");
-	auto              widget     = f.open();
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	const auto                  registered = f.store.register_terminal("Front door");
+	auto                        widget     = f.open();
 
 	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
 	CHECK(f.store.terminal_for_key(registered.plaintext_key).has_value());
@@ -157,16 +162,17 @@ TEST_CASE("without JavaScript revoke asks in the terminal's row, with the same i
 	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
 	click(*widget, "terminal-revoke-action");
 	CHECK_FALSE(f.store.terminal_for_key(registered.plaintext_key).has_value());
-	CHECK(render(*widget).find("Revoked Front door. Its key no longer works.") != std::string::npos);
+	CHECK(test_support::toast_said().find("Revoked Front door. Its key no longer works.") != std::string::npos);
 }
 
 TEST_CASE("an admin demoted while the screen is open is refused at the press", "[terminals_view]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	terminals_fixture          f;
-	const auto                 registered = f.store.register_terminal("Front door");
-	auto                       widget     = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	const auto                  registered = f.store.register_terminal("Front door");
+	auto                        widget     = f.open();
 
 	// Revoke pressed while still an admin; then another admin demotes them
 	// to coach before they confirm.
@@ -185,10 +191,11 @@ TEST_CASE("an admin demoted while the screen is open is refused at the press", "
 
 TEST_CASE("refused entries are listed with a sentence for each reason", "[terminals_view]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	terminals_fixture          f;
-	const auto                 registered = f.store.register_terminal("Front door");
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	const auto                  registered = f.store.register_terminal("Front door");
 	const auto now = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
 	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000001", "5555", now, now,
 	               *attendance::team_zone());

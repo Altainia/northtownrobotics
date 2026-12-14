@@ -21,6 +21,7 @@
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 #include "request_limit_guard.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -356,8 +357,9 @@ TEST_CASE("Add opens the popup with Name, a color picker, the hex code and a chi
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"settings-add-popup"};
-	tasks::task_db db{file.path()};
+	test_support::toast_capture toasts;
+	temp_db                     file{"settings-add-popup"};
+	tasks::task_db              db{file.path()};
 
 	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	CHECK_FALSE(view.dialog_open_for_test());
@@ -391,7 +393,7 @@ TEST_CASE("Add opens the popup with Name, a color picker, the hex code and a chi
 	REQUIRE(types.size() == 1);
 	CHECK(types.front().name == "Programming");
 	CHECK(types.front().color == "#2e9e6b");
-	CHECK(view.live_message_for_test() == "Type added.");
+	CHECK(toasts.said() == "Type added.");
 	CHECK(render(view).find("Programming") != std::string::npos);
 }
 
@@ -430,9 +432,10 @@ TEST_CASE("Edit renames and recolors a type through update_type")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"settings-edit"};
-	tasks::task_db db{file.path()};
-	const auto     mech = db.create_type("Mechanical", "#5b7fd6");
+	test_support::toast_capture toasts;
+	temp_db                     file{"settings-edit"};
+	tasks::task_db              db{file.path()};
+	const auto                  mech = db.create_type("Mechanical", "#5b7fd6");
 	REQUIRE(mech.has_value());
 	const auto task_id = add_task(db, "Gearbox", *mech);
 
@@ -457,7 +460,7 @@ TEST_CASE("Edit renames and recolors a type through update_type")
 	CHECK(types.front().color == "#d68a1f");
 	// The task keeps its type, under the new name.
 	CHECK(db.find_task(task_id)->type_id == *mech);
-	CHECK(view.live_message_for_test() == "Type saved.");
+	CHECK(toasts.said() == "Type saved.");
 	CHECK(render(view).find("Mechanisms") != std::string::npos);
 }
 
@@ -483,9 +486,10 @@ TEST_CASE("Delete… asks first, naming how many tasks use the type, then keeps 
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"settings-delete"};
-	tasks::task_db db{file.path()};
-	const auto     business = db.create_type("Business", "#7a6a55");
+	test_support::toast_capture toasts;
+	temp_db                     file{"settings-delete"};
+	tasks::task_db              db{file.path()};
+	const auto                  business = db.create_type("Business", "#7a6a55");
 	REQUIRE(business.has_value());
 	const auto kept = add_task(db, "Budget", *business);
 	add_task(db, "Sponsors", *business);
@@ -528,7 +532,7 @@ TEST_CASE("Delete… asks first, naming how many tasks use the type, then keeps 
 	// Today's rule: the tasks stay, with no type.
 	REQUIRE(db.find_task(kept).has_value());
 	CHECK(db.find_task(kept)->type_id == 0);
-	CHECK(view.live_message_for_test() == "Type deleted.");
+	CHECK(toasts.said() == "Type deleted.");
 	// Its row is gone (the closed popup keeps the question's words until the
 	// next one).
 	CHECK(view.findById("tasks-settings-type-" + std::to_string(*business)) == nullptr);
@@ -605,19 +609,20 @@ TEST_CASE("saving permissions announces it and adds to the change log")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"settings-save-log"};
-	tasks::task_db db{file.path()};
+	test_support::toast_capture toasts;
+	temp_db                     file{"settings-save-log"};
+	tasks::task_db              db{file.path()};
 
 	tasks::settings_view view{db, fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	view.set_toggle_for_test("allow_member_edit_details", false);
 	view.save_for_test();
-	CHECK(view.live_message_for_test() == "Permissions saved.");
+	CHECK(toasts.said() == "Permissions saved.");
 	const auto html = render(view);
 	CHECK(html.find("Change log (1)") != std::string::npos);
 	CHECK(html.find("Members may edit task details: ") != std::string::npos);
 
 	view.save_for_test();
-	CHECK(view.live_message_for_test() == "Nothing changed.");
+	CHECK(toasts.said() == "Nothing changed.");
 }
 
 TEST_CASE("nothing on the screen, its popup or its pages says colour")
@@ -751,8 +756,9 @@ TEST_CASE("saving board settings after the sign-in ended writes nothing and touc
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"settings-signed-out"};
-	tasks::task_db db{file.path()};
+	test_support::toast_capture toasts;
+	temp_db                     file{"settings-signed-out"};
+	tasks::task_db              db{file.path()};
 
 	tasks::settings_view view{db, signed_out_actor(), 4};
 
@@ -761,7 +767,7 @@ TEST_CASE("saving board settings after the sign-in ended writes nothing and touc
 
 	CHECK(db.settings().allow_abandon);
 	CHECK(db.settings_events().empty());
-	CHECK(view.live_message_for_test().empty());
+	CHECK(toasts.said().empty());
 	CHECK(view.summary_for_test().empty());
 }
 
@@ -820,6 +826,7 @@ TEST_CASE("the attachment limit saves 1 to the ceiling and refuses 0 and the cei
 {
 	Wt::Test::WTestEnvironment        env;
 	Wt::WApplication                  app{env};
+	test_support::toast_capture       toasts;
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(media::template_max_request_kb * 1024LL);
 	REQUIRE(tasks::attachment_ceiling_mb() == 48);
@@ -832,7 +839,7 @@ TEST_CASE("the attachment limit saves 1 to the ceiling and refuses 0 and the cei
 	view.set_attachment_limit_for_test("1");
 	view.save_attachment_limit_for_test();
 	CHECK(db.settings().max_attachment_mb == 1);
-	CHECK(view.live_message_for_test() == "Attachment limit saved.");
+	CHECK(toasts.said() == "Attachment limit saved.");
 
 	view.set_attachment_limit_for_test("48");
 	view.save_attachment_limit_for_test();

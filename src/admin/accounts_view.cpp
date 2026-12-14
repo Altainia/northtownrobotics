@@ -157,7 +157,6 @@ namespace admin
 				  ->setStyleClass("accounts-create-slot");
 
 				attach_status("accounts-summary");
-				status().live()->setId("accounts-live");
 
 				build_toolbar();
 

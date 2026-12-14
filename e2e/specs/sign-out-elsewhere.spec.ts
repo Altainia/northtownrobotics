@@ -13,6 +13,7 @@ import { freshMembers, newContext } from '../fresh-member';
 import { workingCopyOf } from '../draft-fixtures';
 import { loadSqlite, mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, reloadSettled, submitForm } from '../wt-helpers';
+import { expectToast } from '../toasts';
 
 // A tab whose sign-in has been ended somewhere else (a claim link redeemed, a
 // reset, a Sign out in another tab) is signed out at its next navigation:
@@ -608,7 +609,7 @@ test.describe('sign out elsewhere', () => {
       await a1.locator('#change-password-again').fill(SECOND_PASSWORD);
       await clickSettled(a1, '#change-password-submit');
       await expect(dialog).toHaveCount(0);
-      await expect(a1.locator('#signin-card-status')).toHaveText(CHANGED);
+      await expectToast(a1, CHANGED);
       await expect(a1.locator('#change-password-open')).toBeFocused();
       // Nothing typed stays in the closed popup's markup.
       await expect(a1.locator('#change-password-current')).toHaveCount(0);
@@ -672,7 +673,7 @@ test.describe('sign out elsewhere', () => {
         ],
         '#change-password-submit',
       );
-      await expect(a1.locator('.change-password-page [role="status"]')).toHaveText(CHANGED);
+      await expectToast(a1, CHANGED);
       await expect(a1.locator('#change-password-summary')).toBeHidden();
       const back = a1.locator('#change-password-done-back');
       await expect(back).toHaveText('Back to My account');
@@ -781,7 +782,7 @@ test.describe('sign out elsewhere', () => {
       await tab1.locator('#change-password-again').fill(THIRD_PASSWORD);
       await clickSettled(tab1, '#change-password-submit');
       await expect(dialog).toHaveCount(0);
-      await expect(tab1.locator('#signin-card-status')).toHaveText(CHANGED);
+      await expectToast(tab1, CHANGED);
 
       // ...leaves tab 2 signed in at its next navigation...
       await clickSettled(tab2, '#tasks-tab-board');

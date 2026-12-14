@@ -51,6 +51,7 @@ import {
   UNLISTED_NOT_IMAGE,
   UNLISTED_PHOTO,
 } from '../global-setup';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
 // is serial. That is deliberate and it is the answer to a specific failure:
@@ -136,7 +137,8 @@ function readBootstrapClaimPath(): string {
 // matching only "Saved" passes on the failure it exists to catch, and the test
 // then fails much later, somewhere confusing, against the public page.
 async function expectSaved(page: Page) {
-  const live = page.locator('.form-success');
+  // Said in a toast: the page's one live region holds the words.
+  const live = page.locator('#toasts-live');
   // A drafted editor's Submit for review says so; every other save "Saved".
   await expect(live).toContainText(/Saved|Submitted for review/, { timeout: 10_000 });
   await expect(live).not.toContainText('no changes', { timeout: 5_000 });
@@ -225,7 +227,7 @@ async function answerPhotoQuestion(page: Page, submitSelector: string) {
     return;
   }
   const question = page.locator('#person-save-photo-action');
-  const saved = page.locator('.form-success').filter({ hasText: /Saved/ });
+  const saved = page.locator('#toast-list .toast:not([hidden])').filter({ hasText: /Saved/ });
   await expect(question.or(saved).first()).toBeVisible({ timeout: 10_000 });
   if (await question.isVisible()) {
     await question.click();
@@ -454,7 +456,7 @@ async function publishDraft(page: Page, slug: string) {
   await clickSettled(page, '#publish-page');
   await expect(page.locator('#publish-confirm')).toBeVisible();
   await clickSettled(page, '#publish-confirm');
-  await expect(page.locator('#page-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
 }
 
 // Deletes a page from its editor, through its confirmation, and waits for the
@@ -547,10 +549,10 @@ async function createEvent(page: Page, title: string) {
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
   await clickSettled(page, '#publish-event');
   await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
-  await expect(page.locator('#event-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
   await clickSettled(page, '#unpublish-event');
   await clickSettled(page, page.locator('dialog#editor-dialog[open] #unpublish-confirm'));
-  await expect(page.locator('#event-editor-live')).toContainText('Unpublished.');
+  await expectToastContaining(page, 'Unpublished.');
 }
 
 // ── The authorization boundary, part one: it needs no fixtures ──────────────
@@ -918,7 +920,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
       await expect(demoterPage.locator('#staff-add-name')).toBeFocused();
       await demoterPage.locator('#staff-add-name').fill(name);
       await clickSettled(demoterPage, '#staff-add-save');
-      await expect(demoterPage.locator('#people-editor-live')).toContainText(`Added ${name}.`);
+      await expectToastContaining(demoterPage, `Added ${name}.`);
 
       const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
       await claimAccount(victimPage, claimPath, victim.password);
@@ -1132,7 +1134,7 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#publish-summary')).toHaveText("Published the new page 'e2e-cms-cycle'");
       await clickSettled(page, '#publish-confirm');
       published = true;
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       // The address follows the page to its published slug.
       await expect(page).toHaveURL(/\/admin\/pages\/e2e-cms-cycle$/);
       // This tab's own nav has the page, without a reload.
@@ -1236,7 +1238,7 @@ test.describe('the editing cycle', () => {
     await expect(mine).toHaveCount(1);
     await clickSettled(page, mine.locator('button'));
 
-    await expect(page.locator('.form-success')).toContainText('restored to revision');
+    await expectToastContaining(page, 'restored to revision');
 
     // The public page really moved back.
     await gotoSettled(visitor, '/e2e-cms-revert');
@@ -1300,7 +1302,7 @@ test.describe('the editing cycle', () => {
     await expect(page.locator(`#${first}-first`)).toBeDisabled();
     await expect(page.locator(`#${first}-earlier`)).toBeDisabled();
     await clickSettled(page, `#${first}-later`);
-    await expect(page.locator('#page-editor-live')).toHaveText('Moved Alpha Section to position 2 of 2.');
+    await expectToast(page, 'Moved Alpha Section to position 2 of 2.');
     // The order is the list's: the moved section second, and drawn open, as
     // a press inside it keeps it.
     expect(await sectionIds(page)).toEqual([second, first]);
@@ -1353,7 +1355,7 @@ test.describe('the editing cycle', () => {
     const [, , third] = await sectionIds(page);
     await expect(details(third)).toHaveJSProperty('open', true);
     await clickSettled(page, `#${third}-earlier`);
-    await expect(page.locator('#page-editor-live')).toHaveText(/^Moved .* to position 2 of 3\.$/);
+    await expectToast(page, /^Moved .* to position 2 of 3\.$/);
     await waitForDomQuiet(page);
     expect(await sectionIds(page)).toEqual([first, third, second]);
     await expect(details(first)).toHaveJSProperty('open', false);
@@ -2420,7 +2422,7 @@ test.describe('the editing cycle', () => {
       await expect(rows.filter({ hasText: planted[1] })).toHaveCount(1);
       await expect(page.locator('#count-orphans')).toHaveText(String(await rows.count()));
       await expect(page.locator(`#${nextId}`)).toBeFocused();
-      await expect(page.locator('.form-success')).toContainText(`Deleted ${planted[0]}`);
+      await expectToastContaining(page, `Deleted ${planted[0]}`);
     } finally {
       removePlanted(planted);
       await coach.close();
@@ -2583,7 +2585,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#upload-submit');
       const tile = page.locator(`#media-tile-${assetIdPart(key)}`);
       await expect(tile).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator('#media-editor-live')).toContainText(`Uploaded the image for ${key}.`);
+      await expectToastContaining(page, `Uploaded the image for ${key}.`);
       // The popup closed, on the new image's tile: newest first, so first.
       await expect(page.locator('dialog#media-add-dialog[open]')).toHaveCount(0);
       await expect(tile).toBeFocused();
@@ -2696,7 +2698,7 @@ test.describe('the editing cycle', () => {
         await expect(
           actor.page.locator(scripted ? `#media-tile-${assetIdPart(key)}` : `#asset-delete-${assetIdPart(key)}`),
         ).toHaveCount(0);
-        await expect(actor.page.locator('#media-editor-live')).toContainText(`Deleted ${key}`);
+        await expectToastContaining(actor.page, `Deleted ${key}`);
         if (scripted) {
           await expect(actor.page.locator('dialog[open]')).toHaveCount(0);
           await expect(actor.page.locator(`#media-tile-${assetIdPart(key)}`)).toHaveCount(0);
@@ -3177,7 +3179,7 @@ test.describe('the editing cycle', () => {
       await page.locator('#staff-photo-0-alt').fill(alt);
       saved = true;
       await clickSettled(page, '#staff-save-0');
-      await expect(page.locator('#person-status')).toContainText('Saved.');
+      await expectToastContaining(page, 'Saved.');
 
       const visitor = await anonymous.newPage();
       await gotoSettled(visitor, '/frc');
@@ -3264,7 +3266,7 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('#person-save-photo-safe')).toBeFocused();
       await clickSettled(page, '#person-save-photo-action');
       await expect(question).toHaveCount(0);
-      await expect(page.locator('#person-status')).toHaveText('Saved. Their previous photo was deleted.');
+      await expectToast(page, 'Saved. Their previous photo was deleted.');
       await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
 
       expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
@@ -3341,9 +3343,7 @@ test.describe('the editing cycle', () => {
         await box.uncheck();
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
-        await expect(actor.page.locator('#people-editor-live')).toHaveText(
-          'Removed. Their details are gone from the site and from every backup.',
-        );
+        await expectToast(actor.page, 'Removed. Their details are gone from the site and from every backup.');
 
         await gotoSettled(visitor, '/frc');
         await expect(visitor.getByRole('heading', { name })).toHaveCount(0);
@@ -3418,7 +3418,7 @@ test.describe('the editing cycle', () => {
         await box.uncheck();
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, '#person-save-photo-action');
-        await expect(actor.page.locator(scripted ? '#person-status' : '#people-editor-live')).toHaveText('Saved.');
+        await expectToast(actor.page, 'Saved.');
         await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
 
         expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
@@ -3472,7 +3472,7 @@ test.describe('the editing cycle', () => {
       await expect(alt).toHaveAttribute('aria-invalid', 'true');
       await alt.fill(PERSON_PHOTO_WORDS);
       await clickSettled(page, `#alumni-save-${i}`);
-      await expect(page.locator('.form-success')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await gotoSettled(visitor, '/alumni');
       const card = visitor
         .locator('.alumni-card')
@@ -3483,7 +3483,7 @@ test.describe('the editing cycle', () => {
       await gotoPersonPage(page, 'alumni', ALUMNUS_DESCRIBED_UNSCRIPTED);
       await page.locator(`#alumni-photo-${i}-alt`).fill(NEW_PERSON_PHOTO_WORDS);
       await clickSettled(page, `#alumni-save-${i}`);
-      await expect(page.locator('.form-success')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await gotoSettled(visitor, '/alumni');
       await expect(card.locator('img')).toHaveAttribute('alt', NEW_PERSON_PHOTO_WORDS);
     } finally {
@@ -3601,7 +3601,7 @@ test.describe('the editing cycle', () => {
       await expect(row).toHaveCount(0);
       await expectGlanceCount(page, 'count-unresolved', before - 1);
       await expect(page.locator(target)).toBeFocused();
-      await expect(page.locator('.form-success')).toContainText(`Uploaded the image for "${key}"`);
+      await expectToastContaining(page, `Uploaded the image for "${key}"`);
       // Under that key, and served.
       expect((await page.request.get(`/asset/img/${key}.png`)).status()).toBe(200);
     } finally {
@@ -3789,7 +3789,7 @@ test.describe('the editing cycle', () => {
       await expect(dialog).toHaveCount(0);
 
       await expect(row).toHaveCount(0);
-      await expect(page.locator('.form-success')).toContainText(`Added the file to the image list as "${key}"`);
+      await expectToastContaining(page, `Added the file to the image list as "${key}"`);
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
       await gotoSettled(page, '/admin/worklists/unlisted');
       await expect(unlistedRow).toHaveCount(0);
@@ -3977,9 +3977,7 @@ test.describe('the editing cycle', () => {
 
       await expect(row).toHaveCount(0);
       await expectGlanceCount(page, 'count-unresolved', before - 1);
-      await expect(page.locator('.form-success')).toContainText(
-        `Changed 2 places to use "${chosen}" instead of "${missing}"`,
-      );
+      await expectToastContaining(page, `Changed 2 places to use "${chosen}" instead of "${missing}"`);
 
       // Changed where a hand edit would change them...
       await gotoSettled(page, robotPath);
@@ -4098,9 +4096,7 @@ test.describe('the editing cycle', () => {
       await page.locator('#placement-caption').fill(caption);
       await clickSettled(page, '#placement-done');
       await expect(dialog).toHaveCount(0);
-      await expect(page.locator('#page-editor-live')).toHaveText(
-        'Added to your changes. It goes on the site when the page is published.',
-      );
+      await expectToast(page, 'Added to your changes. It goes on the site when the page is published.');
       await expect(photos.locator('img[alt]')).toHaveCount(1);
       // A tile is named by its caption; the key is its data, and the popup's.
       await expect(photos.locator(`button[data-album-key="${key}"]`)).toHaveCount(1);
@@ -4117,7 +4113,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#publish-confirm');
       // Before anything can fail: the entry is written now.
       added = true;
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       await expect(photos).not.toContainText('Added, not on the site yet');
       await visitorSees(true);
 
@@ -4149,7 +4145,7 @@ test.describe('the editing cycle', () => {
       await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
       await clickSettled(page, '#publish-page');
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       const anonymous = await browser.newContext();
       try {
         const visitor = await anonymous.newPage();
@@ -4173,7 +4169,7 @@ test.describe('the editing cycle', () => {
             await expect(tile).toHaveCount(0);
             await clickSettled(page, '#publish-page');
             await clickSettled(page, '#publish-confirm');
-            await expect(page.locator('#page-editor-live')).toContainText('Published.');
+            await expectToastContaining(page, 'Published.');
           }
         }
         if (pageMade) {
@@ -4251,7 +4247,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#publish-page');
       await expect(page.locator('#publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       await expect(photos.getByText('Added, not on the site yet')).toHaveCount(0);
       for (const key of keys) {
         await expect(photos).toContainText(key);
@@ -4403,7 +4399,7 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, '#publish-page');
     await expect(page.locator('#publish-confirm')).toBeVisible();
     await clickSettled(page, '#publish-confirm');
-    await expect(page.locator('#page-editor-live')).toContainText('Published.');
+    await expectToastContaining(page, 'Published.');
     return { slug, title, album, prefix, keys, names };
   }
 
@@ -4525,7 +4521,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#publish-page');
       await expect(page.locator('#publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       expect(await publicGallery(browser, slug)).toEqual([
         `Words for ${names[1]}`,
         `Words for ${names[2]}`,
@@ -4636,7 +4632,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#publish-page');
       await expect(page.locator('#publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#page-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       expect(await publicGallery(browser, slug)).toEqual([`Words for ${names[0]}`, `Words for ${names[2]}`]);
     } finally {
       try {
@@ -4804,10 +4800,8 @@ test.describe('the editing cycle', () => {
         ),
       });
       await clickSettled(page, '#upload-submit');
-      await expect(page.locator('.form-success')).toContainText(
-        `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
-        { timeout: 20_000 },
-      );
+      await expectToastContaining(page, `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
+        { timeout: 20_000 },);
       await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible();
     } finally {
       // A listed image nothing uses, left behind, moves the dashboard's
@@ -4961,7 +4955,7 @@ test.describe('the editing cycle', () => {
       await expect(question).toHaveCount(0);
       // The person's popup closed with them, and the screen says it.
       await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
-      await expect(page.locator('#people-editor-live')).toHaveText('Removed Fixture Mentor and their photo.');
+      await expectToast(page, 'Removed Fixture Mentor and their photo.');
       await expect(page.locator('#people-staff-heading')).toBeFocused();
       await expect(personCard(page, 'staff', 'Fixture Mentor')).toHaveCount(0);
 
@@ -5820,7 +5814,7 @@ test.describe('Save buttons follow the form', () => {
       await expect(page.locator('#discard-mine')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
       await clickSettled(page, save);
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await expect(page.locator('#discard-mine')).toBeHidden();
       await clickSettled(page, '#delete-event');
       await clickSettled(page, '#delete-event-confirm');
@@ -6231,9 +6225,7 @@ test.describe('adding people', () => {
       await clickSettled(page, '#staff-add-save');
 
       await expect(page.locator('dialog#staff-add-dialog')).not.toHaveAttribute('open', /.*/);
-      await expect(page.locator('#people-editor-live')).toHaveText(
-        `Added ${name}. They are not on the site until you publish them.`,
-      );
+      await expectToast(page, `Added ${name}. They are not on the site until you publish them.`);
       // The new person's card takes the focus.
       const i = await personIndex(page, 'staff', name);
       await expect(page.locator(`#staff-card-${i}`)).toBeFocused();
@@ -6283,9 +6275,7 @@ test.describe('adding people', () => {
       // was added: the address may carry Wt's session id.
       await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
       await expect(page.locator('main h1')).toHaveText('Staff and alumni');
-      await expect(page.locator('#people-editor-live')).toHaveText(
-        `Added ${name}. They are not on the site until you publish them.`,
-      );
+      await expectToast(page, `Added ${name}. They are not on the site until you publish them.`);
       // The last card of its year's group (a year no other spec uses; older
       // years, people-drag's 1990 and 1991, follow it), and focused.
       const cards = page.locator('#people-alumni-grid-2010 [id^="alumni-card-"]:not([id$="-off"])');
@@ -6309,9 +6299,7 @@ test.describe('adding people', () => {
       await page.locator(`#${kind}-add-year`).fill(year);
     }
     await clickSettled(page, `#${kind}-add-save`);
-    await expect(page.locator('#people-editor-live')).toHaveText(
-      `Added ${name}. They are not on the site until you publish them.`,
-    );
+    await expectToast(page, `Added ${name}. They are not on the site until you publish them.`);
   }
 
   test("a coach's card opens their popup: a role saved there reaches the Staff page, and Close returns to the card", async ({
@@ -6327,7 +6315,7 @@ test.describe('adding people', () => {
       await expect(page.locator('#person-position')).toHaveText(/^Position (\d+) of \1 — last, after “.+”$/);
       await page.locator(`#staff-role-${i}`).fill('E2E card role');
       await clickSettled(page, `#staff-save-${i}`);
-      await expect(page.locator('#person-status')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await expect(page.locator(`#staff-on-site-${i}`)).not.toBeChecked();
       await clickSettled(page, `#staff-on-site-${i}`);
       await expect(page.locator(`#staff-on-site-${i}`)).toBeChecked();
@@ -6359,7 +6347,7 @@ test.describe('adding people', () => {
       const i = await openPerson(page, 'alumni', name);
       await page.locator(`#alumni-year-${i}`).fill('2012');
       await clickSettled(page, `#alumni-save-${i}`);
-      await expect(page.locator('#person-status')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
       await expect(page.locator('#people-alumni-year-2012')).toHaveText('Class of 2012');
@@ -6411,9 +6399,7 @@ test.describe('adding people', () => {
       await page.locator('#staff-add-name').fill(name);
       await page.locator('#staff-add-role').fill('E2E page role');
       await clickSettled(page, '#staff-add-save');
-      await expect(page.locator('#people-editor-live')).toHaveText(
-        `Added ${name}. They are not on the site until you publish them.`,
-      );
+      await expectToast(page, `Added ${name}. They are not on the site until you publish them.`);
 
       const i = await gotoPersonPage(page, 'staff', name);
       await expect(page.locator('#person-heading')).toHaveText(name);
@@ -6424,13 +6410,13 @@ test.describe('adding people', () => {
       const before = /^Position (\d+)/.exec((await position.textContent()) ?? '')![1];
 
       await clickSettled(page, '#person-earlier');
-      await expect(page.locator('#people-editor-live')).toHaveText(`Position ${Number(before) - 1} of ${before}.`);
+      await expectToast(page, `Position ${Number(before) - 1} of ${before}.`);
       await expect(position).toHaveText(new RegExp(`^Position ${Number(before) - 1} of ${before} — after “.+”, before “.+”$`));
       await expect(page.locator('#person-earlier')).toBeFocused();
 
       await page.locator(`#staff-role-${i}`).fill('E2E changed role');
       await clickSettled(page, `#staff-save-${i}`);
-      await expect(page.locator('#people-editor-live')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await expect(page.locator(`#staff-role-${i}`)).toHaveValue('E2E changed role');
 
       await clickSettled(page, `#staff-delete-${i}`);
@@ -6440,9 +6426,7 @@ test.describe('adding people', () => {
       await expect(question).toContainText(`Delete ${name}?`);
       await clickSettled(page, `#staff-delete-confirm-${i}-action`);
       await expect(page).toHaveURL(/\/admin\/media\/people(\?wtd=[^&]*)?$/);
-      await expect(page.locator('#people-editor-live')).toHaveText(
-        'Removed. Their details are gone from the site and from every backup.',
-      );
+      await expectToast(page, 'Removed. Their details are gone from the site and from every backup.');
       await expect(page.locator('#people-staff-heading')).toBeFocused();
     } finally {
       await deletePerson(page, 'staff', name);

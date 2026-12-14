@@ -11,6 +11,7 @@ import { claimAccount } from '../claim-flow';
 import { removeSeededDocument, seedDocument, pdfBytes, type SeededDocument } from '../document-fixtures';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md, "The
 // Site admin tab"): a coach adds headings, reorders them, renames one and
@@ -127,7 +128,7 @@ test('with scripts, a coach adds two headings, reorders them, renames one and de
       await page.locator('#documents-heading-title').fill(title);
       await clickSettled(page, '#documents-heading-save');
       await expect(dialog).toHaveCount(0);
-      await expect(page.locator('#documents-admin-live')).toContainText(`Added the heading ${title}.`);
+      await expectToastContaining(page, `Added the heading ${title}.`);
     }
     const firstId = await headingIdNamed(page, first);
     const secondId = await headingIdNamed(page, second);
@@ -289,7 +290,7 @@ for (const javaScriptEnabled of [true, false]) {
       );
       if (javaScriptEnabled) {
         await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-        await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+        await expectToast(page, `Added ${title}.`);
       } else {
         await expect(page).toHaveURL(/\/admin\/documents$/);
       }
@@ -331,7 +332,7 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.locator('#documents-title')).toHaveValue(title);
         await submitForm(page, [['#documents-role-student', { checked: true }]], '#documents-save');
         await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-        await expect(page.locator('#documents-admin-live')).toHaveText(`Saved ${title}.`);
+        await expectToast(page, `Saved ${title}.`);
       } else {
         await page.locator(`#documents-edit-${id}`).click();
         await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}$`));
@@ -474,7 +475,7 @@ test('with scripts, an add refused for its roles after the upload saves once a r
 
     await submitForm(page, [['#documents-role-parent', { checked: true }]], '#documents-save');
     await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-    await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+    await expectToast(page, `Added ${title}.`);
     await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(1);
     const id = await documentIdUnder(page, headingId, title);
     const asParent = await downloadAs(browser, parent!, id);

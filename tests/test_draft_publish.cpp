@@ -20,6 +20,7 @@
 #include "media/image_source.hpp"
 #include "admin/revocation.hpp"
 #include "auth/capability.hpp"
+#include "toast_capture.hpp"
 
 // Publish (drafts spec §3): media, then content, then albums, then the draft
 // deleted — and the undo of each step when the next one fails. The anti-goals
@@ -164,10 +165,11 @@ namespace
 
 TEST_CASE("publish lists the tray photo before the content names it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-order"};
-	const auto                 t = make_tray_draft(fx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-order"};
+	const auto                  t = make_tray_draft(fx);
 
 	bool       listed_first = false;
 	bool       content_ran  = false;
@@ -210,11 +212,12 @@ TEST_CASE("publish lists the tray photo before the content names it")
 
 TEST_CASE("a content failure unlists the tray photo, keeps the draft, changes nothing public")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-content-fails"};
-	const auto                 t      = make_tray_draft(fx);
-	const auto                 before = fx.drafts.find(admin::entity_kind::page, t.page);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-content-fails"};
+	const auto                  t      = make_tray_draft(fx);
+	const auto                  before = fx.drafts.find(admin::entity_kind::page, t.page);
 
 	auto       ctx    = fx.context();
 	const auto result = admin::publish_page_draft(
@@ -249,10 +252,11 @@ TEST_CASE("a content failure unlists the tray photo, keeps the draft, changes no
 
 TEST_CASE("a manifest that cannot be read publishes nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-unreadable"};
-	const auto                 t = make_tray_draft(fx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-unreadable"};
+	const auto                  t = make_tray_draft(fx);
 	{
 		std::ofstream out{fx.manifest.manifest_path()};
 		out << "{ not json";
@@ -272,9 +276,10 @@ TEST_CASE("a manifest that cannot be read publishes nothing")
 
 TEST_CASE("an album step failure leaves the content live and the draft holding only album changes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-albums-fail"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-albums-fail"};
 	seed_listed_image(fx);
 	const auto coach = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page  = fx.add_page("media", true);
@@ -339,12 +344,13 @@ TEST_CASE("an album step failure leaves the content live and the draft holding o
 TEST_CASE("history records 'Published Ava Quill's draft: changed title' when the author is not the publisher, and "
           "'Changed title' when they are")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-history"};
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 drafter = make_drafter(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-history"};
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  drafter = make_drafter(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 
 	auto snap       = live_of(fx, page);
@@ -381,10 +387,11 @@ TEST_CASE("history records 'Published Ava Quill's draft: changed title' when the
 
 TEST_CASE("a drafter's forged publish is refused with the access sentence and writes nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-forged"};
-	const auto                 t = make_tray_draft(fx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-forged"};
+	const auto                  t = make_tray_draft(fx);
 	sign_in(fx, t.drafter);
 
 	auto       ctx    = fx.context();
@@ -405,9 +412,10 @@ TEST_CASE("a drafter's forged publish is refused with the access sentence and wr
 
 TEST_CASE("publishing deletes the draft and sets published")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-new-page"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-new-page"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("new-page", false);
 
@@ -440,9 +448,10 @@ TEST_CASE("publishing deletes the draft and sets published")
 TEST_CASE("publish updates the page's own sections, inserts new ones, deletes removed ones, and never touches "
           "another page's section")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-sections"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-sections"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto frc     = fx.add_page("frc", true);
 	const auto alumni  = fx.add_page("alumni", true);
@@ -486,9 +495,10 @@ TEST_CASE("publish updates the page's own sections, inserts new ones, deletes re
 
 TEST_CASE("publish re-checks the page's slug and title and writes nothing when one would break the page")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-fields"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-fields"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto frc = fx.add_page("frc", true);
 	fx.add_page("ftc", true);
@@ -515,9 +525,10 @@ TEST_CASE("publish re-checks the page's slug and title and writes nothing when o
 
 TEST_CASE("unpublish keeps the draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-unpublish"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-unpublish"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	auto       snap = live_of(fx, page);
@@ -541,9 +552,10 @@ TEST_CASE("unpublish keeps the draft")
 
 TEST_CASE("describe_publish lists NEEDS-INPUT fields and other pages showing a changed album")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-describe"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-describe"};
 	seed_listed_image(fx);
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page  = fx.add_page("frc", true);
@@ -587,10 +599,11 @@ TEST_CASE("describe_publish lists NEEDS-INPUT fields and other pages showing a c
 
 TEST_CASE("a History record failure publishes nothing and returns the tray photo")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-record-fails"};
-	const auto                 t = make_tray_draft(fx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-record-fails"};
+	const auto                  t = make_tray_draft(fx);
 
 	auto       ctx = fx.context();
 	const auto result =
@@ -609,9 +622,10 @@ TEST_CASE("a History record failure publishes nothing and returns the tray photo
 
 TEST_CASE("a page off the site published from a draft says it goes back on, then what changed")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-summary-off-site"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-summary-off-site"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	auto       ctx  = fx.context();
@@ -633,9 +647,10 @@ TEST_CASE("a page off the site published from a draft says it goes back on, then
 
 TEST_CASE("a page taken off the site with no draft publishes again as it stands")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-republish"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-republish"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	add_text_section(fx, page, 1, "Kept");
@@ -657,13 +672,14 @@ TEST_CASE("a page taken off the site with no draft publishes again as it stands"
 
 TEST_CASE("a draft saved again while a publish runs is kept, and the result says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-saved-meanwhile"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
-	auto                       snap = live_of(fx, page);
-	snap.page.title                 = "Published title";
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-saved-meanwhile"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
+	auto                        snap = live_of(fx, page);
+	snap.page.title                  = "Published title";
 	save_draft(fx, page, snap, me);
 
 	auto ctx = fx.context();
@@ -715,9 +731,10 @@ TEST_CASE("a draft saved again while a publish runs is kept, and the result says
 
 TEST_CASE("a section's words are written to its place on publish, and not when the content step fails")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-place-words"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-place-words"};
 	seed_listed_image(fx);
 	const auto me                   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page                 = fx.add_page("frc", true);
@@ -753,10 +770,11 @@ TEST_CASE("a section's words are written to its place on publish, and not when t
 
 TEST_CASE("a tray photo an earlier publish already listed is skipped, with only its place's words written")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-already-listed"};
-	const auto                 me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-already-listed"};
+	const auto                  me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	// Listed by another draft's publish: in the image list, out of the tray.
 	fx.write_media_file("img/2026-12-01-1.jpg");
 	media::manifest_document doc;
@@ -788,15 +806,16 @@ TEST_CASE("a tray photo an earlier publish already listed is skipped, with only 
 
 TEST_CASE("when a second tray photo cannot be listed, the first is put back in the tray")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-second-fails"};
-	const auto                 me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page   = fx.add_page("frc", true);
-	const auto                 one    = add_text_section(fx, page, 1, "One");
-	const auto                 two    = add_text_section(fx, page, 2, "Two");
-	const auto                 first  = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
-	const auto                 second = put_in_tray(fx, "photo.2026-12-01-2", "2026-12-01-2.jpg");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-second-fails"};
+	const auto                  me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page   = fx.add_page("frc", true);
+	const auto                  one    = add_text_section(fx, page, 1, "One");
+	const auto                  two    = add_text_section(fx, page, 2, "Two");
+	const auto                  first  = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
+	const auto                  second = put_in_tray(fx, "photo.2026-12-01-2", "2026-12-01-2.jpg");
 	// Something already sits where the second would go.
 	fx.write_media_file("img/2026-12-01-2.jpg");
 
@@ -826,11 +845,12 @@ TEST_CASE("when a second tray photo cannot be listed, the first is put back in t
 
 TEST_CASE("publish refuses a tray photo with no description, and an album add of an unlisted image")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-plan-refusals"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-plan-refusals"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
 	add_text_section(fx, page, 1, "One");
 	const auto photo = put_in_tray(fx, "photo.2026-12-01-1", "2026-12-01-1.jpg");
 	auto       ctx   = fx.context();
@@ -871,11 +891,12 @@ TEST_CASE("publish refuses a tray photo with no description, and an album add of
 
 TEST_CASE("describe_publish names an image key the draft brings in that the image list does not hold")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-not-listed"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-not-listed"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
 	add_text_section(fx, page, 1, "Old");
 	{
 		auto s      = fx.content.load_sections(page).front();
@@ -904,12 +925,13 @@ TEST_CASE("describe_publish names an image key the draft brings in that the imag
 
 TEST_CASE("a draft saved after Publish described the page as it stands is not published unseen")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-expect-no-draft"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
-	auto                       ctx  = fx.context();
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-expect-no-draft"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
+	auto                        ctx  = fx.context();
 	REQUIRE(admin::unpublish_page(ctx, page));
 
 	// The question describes the page as it stands...
@@ -936,9 +958,10 @@ TEST_CASE("a draft saved after Publish described the page as it stands is not pu
 
 TEST_CASE("a failed republish with no draft does not claim a draft is kept")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-from-live-fails"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-from-live-fails"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	auto       ctx  = fx.context();
@@ -1018,12 +1041,13 @@ namespace
 
 TEST_CASE("publish_robot_draft writes the robot and records History")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-publish"};
-	const auto                 robot   = add_robot(fx, "rex");
-	const auto                 drafter = make_drafter(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-publish"};
+	const auto                  robot   = add_robot(fx, "rex");
+	const auto                  drafter = make_drafter(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
 
@@ -1064,9 +1088,10 @@ TEST_CASE("publish_robot_draft writes the robot and records History")
 
 TEST_CASE("publish_robot_draft refuses a slug whose album already has photos and keeps the draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-publish-album-refused"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-publish-album-refused"};
 	seed_albums(fx, {"rex", "taken"});
 	const auto robot = add_robot(fx, "rex");
 	const auto coach =
@@ -1097,9 +1122,10 @@ TEST_CASE("publish_robot_draft refuses a slug whose album already has photos and
 
 TEST_CASE("publish_robot_draft moves the album on a slug change, then applies the draft's album changes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-publish-album-move"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-publish-album-move"};
 	seed_albums(fx, {"rex"});
 	const auto robot = add_robot(fx, "rex");
 	const auto coach =
@@ -1135,11 +1161,12 @@ TEST_CASE("publish_robot_draft moves the album on a slug change, then applies th
 
 TEST_CASE("publish_robot_draft refuses a stale expected_version")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-publish-stale"};
-	const auto                 robot = add_robot(fx, "rex");
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-publish-stale"};
+	const auto                  robot = add_robot(fx, "rex");
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto snap = *fx.content.find_robot_by_id(robot);
@@ -1166,11 +1193,12 @@ TEST_CASE("publish_robot_draft refuses a stale expected_version")
 
 TEST_CASE("unpublish_robot takes it off, and a robot off the site with no draft publishes again as it stands")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-unpublish"};
-	const auto                 robot = add_robot(fx, "rex");
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-unpublish"};
+	const auto                  robot = add_robot(fx, "rex");
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto ctx = fx.context();
@@ -1192,13 +1220,14 @@ TEST_CASE("unpublish_robot takes it off, and a robot off the site with no draft 
 
 TEST_CASE("a drafter may not unpublish or publish a robot")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-drafter-refused"};
-	const auto                 robot   = add_robot(fx, "rex");
-	const auto                 drafter = make_drafter(fx);
-	auto                       snap    = *fx.content.find_robot_by_id(robot);
-	snap.name                          = "Rex, drafted";
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-drafter-refused"};
+	const auto                  robot   = add_robot(fx, "rex");
+	const auto                  drafter = make_drafter(fx);
+	auto                        snap    = *fx.content.find_robot_by_id(robot);
+	snap.name                           = "Rex, drafted";
 	save_robot_draft(fx, snap, drafter);
 	sign_in(fx, drafter);
 	auto ctx = fx.context();
@@ -1211,11 +1240,12 @@ TEST_CASE("a drafter may not unpublish or publish a robot")
 
 TEST_CASE("describe_robot_publish says what a robot's publish will do")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-describe"};
-	const auto                 robot = add_robot(fx, "rex", false);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-describe"};
+	const auto                  robot = add_robot(fx, "rex", false);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	const auto photo    = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
@@ -1240,11 +1270,12 @@ TEST_CASE("describe_robot_publish says what a robot's publish will do")
 
 TEST_CASE("a robot's publish summary says it goes back on the site, and names a gallery-only change")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-summary-gallery"};
-	const auto                 robot = add_robot(fx, "rex");
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-summary-gallery"};
+	const auto                  robot = add_robot(fx, "rex");
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	const auto drafter = make_drafter(fx);
 	sign_in(fx, coach);
@@ -1295,11 +1326,12 @@ TEST_CASE("a robot's publish summary says it goes back on the site, and names a 
 
 TEST_CASE("describe_robot_publish lists the live pages whose robot links a slug change retires")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"robot-describe-old-links"};
-	const auto                 robot = add_robot(fx, "rex");
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"robot-describe-old-links"};
+	const auto                  robot = add_robot(fx, "rex");
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	const auto link_section = [&](long long page, const std::string& body) {
@@ -1366,12 +1398,13 @@ namespace
 
 TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray logo, and records History")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-publish"};
-	const auto                 sponsor = add_sponsor(fx);
-	const auto                 drafter = make_drafter(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-publish"};
+	const auto                  sponsor = add_sponsor(fx);
+	const auto                  drafter = make_drafter(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
 
@@ -1415,11 +1448,12 @@ TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray lo
 TEST_CASE(
   "publish_sponsor_draft refuses a blank name or a changed website that is not an address, keeping the draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-publish-refused"};
-	const auto                 sponsor = add_sponsor(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-publish-refused"};
+	const auto                  sponsor = add_sponsor(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 
@@ -1445,10 +1479,11 @@ TEST_CASE(
 
 TEST_CASE("publish_sponsor_draft keeps a website the live sponsor already had, address or not")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-publish-legacy-url"};
-	sponsor_entry              s;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-publish-legacy-url"};
+	sponsor_entry               s;
 	s.name = "Seeded";
 	s.tier = "Business";
 	s.url  = "NEEDS-INPUT: their website";
@@ -1468,11 +1503,12 @@ TEST_CASE("publish_sponsor_draft keeps a website the live sponsor already had, a
 
 TEST_CASE("publish_sponsor_draft refuses a stale expected_version")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-publish-stale"};
-	const auto                 sponsor = add_sponsor(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-publish-stale"};
+	const auto                  sponsor = add_sponsor(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto snap = *fx.content.find_sponsor_by_id(sponsor);
@@ -1498,11 +1534,12 @@ TEST_CASE("publish_sponsor_draft refuses a stale expected_version")
 
 TEST_CASE("unpublish_sponsor takes it off, and a sponsor off the site with no draft publishes again as it stands")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-unpublish"};
-	const auto                 sponsor = add_sponsor(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-unpublish"};
+	const auto                  sponsor = add_sponsor(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto ctx = fx.context();
@@ -1523,13 +1560,14 @@ TEST_CASE("unpublish_sponsor takes it off, and a sponsor off the site with no dr
 
 TEST_CASE("a drafter may not unpublish or publish a sponsor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-drafter-refused"};
-	const auto                 sponsor = add_sponsor(fx);
-	const auto                 drafter = make_drafter(fx);
-	auto                       snap    = *fx.content.find_sponsor_by_id(sponsor);
-	snap.name                          = "Acme, drafted";
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-drafter-refused"};
+	const auto                  sponsor = add_sponsor(fx);
+	const auto                  drafter = make_drafter(fx);
+	auto                        snap    = *fx.content.find_sponsor_by_id(sponsor);
+	snap.name                           = "Acme, drafted";
 	save_sponsor_draft(fx, snap, drafter);
 	sign_in(fx, drafter);
 	auto ctx = fx.context();
@@ -1542,11 +1580,12 @@ TEST_CASE("a drafter may not unpublish or publish a sponsor")
 
 TEST_CASE("describe_sponsor_publish says what a sponsor's publish will do")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"sponsor-describe"};
-	const auto                 sponsor = add_sponsor(fx, false);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-describe"};
+	const auto                  sponsor = add_sponsor(fx, false);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	const auto photo = put_in_tray(fx, "photo.2026-12-02-1", "2026-12-02-1.jpg");
@@ -1613,12 +1652,13 @@ namespace
 
 TEST_CASE("publish_event_draft writes the event and records History")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-publish"};
-	const auto                 event   = add_event(fx);
-	const auto                 drafter = make_drafter(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-publish"};
+	const auto                  event   = add_event(fx);
+	const auto                  drafter = make_drafter(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 
 	auto snap      = *fx.content.find_event_by_id(event);
@@ -1655,11 +1695,12 @@ TEST_CASE("publish_event_draft writes the event and records History")
 
 TEST_CASE("a new event is in neither Upcoming Events nor the schedule until it is published")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-publish-new"};
-	const auto                 event = add_event(fx, false);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-publish-new"};
+	const auto                  event = add_event(fx, false);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto ctx = fx.context();
@@ -1675,11 +1716,12 @@ TEST_CASE("a new event is in neither Upcoming Events nor the schedule until it i
 
 TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before the start, keeping the draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-publish-refused"};
-	const auto                 event = add_event(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-publish-refused"};
+	const auto                  event = add_event(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto ctx = fx.context();
@@ -1723,11 +1765,12 @@ TEST_CASE("publish_event_draft refuses a blank title, no start, or an end before
 
 TEST_CASE("publish_event_draft refuses a stale expected_version and keeps the newer draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-publish-stale"};
-	const auto                 event = add_event(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-publish-stale"};
+	const auto                  event = add_event(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto snap     = *fx.content.find_event_by_id(event);
@@ -1753,11 +1796,12 @@ TEST_CASE("publish_event_draft refuses a stale expected_version and keeps the ne
 
 TEST_CASE("unpublish_event takes it off Upcoming Events and the schedule, and it publishes again as it stands")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-unpublish"};
-	const auto                 event = add_event(fx);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-unpublish"};
+	const auto                  event = add_event(fx);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto ctx = fx.context();
@@ -1779,13 +1823,14 @@ TEST_CASE("unpublish_event takes it off Upcoming Events and the schedule, and it
 
 TEST_CASE("a drafter may not unpublish or publish an event")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-drafter-refused"};
-	const auto                 event   = add_event(fx);
-	const auto                 drafter = make_drafter(fx);
-	auto                       snap    = *fx.content.find_event_by_id(event);
-	snap.title                         = "Kickoff, drafted";
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-drafter-refused"};
+	const auto                  event   = add_event(fx);
+	const auto                  drafter = make_drafter(fx);
+	auto                        snap    = *fx.content.find_event_by_id(event);
+	snap.title                          = "Kickoff, drafted";
 	save_event_draft(fx, snap, drafter);
 	sign_in(fx, drafter);
 	auto ctx = fx.context();
@@ -1798,11 +1843,12 @@ TEST_CASE("a drafter may not unpublish or publish an event")
 
 TEST_CASE("describe_event_publish says what an event's publish will do")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"event-describe"};
-	const auto                 event = add_event(fx, false);
-	const auto                 coach =
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"event-describe"};
+	const auto                  event = add_event(fx, false);
+	const auto                  coach =
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 	auto snap        = *fx.content.find_event_by_id(event);
@@ -1853,12 +1899,13 @@ namespace
 
 TEST_CASE("Publish refuses a draft with an image place nothing describes, and writes nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-old-draft"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-old-draft"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	{
 		auto live              = fx.content.load_sections(page);
 		live.front().asset_key = "robot.hero";
@@ -1887,12 +1934,13 @@ TEST_CASE("Publish refuses a draft with an image place nothing describes, and wr
 
 TEST_CASE("live words written for another image do not describe a place at Publish")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-old-draft-other-image"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-old-draft-other-image"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	{
 		auto live              = fx.content.load_sections(page);
 		live.front().asset_key = "robot.hero";
@@ -1917,12 +1965,13 @@ TEST_CASE("live words written for another image do not describe a place at Publi
 
 TEST_CASE("a draft with no placement for a place whose live words describe its image publishes, keeping them")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-old-draft-live-words"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-old-draft-live-words"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	{
 		auto live              = fx.content.load_sections(page);
 		live.front().asset_key = "robot.hero";
@@ -1942,11 +1991,12 @@ TEST_CASE("a draft with no placement for a place whose live words describe its i
 
 TEST_CASE("a draft's new section publishes its words under the id the publish gave it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-new-section-words"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-new-section-words"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
 	REQUIRE(fx.seed_described({"robot.hero"}).ok);
 
 	auto          snap = live_of(fx, page);
@@ -1979,15 +2029,16 @@ TEST_CASE("a draft's new section publishes its words under the id the publish ga
 
 TEST_CASE("a section the publish deletes loses its place; the page's other places are its own")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-dropped-section"};
-	const auto                 me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page   = fx.add_page("frc", true);
-	const auto                 kept   = add_text_section(fx, page, 1, "Kept");
-	const auto                 doomed = add_text_section(fx, page, 2, "Doomed");
-	const auto                 home   = fx.add_page("home", true);
-	const auto                 other  = add_text_section(fx, home, 1, "Home");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-dropped-section"};
+	const auto                  me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page   = fx.add_page("frc", true);
+	const auto                  kept   = add_text_section(fx, page, 1, "Kept");
+	const auto                  doomed = add_text_section(fx, page, 2, "Doomed");
+	const auto                  home   = fx.add_page("home", true);
+	const auto                  other  = add_text_section(fx, home, 1, "Home");
 	for(const auto on: {page, home})
 	{
 		for(auto s: fx.content.load_sections(on))
@@ -2017,12 +2068,13 @@ TEST_CASE("a section the publish deletes loses its place; the page's other place
 
 TEST_CASE("a place write that fails after the content step keeps History and the content, and says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-places-fail"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-places-fail"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	REQUIRE(fx.seed_described({"robot.hero"}).ok);
 
 	auto snap                       = live_of(fx, page);
@@ -2054,11 +2106,12 @@ TEST_CASE("a place write that fails keeps a new section's words in the draft und
 	// The draft written back after a failed place step names each place as
 	// the live page now does: "section:new-1" has become the section's id,
 	// so publishing again writes the words to that section, not to nothing.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-places-fail-new-section"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("frc", true);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-places-fail-new-section"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("frc", true);
 	REQUIRE(fx.seed_described({"robot.hero"}).ok);
 
 	auto          snap = live_of(fx, page);
@@ -2097,14 +2150,15 @@ TEST_CASE("a place write that fails keeps a new section's words in the draft und
 
 TEST_CASE("a failed place write names only the images whose words it would have changed")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-places-fail-names"};
-	const auto                 me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page  = fx.add_page("frc", true);
-	const auto                 same  = add_text_section(fx, page, 1, "Same");
-	const auto                 old   = add_text_section(fx, page, 2, "Old");
-	const auto                 fresh = add_text_section(fx, page, 3, "Fresh");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-places-fail-names"};
+	const auto                  me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page  = fx.add_page("frc", true);
+	const auto                  same  = add_text_section(fx, page, 1, "Same");
+	const auto                  old   = add_text_section(fx, page, 2, "Old");
+	const auto                  fresh = add_text_section(fx, page, 3, "Fresh");
 	{
 		auto live            = fx.content.load_sections(page);
 		live.at(0).asset_key = "robot.hero";
@@ -2141,11 +2195,12 @@ TEST_CASE("a failed place write names only the images whose words it would have 
 
 TEST_CASE("an album add with Decorative publishes a decorative album photo")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-album-decorative"};
-	const auto                 me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page = fx.add_page("media", true);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-album-decorative"};
+	const auto                  me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page = fx.add_page("media", true);
 	add_gallery_section(fx, page, 1, "2024");
 	REQUIRE(fx.seed_described({"robot.hero"}).ok);
 
@@ -2165,12 +2220,13 @@ TEST_CASE("an album add with Decorative publishes a decorative album photo")
 
 TEST_CASE("publishing one sponsor's logo words leaves another sponsor's words for the same logo")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-sponsor-own-words"};
-	const auto                 me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 acme  = add_sponsor(fx);
-	const auto                 other = add_sponsor(fx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-sponsor-own-words"};
+	const auto                  me    = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  acme  = add_sponsor(fx);
+	const auto                  other = add_sponsor(fx);
 	for(const auto id: {acme, other})
 	{
 		auto s           = *fx.content.find_sponsor_by_id(id);
@@ -2215,12 +2271,13 @@ namespace
 
 TEST_CASE("an image list with an error elsewhere does not stop a publish that changes no words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-errors-no-words"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-errors-no-words"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	{
 		auto live              = fx.content.load_sections(page);
 		live.front().asset_key = "robot.hero";
@@ -2245,12 +2302,13 @@ TEST_CASE("an image list with an error elsewhere does not stop a publish that ch
 
 TEST_CASE("an image list with an error refuses, before anything is written, a publish that changes words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-errors-words"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_text_section(fx, page, 1, "Robot");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-errors-words"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_text_section(fx, page, 1, "Robot");
 	{
 		auto live              = fx.content.load_sections(page);
 		live.front().asset_key = "robot.hero";
@@ -2302,11 +2360,12 @@ TEST_CASE(
 {
 	// The robot hero's and sponsor logo's own place, robot:<id> and
 	// sponsor:<id>, asked the same question as a page's sections.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-errors-items"};
-	const auto                 me  = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	auto                       ctx = fx.context();
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-errors-items"};
+	const auto                  me  = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	auto                        ctx = fx.context();
 
 	SECTION("a robot")
 	{
@@ -2372,10 +2431,11 @@ TEST_CASE(
 TEST_CASE("Publish accepts a section, robot hero and sponsor logo whose key the image list lacks, with no words")
 {
 	// Nothing to describe, and nothing is written for them.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"publish-missing-key"};
-	const auto                 me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"publish-missing-key"};
+	const auto                  me = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	REQUIRE(fx.seed_described({}).ok);
 	auto ctx = fx.context();
 
@@ -2460,9 +2520,10 @@ namespace
 
 TEST_CASE("deleting a page removes its sections' places, and leaves another page's")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"delete-page-places"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"delete-page-places"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page  = fx.add_page("frc", true);
 	const auto one   = add_image_section(fx, page, 1);
@@ -2488,9 +2549,10 @@ TEST_CASE("deleting a page removes its sections' places, and leaves another page
 
 TEST_CASE("deleting a robot or a sponsor removes its place, and leaves another's")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"delete-item-places"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"delete-item-places"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 
 	SECTION("a robot")
@@ -2529,9 +2591,10 @@ TEST_CASE("deleting a robot or a sponsor removes its place, and leaves another's
 
 TEST_CASE("a delete whose place cannot be removed still deletes, and says the words were left")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"delete-item-places-refused"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"delete-item-places-refused"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto doomed = showing_image(fx, media::place_kind::robot, add_robot(fx, "rex"));
 	REQUIRE(
@@ -2556,9 +2619,10 @@ TEST_CASE("a delete whose place cannot be removed still deletes, and says the wo
 
 TEST_CASE("deleting a page or robot with no image over an unreadable image list says nothing of descriptions")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"delete-no-image-places"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"delete-no-image-places"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	add_text_section(fx, page, 1, "Words only");
@@ -2595,12 +2659,13 @@ TEST_CASE("deleting a page or robot with no image over an unreadable image list 
 
 TEST_CASE("a History revert gives a page's sections new ids: an unchanged image keeps its words under the new id")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revert-page-places"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_image_section(fx, page, 1);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revert-page-places"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_image_section(fx, page, 1);
 	REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::section, section, "The pit")}).ok);
 	const auto rev =
 	  fx.revisions.record(admin::entity_kind::page, page, admin::to_json(live_of(fx, page)), me, "Changed title");
@@ -2628,19 +2693,20 @@ TEST_CASE("a History revert gives a page's sections new ids: an unchanged image 
 	CHECK(
 	  admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document), loaded.document)
 	    .empty());
-	const auto html = render(*view);
+	const auto html = render(*view) + test_support::toast_said();
 	CHECK(html.find("restored to revision") != std::string::npos);
 	CHECK(html.find("now need") == std::string::npos);
 }
 
 TEST_CASE("a History revert to a different image does not carry the old image's words, and says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revert-page-places-other-image"};
-	const auto                 me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_image_section(fx, page, 1);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revert-page-places-other-image"};
+	const auto                  me      = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_image_section(fx, page, 1);
 	REQUIRE(fx.seed_described({"robot.hero", "other.image"},
 	                          {described_as(media::place_kind::section, section, "The pit")})
 	          .ok);
@@ -2664,19 +2730,20 @@ TEST_CASE("a History revert to a different image does not carry the old image's 
 	  admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document), loaded.document);
 	REQUIRE(undescribed.size() == 1);
 	CHECK(undescribed.front().owner_id == sections.front().id);
-	const auto html = render(*view);
+	const auto html = render(*view) + test_support::toast_said();
 	CHECK(html.find("1 image on this page now needs a description") != std::string::npos);
 }
 
 TEST_CASE("a History revert with two removed places on one image gives neither's words to anything")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revert-page-places-ambiguous"};
-	const auto                 me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
-	const auto                 page   = fx.add_page("frc", true);
-	const auto                 first  = add_image_section(fx, page, 1);
-	const auto                 second = add_image_section(fx, page, 2);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revert-page-places-ambiguous"};
+	const auto                  me     = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto                  page   = fx.add_page("frc", true);
+	const auto                  first  = add_image_section(fx, page, 1);
+	const auto                  second = add_image_section(fx, page, 2);
 	REQUIRE(fx.seed_described({"robot.hero"}, {described_as(media::place_kind::section, first, "First words"),
 	                                           described_as(media::place_kind::section, second, "Second words")})
 	          .ok);
@@ -2703,7 +2770,8 @@ TEST_CASE("a History revert with two removed places on one image gives neither's
 	  admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document), loaded.document);
 	REQUIRE(undescribed.size() == 1);
 	CHECK(undescribed.front().owner_id == sections.front().id);
-	CHECK(render(*view).find("1 image on this page now needs a description") != std::string::npos);
+	CHECK((render(*view) + test_support::toast_said()).find("1 image on this page now needs a description") !=
+	      std::string::npos);
 }
 
 // ── The item revision (working-copy spec, "What raises the item revision") ──
@@ -2735,9 +2803,10 @@ namespace
 
 TEST_CASE("an unpublish moves the page on, and a copy begun before is stale", "[item_revision]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revision-unpublish"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revision-unpublish"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", true);
 	const auto copy = start_page_copy(fx, page);
@@ -2756,9 +2825,10 @@ TEST_CASE("an unpublish moves the page on, and a copy begun before is stale", "[
 
 TEST_CASE("a publish moves the page on, and a copy begun before is stale", "[item_revision]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revision-publish"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revision-publish"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	// Off the site with no draft: Publish puts it back as it stands, so no
 	// draft's discard raises the revision for it.
@@ -2775,9 +2845,10 @@ TEST_CASE("a publish moves the page on, and a copy begun before is stale", "[ite
 
 TEST_CASE("a publish whose content step fails does not move the page on", "[item_revision]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revision-publish-fails"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revision-publish-fails"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto page = fx.add_page("frc", false);
 	const auto copy = start_page_copy(fx, page);
@@ -2793,9 +2864,10 @@ TEST_CASE("a publish whose content step fails does not move the page on", "[item
 
 TEST_CASE("a robot's unpublish and publish move it on, and its refusal says robot", "[item_revision]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx{"revision-items"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"revision-items"};
 	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
 	const auto robot = add_robot(fx, "rex");
 	auto       ctx   = fx.context();

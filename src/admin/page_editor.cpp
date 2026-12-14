@@ -637,7 +637,6 @@ namespace admin
 			// Both live outside m_body, which build() clears: a message about
 			// what just happened must survive the rebuild it triggered.
 			attach_status("page-editor-summary");
-			status().live()->setId("page-editor-live");
 
 			m_body = body()->addNew<working_form>();
 			m_body->setStyleClass("page-editor-form");

@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { clickSettled, gotoSettled, waitForDomQuiet } from './wt-helpers';
+import { expectToastContaining } from './toasts';
 
 // A SEEDED robot's editor, for a test that only needs some robot to open.
 //
@@ -25,7 +26,7 @@ export async function publishRobot(page: Page) {
   await clickSettled(page, '#publish-robot');
   await expect(page.locator('dialog#editor-dialog[open] #publish-confirm')).toBeVisible();
   await clickSettled(page, '#publish-confirm');
-  await expect(page.locator('#robot-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
 }
 
 // Deletes the robot whose editor is at `path`, through its Delete robot… and

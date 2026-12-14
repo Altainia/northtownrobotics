@@ -38,6 +38,7 @@
 #include "tasks/task_db.hpp"
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
+#include "toast_capture.hpp"
 #include "widgets/members_section.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/name_form.hpp"
@@ -2396,27 +2397,21 @@ TEST_CASE("Remove email asks again when another tab changed the address it named
 	CHECK(f.address().empty());
 }
 
-TEST_CASE("Email removed. is announced in an update after the card is rebuilt")
+TEST_CASE("Email removed. is a toast, said in the page's live region the card's rebuild leaves alone")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	email_remove_fixture       f{"ada@example.org"};
-	const auto                 widget  = f.render();
-	auto* const                section = dynamic_cast<members_section*>(widget.get());
-	REQUIRE(section != nullptr);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	email_remove_fixture        f{"ada@example.org"};
+	const auto                  widget = f.render();
 
 	click(widget.get(), "email-remove");
 	click(widget.get(), "email-remove-action");
 	REQUIRE(f.address().empty());
 
-	// The rebuild made a new live region: text written into it in the same
-	// update is often not spoken, so it is empty until the browser asks.
-	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
-	REQUIRE(live != nullptr);
-	CHECK(live->text().toUTF8().empty());
-
-	section->email_removed_signal_for_test().emit();
-	CHECK(live->text().toUTF8() == "Email removed.");
+	CHECK(toasts.said() == "Email removed.");
+	CHECK(toasts.shows("Email removed."));
+	CHECK(render(*widget).find("Email removed.") == std::string::npos);
 }
 
 TEST_CASE("without JavaScript Remove my email asks in place, with the same ids and words")
@@ -2454,18 +2449,18 @@ TEST_CASE("without JavaScript Email removed. is on the page the removal returns"
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication     app{env};
-	email_remove_fixture f{"ada@example.org"};
-	const auto           widget = f.render();
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	email_remove_fixture        f{"ada@example.org"};
+	const auto                  widget = f.render();
 
 	click(widget.get(), "email-remove");
 	click(widget.get(), "email-remove-action");
 
 	CHECK(f.address().empty());
 	CHECK(find_by_id(widget.get(), "email-remove-ask") == nullptr);
-	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
-	REQUIRE(live != nullptr);
-	CHECK(live->text().toUTF8() == "Email removed.");
+	// Drawn with the page the post returns, as a toast.
+	CHECK(toasts.shows("Email removed."));
 }
 
 TEST_CASE("a signed-out visitor is offered no email panel at all")
@@ -3614,9 +3609,10 @@ TEST_CASE("a signed-out visitor sees no Dates and times section")
 
 TEST_CASE("saving Dates and times stores it, updates the session at once, and says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	board_member_fixture       f{digest_mail_state::unconfigured};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	board_member_fixture        f{digest_mail_state::unconfigured};
 
 	int        saved_calls = 0;
 	const auto widget      = f.render([&] {
@@ -3639,7 +3635,7 @@ TEST_CASE("saving Dates and times stores it, updates the session at once, and sa
 	CHECK(fresh.prefs.order == display::order_setting::day_first);
 	CHECK(fresh.prefs.clock_24h);
 
-	CHECK(render(*widget).find("Saved.") != std::string::npos);
+	CHECK(toasts.said() == "Saved.");
 }
 
 TEST_CASE("a nonsense posted index saves the defaults, not a crash")
@@ -3777,9 +3773,10 @@ TEST_CASE("a board member's My account has exactly three cards, and no account l
 
 TEST_CASE("with JavaScript, a card has no Save: a change saves at once and says \"Saved.\"")
 {
-	Wt::Test::WTestEnvironment env; // Ajax by default
-	Wt::WApplication           app{env};
-	board_member_fixture       f;
+	Wt::Test::WTestEnvironment  env; // Ajax by default
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	board_member_fixture        f;
 
 	const auto widget = f.render();
 	CHECK(find_by_id(widget.get(), "prefs-save") == nullptr);
@@ -3792,13 +3789,19 @@ TEST_CASE("with JavaScript, a card has no Save: a change saves at once and says 
 	change(widget.get(), "task-pref-watch-on-assign");
 	CHECK_FALSE(f.tasks_store.prefs_for(f.user_id).watch_on_assign);
 
+	// Said in a toast, never in the card: nothing in it moves under the
+	// switch just pressed.
 	const auto task_card = render(*find_by_id(widget.get(), "task-preferences"));
-	CHECK(task_card.find("Saved.") != std::string::npos);
+	CHECK(task_card.find("Saved.") == std::string::npos);
+	CHECK(toasts.said() == "Saved.");
+	CHECK(toasts.shows("Saved."));
 
+	toasts.clear();
 	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(3);
 	change(widget.get(), "prefs-date-order");
 	CHECK(f.session.prefs.order == display::order_setting::year_first);
-	CHECK(render(*find_by_id(widget.get(), "display-preferences")).find("Saved.") != std::string::npos);
+	CHECK(render(*find_by_id(widget.get(), "display-preferences")).find("Saved.") == std::string::npos);
+	CHECK(toasts.said() == "Saved.");
 }
 
 TEST_CASE("without JavaScript, each card has its own Save, and it saves")
@@ -4154,13 +4157,14 @@ TEST_CASE("the Signing in card offers Change password, as a link to its own page
 	CHECK(render(*dialog).find("change-password-current") == std::string::npos);
 }
 
-TEST_CASE("with JavaScript, Change password opens the popup, and a change is confirmed on the card once it closes")
+TEST_CASE("with JavaScript, Change password opens the popup, and a change is confirmed in a toast once it closes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	board_member_fixture       f;
-	const auto                 widget = f.render();
-	const auto                 other  = f.db.create_session_token(f.user_id);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	board_member_fixture        f;
+	const auto                  widget = f.render();
+	const auto                  other  = f.db.create_session_token(f.user_id);
 
 	CHECK(find_by_id(widget.get(), "change-password-link") == nullptr);
 	click(widget.get(), "change-password-open");
@@ -4176,9 +4180,7 @@ TEST_CASE("with JavaScript, Change password opens the popup, and a change is con
 	CHECK_FALSE(dialog->is_open());
 	// Emptied on close: nothing typed stays in the closed popup.
 	CHECK(find_by_id(widget.get(), "change-password-current") == nullptr);
-	auto* const status = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
-	REQUIRE(status != nullptr);
-	CHECK(status->text().toUTF8() == ui::change_password_form::success_message);
+	CHECK(toasts.said() == ui::change_password_form::success_message);
 
 	auth::session_data check;
 	CHECK(f.db.authenticate("alice", "another-fine-passphrase", check));
@@ -4309,10 +4311,11 @@ TEST_CASE("a refused name keeps the typing and shows the sentence")
 
 TEST_CASE("a saved name updates the header card's name and initials")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	board_member_fixture       f;
-	const auto                 widget = f.render();
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	board_member_fixture        f;
+	const auto                  widget = f.render();
 	CHECK(badge_letters(widget.get()).find(">A<") != std::string::npos);
 
 	click(widget.get(), "change-name-open");
@@ -4332,7 +4335,7 @@ TEST_CASE("a saved name updates the header card's name and initials")
 	CHECK(who->text().toUTF8() == "Samwise Gamgee");
 	CHECK(badge_letters(widget.get()).find(">SG<") != std::string::npos);
 	CHECK(text_of_id(widget.get(), "signin-name") == "Samwise Gamgee");
-	CHECK(text_of_id(widget.get(), "signin-card-status") == "Name changed.");
+	CHECK(toasts.said() == "Name changed.");
 
 	// One history row, by the account itself.
 	const auto history = f.db.name_history(f.user_id);
@@ -4385,8 +4388,9 @@ TEST_CASE("/account/name: the form, and once saved, Name changed. and a way back
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication     app{env};
-	board_member_fixture f;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	board_member_fixture        f;
 	const auto page = ui::make_change_name_page(f.db, f.session, ui::make_actor_check(f.db, f.session, [] {}));
 
 	auto* const heading = dynamic_cast<Wt::WText*>(find_by_style_class(page.get(), "page-title"));
@@ -4402,9 +4406,7 @@ TEST_CASE("/account/name: the form, and once saved, Name changed. and a way back
 
 	CHECK(f.db.find_user_by_id(f.user_id)->display_name == "Samwise");
 	CHECK(f.session.display_name == "Samwise");
-	auto* const live = dynamic_cast<ui::name_form*>(find_by_id(page.get(), "change-name-form"));
-	REQUIRE(live != nullptr);
-	CHECK(live->status().live()->text().toUTF8() == "Name changed.");
+	CHECK(toasts.said() == "Name changed.");
 	auto* const back = dynamic_cast<Wt::WAnchor*>(find_by_id(page.get(), "change-name-done-back"));
 	REQUIRE(back != nullptr);
 	CHECK(back->text().toUTF8() == "Back to My account");
@@ -4765,7 +4767,8 @@ TEST_CASE("My account offers Link Google sign-in only while Google is on")
 
 TEST_CASE("Remove Google sign-in asks for the password, then asks, and the card follows in place")
 {
-	google_account_fixture f;
+	google_account_fixture      f;
+	test_support::toast_capture toasts;
 	REQUIRE(f.db.link_google(f.user_id, "a-fine-passphrase", {"sub-alice", "alice@school.example"}).error ==
 	        auth::credential_error::none);
 	const auto  widget = f.render();
@@ -4797,9 +4800,7 @@ TEST_CASE("Remove Google sign-in asks for the password, then asks, and the card 
 	CHECK_FALSE(dialog->is_open());
 	CHECK(find_by_id(widget.get(), "google-unlink-open") == nullptr);
 	CHECK(find_by_id(widget.get(), "google-link-open") != nullptr);
-	auto* const live = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
-	REQUIRE(live != nullptr);
-	CHECK(live->text().toUTF8() ==
+	CHECK(toasts.said() ==
 	      "Google unlinked. You've been signed out everywhere else; tabs in this browser stay signed in.");
 }
 

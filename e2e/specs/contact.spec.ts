@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expectToastContaining } from '../toasts';
 
 // The contact page ships with published:false. global-setup publishes it in
 // e2e/.content/, which is what the test server reads — so these tests always
@@ -74,9 +75,9 @@ test.describe('contact form', () => {
     await page.waitForTimeout(3500);
     await page.locator('main .button-primary').click();
 
-    const success = page.locator('.form-success');
-    await expect(success).toHaveAttribute('aria-live', 'polite');
-    await expect(success).toContainText('received');
+    // A toast, said in the page's one polite live region.
+    await expect(page.locator('#toasts-live')).toHaveAttribute('aria-live', 'polite');
+    await expectToastContaining(page, 'received');
     await expect(page.locator('#contact-name')).toHaveValue('');
   });
 

@@ -1,6 +1,7 @@
 #include "widgets/toast.hpp"
 
 #include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WPushButton.h>
 
 #include <algorithm>
@@ -24,13 +25,34 @@ namespace
 		auto* const text = ui::add_text(toast, message, "toast-text");
 		// A copy for sight: the live region has already said it.
 		text->setAttributeValue("aria-hidden", "true");
+		// An id of our own, so it is drawn (the X names it, below).
+		text->setId(toast->id() + "-words");
 
 		auto* const holder = toast->addNew<Wt::WContainerWidget>();
 		holder->setHtmlTagName("span");
 		holder->setStyleClass("toast-dismiss");
 		auto* const dismiss = ui::add_icon_button(holder, ui::icon::close, "Dismiss notification", "Dismiss");
 		dismiss->setAttributeValue("data-toast-action", "dismiss");
+		// Described by its toast's words, so "Dismiss notification" says which.
+		dismiss->setAttributeValue("aria-describedby", text->id());
+		// Without JavaScript the page is one form and the X a submit: any empty
+		// required field on the page (the contact form once it has sent) would
+		// otherwise stop the browser posting it, and the toast would stay.
+		dismiss->setAttributeValue("formnovalidate", "formnovalidate");
 		return dismiss;
+	}
+
+	// Before this response's DOM changes, the area goes back to where the page
+	// built it (ntrToast.home): toast.js may have moved it into a popup that
+	// the same response removes, taking the live region and the list with it
+	// before the toast is written into them. Nothing without JavaScript.
+	void bring_home()
+	{
+		auto* const app = Wt::WApplication::instance();
+		if(app != nullptr && app->environment().ajax())
+		{
+			app->doJavaScript("if(window.ntrToast&&window.ntrToast.home){window.ntrToast.home();}", false);
+		}
 	}
 
 	std::string current_path()
@@ -86,6 +108,7 @@ namespace ui
 
 	void toast_area::show_message(std::string_view message)
 	{
+		bring_home();
 		m_retired.clear();
 		const auto said = m_live->text().toUTF8();
 		ui::set_plain_text(m_live,
@@ -106,8 +129,10 @@ namespace ui
 		auto* const toast = m_list->addNew<Wt::WContainerWidget>();
 		toast->setAttributeValue("data-toast", "");
 		auto* const dismiss = fill_toast(toast, message);
-		// toast.js has already hidden it and moved the focus; without
-		// JavaScript this post (a submit, so no type="button") is how it goes.
+		// toast.js has already hidden it and moved the focus; the click still
+		// reaches the server, which removes it. Without JavaScript the post
+		// is how it goes: Wt draws a plain-mode button that has a click
+		// listener as type="submit", so leave its type alone.
 		dismiss->clicked().connect(this, [this, toast] { remove_entry(toast); });
 
 		m_entries.push_back(entry{std::string{message}, current_path(), toast});
@@ -115,6 +140,7 @@ namespace ui
 
 	void toast_area::clear()
 	{
+		bring_home();
 		while(!m_entries.empty())
 		{
 			remove_entry(m_entries.front().widget);
@@ -122,8 +148,24 @@ namespace ui
 		ui::set_plain_text(m_live, "");
 	}
 
+	void toast_area::withdraw(std::string_view message)
+	{
+		const auto same = std::ranges::find_if(m_entries, [&](const entry& e) { return e.text == message; });
+		if(same != m_entries.end())
+		{
+			remove_entry(same->widget);
+		}
+		const auto said = m_live->text().toUTF8();
+		if(said == message || said == std::string{message} + std::string{repeat_mark})
+		{
+			bring_home();
+			ui::set_plain_text(m_live, "");
+		}
+	}
+
 	void toast_area::remove_entry(Wt::WContainerWidget* widget)
 	{
+		bring_home();
 		const auto at = std::ranges::find_if(m_entries, [&](const entry& e) { return e.widget == widget; });
 		if(at == m_entries.end())
 		{
@@ -149,6 +191,32 @@ namespace ui
 		for(auto* const widget: gone)
 		{
 			remove_entry(widget);
+		}
+	}
+
+	void clear_toasts()
+	{
+		auto* const app = Wt::WApplication::instance();
+		if(app == nullptr)
+		{
+			return;
+		}
+		if(auto* const area = dynamic_cast<toast_area*>(app->findWidget("toasts")))
+		{
+			area->clear();
+		}
+	}
+
+	void withdraw_toast(std::string_view message)
+	{
+		auto* const app = Wt::WApplication::instance();
+		if(app == nullptr)
+		{
+			return;
+		}
+		if(auto* const area = dynamic_cast<toast_area*>(app->findWidget("toasts")))
+		{
+			area->withdraw(message);
 		}
 	}
 

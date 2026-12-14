@@ -11,7 +11,7 @@ import { GALLERY_PAGE, ROBOT_GALLERY } from '../global-setup';
 import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, sectionIds } from '../sections';
-import { holdToasts, raiseToast } from '../toasts';
+import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -259,7 +259,7 @@ test.describe.serial('no page scrolls sideways', () => {
 
     await gotoSettled(page, '/attendance/terminals');
     await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-    await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+    await expectToastContaining(page, `Registered ${TERMINAL}.`);
     key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
     expect(key).not.toBe('');
 
@@ -349,7 +349,7 @@ test.describe.serial('no page scrolls sideways', () => {
       await waitForDomQuiet(coach);
       await addAssignee(coach, overflowAdminCredentials.username);
       await clickSettled(coach, '#save-task');
-      await expect(coach.locator('.task-page [role="status"]')).toContainText('Saved.');
+      await expectToastContaining(coach, 'Saved.');
     } finally {
       await notifier.close();
     }
@@ -702,7 +702,7 @@ test.describe.serial('no page scrolls sideways', () => {
       if ((await revoke.count()) > 0) {
         await clickSettled(page, revoke);
         await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
-        await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+        await expectToastContaining(page, `Revoked ${TERMINAL}.`);
       }
     }
   });

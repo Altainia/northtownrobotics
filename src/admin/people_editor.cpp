@@ -1096,7 +1096,6 @@ namespace admin
 			// Outside m_host, which build() clears: a message about what
 			// just happened must survive the rebuild it triggered.
 			attach_status("people-editor-summary");
-			status().live()->setId("people-editor-live");
 
 			m_host              = body()->addNew<Wt::WContainerWidget>();
 			m_picker            = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
@@ -3040,7 +3039,6 @@ namespace admin
 			// One new div, so everything below it is written as HTML.
 			auto* const holder = content->addNew<Wt::WContainerWidget>();
 			m_person_status.attach(holder, "person-summary");
-			m_person_status.live()->setId("person-status");
 			// The screen's built references, for the photo choice.
 			if(m_built_refs.empty())
 			{

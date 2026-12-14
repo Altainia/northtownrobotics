@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { dismissToasts, expectToast, raiseToast, toast } from '../toasts';
-import { gotoSettled } from '../wt-helpers';
+import { E2E_SENDER_DOMAIN } from '../contact-fixtures';
+import { gotoSettled, waitForDomQuiet } from '../wt-helpers';
 
 // The toast area (src/widgets/toast.hpp, resources/js/toast.js): toasts at the
 // foot of the page that fade, pause under the pointer, are dismissed by their
@@ -98,4 +99,57 @@ test('a toast shows above an open popup, and its X works there', async ({ page }
   await expect(page.locator('dialog#link-dialog #toasts')).toHaveCount(0);
   await raiseToast(page, 'After the popup.');
   await expect(toast(page, 'After the popup.')).toBeVisible();
+});
+
+// A confirmation the server raises (status_region::announce, here the
+// contact form's), with and without JavaScript. Sent from the suite's own
+// sender domain (contact-fixtures.ts), which the serial-after-all cleanup
+// recognises.
+async function sendContact(page: Page, body: string) {
+  await page.goto('/contact');
+  await page.fill('#contact-name', 'Toast Tester');
+  await page.fill('#contact-email', `toasts${E2E_SENDER_DOMAIN}`);
+  await page.fill('#contact-body', body);
+  // Past contact::validate's minimum submit time.
+  await page.waitForTimeout(3500);
+  await page.locator('main .button-primary').click();
+}
+
+const RECEIVED = 'Thank you. Your message has been received.';
+
+test('without JavaScript a server toast is drawn with the page, stays, and its X clears it', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    await sendContact(page, 'A toast without JavaScript.');
+    await expectToast(page, RECEIVED);
+    // Nothing fades without a script.
+    await page.waitForTimeout(6_000);
+    await expect(toast(page, RECEIVED)).toBeVisible();
+    // The X is a submit: its post answers with the page drawn without it.
+    await toast(page, RECEIVED).getByRole('button', { name: 'Dismiss notification' }).click();
+    await page.waitForLoadState('load');
+    await expect(page.locator('#toast-list .toast')).toHaveCount(0);
+    await expect(page.locator('#contact-name')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a server toast's X removes it on the server too: a later round trip does not bring it back", async ({
+  page,
+}) => {
+  await sendContact(page, 'A toast dismissed with JavaScript.');
+  await expectToast(page, RECEIVED);
+  await toast(page, RECEIVED).getByRole('button', { name: 'Dismiss notification' }).click();
+  await expect(toast(page, RECEIVED)).toHaveCount(0);
+  // The X's click still reached the server (toast.js hides the toast first):
+  // the server has no toast left, so the next update draws none.
+  await waitForDomQuiet(page);
+  await expect(page.locator('#toast-list .toast')).toHaveCount(0);
+  // A further round trip: an empty send, refused in the form's summary.
+  await page.locator('main .button-primary').click();
+  await expect(page.locator('#form-summary')).toBeVisible();
+  await waitForDomQuiet(page);
+  await expect(page.locator('#toast-list .toast')).toHaveCount(0);
 });

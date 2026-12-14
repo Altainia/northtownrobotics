@@ -29,8 +29,11 @@ namespace tasks
 		// Beside the heading, opposite it: the board's "+ New task". Null for
 		// a screen that draws its own heading (an empty title).
 		Wt::WContainerWidget* heading_actions() { return m_heading_actions; }
+		// The page's <h1>, or null for a screen that draws its own.
+		Wt::WWidget* heading() { return m_heading; }
 
 	private:
+		Wt::WWidget*          m_heading{nullptr};
 		Wt::WContainerWidget* m_heading_actions{nullptr};
 		Wt::WContainerWidget* m_body{nullptr};
 	};

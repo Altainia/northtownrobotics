@@ -33,6 +33,7 @@ import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // NOTE ON STRUCTURE, following admin.spec.ts's own header comment: this file
 // is four independent groups, and only the second is serial. A single serial
@@ -312,7 +313,7 @@ test.describe('the board, signed in as a coach', () => {
     // first step is a hard navigation, which cancels a click Wt's client has
     // not sent yet. See docs/known-issues.md, "A click followed immediately
     // by a hard navigation is a race".
-    await expect(page.locator('[role="status"]')).toContainText('Type added.');
+    await expectToastContaining(page, 'Type added.');
 
     async function createTask(title: string): Promise<string> {
       await gotoSettled(page, '/tasks');
@@ -338,7 +339,7 @@ test.describe('the board, signed in as a coach', () => {
     // that immediately followed it.
     async function saveTaskEditor(entries: FormEntry[]) {
       await submitForm(page, entries, '#save-task');
-      await expect(page.locator('[role="status"]')).toContainText('Saved.');
+      await expectToastContaining(page, 'Saved.');
     }
 
     // Clicking Save straight after typing lands the field's first blur in
@@ -354,7 +355,7 @@ test.describe('the board, signed in as a coach', () => {
       await page.keyboard.press('Tab');
       await expect(page.locator('#task-unsaved')).toContainText('Description');
       await clickSettled(page, '#save-task');
-      await expect(page.locator('[role="status"]')).toContainText('Saved.');
+      await expectToastContaining(page, 'Saved.');
     }
 
     async function moveTo(title: string, destinationLabel: string) {
@@ -365,7 +366,7 @@ test.describe('the board, signed in as a coach', () => {
       // Every caller follows a move with a hard navigation; wait for the
       // move's own announcement (board_view.cpp's perform_move) first — same
       // race as the add-type step above.
-      await expect(page.locator('[role="status"]')).toContainText(`${title} moved to ${destinationLabel}.`);
+      await expectToastContaining(page, `${title} moved to ${destinationLabel}.`);
     }
 
     // A card the keyboard tests further down are free to move without ever
@@ -903,11 +904,11 @@ test.describe('the board, signed in as a coach', () => {
     const logRows = page.locator('#tasks-settings-log tbody tr');
     const already = await logRows.count();
     await submitForm(page, [[toggleId, { checked: !before }]], '#tasks-settings-save');
-    await expect(page.locator('[role="status"]')).toContainText('Permissions saved.');
+    await expectToastContaining(page, 'Permissions saved.');
     await expect(logRows).toHaveCount(already + 1);
 
     await submitForm(page, [[toggleId, { checked: before }]], '#tasks-settings-save');
-    await expect(page.locator('[role="status"]')).toContainText('Permissions saved.');
+    await expectToastContaining(page, 'Permissions saved.');
     await expect(logRows).toHaveCount(already + 2);
     await expect(page.locator('#tasks-settings-log summary')).toHaveText(`Change log (${already + 2})`);
 
@@ -932,7 +933,7 @@ test.describe('the board, signed in as a coach', () => {
     await toggle.setChecked(!before);
     await expect(save).toBeEnabled();
     await clickSettled(page, save);
-    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Permissions saved.');
+    await expectToast(page, 'Permissions saved.');
     await expect(save).toHaveText('Saved ✓');
     await expect(save).toBeDisabled();
     await expect(page.locator('#tasks-settings-permissions-heading')).toBeFocused();
@@ -977,7 +978,7 @@ test.describe('the board, signed in as a coach', () => {
       await expect(save).toBeEnabled();
       await clickSettled(page, save);
       await expect(dialog).toBeHidden();
-      await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
+      await expectToast(page, 'Type saved.');
 
       await clickSettled(page, `#tasks-settings-delete-${id}`);
       await clickSettled(page, '#type-delete-action');
@@ -1021,7 +1022,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(chip).toHaveAttribute('style', /--card-type-color: #2e9e6b/);
     await clickSettled(page, '#type-form-save');
     await expect(dialog).toBeHidden();
-    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type added.');
+    await expectToast(page, 'Type added.');
     const row = page.locator('#tasks-settings-types tbody tr', { hasText: 'E2E Settings Type' });
     await expect(row).toContainText('0 tasks');
     const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
@@ -1035,7 +1036,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#type-form-hex')).toHaveValue('#d68a1f');
     await clickSettled(page, '#type-form-save');
     await expect(dialog).toBeHidden();
-    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
+    await expectToast(page, 'Type saved.');
     await expect(page.locator(`#tasks-settings-edit-${id}`)).toBeFocused();
 
     // A full load: it was saved.
@@ -1067,7 +1068,7 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, '#type-delete-action');
     await expect(confirm).toBeHidden();
     await expect(page.locator('#tasks-settings-add-type')).toBeFocused();
-    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type deleted.');
+    await expectToast(page, 'Type deleted.');
     await expect(renamed).toHaveCount(0);
   });
 
@@ -1177,7 +1178,7 @@ test.describe('the board, signed in as a coach', () => {
     await page.keyboard.press('Enter');
 
     // The live region announced the move...
-    await expect(page.locator('[role="status"]')).toContainText(`moved to ${destination}`);
+    await expectToastContaining(page, `moved to ${destination}`);
 
     // ...and focus is on the SAME card's move button, in its new column —
     // not at the top of the document, which is where an unrestored focus
@@ -1606,7 +1607,7 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, '#task-create');
 
     await expect(page.locator('#board-dialog')).toBeHidden();
-    await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+    await expectToast(page, 'Created.');
     await expect(page).toHaveURL(/\/tasks$/);
     await expect(
       page.locator('.board-column').first().locator('.board-card', { hasText: 'Made in the popup' }),
@@ -2295,7 +2296,7 @@ test.describe('the board, signed in as a coach', () => {
       // Create: stays, empties the title, says so.
       await page.locator('#task-title').fill('Created without JavaScript');
       await page.locator('#task-create').click();
-      await expect(page.locator('.new-task-page [role="status"]')).toHaveText('Created.');
+      await expectToast(page, 'Created.');
       await expect(page.locator('#task-title')).toHaveValue('');
 
       // A blank title, refused in the same words.
@@ -2401,7 +2402,7 @@ test.describe('the board, signed in as a coach', () => {
   test('Status moves the task at once, to the end of that column', async ({ page }) => {
     await freshTask(page, 'Task page status fixture');
     await page.selectOption('#task-status', { label: 'Review' });
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to Review.');
+    await expectToast(page, 'Moved to Review.');
     await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
     await gotoSettled(page, '/tasks');
     const review = page.locator('.board-column').nth(2);
@@ -2445,7 +2446,7 @@ test.describe('the board, signed in as a coach', () => {
 
     await page.locator('#task-editor-title').fill('Task page save bar fixture, saved');
     await clickSettled(page, '#save-task');
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await expect(page.locator('h1')).toHaveText('Task page save bar fixture, saved');
   });
 
@@ -2485,7 +2486,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(save).toBeEnabled();
     await expect(save).toHaveText('Save changes');
     await clickSettled(page, save);
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await expect(save).toHaveText('Saved ✓');
     await expect(save).toBeDisabled();
     // Focus left the disabled button for the bar's own words, never <body>.
@@ -2746,7 +2747,7 @@ test.describe('the board, signed in as a coach', () => {
     await freshTask(page, 'Task page status save fixture');
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
     await page.selectOption('#task-status', { label: 'Review' });
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to Review.');
+    await expectToast(page, 'Moved to Review.');
     await expect(page.locator('#task-form')).not.toHaveAttribute('data-dirty', '1');
     await expect(page.locator('#save-task')).toBeDisabled();
   });
@@ -2801,7 +2802,7 @@ test.describe('the board, signed in as a coach', () => {
     // A chip is a change for Save changes; the search typed to find it is not.
     await expect(page.locator('#save-task')).toBeEnabled();
     await clickSettled(page, '#save-task');
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
 
     await gotoSettled(page, new URL(page.url()).pathname);
     const chip = page.locator('#task-editor-assignees-chips .assignee-chip', { hasText: studentCredentials.username });
@@ -2922,7 +2923,7 @@ test.describe('the board, signed in as a coach', () => {
 
     // The move shows at once, without a reload.
     await page.selectOption('#task-status', { label: 'Review' });
-    await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to Review.');
+    await expectToast(page, 'Moved to Review.');
     await expect(page.locator('.task-activity')).toContainText('moved this to Review');
 
     const body = `@${mentionedCredentials.username} the drawings are attached.`;
@@ -3026,7 +3027,7 @@ test.describe('the board, signed in as a coach', () => {
 
       await page.locator('#task-editor-title').fill('Task page without JavaScript, saved');
       await page.locator('#save-task').click();
-      await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       await expect(page.locator('h1')).toHaveText('Task page without JavaScript, saved');
 
       // A Status chosen and then Save changes (not Move): the task moves and
@@ -3034,7 +3035,7 @@ test.describe('the board, signed in as a coach', () => {
       await page.selectOption('#task-status', { label: 'Review' });
       await page.locator('#task-editor-title').fill('Task page without JavaScript, moved');
       await page.locator('#save-task').click();
-      await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved, and moved to Review.');
+      await expectToast(page, 'Saved, and moved to Review.');
       await gotoSettled(page, path);
       await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
       await expect(page.locator('#task-status option:checked')).toHaveText('Review');
@@ -3043,7 +3044,7 @@ test.describe('the board, signed in as a coach', () => {
       // Status: the select, then Move.
       await page.selectOption('#task-status', { label: 'In progress' });
       await page.locator('#task-status-apply').click();
-      await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to In progress.');
+      await expectToast(page, 'Moved to In progress.');
 
       // "Archive this task…" stands in for the "⋯" menu: a link to the same
       // form as a page.
@@ -3091,7 +3092,7 @@ test.describe('the timeline, as a coach', () => {
     await clickSettled(page, '#tasks-settings-add-type');
     await expect(page.locator('#type-dialog')).toBeVisible();
     await submitForm(page, [['#type-form-name', TYPE]], '#type-form-save');
-    await expect(page.locator('[role="status"]')).toContainText('Type added.');
+    await expectToastContaining(page, 'Type added.');
     const create = async (title: string, start: string, end: string, who: string, type?: string) => {
       await gotoSettled(page, '/tasks');
       await openNewTaskPopup(page);
@@ -3104,7 +3105,7 @@ test.describe('the timeline, as a coach', () => {
       if (type) entries.push(['#task-type', { option: type }]);
       await submitForm(page, entries, '#task-create');
       await expect(page.locator('#board-dialog')).toBeHidden();
-      await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+      await expectToast(page, 'Created.');
     };
     await create(TYPED, '2031-03-04', '2031-03-06', taskCoachCredentials.username, TYPE);
     await create(STUDENTS, '2031-03-05', '2031-03-09', studentCredentials.username);
@@ -3587,7 +3588,7 @@ test.describe('a student', () => {
     // Focus did not fall to <body> with the pressed button: it is on a
     // neighboring row's Mark read, and the page says what happened.
     await expect(page.locator('.notification-mark:focus')).toHaveCount(1);
-    await expect(page.locator('#notifications-live')).toHaveText('Marked read.');
+    await expectToast(page, 'Marked read.');
     // The bell, without a navigation: one fewer.
     await expect(toggle).toHaveAccessibleName(`Notifications: ${before - 1} unread`);
 
@@ -3597,7 +3598,7 @@ test.describe('a student', () => {
     await expect(page.locator('.notification-group')).toHaveCount(0);
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('#notifications-heading')).toBeFocused();
-    await expect(page.locator('#notifications-live')).toHaveText('All marked read.');
+    await expectToast(page, 'All marked read.');
     await expect(toggle).toHaveAccessibleName('No unread notifications');
   });
 });
@@ -3684,7 +3685,7 @@ test.describe('blocking a task, as a coach', () => {
     const card = page.locator('.board-card', { hasText: title });
     await clickSettled(page, card.locator('.card-move-slot > button'));
     await clickSettled(page, card.locator('.card-move-menu button', { hasText: 'Done' }));
-    await expect(page.locator('[role="status"]')).toContainText('moved to Done');
+    await expectToastContaining(page, 'moved to Done');
   }
 
   test('a blocker marks the card, and finishing it unmarks it', async ({ page }) => {
@@ -4153,9 +4154,7 @@ test.describe('a student holding the task grant', () => {
       }
 
       await clickSettled(page, '#board-new-task');
-      await expect(page.locator('.board > [role="status"]')).toHaveText(
-        'You are no longer permitted to create tasks.',
-      );
+      await expect(page.locator('#board-summary')).toHaveText('You are no longer permitted to create tasks.');
       await expect(page.locator('#board-dialog')).toBeHidden();
       await expect(page.locator('#board-new-task')).toHaveCount(0);
       await expect(page.locator('[id^="board-add-"]')).toHaveCount(0);

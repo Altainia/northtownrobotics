@@ -26,6 +26,7 @@
 #include "content/section_types.hpp"
 #include "media/manifest_document.hpp"
 #include "put_copy.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -133,8 +134,9 @@ namespace
 
 TEST_CASE("the sponsor editor offers a tier picker, not a free-text field")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sponsor_entry  s;
@@ -160,8 +162,9 @@ TEST_CASE("the sponsor editor offers a tier picker, not a free-text field")
 
 TEST_CASE("a sponsor whose stored tier is unrenderable is flagged in the editor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sponsor_entry  s;
@@ -182,8 +185,9 @@ TEST_CASE("a sponsor whose stored tier is unrenderable is flagged in the editor"
 
 TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	robot_entry    r;
@@ -224,8 +228,9 @@ TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 
 TEST_CASE("the event editor accepts an event with no end time")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	event_entry    e;
@@ -261,8 +266,9 @@ TEST_CASE("the event editor accepts an event with no end time")
 
 TEST_CASE("the event editor's pickers are native date and time inputs, and its boxes switches")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	event_entry    e;
@@ -296,8 +302,9 @@ TEST_CASE("the event editor's pickers are native date and time inputs, and its b
 
 TEST_CASE("the event editor shows an all-day event over several days as dates only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	event_entry    e;
@@ -329,8 +336,9 @@ TEST_CASE("the event editor shows an all-day event over several days as dates on
 
 TEST_CASE("the event list shows a timed event's start and end in the editor's formats")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	event_entry    e;
@@ -349,8 +357,9 @@ TEST_CASE("the event list shows a timed event's start and end in the editor's fo
 
 TEST_CASE("the event list retains past events")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	event_entry    past;
@@ -370,8 +379,9 @@ TEST_CASE("the event list retains past events")
 
 TEST_CASE("an unknown entity id yields no editor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	auto           ctx = fx.context();
@@ -385,8 +395,9 @@ TEST_CASE("an unknown entity id yields no editor")
 
 TEST_CASE("the three entity editors answer on their own paths and nowhere else")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	robot_entry    r;
@@ -424,8 +435,9 @@ TEST_CASE("the three entity editors answer on their own paths and nowhere else")
 
 TEST_CASE("a robot publish records the state it replaced, not the state it produced")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -465,8 +477,9 @@ TEST_CASE("a robot publish records the state it replaced, not the state it produ
 
 TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -534,8 +547,9 @@ TEST_CASE("renaming a robot's slug takes its gallery with it")
 {
 	// A robot's Gallery is the album named by its slug: a rename used to leave
 	// every photo behind in the old album, on no page, with "Saved." on screen.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -569,8 +583,9 @@ TEST_CASE("a robot slug whose album already holds photos is refused")
 {
 	// Moving into it would merge two galleries into one, with no way to tell
 	// them apart afterwards.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -600,8 +615,9 @@ TEST_CASE("a robot slug whose album already holds photos is refused")
 
 TEST_CASE("a robot slug carrying a separator is refused")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -637,8 +653,9 @@ TEST_CASE("a robot slug carrying a separator is refused")
 
 TEST_CASE("the robots list creates a robot and the editor deletes it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// A real signed-in administrator: the editor re-reads this account's row
@@ -721,8 +738,9 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 
 TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot represent")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -766,8 +784,9 @@ TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot 
 
 TEST_CASE("choosing a tier from the picker writes exactly that tier")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -803,8 +822,9 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 
 TEST_CASE("the sponsor Website field completes a bare domain and refuses a script")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -831,8 +851,9 @@ TEST_CASE("the sponsor Website field completes a bare domain and refuses a scrip
 
 TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its tier")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -887,8 +908,9 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 
 TEST_CASE("the sponsors list says which sponsors the site cannot show")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sponsor_entry  good;
@@ -928,8 +950,9 @@ TEST_CASE("the sponsors list says which sponsors the site cannot show")
 TEST_CASE(
   "the sponsors list says a Not-on-site sponsor is not on the site, and the list screens say new ones start so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sponsor_entry  hidden;
@@ -954,8 +977,9 @@ TEST_CASE(
 
 TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// A real signed-in administrator — see the robots case above for why the
@@ -996,8 +1020,9 @@ TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 
 TEST_CASE("an event with no end time saves and stays empty")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1030,8 +1055,9 @@ TEST_CASE("an event with no end time saves and stays empty")
 
 TEST_CASE("an unparseable or backwards event time is refused")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1096,8 +1122,9 @@ TEST_CASE("an unparseable or backwards event time is refused")
 
 TEST_CASE("All day ticked saves all_day with no times")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1129,8 +1156,9 @@ TEST_CASE("All day ticked saves all_day with no times")
 
 TEST_CASE("Has an end time unticked clears ends_at's time")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1171,8 +1199,9 @@ TEST_CASE("Has an end time unticked clears ends_at's time")
 
 TEST_CASE("an end date before the start is refused, naming End date")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1216,8 +1245,9 @@ TEST_CASE("an end date before the start is refused, naming End date")
 
 TEST_CASE("an end time before the start on one day is refused, and on a later day is not")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1252,7 +1282,8 @@ TEST_CASE("without JavaScript, an unticked box's field is ignored")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1291,8 +1322,9 @@ TEST_CASE("without JavaScript, an unticked box's field is ignored")
 
 TEST_CASE("an event save records the state it replaced")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1331,8 +1363,9 @@ TEST_CASE("an event save records the state it replaced")
 
 TEST_CASE("the events list creates an event and the editor deletes it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	// A real signed-in administrator — see the robots case above for why the
@@ -1460,8 +1493,9 @@ TEST_CASE("an event's History says which of its date and start time a save chang
 
 TEST_CASE("every entity screen carries one h1, unskipped headings and scoped column headers")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 
@@ -1546,8 +1580,9 @@ TEST_CASE("a demotion between the render and the press deletes no robot")
 	// coach kept its Delete button — and its authority — after another admin
 	// demoted them. The re-read happens immediately before the write, so the
 	// press that lands after the demotion destroys nothing.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1586,8 +1621,9 @@ TEST_CASE("a demotion takes the delete control off the next render")
 	// it dispatches, so the next internal navigation renders under the
 	// account's current authority rather than the authority it had when the
 	// tab was opened.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1621,8 +1657,9 @@ TEST_CASE("an account removed between the render and the press is signed out, no
 	// gone there is not, and leaving the tab signed in as a deleted account —
 	// merely unable to delete robots — is the wrong answer: everything else
 	// the session still believes it may do is equally unbacked.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1654,8 +1691,9 @@ TEST_CASE("a demotion between the render and the press deletes no sponsor")
 	// every guard at once and watch something fail — proves only that the set
 	// is not entirely untested. Deleting sponsor_editor.cpp's two guards alone
 	// left the whole suite green, which is what this case exists to stop.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1689,8 +1727,9 @@ TEST_CASE("a demotion between the render and the press deletes no event")
 {
 	// See the sponsor case: event_editor.cpp's own guards, pinned on their
 	// own file rather than inside a union.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1718,8 +1757,9 @@ TEST_CASE("a demotion between the render and the press deletes no event")
 
 TEST_CASE("a sponsor save after the sign-in ended writes nothing and signs the tab out")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     admin = fx.users.create_user("editor", "The Editor", auth::role::admin, auth::actor::system());
@@ -1753,8 +1793,9 @@ TEST_CASE("a demotion between the render and the press saves no sponsor")
 	// Still signed in is not still permitted: refresh_actor answers `present`
 	// for a demoted account, and the save used to go ahead on the authority
 	// the editor was rendered with.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1781,8 +1822,9 @@ TEST_CASE("a demotion between the render and the press saves no sponsor")
 
 TEST_CASE("a demotion between the render and the press creates no sponsor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1826,8 +1868,9 @@ namespace
 
 TEST_CASE("a drafter's robot editor saves a draft, with Preview but no Publish, Unpublish or Delete")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -1858,8 +1901,9 @@ TEST_CASE("a drafter's robot editor saves a draft, with Preview but no Publish, 
 
 TEST_CASE("a drafter may create a robot from the list, and it starts Not on site with no draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1876,8 +1920,9 @@ TEST_CASE("a drafter may create a robot from the list, and it starts Not on site
 
 TEST_CASE("a second Submit over a newer robot draft is refused and keeps the typing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -1907,7 +1952,8 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 	// the page.
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1963,8 +2009,9 @@ TEST_CASE("a gallery photo added in the robot's draft names the draft's slug, an
 
 TEST_CASE("a tray photo as the robot's hero needs its alt text before the draft saves")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2002,8 +2049,9 @@ TEST_CASE("the robot editor's Submit hands its tray photo to the save, which ref
 	// The checks read a tray that holds the photo (fixture.tray_override);
 	// the save, under its lock, finds it gone from photo_tray: the Delete
 	// that lands between the two. Refused on the hero, nothing written.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2038,7 +2086,8 @@ TEST_CASE("a drafter's album add is stored with the typing, and Submit refuses a
 	// Submit asks them of everything it hands over.
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2086,7 +2135,8 @@ TEST_CASE("Unpublish submits what is typed into the robot's draft first, and ref
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2114,14 +2164,15 @@ TEST_CASE("Unpublish submits what is typed into the robot's draft first, and ref
 	// The rebuilt form shows it, and no copy is left.
 	CHECK(value_of(*ed, "robot-season") == "Reefscape");
 	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*ed, "robot-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
+	CHECK(test_support::toast_said().starts_with("Saved your changes to the draft. Unpublished."));
 }
 
 TEST_CASE("Publish… refused on the robot's hero says nothing was published, not that the draft was not saved")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2146,8 +2197,9 @@ TEST_CASE("Publish… refused on the robot's hero says nothing was published, no
 
 TEST_CASE("a robot Publish whose descriptions are not saved says so and ends the copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2181,7 +2233,8 @@ TEST_CASE("a robot draft's slug naming an album with photos lists them, and refu
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -2230,8 +2283,9 @@ namespace
 TEST_CASE(
   "a drafter's sponsor editor saves tier and order in a draft, with Preview but no Publish, Unpublish or Delete")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2268,8 +2322,9 @@ TEST_CASE(
 
 TEST_CASE("a drafter may create a sponsor from the list, and it starts Not on site with no draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -2286,8 +2341,9 @@ TEST_CASE("a drafter may create a sponsor from the list, and it starts Not on si
 
 TEST_CASE("a second Save draft over a newer sponsor draft is refused and keeps the typing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2313,8 +2369,9 @@ TEST_CASE("a second Save draft over a newer sponsor draft is refused and keeps t
 
 TEST_CASE("a tray photo as the sponsor's logo needs its alt text before the draft saves")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2348,8 +2405,9 @@ TEST_CASE("a tray photo as the sponsor's logo needs its alt text before the draf
 
 TEST_CASE("a drafter may not put a coach's image key on a sponsor's logo")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2367,7 +2425,8 @@ TEST_CASE("without JavaScript a coach's sponsor Publish asks in the page, and Un
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2409,8 +2468,9 @@ namespace
 
 TEST_CASE("a drafter's event editor saves in a draft, with Preview but no Publish, Unpublish or Delete")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     event = add_kickoff(fx);
@@ -2454,8 +2514,9 @@ TEST_CASE("a drafter's event editor saves in a draft, with Preview but no Publis
 
 TEST_CASE("a drafter may create an event from the list, and it starts Not on site with no draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -2472,8 +2533,9 @@ TEST_CASE("a drafter may create an event from the list, and it starts Not on sit
 
 TEST_CASE("a second Save draft over a newer event draft is refused and keeps the typing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     event = add_kickoff(fx);
@@ -2499,8 +2561,9 @@ TEST_CASE("a second Save draft over a newer event draft is refused and keeps the
 
 TEST_CASE("an event's Publish… with an end time that is not a time refuses rather than dropping it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     event = add_kickoff(fx);
@@ -2529,7 +2592,8 @@ TEST_CASE("without JavaScript a coach's event Publish asks in the page, and Unpu
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     event = add_kickoff(fx);
@@ -2626,8 +2690,9 @@ namespace
 
 TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2673,8 +2738,9 @@ TEST_CASE("item_draft_refusal refuses a robot as Save draft does, in the same wo
 
 TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and a kept key")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2703,8 +2769,9 @@ TEST_CASE("item_draft_refusal passes a robot's tray photo with its alt text, and
 
 TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and completes a bare domain")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     sponsor = add_acme(fx);
@@ -2753,8 +2820,9 @@ TEST_CASE("item_draft_refusal refuses a sponsor as Save draft does, and complete
 
 TEST_CASE("item_draft_refusal refuses an event as Save draft does, in the same words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     event = add_kickoff(fx);
@@ -2835,7 +2903,8 @@ TEST_CASE("Preview with typed changes stores a copy and does not write the draft
 	CAPTURE(scripted);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(scripted);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2864,8 +2933,9 @@ TEST_CASE("Preview with typed changes stores a copy and does not write the draft
 
 TEST_CASE("a copy made over a draft is stale once the draft is saved again, and stays stored")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2896,8 +2966,9 @@ TEST_CASE("a copy made over a draft is stale once the draft is saved again, and 
 
 TEST_CASE("opening the editor with a copy loads it and shows the note")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2938,8 +3009,9 @@ TEST_CASE("opening the editor with a copy loads it and shows the note")
 
 TEST_CASE("Discard draft… ends this person's copy with it, and Discard my changes… the copy only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -2979,13 +3051,14 @@ TEST_CASE("Discard draft… ends this person's copy with it, and Discard my chan
 	CHECK(season_of_draft(fx, robot) == "Drafted again");
 	CHECK(value_of(*again, "robot-season") == "Drafted again");
 	CHECK(find_by_id<Wt::WWidget>(*again, "unsaved-note") == nullptr);
-	CHECK(text_of(*again, "robot-editor-live") == "Discarded your changes. This is the draft.");
+	CHECK(test_support::toast_said() == "Discarded your changes. This is the draft.");
 }
 
 TEST_CASE("Submit from a loaded copy whose base is stale is refused and keeps the copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3019,8 +3092,9 @@ TEST_CASE("Submit from a loaded copy whose base is stale is refused and keeps th
 
 TEST_CASE("Submit for review ends the copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3037,13 +3111,14 @@ TEST_CASE("Submit for review ends the copy")
 	CHECK(season_of_draft(fx, robot) == "Kept");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unsaved-note") == nullptr);
-	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
+	CHECK(test_support::toast_said() == "Submitted for review.");
 }
 
 TEST_CASE("Publish from a loaded copy submits it on Publish, publishes, and ends the copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3088,8 +3163,9 @@ TEST_CASE("Publish from a loaded copy submits it on Publish, publishes, and ends
 
 TEST_CASE("a copy a takedown took a photo out of says so in the note, until the next store")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3124,8 +3200,9 @@ TEST_CASE("a copy a takedown took a photo out of says so in the note, until the 
 
 TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing unsaved")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3149,8 +3226,9 @@ TEST_CASE("a loaded copy typed back to the draft goes when Preview finds nothing
 
 TEST_CASE("a tab that finds another tab's copy stops, and its Submit writes nothing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3173,8 +3251,9 @@ TEST_CASE("a tab that finds another tab's copy stops, and its Submit writes noth
 
 TEST_CASE("a copy that cannot be read is said so, with Discard my changes…")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture       fx;
 	const auto           robot = add_sparky(fx);
@@ -3199,8 +3278,9 @@ TEST_CASE("a copy that cannot be read is said so, with Discard my changes…")
 
 TEST_CASE("a robot copy made with no draft is stale once the robot was published since, and keeps the typing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3243,7 +3323,8 @@ TEST_CASE(
 	const bool                 scripted = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(scripted);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me = fx.sign_in_as(auth::role::admin);
@@ -3294,8 +3375,9 @@ TEST_CASE(
 
 TEST_CASE("Discard my changes in a tab whose copy another tab replaced keeps the newer copy and says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     robot = add_sparky(fx);
@@ -3322,15 +3404,16 @@ TEST_CASE("Discard my changes in a tab whose copy another tab replaced keeps the
 	click(*reloaded, "discard-mine");
 	click(*reloaded, "discard-mine-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*reloaded, "robot-editor-live") == "Discarded your changes. This is the draft.");
+	CHECK(test_support::toast_said() == "Discarded your changes. This is the draft.");
 }
 
 // ── Alt text per use: a robot's or sponsor's own place ──────────────────────
 
 TEST_CASE("the robot's hero fields start from its own place's words, and Decorative is saved")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3382,7 +3465,8 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3411,8 +3495,9 @@ TEST_CASE("without JavaScript an album add asks for a description, or Decorative
 
 TEST_CASE("Save draft accepts a robot hero and a sponsor logo whose key the image list lacks, with no words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3455,8 +3540,9 @@ TEST_CASE("Save draft accepts a robot hero and a sponsor logo whose key the imag
 
 TEST_CASE("an untouched robot draft saved before per-place words is no change, and Preview keeps no copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me    = fx.sign_in_as(auth::role::coach);
@@ -3514,8 +3600,9 @@ namespace
 
 TEST_CASE("an opened robot, sponsor or event editor stores nothing while nothing is changed", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me    = fx.sign_in_as(auth::role::admin);
@@ -3551,7 +3638,8 @@ TEST_CASE(
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture           fx;
 	const auto               me    = fx.sign_in_as(auth::role::admin);
@@ -3584,13 +3672,14 @@ TEST_CASE(
 	CHECK(admin::robot_from_json(draft->payload.snapshot_json)->season == "Reefscape");
 	CHECK(draft->payload.album_states.size() == 1);
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::robot, robot).has_value());
-	CHECK(text_of(*ed, "robot-editor-live") == "Submitted for review.");
+	CHECK(test_support::toast_said() == "Submitted for review.");
 }
 
 TEST_CASE("a sponsor's Submit for review refuses a stale copy with the sentence and keeps it", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me = fx.sign_in_as(auth::role::admin);
@@ -3615,8 +3704,9 @@ TEST_CASE("a sponsor's Submit for review refuses a stale copy with the sentence 
 
 TEST_CASE("a sponsor's store after the sign-in ended elsewhere retires the tab and writes no copy", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me = fx.sign_in_as(auth::role::admin);
@@ -3638,8 +3728,9 @@ TEST_CASE("a sponsor's store after the sign-in ended elsewhere retires the tab a
 TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Submit, Publish and Preview",
           "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me    = fx.sign_in_as(auth::role::admin);
@@ -3697,8 +3788,9 @@ TEST_CASE("an event's unreadable date is kept as typed, restored, and refuses Su
 // implementation", and its state is read again behind its back.
 TEST_CASE("each drafted item editor loads as a Wt widget once it joins the page")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	robot_entry    r;
@@ -3730,8 +3822,9 @@ TEST_CASE("each drafted item editor loads as a Wt widget once it joins the page"
 
 TEST_CASE("the robot's hero, gallery and the sponsor's logo each have the block Used in lands on", "[anchors]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);

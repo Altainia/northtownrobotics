@@ -20,13 +20,15 @@
 #include "widgets/modal_dialog.hpp"
 #include "content/section_types.hpp"
 #include "put_copy.hpp"
+#include "toast_capture.hpp"
 
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 TEST_CASE("the page list shows Live, Not on site and Draft as text, not colour")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.add_page("home", true);
@@ -57,8 +59,9 @@ TEST_CASE("the page list shows Live, Not on site and Draft as text, not colour")
 
 TEST_CASE("the editor shows a body field for authored types only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page     = fx.add_page("frc", true);
@@ -89,8 +92,9 @@ TEST_CASE("the editor shows a body field for authored types only")
 
 TEST_CASE("a gallery section labels its asset_key field as an album")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page = fx.add_page("media", true);
@@ -112,8 +116,9 @@ TEST_CASE("a gallery section labels its asset_key field as an album")
 
 TEST_CASE("the editor offers every registered section type")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page = fx.add_page("frc", true);
@@ -135,8 +140,9 @@ TEST_CASE("the editor offers every registered section type")
 
 TEST_CASE("the page editor draws Page details under the id a worklist's Edit lands on")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.add_page("frc", true);
@@ -152,8 +158,9 @@ TEST_CASE("the page editor draws Page details under the id a worklist's Edit lan
 
 TEST_CASE("an unknown slug yields no editor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	auto           ctx = fx.context();
@@ -164,8 +171,9 @@ TEST_CASE("an unknown slug yields no editor")
 
 TEST_CASE("a page title containing markup is stored and rendered as text")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	page_entry     p;
@@ -342,8 +350,9 @@ namespace
 
 TEST_CASE("opening a page with a draft shows the draft's values and the banner naming who saved it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page    = fx.add_page("frc", true);
@@ -376,7 +385,8 @@ TEST_CASE("Unpublish submits what is typed into the page's draft first, and refu
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -400,13 +410,14 @@ TEST_CASE("Unpublish submits what is typed into the page's draft first, and refu
 	CHECK(draft_of(fx, page).page.title == "FRC, typed before Unpublish");
 	CHECK(value_of(*ed, "page-title") == "FRC, typed before Unpublish");
 	CHECK_FALSE(fx.drafts.find_unsaved(fx.session.user_id, admin::entity_kind::page, page).has_value());
-	CHECK(text_of(*ed, "page-editor-live").starts_with("Saved your changes to the draft. Unpublished."));
+	CHECK(test_support::toast_said().starts_with("Saved your changes to the draft. Unpublished."));
 }
 
 TEST_CASE("Submit for review writes the draft, not the page")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -424,7 +435,7 @@ TEST_CASE("Submit for review writes the draft, not the page")
 	// Nothing happened to the live page, so nothing is in its history.
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 
-	CHECK(text_of(*ed, "page-editor-live") == "Submitted for review.");
+	CHECK(test_support::toast_said() == "Submitted for review.");
 	// And the banner, now that there is a draft.
 	CHECK(text_of(*ed, "draft-banner-text").starts_with("Draft — you saved this "));
 
@@ -437,8 +448,9 @@ TEST_CASE("Submit for review writes the draft, not the page")
 
 TEST_CASE("Submit for review over a draft saved since says the page changed, and keeps the typed values")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -463,8 +475,9 @@ TEST_CASE("Submit for review over a draft saved since says the page changed, and
 
 TEST_CASE("Add section keeps typed text")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -497,8 +510,9 @@ TEST_CASE("Add section keeps typed text")
 
 TEST_CASE("Delete section removes it from this person's copy only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -529,8 +543,9 @@ TEST_CASE("Delete section removes it from this person's copy only")
 
 TEST_CASE("the Published checkbox is gone")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -544,8 +559,9 @@ TEST_CASE("the Published checkbox is gone")
 
 TEST_CASE("the bar holds Discard my changes…, Discard draft…, Preview, Submit for review, Publish… in that order")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -590,8 +606,9 @@ TEST_CASE("the bar holds Discard my changes…, Discard draft…, Preview, Submi
 
 TEST_CASE("a drafter's bar has no Publish…")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -606,8 +623,9 @@ TEST_CASE("a drafter's bar has no Publish…")
 
 TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections, for a coach only")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -659,8 +677,9 @@ TEST_CASE("Unpublish… and Delete page… sit under 'This page' after Sections,
 
 TEST_CASE("Preview with nothing typed opens /admin/pages/<slug>/preview and keeps no copy")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -680,8 +699,9 @@ TEST_CASE("Preview with nothing typed opens /admin/pages/<slug>/preview and keep
 
 TEST_CASE("Discard draft… removes the draft after its confirmation")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -718,7 +738,8 @@ TEST_CASE("without JavaScript a confirmation is part of the page, not a popup")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -739,8 +760,9 @@ TEST_CASE("without JavaScript a confirmation is part of the page, not a popup")
 
 TEST_CASE("Discard draft… says it takes the presser's own changes with it, when they have some")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -778,7 +800,8 @@ TEST_CASE("Discard draft… keeps a draft saved again while the question was ope
 	const bool                 ajax = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(ajax);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -804,8 +827,9 @@ TEST_CASE("Discard draft… keeps a draft saved again while the question was ope
 
 TEST_CASE("a reserved slug is refused and no draft is written")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -829,8 +853,9 @@ TEST_CASE("a reserved slug is refused and no draft is written")
 
 TEST_CASE("a duplicate slug and a slug carrying a separator are both refused")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -854,8 +879,9 @@ TEST_CASE("a duplicate slug and a slug carrying a separator are both refused")
 
 TEST_CASE("an unrecognised section type survives a Save draft it was no part of")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -880,8 +906,9 @@ TEST_CASE("an unrecognised section type survives a Save draft it was no part of"
 
 TEST_CASE("New page, for a drafter, makes a page not on the site with an empty draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -901,8 +928,9 @@ TEST_CASE("New page, for a drafter, makes a page not on the site with an empty d
 
 TEST_CASE("deleting a page records the sections the delete cascades away, and removes its draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me     = fx.sign_in_as(auth::role::admin);
@@ -956,8 +984,9 @@ TEST_CASE("a demotion between the render and the press deletes no page and chang
 	// Both destructive controls on this screen, in one case: they are
 	// separate handlers, and a guard added to one and forgotten on the other
 	// is the likeliest way this ships half-done.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     editor_id = fx.sign_in_as(auth::role::admin);
@@ -1008,8 +1037,9 @@ TEST_CASE("a demotion between the render and the press deletes no page and chang
 TEST_CASE(
   "Publish… asks first, naming what changes and every NEEDS-INPUT field, then publishes and rebuilds the nav")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page    = fx.add_page("frc", true);
@@ -1049,15 +1079,16 @@ TEST_CASE(
 	CHECK(fx.content.load_sections(page).front().id == section);
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::page, page).has_value());
 	CHECK(nav_rebuilds == 1);
-	CHECK(text_of(*ed, "page-editor-live").starts_with("Published."));
+	CHECK(test_support::toast_said().starts_with("Published."));
 	CHECK(find_by_id<Wt::WWidget>(*ed, "draft-banner") == nullptr);
 	CHECK(value_of(*ed, "page-title") == "FRC, drafted");
 }
 
 TEST_CASE("Publish… asks about what is typed, and hands it to the draft only on Publish")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
@@ -1102,8 +1133,9 @@ TEST_CASE("Publish… asks about what is typed, and hands it to the draft only o
 
 TEST_CASE("Publish… cancelled leaves someone else's submitted draft as it was")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page    = fx.add_page("frc", true);
@@ -1139,7 +1171,8 @@ TEST_CASE("without JavaScript, typing posted with the publish confirmation is st
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1163,7 +1196,8 @@ TEST_CASE("without JavaScript the publish confirmation is part of the page, with
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1183,8 +1217,9 @@ TEST_CASE("without JavaScript the publish confirmation is part of the page, with
 
 TEST_CASE("Unpublish… asks, then takes the page off the site and keeps its draft")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1209,13 +1244,14 @@ TEST_CASE("Unpublish… asks, then takes the page off the site and keeps its dra
 	CHECK(nav_rebuilds == 1);
 	CHECK(text_of(*ed, "page-state-text") == "Not on site");
 	CHECK(find_by_id<Wt::WWidget>(*ed, "unpublish-page") == nullptr);
-	CHECK(text_of(*ed, "page-editor-live").find("off the site") != std::string::npos);
+	CHECK(test_support::toast_said().find("off the site") != std::string::npos);
 }
 
 TEST_CASE("deleting a page rebuilds the nav")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1232,8 +1268,9 @@ TEST_CASE("deleting a page rebuilds the nav")
 
 TEST_CASE("a page unpublished with no draft can be published again from the editor")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -1261,8 +1298,9 @@ TEST_CASE("a page unpublished with no draft can be published again from the edit
 
 TEST_CASE("Publish… for a page with no draft refuses a draft saved before the press")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1325,8 +1363,9 @@ namespace
 
 TEST_CASE("Save draft keeps the draft's placements and album changes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -1368,8 +1407,9 @@ TEST_CASE("Save draft keeps the draft's placements and album changes")
 
 TEST_CASE("a section's placement goes when its key is typed over, and stays while the key does")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -1400,8 +1440,9 @@ TEST_CASE("a section's placement goes when its key is typed over, and stays whil
 
 TEST_CASE("Delete section erases that section's placements and keeps the others")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1440,7 +1481,8 @@ TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a pla
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1489,8 +1531,9 @@ TEST_CASE("without JavaScript a tray photo's key, then its alt text, saves a pla
 
 TEST_CASE("after a History revert the editor's banner says the draft was started from an older version")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     coach = fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
@@ -1533,7 +1576,8 @@ TEST_CASE("the publish confirmation shows each new photo's alt text and credit, 
 	const bool                 ajax = GENERATE(true, false);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(ajax);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.write_media_file("img/frc-hero.png");
@@ -1627,8 +1671,9 @@ namespace
 
 TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the same words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::admin);
@@ -1668,8 +1713,9 @@ TEST_CASE("page_draft_refusal refuses a page's fields as Save draft does, in the
 
 TEST_CASE("page_draft_refusal refuses a drafter's key and a tray photo without alt text as Save draft does")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1726,8 +1772,9 @@ TEST_CASE("a tray photo deleted between Submit's checks and its save is refused 
 	// its checks with a tray photo; a coach's Delete on the Photos tab takes
 	// the photo before the save; the save, which looks for each accepted tray
 	// photo again under its own lock, refuses and writes nothing.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1784,8 +1831,9 @@ TEST_CASE("the page editor's Submit hands its tray photos to the save, which ref
 	// The checks read a tray that holds the photo (fixture.tray_override);
 	// the save, under its lock, finds it gone from photo_tray: the Delete
 	// that lands between the two. Refused, nothing written.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	sign_in_drafter(fx);
@@ -1840,7 +1888,8 @@ TEST_CASE("Preview with typed changes to a page stores a copy and does not write
 	CAPTURE(scripted);
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(scripted);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page = fx.add_page("frc", true);
@@ -1867,8 +1916,9 @@ TEST_CASE("Preview with typed changes to a page stores a copy and does not write
 
 TEST_CASE("opening the page editor with a copy loads it and shows the note")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1902,8 +1952,9 @@ TEST_CASE("opening the page editor with a copy loads it and shows the note")
 
 TEST_CASE("Submit of a page from a stale copy is refused and keeps the copy; a fresh one submits and ends it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1937,8 +1988,9 @@ TEST_CASE("Submit of a page from a stale copy is refused and keeps the copy; a f
 
 TEST_CASE("a loaded page copy typed back to the draft goes when Preview finds nothing unsaved")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -1957,8 +2009,9 @@ TEST_CASE("a loaded page copy typed back to the draft goes when Preview finds no
 
 TEST_CASE("a page copy that cannot be read is said so, and Discard my changes removes it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture       fx;
 	const auto           me   = fx.sign_in_as(auth::role::coach);
@@ -1978,8 +2031,9 @@ TEST_CASE("a page copy that cannot be read is said so, and Discard my changes re
 
 TEST_CASE("a page copy made with no draft is stale once the page was published since")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2077,8 +2131,9 @@ TEST_CASE("places_refusal asks every image place for a description, and Decorati
 
 TEST_CASE("Save draft refuses a section image with no description on its Alt text, and Decorative passes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -2114,8 +2169,9 @@ TEST_CASE("Save draft refuses a section image with no description on its Alt tex
 
 TEST_CASE("each section's image fields start from its own place's words, never another's")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -2147,8 +2203,9 @@ TEST_CASE("Save draft accepts a section image whose key the image list lacks, wi
 {
 	// Nothing to describe: the image is missing. The Missing-descriptions
 	// worklist names the place once the image arrives.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -2168,8 +2225,9 @@ TEST_CASE("Save draft accepts a section image whose key the image list lacks, wi
 
 TEST_CASE("an untouched draft saved before per-place words is no change, and Publish keeps the place's live words")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me      = fx.sign_in_as(auth::role::coach);
@@ -2208,8 +2266,9 @@ TEST_CASE("an untouched draft saved before per-place words is no change, and Pub
 
 TEST_CASE("an opened page editor stores nothing while nothing is changed, with or without a draft", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2236,8 +2295,9 @@ TEST_CASE("an opened page editor stores nothing while nothing is changed, with o
 TEST_CASE("typing is stored as this person's working copy, never the draft, and typing it back ends the copy",
           "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2271,8 +2331,9 @@ TEST_CASE("typing is stored as this person's working copy, never the draft, and 
 
 TEST_CASE("reopening the page editor restores the copy with the note and Discard my changes…", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2299,8 +2360,9 @@ TEST_CASE("reopening the page editor restores the copy with the note and Discard
 
 TEST_CASE("Submit for review hands the copy to the draft and ends it", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2314,7 +2376,7 @@ TEST_CASE("Submit for review hands the copy to the draft and ends it", "[working
 	click(*ed, "save-draft");
 	CHECK(draft_of(fx, page).page.title == "Submitted title");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
-	CHECK(text_of(*ed, "page-editor-live") == "Submitted for review.");
+	CHECK(test_support::toast_said() == "Submitted for review.");
 
 	// Typed and submitted at once (no store between): the press stores the
 	// form first, and no copy is left behind.
@@ -2333,8 +2395,9 @@ TEST_CASE("Submit for review hands the copy to the draft and ends it", "[working
 
 TEST_CASE("Submit for review refuses a copy whose page moved on since, keeping it", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2358,8 +2421,9 @@ TEST_CASE("Submit for review refuses a copy whose page moved on since, keeping i
 
 TEST_CASE("a copy begun after the page moved on under an open editor is stale too", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2377,8 +2441,9 @@ TEST_CASE("a copy begun after the page moved on under an open editor is stale to
 
 TEST_CASE("Discard my changes… asks, then ends the copy and shows what is saved", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2394,13 +2459,14 @@ TEST_CASE("Discard my changes… asks, then ends the copy and shows what is save
 	click(*ed, "discard-mine-confirm");
 	CHECK_FALSE(fx.drafts.find_unsaved(me, admin::entity_kind::page, page).has_value());
 	CHECK(value_of(*ed, "page-title") == "Title frc");
-	CHECK(text_of(*ed, "page-editor-live") == "Discarded your changes. This is the live page.");
+	CHECK(test_support::toast_said() == "Discarded your changes. This is the live page.");
 }
 
 TEST_CASE("Publish… publishes this person's copy", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2420,8 +2486,9 @@ TEST_CASE("Publish… publishes this person's copy", "[working]")
 TEST_CASE("someone else's Submit between Publish…'s press and its confirm is refused as stale, keeping the copy",
           "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2448,7 +2515,8 @@ TEST_CASE("a refused Publish… leads with Nothing was published, at the press a
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2475,8 +2543,9 @@ TEST_CASE("a refused Publish… leads with Nothing was published, at the press a
 
 TEST_CASE("a second tab's store finds the other tab's copy and stores nothing more", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2502,8 +2571,9 @@ TEST_CASE("a second tab's store finds the other tab's copy and stores nothing mo
 
 TEST_CASE("a failed store is reported, and the next store writes the typing", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2567,8 +2637,9 @@ TEST_CASE("a failed store is reported, and the next store writes the typing", "[
 
 TEST_CASE("a store after the sign-in ended retires the tab and writes nothing", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2588,8 +2659,9 @@ TEST_CASE("a store after the sign-in ended retires the tab and writes nothing", 
 // change, a Sign out) retires the tab and is never written under nobody.
 TEST_CASE("a store after the sign-in ended elsewhere retires the tab and writes no copy", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2610,7 +2682,8 @@ TEST_CASE("without JavaScript a press stores the form first, and an unchanged fo
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -2631,8 +2704,9 @@ TEST_CASE("without JavaScript a press stores the form first, and an unchanged fo
 
 TEST_CASE("a takedown found by a store leaves the photo out of the typing and keeps the rest", "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me      = fx.sign_in_as(auth::role::coach);
@@ -2669,8 +2743,9 @@ TEST_CASE("a takedown found by a store leaves the photo out of the typing and ke
 TEST_CASE("a gallery section's Display select is stored with the copy, submitted to the draft and read back",
           "[working]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me      = fx.sign_in_as(auth::role::coach);
@@ -2737,8 +2812,9 @@ TEST_CASE("a change summary names a gallery's display")
 // logs "improper load() implementation").
 TEST_CASE("the page editor loads as a Wt widget once it joins the page")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page = fx.add_page("frc", true);
@@ -2754,8 +2830,9 @@ TEST_CASE("the page editor loads as a Wt widget once it joins the page")
 
 TEST_CASE("each section block carries the id Used in lands on", "[anchors]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page    = fx.add_page("frc", true);
@@ -2773,8 +2850,9 @@ TEST_CASE("each section block carries the id Used in lands on", "[anchors]")
 
 TEST_CASE("every page detail and section field has its help")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     page = fx.add_page("frc", true);
@@ -2894,8 +2972,9 @@ namespace
 
 TEST_CASE("a section is a closed disclosure named by its heading", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -2937,13 +3016,14 @@ TEST_CASE("a section's summary is text, and an unknown type says so", "[accordio
 	CHECK(admin::section_summary(s) == "Unrecognized section (no heading)");
 	CHECK(admin::section_summary_suffix(s, 2, 3) == ", Unrecognized section, section 2 of 3");
 
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fx;
-	const auto                 page    = fx.add_page("frc", true);
-	const auto                 section = add_filled_section(fx, page, 1, "<b>x</b>");
-	auto                       ctx     = fx.context();
-	auto                       ed      = admin::make_page_editor("frc", ctx);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx;
+	const auto                  page    = fx.add_page("frc", true);
+	const auto                  section = add_filled_section(fx, page, 1, "<b>x</b>");
+	auto                        ctx     = fx.context();
+	auto                        ed      = admin::make_page_editor("frc", ctx);
 	REQUIRE(ed != nullptr);
 	const auto html = html_of(*ed, "section-" + std::to_string(section));
 	CHECK(html.find("&lt;b&gt;x&lt;/b&gt;") != std::string::npos);
@@ -2952,8 +3032,9 @@ TEST_CASE("a section's summary is text, and an unknown type says so", "[accordio
 
 TEST_CASE("moves reorder through the working copy", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -2992,7 +3073,7 @@ TEST_CASE("moves reorder through the working copy", "[accordion]")
 	CHECK(copy->sections[1].id == intro);
 	CHECK(copy->sections[1].ordinal == 2);
 	CHECK(copy->sections[2].id == end);
-	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 2 of 3.");
+	CHECK(test_support::toast_said() == "Moved Intro to position 2 of 3.");
 	// Redrawn in the new order, the moved section open.
 	CHECK(attribute_of(*ed, p(intro), "data-section-index") == "1");
 	CHECK(summary_words(*ed, p(intro)) == "Intro, Text, section 2 of 3");
@@ -3004,7 +3085,7 @@ TEST_CASE("moves reorder through the working copy", "[accordion]")
 	const auto last = copy_of(fx, fx.session.user_id, page);
 	REQUIRE(last.has_value());
 	CHECK(last->sections[2].id == intro);
-	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 3 of 3.");
+	CHECK(test_support::toast_said() == "Moved Intro to position 3 of 3.");
 
 	click(*ed, p(intro) + "-first");
 	const auto back = copy_of(fx, fx.session.user_id, page);
@@ -3014,8 +3095,9 @@ TEST_CASE("moves reorder through the working copy", "[accordion]")
 
 TEST_CASE("the open sections stay open across a rebuild", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3043,8 +3125,9 @@ TEST_CASE("the open sections stay open across a rebuild", "[accordion]")
 
 TEST_CASE("a drop the server does not act on puts the browser's drag back", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3094,8 +3177,9 @@ TEST_CASE("a drop the server does not act on puts the browser's drag back", "[ac
 
 TEST_CASE("a stale drop is refused", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3129,8 +3213,9 @@ TEST_CASE("a stale drop is refused", "[accordion]")
 
 TEST_CASE("a drop moves the section and refocuses its summary", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3152,7 +3237,7 @@ TEST_CASE("a drop moves the section and refocuses its summary", "[accordion]")
 	CHECK(copy->sections[1].id == end);
 	CHECK(copy->sections[2].id == intro);
 	CHECK(copy->sections[2].ordinal == 3);
-	CHECK(text_of(*ed, "page-editor-live") == "Moved Intro to position 3 of 3.");
+	CHECK(test_support::toast_said() == "Moved Intro to position 3 of 3.");
 	const auto prefix = "section-" + std::to_string(intro);
 	CHECK(attribute_of(*ed, prefix, "data-section-index") == "2");
 	// The focus goes to the moved section's summary, in place: the bar the
@@ -3167,8 +3252,9 @@ TEST_CASE("a drop moves the section and refocuses its summary", "[accordion]")
 
 TEST_CASE("a section's summary follows its heading field in the browser", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3187,8 +3273,9 @@ TEST_CASE("a section's summary follows its heading field in the browser", "[acco
 
 TEST_CASE("a refusal opens its section", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3218,7 +3305,8 @@ TEST_CASE("without JavaScript a refusal draws its section open", "[accordion]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3246,7 +3334,8 @@ TEST_CASE("without JavaScript a press inside a section keeps it open", "[accordi
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3265,8 +3354,9 @@ TEST_CASE("without JavaScript a press inside a section keeps it open", "[accordi
 
 TEST_CASE("a closed section's typing is stored", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3289,8 +3379,9 @@ TEST_CASE("a closed section's typing is stored", "[accordion]")
 
 TEST_CASE("with JavaScript a section's client-only buttons make no round trip", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3317,8 +3408,9 @@ TEST_CASE("with JavaScript a section's client-only buttons make no round trip", 
 
 TEST_CASE("a section's actions are one group named by its number", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3350,8 +3442,9 @@ TEST_CASE("after a move the focus stays on the button pressed, or its neighbour 
 
 TEST_CASE("a section's bar says the type chosen, once redrawn", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3381,8 +3474,9 @@ TEST_CASE("a section's bar says the type chosen, once redrawn", "[accordion]")
 
 TEST_CASE("an unrecognized section tells the browser what its first option means", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3398,8 +3492,9 @@ TEST_CASE("an unrecognized section tells the browser what its first option means
 
 TEST_CASE("each section says whether it was drawn open", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3424,8 +3519,9 @@ TEST_CASE("each section says whether it was drawn open", "[accordion]")
 
 TEST_CASE("a new section open before Publish is drawn open under its published id", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3452,8 +3548,9 @@ TEST_CASE("a new section open before Publish is drawn open under its published i
 TEST_CASE("a Publish whose descriptions are not saved says so, ends the copy and keeps a new section open",
           "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -3493,8 +3590,9 @@ TEST_CASE("a Publish whose descriptions are not saved says so, ends the copy and
 
 TEST_CASE("the Slug help names the site's own address", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3512,7 +3610,8 @@ TEST_CASE("without JavaScript a move button's press opens its section", "[accord
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);
@@ -3542,8 +3641,9 @@ TEST_CASE("the focus after a move in an empty list is still a button's name", "[
 // would find the sign-in ended and the put-back would still be sent.
 TEST_CASE("a drop after the sign-in ended is refused at its own re-check, putting nothing back", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -3565,8 +3665,9 @@ TEST_CASE("a drop after the sign-in ended is refused at its own re-check, puttin
 
 TEST_CASE("a drop whose store fails puts the browser's drag back", "[accordion]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	const auto     me   = fx.sign_in_as(auth::role::coach);
@@ -3609,7 +3710,8 @@ TEST_CASE("the editor's open address draws that section open, and only that one"
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fx;
 	fx.sign_in_as(auth::role::coach);

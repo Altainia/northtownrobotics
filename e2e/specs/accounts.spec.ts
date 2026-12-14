@@ -24,6 +24,7 @@ import {
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
+import { expectToast, expectToastContaining, toastContaining } from '../toasts';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
 // Create popups, and the pages that stand in for them without JavaScript.
@@ -311,7 +312,7 @@ test.describe('accounts', () => {
         ],
         '#new-user-submit',
       );
-      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      await expectToastContaining(page, `Account created for '${username}'`);
       await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toContainText(CLAIM_LINK);
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
       await expect(accountRow(page, username)).toHaveCount(1);
@@ -439,12 +440,14 @@ test.describe('accounts', () => {
       const copy = page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`);
       await expect(copy).toHaveAccessibleName('Copy link');
       await copy.click();
-      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('Copied.');
+      // "Copied." is a toast, raised in the browser above the popup; the
+      // status beside the button is only for a copy that failed.
+      await expectToast(page, 'Copied.');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
       const checked = copy.locator('svg path[d="m9 14 2 2 4-4"]');
       await expect(checked).toHaveCount(1);
       await expect(checked).toHaveCount(0, { timeout: 5000 });
-      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
 
       // Two presses inside two seconds still end on the clipboard icon.
       await copy.click();
@@ -513,7 +516,7 @@ test.describe('accounts', () => {
       await clickSettled(page, '#accounts-create');
       await expect(page.locator('#account-dialog-title')).toHaveText('Create account');
       await submitForm(page, [['#new-user-username', username]], '#new-user-submit');
-      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      await expectToastContaining(page, `Account created for '${username}'`);
       const created = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).match(CLAIM_LINK);
       expect(created).not.toBeNull();
       await page.locator('#account-dialog-close').click();
@@ -839,7 +842,7 @@ test.describe('accounts', () => {
 
       await expect(confirm).toHaveCount(0);
       await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
-      await expect(page.locator('#accounts-live')).toHaveText(`Deleted the account '${username}'.`);
+      await expectToast(page, `Deleted the account '${username}'.`);
       await expect(accountRow(page, username)).toHaveCount(0);
       await expect(page.locator('#accounts-search')).toBeFocused();
     } finally {
@@ -1314,7 +1317,7 @@ test.describe('accounts', () => {
         const refused = page.locator('#manage-name-summary', {
           hasText: 'That name is already in use. Choose another.',
         });
-        const saved = manageStatus(page).filter({ hasText: `to ${contested}.` });
+        const saved = toastContaining(page, `to ${contested}.`);
         await expect(refused.or(saved)).toBeVisible();
         return (await refused.isVisible()) ? 'refused' : 'saved';
       };
@@ -1483,6 +1486,26 @@ test.describe('accounts', () => {
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toContainText(CLAIM_LINK);
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+
+      // Confirmed in a toast raised as the stacked question closed: it is in
+      // Manage's top layer (toast.js moves the area into the innermost open
+      // popup), so it is drawn above Manage and its X is what a press there
+      // reaches, without closing Manage or taking the focus.
+      const said = toastContaining(page, `New claim link for '${member}'`);
+      await expectToastContaining(page, `New claim link for '${member}'`);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #toasts`)).toHaveCount(1);
+      const x = said.getByRole('button', { name: 'Dismiss notification' });
+      const box = (await x.boundingBox())!;
+      const hit = await page.evaluate(
+        ({ x: px, y: py }) => document.elementFromPoint(px, py)?.closest('button')?.getAttribute('data-toast-action'),
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      );
+      expect(hit, 'the X is what a press there reaches').toBe('dismiss');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
+      await x.click();
+      await expect(said).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
 
       // One's own row offers no link at all, and says where to go instead.
       await openManagePopup(page, accountsAdminCredentials.username);

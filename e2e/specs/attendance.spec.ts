@@ -21,6 +21,7 @@ import {
   deleteAccountIfPresent,
   setAttendanceNumber,
 } from '../accounts';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The attendance screens (attendance spec §5), end to end: entries posted
 // through the terminal endpoint show in the coach table and on the student's
@@ -100,7 +101,7 @@ async function saveDisplayPrefs(page: Page, clock: string, order: string) {
     ['#prefs-clock', { option: clock }],
     ['#prefs-date-order', { option: order }],
   ]);
-  await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await waitForDomQuiet(page);
 }
 
@@ -167,7 +168,7 @@ async function addOnDayPage(page: Page, time: string, reason?: string, after?: s
   await expect(page.locator('#correct-add-confirm')).toBeVisible();
   if (after) await expect(page.locator('#correct-add-after')).toHaveText(after);
   await page.locator('#correct-add-confirm').click();
-  await expect(page.locator('#correct-live')).toHaveText('Added.');
+  await expectToast(page, 'Added.');
 }
 
 // Creates an account from the admin's /members and claims it in a context of
@@ -229,7 +230,7 @@ test.describe('the attendance screens', () => {
       // A terminal, and a visit through it: in now, out 90 seconds later.
       await gotoSettled(page, '/attendance/terminals');
       await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-      await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+      await expectToastContaining(page, `Registered ${TERMINAL}.`);
       key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
 
       let arrivedAt = new Date(Date.now() + 1_000);
@@ -321,7 +322,7 @@ test.describe('the attendance screens', () => {
       // departure.
       await gotoSettled(coach.page, `/attendance/student/${studentId}${range}`);
       await addMissingDay(coach.page, yesterday, '15:00', 'Came in through the side door');
-      await expect(coach.page.locator('#record-live')).toHaveText('Added.');
+      await expectToast(coach.page, 'Added.');
       await expect(coach.page.locator(`#day-${yesterday} .record-entries`)).toContainText(
         `Signed in 3:00 pm, added by ${COACH_NAME}`,
       );
@@ -525,7 +526,7 @@ test.describe('the attendance screens', () => {
       );
       await departure.locator('.correct-void input').fill('Typed on the wrong day');
       await departure.locator('.correct-void button').click();
-      await expect(plainPage.locator('#correct-live')).toHaveText('Set aside.');
+      await expectToast(plainPage, 'Set aside.');
       await expect(plainPage.locator('#correct-now')).toContainText('never signed out');
       await gotoSettled(plainPage, `/attendance/student/${studentId}${range}/days`);
       await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('never signed out');
@@ -543,11 +544,11 @@ test.describe('the attendance screens', () => {
       await gotoSettled(adminPage, '/attendance/terminals');
       await adminPage.locator('#terminal-name').fill(PLAIN_TERMINAL);
       await adminPage.locator('#terminal-register').click();
-      await expect(adminPage.locator('#terminals-live')).toContainText(`Registered ${PLAIN_TERMINAL}.`);
+      await expectToastContaining(adminPage, `Registered ${PLAIN_TERMINAL}.`);
       await expect(adminPage.locator('#terminal-key')).not.toBeEmpty();
       await adminPage.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL}`, exact: true }).click();
       await adminPage.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL} now`, exact: true }).click();
-      await expect(adminPage.locator('#terminals-live')).toContainText(`Revoked ${PLAIN_TERMINAL}.`);
+      await expectToastContaining(adminPage, `Revoked ${PLAIN_TERMINAL}.`);
     } finally {
       for (const context of contexts) await context.close();
       // Revoked above unless the test failed between its Register and its
@@ -557,7 +558,7 @@ test.describe('the attendance screens', () => {
       if ((await plainRevoke.count()) > 0) {
         await clickSettled(page, plainRevoke);
         await clickSettled(page, page.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL} now`, exact: true }));
-        await expect(page.locator('#terminals-live')).toContainText(`Revoked ${PLAIN_TERMINAL}.`);
+        await expectToastContaining(page, `Revoked ${PLAIN_TERMINAL}.`);
       }
       if (key !== '') {
         await gotoSettled(page, '/attendance/terminals');
@@ -565,7 +566,7 @@ test.describe('the attendance screens', () => {
         if ((await revoke.count()) > 0) {
           await clickSettled(page, revoke);
           await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
-          await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+          await expectToastContaining(page, `Revoked ${TERMINAL}.`);
         }
       }
       // The student's number, entries, corrections and roster rows go with
@@ -637,7 +638,7 @@ test.describe('the attendance screens', () => {
       );
       await clickSettled(page, '#correct-add');
       await expect(dialog).not.toHaveAttribute('open', /.*/);
-      await expect(page.locator('#record-live')).toHaveText('Added.');
+      await expectToast(page, 'Added.');
       await expect(page.locator(`#day-hours-${day}`)).toHaveText('Unknown');
       await expect(page.locator('#record-unknown')).toHaveText('1');
       await expect(page.locator(`#record-calendar a.cal-square.cal-forgot[href$="#day-${day}"]`)).toBeVisible();
@@ -688,7 +689,7 @@ test.describe('the attendance screens', () => {
         `#${await departure.getByRole('button', { name: 'Set aside', exact: true }).getAttribute('id')}`,
       );
       await expect(dialog).not.toHaveAttribute('open', /.*/);
-      await expect(page.locator('#record-live')).toHaveText('Set aside.');
+      await expectToast(page, 'Set aside.');
       await expect(page.locator(`#day-hours-${day}`)).toHaveText('Unknown');
       await expect(page.locator('#record-unknown')).toHaveText('1');
       await expect(page.locator(`#record-calendar a.cal-square.cal-forgot[href$="#day-${day}"]`)).toBeVisible();

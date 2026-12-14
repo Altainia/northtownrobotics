@@ -17,6 +17,7 @@ import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToast } from '../toasts';
 
 // Dragging a board card onto another column with a mouse or pen
 // (resources/js/board_drag.js; spec 2026-11-30-board-drag-design.md). The
@@ -79,7 +80,7 @@ async function createTask(page: Page, title: string) {
   await openNewTaskPopup(page);
   await submitForm(page, [['#task-title', title]], '#task-create');
   await expect(page.locator('#board-dialog')).toBeHidden();
-  await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+  await expectToast(page, 'Created.');
   await expect(card(page, title)).toBeVisible();
 }
 
@@ -91,12 +92,28 @@ function cardTitle(page: Page, title: string): Locator {
   return card(page, title).locator('a.card-title');
 }
 
+// The board summary's height with its margins: what showing a refusal adds
+// above the columns.
+async function summaryHeight(page: Page): Promise<number> {
+  return page.locator('#board-summary').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return (el as HTMLElement).offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+  });
+}
+
 function column(page: Page, label: string): Locator {
   return page.locator('.board-column', { has: page.getByRole('heading', { name: new RegExp(`^${label} \\(`) }) });
 }
 
+// What a move said: a toast, heard from the page's one live region (the
+// repeat mark trimmed by toHaveText). A refused move is said in the board's
+// summary instead (boardSummary).
 function liveRegion(page: Page): Locator {
-  return page.locator('.board > [role="status"]');
+  return page.locator('#toasts-live');
+}
+
+function boardSummary(page: Page): Locator {
+  return page.locator('#board-summary');
 }
 
 async function centre(target: Locator): Promise<{ x: number; y: number }> {
@@ -360,20 +377,30 @@ for (const how of ARRIVALS) {
       await other.close();
 
       await letScrollSettle(page);
-      let heldStale = 0;
+      let columnAt = 0;
       await mouseDrag(page, cardTitle(page, title), column(page, 'In progress'), async () => {
         await letScrollSettle(page);
-        heldStale = await page.evaluate(() => window.scrollY);
+        columnAt = (await column(page, 'In progress').boundingBox())?.y ?? Number.NaN;
         await watchScroll(page);
       });
-      await expect(liveRegion(page)).toHaveText(
+      await expect(boardSummary(page)).toHaveText(
         `${title} was not moved: someone else moved it to Done. The board has been updated.`,
       );
       await waitForDomQuiet(page);
       await letScrollSettle(page);
 
-      expect(await furthestScroll(page), 'furthest the page moved after a refused drop').toBeLessThan(2);
-      expect(Math.abs((await page.evaluate(() => window.scrollY)) - heldStale)).toBeLessThan(2);
+      // The refusal is shown in the board's summary, above the columns, so the
+      // columns may move by the summary's height (or the browser's scroll
+      // anchoring scroll by it instead): that one step, never a jump to the
+      // top and back.
+      const shown = await summaryHeight(page);
+      expect(await furthestScroll(page), 'the page moved only by the summary it showed').toBeLessThanOrEqual(
+        shown + 2,
+      );
+      expect(
+        Math.abs(((await column(page, 'In progress').boundingBox())?.y ?? Number.NaN) - columnAt),
+        'the column moved only by the summary it showed',
+      ).toBeLessThanOrEqual(shown + 2);
       await expect(page.locator(':focus')).toHaveAccessibleName(`Move ${title}`);
     });
 
@@ -738,31 +765,55 @@ test.describe('on a phone', () => {
     await expect(page.locator('.board-drop-bar')).toHaveCount(0);
   });
 
-  test('after a bar drop while scrolled down, the strip shows the sentence and then goes', async ({ page }) => {
+  test('after a refused bar drop while scrolled down, the strip shows the refusal and then goes', async ({
+    page,
+    browser,
+  }) => {
     const title = uniqueTitle('phone strip');
     await createTask(page, title);
     await gotoSettled(page, '/tasks');
     // Moved to Review first, the third stacked column, well below the board's
-    // live region.
+    // summary. A move is a toast at the foot of the screen, in sight already,
+    // so it draws no strip.
     let from = await placeCard(page, title);
     await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="review"]'));
     await expect(liveRegion(page)).toHaveText(`${title} moved to Review.`);
-    await expect(page.locator('.board-drop-strip')).toHaveCount(0, { timeout: 6_000 });
     await waitForDomQuiet(page);
+    expect(await page.locator('.board-drop-strip').count(), 'a strip for a move').toBe(0);
+
+    // Moved to Done in another browser, so this board's next drop is stale.
+    const other = await browser.newContext({ storageState: accounts().state });
+    try {
+      const otherPage = await other.newPage();
+      await gotoSettled(otherPage, '/tasks');
+      await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
+      await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
+    } finally {
+      await other.close();
+    }
 
     from = await placeCard(page, title, 300);
-    const region = await liveRegion(page).boundingBox();
-    expect(region!.y + region!.height, 'the live region is still in sight').toBeLessThan(0);
-    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="done"]'));
+    const region = await page.locator('.board > .form-summary').boundingBox();
+    expect(region === null || region.y + region.height < 0, 'the summary is still in sight').toBe(true);
+    const columnAt = (await column(page, 'Review').boundingBox())?.y ?? Number.NaN;
+    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="in_progress"]'));
     await watchScroll(page);
-    await expect(liveRegion(page)).toHaveText(`${title} moved to Done.`);
+    const refusal = `${title} was not moved: someone else moved it to Done. The board has been updated.`;
+    await expect(boardSummary(page)).toHaveText(refusal);
     const strip = page.locator('body > .board-drop-strip[aria-hidden="true"]');
     await expect(strip).toBeVisible();
-    await expect(strip).toHaveText(`${title} moved to Done.`);
+    await expect(strip).toHaveText(refusal);
     // Never a pointer target: a strip over a later lift's bar must not take its drops.
     await expect(strip).toHaveCSS('pointer-events', 'none');
     await expect(strip).toHaveCount(0, { timeout: 6_000 });
-    expect(await furthestScroll(page), 'furthest the page moved').toBeLessThan(2);
+    // The summary, out of sight above, grew: the column moves by its height,
+    // or scroll anchoring scrolls by it instead, and nothing more.
+    const shown = await summaryHeight(page);
+    expect(await furthestScroll(page), 'the page moved only by the summary it showed').toBeLessThanOrEqual(shown + 2);
+    expect(
+      Math.abs(((await column(page, 'Review').boundingBox())?.y ?? Number.NaN) - columnAt),
+      'the column moved only by the summary it showed',
+    ).toBeLessThanOrEqual(shown + 2);
   });
 
   // The bar appears under a finger held low on the screen: letting go there
@@ -831,7 +882,7 @@ test.describe('at phone width with a mouse', () => {
 
   // The outcome watcher of one drop runs for a while after it: its strip must
   // never be drawn over the bar of a card lifted before the answer came.
-  test('a lift before the last drop is answered shows no strip over its bar', async ({ page }) => {
+  test('a lift before the last drop is answered shows no strip over its bar', async ({ page, browser }) => {
     const first = uniqueTitle('mouse first');
     const second = uniqueTitle('mouse second');
     await createTask(page, first);
@@ -846,9 +897,21 @@ test.describe('at phone width with a mouse', () => {
     await expect(page.locator('.board-drop-strip')).toHaveCount(0, { timeout: 6_000 });
     await waitForDomQuiet(page);
 
+    // The first card moved to Done in another browser, so this board's drop
+    // of it is refused: a refusal is what a strip repeats (a move is a toast).
+    const other = await browser.newContext({ storageState: accounts().state });
+    try {
+      const otherPage = await other.newPage();
+      await gotoSettled(otherPage, '/tasks');
+      await mouseDrag(otherPage, edgeOf(otherPage, first), column(otherPage, 'Done'));
+      await expect(liveRegion(otherPage)).toHaveText(`${first} moved to Done.`);
+    } finally {
+      await other.close();
+    }
+
     await placeCard(page, first, 300);
-    const region = await liveRegion(page).boundingBox();
-    expect(region!.y + region!.height, 'the live region is still in sight').toBeLessThan(0);
+    const region = await page.locator('.board > .form-summary').boundingBox();
+    expect(region === null || region.y + region.height < 0, 'the summary is still in sight').toBe(true);
     await expect(card(page, second)).toBeInViewport();
 
     // The first drop's answer held back until the second card is lifted.
@@ -862,9 +925,11 @@ test.describe('at phone width with a mouse', () => {
       }
       await route.continue();
     });
-    await mouseBarDrop(page, edgeOf(page, first), 'done');
+    await mouseBarDrop(page, edgeOf(page, first), 'in_progress');
     await mouseBarDrop(page, edgeOf(page, second), 'in_progress', false);
-    await expect(liveRegion(page)).toHaveText(`${first} moved to Done.`);
+    await expect(boardSummary(page)).toHaveText(
+      `${first} was not moved: someone else moved it to Done. The board has been updated.`,
+    );
     await page.waitForTimeout(200);
     await expect(page.locator('.board-drop-bar')).toBeVisible();
     // Counted once, never retried: a strip removes itself after a few seconds,

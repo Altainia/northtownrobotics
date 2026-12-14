@@ -12,6 +12,7 @@ import { claimAccount } from '../claim-flow';
 import { useGoogleIdentity, type FakeGoogleIdentity } from '../fake-google';
 import { newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, markUnscripted, submitForm } from '../wt-helpers';
+import { expectToast } from '../toasts';
 
 // Signing in with Google, and setting up an account with Google on the claim
 // page (spec 2026-12-08-google-sign-in), through the fake Google the suite
@@ -81,7 +82,7 @@ async function setUpWithGoogle(
     await useGoogleIdentity(setup, google);
     const page = await setup.newPage();
     await claimWithGoogle(page, account.claim, account.displayName);
-    await expect(page.locator('#account-notice')).toContainText(SET_UP);
+    await expectToast(page, SET_UP);
   } finally {
     await setup.close();
   }
@@ -403,7 +404,7 @@ async function linkInMyAccount(page: Page, javaScriptEnabled: boolean, password 
 
 async function expectLinked(page: Page, javaScriptEnabled: boolean, email: string) {
   if (javaScriptEnabled) {
-    await expect(page.locator('#signin-card-status')).toHaveText(LINKED);
+    await expectToast(page, LINKED);
   } else {
     await expect(page.locator('#method-change-done')).toHaveText(LINKED);
     await gotoSettled(page, '/members');
@@ -559,7 +560,7 @@ test.describe('Google', () => {
         const chosen = `Chosen ${account.displayName.slice(-12)}`;
         await claimWithGoogle(page, account.claim, chosen);
         await expect(page).toHaveURL(/\/members$/);
-        await expect(page.locator('#account-notice')).toContainText(SET_UP);
+        await expectToast(page, SET_UP);
         await expect(page.locator('#signin-name')).toContainText(chosen);
 
         // The link is spent.
@@ -1093,7 +1094,7 @@ test.describe('Google', () => {
           await removeWay(page, javaScriptEnabled, 'google-unlink', "You won't be able to sign in with Google.");
           // This browser's other tab stays signed in.
           if (javaScriptEnabled) {
-            await expect(page.locator('#signin-card-status')).toHaveText(UNLINKED);
+            await expectToast(page, UNLINKED);
             await expect(page.locator('#signin-card-heading')).toBeFocused();
           } else {
             await expect(page.locator('#method-change-done')).toHaveText(UNLINKED);
@@ -1146,7 +1147,7 @@ test.describe('Google', () => {
           await removeWay(page, javaScriptEnabled, 'password-remove', "You'll sign in with Google only.");
           // This browser's other tab stays signed in.
           if (javaScriptEnabled) {
-            await expect(page.locator('#signin-card-status')).toHaveText(REMOVED);
+            await expectToast(page, REMOVED);
           } else {
             await expect(page.locator('#method-change-done')).toHaveText(REMOVED);
             await clickSettled(page, '#method-change-back');

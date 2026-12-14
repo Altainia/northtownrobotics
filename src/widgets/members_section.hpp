@@ -67,10 +67,6 @@ public:
 	// ask), nothing outside this widget changes.
 	void bind_page_heading(Wt::WText* heading, std::string signed_out_title);
 
-	// What the browser emits, a moment after a removal's update lands, to
-	// have "Email removed." announced into the card's rebuilt status region.
-	Wt::JSignal<>& email_removed_signal_for_test() { return m_email_removed; }
-
 	// What a press of Sign in with Google came to (auth::google_attempt),
 	// in the Wt session that pressed: an account linked to the Google
 	// account is handed to the finish step, which only this browser can
@@ -233,7 +229,6 @@ private:
 	// question's buttons cause (keep_email_draft).
 	Wt::WFormWidget*           m_email_input{nullptr};
 	std::optional<std::string> m_email_draft;
-	Wt::JSignal<>              m_email_removed{this, "emailRemoved"};
 	// Called after a Dates and times save, once m_session.prefs holds the new
 	// choice: the application recomputes its date_format from it and redraws
 	// the bell. Empty in most tests.
