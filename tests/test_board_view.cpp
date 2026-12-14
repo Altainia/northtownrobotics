@@ -44,7 +44,7 @@ namespace
 		auto* const app = Wt::WApplication::instance();
 		if(auto* const area = dynamic_cast<ui::toast_area*>(app->findWidget("toasts")))
 		{
-			return area->live()->text().toUTF8();
+			return area->said();
 		}
 		return {};
 	}

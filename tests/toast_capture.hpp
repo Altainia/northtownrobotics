@@ -25,7 +25,7 @@ namespace test_support
 		// (trailing no-break spaces) removed. Empty when nothing was said.
 		std::string said() const
 		{
-			auto       value = m_area->live()->text().toUTF8();
+			auto       value = m_area->said();
 			const auto nbsp  = std::string{" "};
 			while(value.ends_with(nbsp))
 			{
@@ -35,7 +35,7 @@ namespace test_support
 		}
 
 		// The live region's words exactly, repeat mark included.
-		std::string raw() const { return m_area->live()->text().toUTF8(); }
+		std::string raw() const { return m_area->said(); }
 
 		// The words of every toast drawn, oldest first.
 		std::vector<std::string> shown() const
@@ -95,7 +95,7 @@ namespace test_support
 		{
 			return {};
 		}
-		auto       value = area->live()->text().toUTF8();
+		auto       value = area->said();
 		const auto nbsp  = std::string{"\u00a0"};
 		while(value.ends_with(nbsp))
 		{

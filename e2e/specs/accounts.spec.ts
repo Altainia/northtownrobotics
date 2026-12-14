@@ -1132,6 +1132,89 @@ test.describe('accounts', () => {
     }
   });
 
+  // A confirmation the server says while Manage is open is heard: the live
+  // region's words are written only while it sits inside the open popup (never
+  // in the page the modal popup makes inert), and the region is never put in
+  // place already holding words (a region that arrives with its text is often
+  // not read). Recorded by an observer made before any of the page's scripts,
+  // so it sees each change before toast.js moves anything.
+  test('a server toast raised in Manage is said inside the popup, and its X leaves Manage open', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const student = `${PREFIX}toast-student`;
+    const { context, page: admin } = await adminContext(browser);
+    await admin.addInitScript(() => {
+      type entry = { what: string; text: string; inert: boolean; inDialog: boolean };
+      const w = window as unknown as { __liveLog: entry[]; __liveLogOn: boolean };
+      w.__liveLog = [];
+      w.__liveLogOn = false;
+      const record = (what: string) => {
+        const live = document.getElementById('toasts-live');
+        if (!live) return;
+        const modals = Array.from(document.querySelectorAll('dialog[open]')).filter((d) => d.matches(':modal'));
+        const tops = modals.filter((d) => !modals.some((o) => o !== d && d.contains(o)));
+        w.__liveLog.push({
+          what,
+          text: live.textContent ?? '',
+          inert: modals.length > 0 && !tops.some((d) => d.contains(live)),
+          inDialog: live.closest('dialog[open]') !== null,
+        });
+      };
+      new MutationObserver((records) => {
+        if (!w.__liveLogOn) return;
+        const live = document.getElementById('toasts-live');
+        if (!live) return;
+        for (const r of records) {
+          if (r.target === live || live.contains(r.target)) record('text');
+          else if (Array.from(r.addedNodes).some((n) => n === live || (n instanceof Element && n.contains(live))))
+            record('placed');
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    try {
+      await createAccount(admin, student, student, 'Student');
+      await openManagePopup(admin, student);
+      const id = (await accountRow(admin, student).getAttribute('id'))!.slice('account-row-'.length);
+      const sw = admin.locator(`${ACCOUNT_DIALOG} #task-creator-switch-${id}`);
+      await expect(sw).not.toBeChecked();
+      await admin.evaluate(() => {
+        (window as unknown as { __liveLogOn: boolean }).__liveLogOn = true;
+      });
+      await clickSettled(admin, sw);
+      const words = `'${student}' can now create, assign and archive tasks.`;
+      await expectToast(admin, words);
+      const log = await admin.evaluate(
+        () =>
+          (window as unknown as { __liveLog: { what: string; text: string; inert: boolean; inDialog: boolean }[] })
+            .__liveLog,
+      );
+      // The words were written, inside the popup and not inert.
+      const said = log.filter((e) => e.what === 'text' && e.text.trim() !== '');
+      expect(said.map((e) => e.text.trim())).toContain(words);
+      for (const e of said) expect(e, JSON.stringify(log)).toMatchObject({ inert: false, inDialog: true });
+      // Every placement found the region empty.
+      for (const e of log.filter((x) => x.what === 'placed')) expect(e.text, JSON.stringify(log)).toBe('');
+
+      // The toast's X (review I4): the toast goes, Manage stays open, and the
+      // focus stays in Manage rather than falling to <body>.
+      await sw.focus();
+      const x = toastContaining(admin, words).getByRole('button', { name: 'Dismiss notification' });
+      await x.click();
+      await expect(toastContaining(admin, words)).toHaveCount(0);
+      await waitForDomQuiet(admin);
+      await expect(admin.locator(ACCOUNT_DIALOG)).toBeVisible();
+      expect(
+        await admin.evaluate(() => {
+          const active = document.activeElement;
+          return active !== null && active !== document.body && active.closest('#account-dialog') !== null;
+        }),
+      ).toBe(true);
+      await expect(sw).toBeFocused();
+    } finally {
+      await deleteAccountIfPresent(admin, student);
+      await context.close();
+    }
+  });
+
   // The coach's override (accounts-names spec): Manage's "Change…" renames
   // anyone but oneself, whether or not they may rename themselves, over Manage
   // with JavaScript and in place without; Name history says who did it.

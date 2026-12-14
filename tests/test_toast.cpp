@@ -41,6 +41,17 @@ namespace
 		return value;
 	}
 
+	std::string read_said(const ui::toast_area& area)
+	{
+		auto       value = area.said();
+		const auto nbsp  = std::string{"\u00a0"};
+		while(value.ends_with(nbsp))
+		{
+			value.erase(value.size() - nbsp.size());
+		}
+		return value;
+	}
+
 	void collect(Wt::WWidget* widget, const std::string& style, std::vector<Wt::WWidget*>& out)
 	{
 		if(widget->hasStyleClass(style))
@@ -105,7 +116,7 @@ TEST_CASE("a toast says its words in the area's live region and draws a toast", 
 	REQUIRE(f.area->id() == "toasts");
 	REQUIRE(f.area->live() != nullptr);
 	CHECK(f.area->live()->attributeValue("role") == "status");
-	CHECK(read(f.area->live()) == "Saved.");
+	CHECK(read_said(*f.area) == "Saved.");
 
 	const auto toasts = with_class(f.area, "toast");
 	REQUIRE(toasts.size() == 1);
@@ -129,15 +140,15 @@ TEST_CASE("the same words twice are still a change to the live region", "[toast]
 {
 	fixture f{true};
 	ui::toast("Saved.");
-	const auto first = f.area->live()->text().toUTF8();
+	const auto first = f.area->said();
 	ui::toast("Saved.");
-	const auto second = f.area->live()->text().toUTF8();
+	const auto second = f.area->said();
 	ui::toast("Saved.");
-	const auto third = f.area->live()->text().toUTF8();
+	const auto third = f.area->said();
 
 	CHECK(first != second);
 	CHECK(second != third);
-	CHECK(read(f.area->live()) == "Saved.");
+	CHECK(read_said(*f.area) == "Saved.");
 	// One toast for the one message: the same words again restart it.
 	CHECK(with_class(f.area, "toast").size() == 1);
 }
@@ -236,4 +247,28 @@ TEST_CASE("a toast's X posts past the page's required fields", "[toast]")
 	auto* const button = first_button(toasts.front());
 	REQUIRE(button != nullptr);
 	CHECK(button->attributeValue("formnovalidate") == "formnovalidate");
+}
+
+TEST_CASE("with JavaScript, Wt's update never writes the live region: toast.js says the words", "[toast]")
+{
+	// Wt's update runs while the area may be at its home behind an open modal
+	// popup (bring_home), a page the popup has made inert; words written there
+	// are not heard, and the region would re-enter the popup holding them.
+	fixture f{true};
+	f.area->show_message("Saved.");
+	CHECK(f.area->said() == "Saved.");
+	CHECK(f.area->live()->text().empty());
+	f.area->withdraw("Saved.");
+	CHECK(f.area->said().empty());
+	CHECK(f.area->live()->text().empty());
+}
+
+TEST_CASE("without JavaScript, the live region is drawn holding the words", "[toast]")
+{
+	fixture f{false};
+	f.area->show_message("Saved.");
+	CHECK(read(f.area->live()) == "Saved.");
+	CHECK(has(render(*f.area), "Saved."));
+	f.area->clear();
+	CHECK(f.area->live()->text().empty());
 }

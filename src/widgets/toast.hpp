@@ -61,6 +61,12 @@ namespace ui
 
 		Wt::WText* live() const { return m_live; }
 
+		// What the live region was last told to say, the repeat mark included
+		// (empty when nothing, or nothing since a clear). With JavaScript the
+		// words reach the region through toast.js, never Wt's own update, so
+		// live()'s text holds only what a page drawn without scripts showed.
+		const std::string& said() const { return m_said; }
+
 	private:
 		struct entry
 		{
@@ -71,8 +77,10 @@ namespace ui
 
 		void remove_entry(Wt::WContainerWidget* widget);
 		void drop_before(const std::string& path);
+		void set_said(const std::string& words, bool all = false);
 
 		Wt::WText*            m_live{nullptr};
+		std::string           m_said;
 		Wt::WContainerWidget* m_list{nullptr};
 		std::vector<entry>    m_entries;
 		// Toasts removed since the last one was raised (see remove_entry).

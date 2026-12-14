@@ -1,9 +1,13 @@
 // The browser half of ui::toast_area (src/widgets/toast.hpp): the toasts at
 // the foot of the page.
 //
-// The server draws each toast in #toast-list and says its words in the live
-// region #toasts-live; this file shows them, times them out and takes them
-// away. Nothing here talks to the server: a toast faded or dismissed here is
+// The server draws each toast in #toast-list; this file shows them, times
+// them out and takes them away, and writes the live region #toasts-live's
+// words (ntrToast.say, which the server calls after its response's DOM
+// changes): never while the area sits in a page a modal popup has made inert,
+// and never into a region that has just been moved, which is emptied before
+// each move and filled a moment after it (a region that arrives holding its
+// words is often not read). Without JavaScript the server draws the words. Nothing here talks to the server: a toast faded or dismissed here is
 // hidden (the `hidden` attribute), and the server drops it at the next
 // navigation, or when a fourth arrives. The X's click still reaches Wt, which
 // removes it there too (and is the whole of it without JavaScript).
@@ -142,11 +146,82 @@
     return null;
   }
 
+  // The live region, and what it is to say next (say, below).
+  var NBSP = '\u00a0';
+  var pending = null;
+  var sayTimer = null;
+  var placedAt = 0;
+  // How long the region sits in its new place, empty, before words are
+  // written into it: a region that arrives holding its words is often not
+  // read.
+  var SETTLE_MS = 150;
+
+  function liveRegion() {
+    return document.getElementById('toasts-live');
+  }
+
+  // Moves the area to `target`. The live region is emptied first, where it
+  // is, so it never arrives anywhere holding words; any words still to say
+  // are written once it has settled there.
+  function moveTo(target) {
+    var live = liveRegion();
+    if (live && live.textContent !== '') live.textContent = '';
+    target.appendChild(area);
+    placedAt = Date.now();
+    if (pending !== null) scheduleSay();
+  }
+
   function place() {
     if (!area) return;
     var target = topDialog() || home;
     if (!target) return;
-    if (area.parentNode !== target) target.appendChild(area);
+    if (area.parentNode !== target) moveTo(target);
+  }
+
+  function scheduleSay() {
+    if (sayTimer) clearTimeout(sayTimer);
+    var wait = Math.max(0, SETTLE_MS - (Date.now() - placedAt));
+    sayTimer = setTimeout(flushSay, wait);
+  }
+
+  // Writes the words waiting, once the area is where it belongs (inside the
+  // innermost open modal popup, else its home: never the page a modal popup
+  // has made inert) and has been there a moment.
+  function flushSay() {
+    sayTimer = null;
+    if (pending === null) return;
+    place();
+    if (Date.now() - placedAt < SETTLE_MS) {
+      scheduleSay();
+      return;
+    }
+    var live = liveRegion();
+    var text = pending;
+    pending = null;
+    if (!live) return;
+    // The same words twice are still a change: the repeat mark.
+    live.textContent = live.textContent === text ? text + NBSP : text;
+  }
+
+  // Says `text` in the live region. Never written at once: by the time the
+  // timer runs, the response that asked for it has made all its changes and
+  // the area has been placed (the server calls this after the DOM changes).
+  function say(text) {
+    pending = String(text);
+    scheduleSay();
+  }
+
+  // Takes back words said (or still to say): all of them with no argument,
+  // else only while they are `text` (a failure said since contradicts them).
+  function unsay(text) {
+    var live = liveRegion();
+    if (text === undefined || text === null) {
+      pending = null;
+      if (live && live.textContent !== '') live.textContent = '';
+      return;
+    }
+    if (pending !== null && words(pending) === words(text)) pending = null;
+    if (live && live.textContent !== '' && words(live.textContent) === words(text)) live.textContent = '';
   }
 
   function showList(any) {
@@ -226,8 +301,7 @@
     var existing = shownToasts().filter(function (el) {
       return words(textOf(el)) === words(text);
     })[0];
-    var live = document.getElementById('toasts-live');
-    if (live) live.textContent = live.textContent === text ? text + ' ' : text;
+    say(text);
     if (existing) {
       list.appendChild(existing);
       restart(existing);
@@ -290,7 +364,7 @@
         }
       });
       if (!changed) return;
-      if (!area.isConnected && home && home.isConnected) home.appendChild(area);
+      if (!area.isConnected && home && home.isConnected) moveTo(home);
       var before = area.parentNode;
       place();
       // A move hides a shown popover; show it again, above the dialog.
@@ -368,13 +442,17 @@
   // editor, holding the archive question), which would take the live region
   // and the list with it before Wt writes the new toast into them. Home first;
   // the observer places it in whatever popup is still open afterwards.
+  // Its live region is emptied before it leaves the popup, where it is not
+  // inert, and the words of this response are written later (say).
   function goHome() {
-    if (area && home && home.isConnected && area.parentNode !== home) home.appendChild(area);
+    if (area && home && home.isConnected && area.parentNode !== home) moveTo(home);
   }
 
   window.ntrToast = {
     show: show,
     home: goHome,
+    say: say,
+    unsay: unsay,
     limitAndTimers: limitAndTimers,
     SINGLE_MS: SINGLE_MS,
     OLDER_MS: OLDER_MS,

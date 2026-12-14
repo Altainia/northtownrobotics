@@ -3,6 +3,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WWebWidget.h>
 
 #include <algorithm>
 
@@ -53,6 +54,24 @@ namespace
 		{
 			app->doJavaScript("if(window.ntrToast&&window.ntrToast.home){window.ntrToast.home();}", false);
 		}
+	}
+
+	bool scripted()
+	{
+		auto* const app = Wt::WApplication::instance();
+		return app != nullptr && app->environment().ajax();
+	}
+
+	// With JavaScript, the live region's words are written by toast.js
+	// (ntrToast.say / unsay), after this response's DOM changes and once the
+	// area is in place: never by Wt's update, which runs while the area may
+	// be at its home in a page an open modal popup has made inert (bring_home),
+	// where a screen reader hears nothing, and which would put the region back
+	// into the popup already holding its words.
+	void script_live(const std::string& call)
+	{
+		Wt::WApplication::instance()->doJavaScript(
+		  "if(window.ntrToast&&window.ntrToast.say){window.ntrToast." + call + ";}", true);
 	}
 
 	std::string current_path()
@@ -110,9 +129,7 @@ namespace ui
 	{
 		bring_home();
 		m_retired.clear();
-		const auto said = m_live->text().toUTF8();
-		ui::set_plain_text(m_live,
-		                   said == message ? std::string{message} + std::string{repeat_mark} : std::string{message});
+		set_said(m_said == message ? std::string{message} + std::string{repeat_mark} : std::string{message});
 
 		// The same words already shown: that toast goes, and the new one is
 		// the restarted copy, at the end.
@@ -145,7 +162,7 @@ namespace ui
 		{
 			remove_entry(m_entries.front().widget);
 		}
-		ui::set_plain_text(m_live, "");
+		set_said({}, true);
 	}
 
 	void toast_area::withdraw(std::string_view message)
@@ -155,12 +172,37 @@ namespace ui
 		{
 			remove_entry(same->widget);
 		}
-		const auto said = m_live->text().toUTF8();
-		if(said == message || said == std::string{message} + std::string{repeat_mark})
+		if(m_said == message || m_said == std::string{message} + std::string{repeat_mark})
 		{
-			bring_home();
-			ui::set_plain_text(m_live, "");
+			set_said({});
 		}
+	}
+
+	void toast_area::set_said(const std::string& words, bool all)
+	{
+		const auto before = m_said;
+		m_said            = words;
+		if(!scripted())
+		{
+			// Without JavaScript the region is drawn with the page, holding them.
+			ui::set_plain_text(m_live, words);
+			return;
+		}
+		if(words.empty())
+		{
+			// A clear takes everything back; a withdrawal only its own words,
+			// should the region (or toast.js's queue) still hold them.
+			script_live(before.empty() || all ? std::string{"unsay()"}
+			                                  : "unsay(" + Wt::WWebWidget::jsStringLiteral(before) + ")");
+			return;
+		}
+		// The words alone: toast.js adds its own repeat mark.
+		auto plain = words;
+		while(plain.ends_with(repeat_mark))
+		{
+			plain.erase(plain.size() - repeat_mark.size());
+		}
+		script_live("say(" + Wt::WWebWidget::jsStringLiteral(plain) + ")");
 	}
 
 	void toast_area::remove_entry(Wt::WContainerWidget* widget)
