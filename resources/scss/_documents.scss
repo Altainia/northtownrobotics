@@ -82,6 +82,18 @@
   align-items: center;
 }
 
+// A document row's actions never wrap: Edit…, Delete… and the stacked arrows
+// stay one line at the top of the row, as every cell is (_base.scss), however
+// many lines its title takes. On a phone the table scrolls sideways instead.
+.documents-admin-row-actions-cell {
+  width: 1%;
+}
+
+.documents-admin-row-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .documents-move-stack {
   display: inline-flex;
   flex-direction: column;

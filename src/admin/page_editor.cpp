@@ -627,11 +627,13 @@ namespace admin
 				{
 					add_pill(state, "Draft", "draft");
 				}
-				// Where the menu leaves the page out, as nav::build decides:
-				// it keeps its place in the order all the same.
-				if(nav::build({page}).empty())
+				// Where the menu leaves a page on the site out, as nav::build
+				// decides (a NEEDS-INPUT title or navigation label): it keeps
+				// its place in the order all the same. A page Not on site is
+				// never in the menu, and its own pill already says so.
+				if(page.published && nav::build({page}).empty())
 				{
-					ui::add_text(state, "Not in the menu", "page-row-not-in-menu");
+					add_pill(state, "Not in the menu", "not-in-menu");
 				}
 
 				auto* const order = ui::add_data_cell(row, "pages-admin-order");

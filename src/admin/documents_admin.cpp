@@ -1085,9 +1085,13 @@ namespace admin
 			}
 		}
 
-		auto* const actions     = ui::add_data_cell(row, "documents-admin-row-actions");
-		const auto  edit_name   = "Edit… " + d.title;
-		const auto  delete_name = "Delete… " + d.title;
+		// The cell stays a table cell (its border and height the row's); the
+		// row of buttons inside it is the flex box.
+		auto* const actions_cell = ui::add_data_cell(row, "documents-admin-row-actions-cell");
+		auto* const actions      = actions_cell->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("documents-admin-row-actions");
+		const auto edit_name   = "Edit… " + d.title;
+		const auto delete_name = "Delete… " + d.title;
 		actions->addNew<ui::scripted_slot>(
 		  [this, id, key, title = d.title](Wt::WContainerWidget* slot) {
 			  auto* const edit = ui::add_button(slot, "Edit…", ui::button_kind::secondary, "documents-edit-" + key,

@@ -3809,8 +3809,9 @@ TEST_CASE("place_page puts a page between the pages drawn either side of its pla
 	CHECK_FALSE(admin::parse_page_stamp("5,x").has_value());
 }
 
-TEST_CASE("the page list says the menu order, has no Navigation order column, and marks a page not in the menu",
-          "[page_order]")
+TEST_CASE(
+  "the page list says the menu order, has no Navigation order column, and pills a live page not in the menu",
+  "[page_order]")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
@@ -3835,8 +3836,12 @@ TEST_CASE("the page list says the menu order, has no Navigation order column, an
 	CHECK(pages_stamp(*list) == admin::page_list_stamp({home, hidden, marked}));
 
 	const auto state = [&](long long id) { return html_of(*list, "pages-row-" + std::to_string(id)); };
+	// "Not in the menu" is a pill, and only for a page on the site: a page
+	// Not on site is never in the menu, and its own pill says so.
 	CHECK(state(home).find("Not in the menu") == std::string::npos);
-	CHECK(state(hidden).find(">Not in the menu<") != std::string::npos);
+	CHECK(state(hidden).find("Not in the menu") == std::string::npos);
+	CHECK(state(hidden).find(">Not on site<") != std::string::npos);
+	CHECK(state(marked).find("state-pill state-pill-not-in-menu") != std::string::npos);
 	CHECK(state(marked).find(">Not in the menu<") != std::string::npos);
 
 	// A coach's every row has a grip and both moves, the ends disabled.

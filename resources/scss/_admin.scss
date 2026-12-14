@@ -1500,6 +1500,21 @@ a.person-card:hover {
   margin-bottom: v.$space-md;
 }
 
+// The person form's last row: "On the site" (or Publish / Unpublish without
+// JavaScript) at the left, Save and Delete pushed to the right edge; on a
+// phone the buttons wrap under it, still at the right.
+.person-actions {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.person-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-inline-start: auto;
+}
+
 .person-back {
   display: inline-block;
   margin-top: v.$space-md;
@@ -1605,8 +1620,8 @@ div.media-image-picture {
 }
 
 // The Pages list (page_editor.cpp's page_list_screen): Move up over Move down
-// stacked in the Order column, as a document's are; "Not in the menu" set off
-// from the state pills before it.
+// stacked in the Order column, as a document's are. "Not in the menu" is a
+// state pill of its own (_editor_bar.scss).
 .pages-move-stack {
   display: inline-flex;
   flex-direction: column;
@@ -1626,6 +1641,3 @@ div.media-image-picture {
   width: 1%;
 }
 
-.page-row-not-in-menu {
-  margin-inline-start: v.$space-xs;
-}

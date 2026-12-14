@@ -36,6 +36,9 @@ html:has(.editor-bar) {
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.5;
+  // A pill's words stay one line: a narrow column ("Not in the menu" on a
+  // phone) puts the next pill on its own line instead.
+  white-space: nowrap;
 }
 
 .state-pill-live {
@@ -43,7 +46,11 @@ html:has(.editor-bar) {
   color: v.role(pill-live);
 }
 
-.state-pill-off {
+// "Not in the menu" on the Pages list: a page on the site that nav::build
+// leaves out. It shares the neutral pair of "Not on site", which it never
+// sits beside.
+.state-pill-off,
+.state-pill-not-in-menu {
   background: v.role(pill-off-tint);
   color: v.role(pill-off);
 }
@@ -53,10 +60,10 @@ html:has(.editor-bar) {
   color: v.role(pill-draft);
 }
 
-.page-row-state {
-  .state-pill + .state-pill {
-    margin-left: v.$space-xs;
-  }
+// Each pill keeps its space after and below it, so pills that wrap in a
+// narrow State column start at the cell's edge, one under another.
+.page-row-state .state-pill {
+  margin: 0 v.$space-xs v.$space-xs 0;
 }
 
 // "Draft — Ava Quill saved this …", on the amber pair every draft notice
