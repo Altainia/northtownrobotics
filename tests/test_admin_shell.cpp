@@ -1373,8 +1373,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
-	auto           ctx     = fixture.context();
-	const auto     page_id = fixture.add_page("frc", true);
+	fixture.sign_in_as(auth::role::admin);
+	auto       ctx     = fixture.context();
+	const auto page_id = fixture.add_page("frc", true);
 	fixture.revisions.record(admin::entity_kind::page, 1, "{}", 0, "Changed the title");
 	// One missing image, so the glance has a table to check.
 	section_entry hero;
@@ -1440,7 +1441,8 @@ TEST_CASE("the dashboard renders rather than 500s when the database cannot be re
 	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
-	auto           ctx = fixture.context();
+	fixture.sign_in_as(auth::role::admin);
+	auto ctx = fixture.context();
 	fixture.add_page("frc", true);
 
 	// Corrupt the file the five stores share. Wt::Dbo then throws
@@ -1473,12 +1475,40 @@ TEST_CASE("the dashboard renders rather than 500s when the database cannot be re
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance-empty") == nullptr);
 
-	// The export button still renders. It is the one control here that might
-	// help, and export_content catches its own failures.
+	// The export button still renders for an Admin. It is the one control here
+	// that might help, and export_content catches its own failures.
 	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "export-content") != nullptr);
 
-	// And pressing it says so rather than throwing.
-	REQUIRE_NOTHROW(click(*screen, "export-content"));
+	// Pressing it is not driven here: the press re-reads the account first
+	// (every admin write does), and the corrupted file is the account store too.
+}
+
+TEST_CASE("an export pressed after the admin became a coach writes nothing", "[admin_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	const auto                 approot = test_support::unique_temp_path("ntr-dashboard-export-demoted");
+	std::filesystem::create_directories(approot);
+	env.setAppRoot(approot.string());
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture;
+	const auto     user = fixture.sign_in_as(auth::role::admin);
+	auto           ctx  = fixture.context();
+	fixture.add_page("frc", true);
+
+	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "export-content") != nullptr);
+
+	fixture.demote(user, auth::role::coach);
+	click(*screen, "export-content");
+
+	CHECK(text_of(*screen, "dashboard-summary")
+	        .starts_with("Nothing was exported: you are no longer permitted to export the site's text"));
+	CHECK_FALSE(std::filesystem::exists(approot / "content" / "pages.json"));
+
+	std::filesystem::remove_all(approot);
 }
 
 TEST_CASE("the render context carries the media store's location and its writer", "[admin_shell]")

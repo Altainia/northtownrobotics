@@ -1549,7 +1549,7 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  test('the overview: Recent changes with names and All history, and Export with no server path', async ({
+  test('the overview: Recent changes with names and All history, and no Export for a coach', async ({
     browser,
   }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -1569,15 +1569,29 @@ test.describe('the editing cycle', () => {
       const all = recent.getByRole('link', { name: 'All history' });
       await expect(all).toHaveAttribute('href', /\/admin\/history$/);
 
-      const exportCard = page.locator('#dashboard-export');
-      await expect(exportCard.getByRole('heading', { level: 2, name: "Export the site's text" })).toBeVisible();
-      await expect(exportCard.locator('p')).not.toContainText('/');
-      await expect(exportCard.getByRole('button', { name: 'Export the text' })).toBeVisible();
+      // Export is the Admin role's: a coach's overview has no such section.
+      await expect(page.locator('#dashboard-export')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Export the text' })).toHaveCount(0);
       // The terminals section has moved to its own tab, which a coach is not
       // offered.
       await expect(page.getByRole('link', { name: 'Manage attendance terminals' })).toHaveCount(0);
     } finally {
       await coach.close();
+    }
+  });
+
+  test('the overview offers Export the site\'s text to an Admin, with no server path', async ({ browser }) => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await signIn(page, cmsAdminCredentials);
+      await gotoSettled(page, '/admin');
+      const exportCard = page.locator('#dashboard-export');
+      await expect(exportCard.getByRole('heading', { level: 2, name: "Export the site's text" })).toBeVisible();
+      await expect(exportCard.locator('p')).not.toContainText('/');
+      await expect(exportCard.getByRole('button', { name: 'Export the text' })).toBeVisible();
+    } finally {
+      await context.close();
     }
   });
 

@@ -260,8 +260,9 @@ TEST_CASE("Export's copy names no server path", "[dashboard]")
 	Wt::WApplication app{env};
 
 	editor_fixture fixture{"dashboard-export-copy"};
-	auto           ctx    = fixture.context();
-	const auto     screen = overview(ctx);
+	fixture.sign_in_as(auth::role::admin, "admin", "Admin");
+	auto       ctx    = fixture.context();
+	const auto screen = overview(ctx);
 
 	const auto section = html_of(*screen, "dashboard-export");
 	REQUIRE_FALSE(section.empty());
@@ -271,6 +272,28 @@ TEST_CASE("Export's copy names no server path", "[dashboard]")
 	REQUIRE(find_by_id<Wt::WWidget>(*screen, "export-content") != nullptr);
 
 	std::filesystem::remove_all(approot);
+}
+
+TEST_CASE("Export is on an Admin's overview and not a coach's", "[dashboard]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture{"dashboard-export-role"};
+
+	SECTION("an admin has it")
+	{
+		fixture.sign_in_as(auth::role::admin, "admin", "Admin");
+		auto ctx = fixture.context();
+		CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "dashboard-export") != nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "export-content") != nullptr);
+	}
+	SECTION("a coach does not")
+	{
+		fixture.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+		auto ctx = fixture.context();
+		CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "dashboard-export") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*overview(ctx), "export-content") == nullptr);
+	}
 }
 
 TEST_CASE("the Image list problems page says what is wrong, and leads to Media", "[dashboard]")
