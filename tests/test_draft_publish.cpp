@@ -2167,6 +2167,9 @@ TEST_CASE("a place write that fails keeps a new section's words in the draft und
 	REQUIRE(kept->payload.placements.size() == 1);
 	CHECK(kept->payload.placements.front().where == "section:" + std::to_string(id));
 	CHECK(kept->payload.placements.front().alt_text == "Tim lifting a crate");
+	// The draft rewritten from live holds no place in the menu: that is the
+	// Pages list's alone.
+	CHECK(kept->payload.snapshot_json.find("nav_order") == std::string::npos);
 
 	REQUIRE(admin::publish_page_draft(ctx, page).outcome == admin::publish_outcome::published);
 	CHECK(fx.content.load_sections(page).size() == 1);

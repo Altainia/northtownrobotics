@@ -3902,6 +3902,85 @@ TEST_CASE(
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, sponsors).size() == 3);
 }
 
+TEST_CASE("a drop back in its own place says nothing and writes nothing", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home  = fx.add_page("home", true);
+	const auto about = fx.add_page("about", true);
+	order_pages(fx, {home, about});
+
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	toasts.clear();
+	drop_page(*list, about, 1, pages_stamp(*list));
+	CHECK(page_order_of(fx) == std::vector<long long>{home, about});
+	CHECK(toasts.shown().empty());
+	CHECK(toasts.said().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, about).empty());
+	CHECK(render(*list).find("role=\"alert\"") == std::string::npos);
+}
+
+TEST_CASE("a move History cannot record moves nothing", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home  = fx.add_page("home", true);
+	const auto about = fx.add_page("about", true);
+	order_pages(fx, {home, about});
+	{
+		Wt::Dbo::Transaction t{fx.content.session_for_test()};
+		fx.content.session_for_test().execute(
+		  "CREATE TRIGGER no_history BEFORE INSERT ON content_revision BEGIN SELECT RAISE(ABORT, 'no history'); END");
+	}
+
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	toasts.clear();
+	drop_page(*list, about, 0, pages_stamp(*list));
+	CHECK(page_order_of(fx) == std::vector<long long>{home, about});
+	CHECK(render(*list).find(std::string{admin::order_not_saved_sentence}) != std::string::npos);
+	CHECK(toasts.shown().empty());
+}
+
+TEST_CASE("a move whose order cannot be written leaves only a History row with nothing to revert", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home  = fx.add_page("home", true);
+	const auto about = fx.add_page("about", true);
+	order_pages(fx, {home, about});
+	{
+		Wt::Dbo::Transaction t{fx.content.session_for_test()};
+		fx.content.session_for_test().execute(
+		  "CREATE TRIGGER no_order BEFORE UPDATE OF nav_order ON page BEGIN SELECT RAISE(ABORT, 'no order'); END");
+	}
+
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	toasts.clear();
+	drop_page(*list, about, 0, pages_stamp(*list));
+	CHECK(page_order_of(fx) == std::vector<long long>{home, about});
+	CHECK(render(*list).find(std::string{admin::order_not_saved_sentence}) != std::string::npos);
+	CHECK(toasts.shown().empty());
+	// Recorded first, as a revert is: the row holds the page as it still is.
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, about);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Reordered the pages");
+}
+
 TEST_CASE("a drop on a list changed since is refused, and a page added since refuses nothing", "[page_order]")
 {
 	Wt::Test::WTestEnvironment  env;

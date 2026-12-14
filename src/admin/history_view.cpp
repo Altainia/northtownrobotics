@@ -13,6 +13,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/page_order.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
@@ -406,6 +407,17 @@ namespace admin
 				// removed that reason, so the row gets a real control — the
 				// same one, labelled for what it will actually do.
 				const bool restoring = !entity.exists;
+
+				// A move on the Pages list records the page as it stood, and a
+				// page's revert keeps the current order, so its Revert would
+				// put back no order and at most content another row already
+				// offers. It says where the order is set instead.
+				if(revision.kind == entity_kind::page && revision.summary == reorder_summary)
+				{
+					auto* const none = ui::add_text(action, "The order is set on the Pages list.");
+					none->setId("revert-none-" + std::to_string(revision.id));
+					continue;
+				}
 
 				// A button, never a link. This mutates live content, and a
 				// link would put a destructive act behind a GET that a

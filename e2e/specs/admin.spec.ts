@@ -1416,6 +1416,71 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('a drag that scrolls the Pages list drops where its bar was at the release', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    // A short window, so the list is taller than it and the drag must scroll.
+    await page.setViewportSize({ width: 1280, height: 500 });
+    const live = await createPage(page, { slug: `e2e-cms-scroll-drag-${Date.now().toString(36)}`, title: 'E2E Scroll Drag' });
+    try {
+      await gotoSettled(page, '/admin/pages');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const ids = () => page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((r) => r.map((x) => x.getAttribute('data-page-id')!));
+      const mine = (await page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${live}"]`) }).getAttribute('data-page-id'))!;
+      // A new page is drawn last.
+      expect((await ids()).at(-1)).toBe(mine);
+      const grip = page.locator(`#pages-grip-${mine}`);
+      await grip.scrollIntoViewIfNeeded();
+      const startScroll = await page.evaluate(() => scrollY);
+      expect(startScroll).toBeGreaterThan(0);
+      // The gap the bar is drawn in, read in the release's own event, before
+      // the gesture sees it.
+      await page.evaluate(() => {
+        window.addEventListener(
+          'pointerup',
+          () => {
+            const bar = document.querySelector('body > .pages-drop-bar') as HTMLElement | null;
+            if (!bar || bar.hidden) return;
+            const middle = bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2;
+            const next = Array.from(document.querySelectorAll('#pages-admin-list tr[data-page-id]')).find(
+              (r) => r.getBoundingClientRect().top + 4 >= middle,
+            );
+            (window as unknown as { barBefore?: string }).barBefore = next?.getAttribute('data-page-id') ?? 'end';
+          },
+          { capture: true, once: true },
+        );
+      });
+      const from = (await grip.boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
+      // Held in the top edge band: the page scrolls under the pointer, and it
+      // is let go while still scrolling, over a row of the list.
+      await page.mouse.move(from.x + from.width / 2, 20, { steps: 8 });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            ([x, start]) => {
+              const over = document.elementFromPoint(x, 20)?.closest('#pages-admin-list tr[data-page-id]');
+              return !!over && scrollY < start - 100;
+            },
+            [from.x + from.width / 2, startScroll] as const,
+          ),
+        )
+        .toBe(true);
+      await page.mouse.up();
+      const before = await page.evaluate(() => (window as unknown as { barBefore?: string }).barBefore);
+      expect(before, 'the bar was shown at the release').toBeTruthy();
+      await expectToastContaining(page, 'to position ');
+      await expect.poll(async () => {
+        const now = await ids();
+        return now[now.indexOf(mine) + 1];
+      }).toBe(before);
+    } finally {
+      await deletePage(page, live, 'E2E Scroll Drag');
+      await context.close();
+    }
+  });
+
   test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
     const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });

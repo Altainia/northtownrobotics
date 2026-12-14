@@ -863,7 +863,8 @@ namespace admin
 		};
 		ops.live_json = [&] {
 			const auto live_now = ctx.content.find_page_by_id(page_id);
-			return to_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
+			// A draft holds no place in the menu (the Pages list's alone).
+			return to_draft_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
 		};
 		ops.words = {
 		  .draft_saved_since        = "Someone saved a draft of this page since you opened Publish, so nothing was "

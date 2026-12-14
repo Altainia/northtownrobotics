@@ -27,6 +27,9 @@ namespace admin
 	// A drafter's move of a page that is on the site now.
 	inline constexpr std::string_view live_page_move_sentence =
 	  "That page is on the site now; only a coach can move it.";
+	// A move History could not record, or whose order could not be written.
+	inline constexpr std::string_view order_not_saved_sentence =
+	  "The new order could not be saved. Nothing was moved.";
 	// The History summary of every move.
 	inline constexpr std::string_view reorder_summary = "Reordered the pages";
 

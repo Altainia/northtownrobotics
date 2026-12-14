@@ -282,68 +282,90 @@ namespace admin
 				moved,
 				stale,
 				live,
-				unchanged
+				unchanged,
+				failed
 			};
-			auto                      result = outcome::stale;
 			std::optional<page_entry> moved;
 			std::size_t               position = 0;
 			std::size_t               count    = 0;
-			{
-				// Under the write lock from the read of the order to its
-				// rewrite, so the order a move is placed in is the one it
-				// replaces.
-				content_db::transaction_scope scope{m_content};
-				const auto                    pages = m_content.load_pages(false);
-				std::vector<long long>        current;
+			// Where the move puts the page in the order as it is now: the
+			// outcome, and the order to write when it is a move. Read under
+			// the write lock (the scope's BEGIN IMMEDIATE).
+			const auto plan = [&](const std::vector<page_entry>& pages) -> std::pair<outcome, std::vector<long long>> {
+				std::vector<long long> current;
 				for(const auto& page: pages)
 				{
 					current.push_back(page.id);
 				}
 				const auto page   = std::ranges::find(pages, id, &page_entry::id);
 				const auto placed = page == pages.end() ? std::nullopt : place_page(current, drawn, id, index);
-				if(page != pages.end() && !may_move(*page))
-				{
-					result = outcome::live;
-				}
-				else if(placed.has_value() && *placed == current)
-				{
-					result = outcome::unchanged;
-				}
-				else if(placed.has_value() && m_content.reorder_pages(*placed))
-				{
-					scope.commit();
-					result = outcome::moved;
-				}
 				if(page != pages.end() && placed.has_value())
 				{
 					moved    = *page;
 					count    = placed->size();
 					position = static_cast<std::size_t>(std::ranges::find(*placed, id) - placed->begin()) + 1;
 				}
-			}
-
-			if(result == outcome::moved)
-			{
-				// Recorded once the order is written, and outside the content
-				// scope (revision_db is another connection to the file). A
-				// History entry that cannot be written is logged; the move
-				// stands.
-				try
+				if(page != pages.end() && !may_move(*page))
 				{
+					return {outcome::live, {}};
+				}
+				if(!placed.has_value())
+				{
+					return {outcome::stale, {}};
+				}
+				if(*placed == current)
+				{
+					return {outcome::unchanged, {}};
+				}
+				return {outcome::moved, *placed};
+			};
+
+			// History is another connection to the file (revision_db), so it
+			// cannot share the order's transaction, and recording it from
+			// inside the content scope would wait on the lock this thread
+			// holds. So, as a revert does: the move is planned, History is
+			// recorded, then the order is planned again and written under one
+			// lock. History that cannot be written moves nothing; an order
+			// that cannot be written (or a list changed in between) leaves a
+			// "Reordered the pages" row holding the page as it still is, a
+			// truthful entry with no Revert (history_view.cpp).
+			auto result = outcome::failed;
+			try
+			{
+				{
+					content_db::transaction_scope scope{m_content};
+					result = plan(m_content.load_pages(false)).first;
+				}
+				if(result == outcome::moved)
+				{
+					result = outcome::failed;
 					if(const auto now = m_content.find_page_by_id(id); now.has_value())
 					{
 						m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
 						                   m_session.user_id, std::string{reorder_summary});
+						content_db::transaction_scope scope{m_content};
+						auto [again, order] = plan(m_content.load_pages(false));
+						result              = again;
+						if(again == outcome::moved)
+						{
+							result = m_content.reorder_pages(order) ? outcome::moved : outcome::stale;
+							if(result == outcome::moved)
+							{
+								scope.commit();
+							}
+						}
 					}
 				}
-				catch(const std::exception& e)
-				{
-					std::cerr << "admin: the pages' new order was not recorded in History: " << e.what() << "\n";
-				}
-				if(m_on_nav_changed)
-				{
-					m_on_nav_changed();
-				}
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: the pages' new order was not saved: " << e.what() << "\n";
+				result = outcome::failed;
+			}
+
+			if(result == outcome::moved && m_on_nav_changed)
+			{
+				m_on_nav_changed();
 			}
 			build();
 			switch(result)
@@ -354,8 +376,15 @@ namespace admin
 			case outcome::live:
 				report(live_page_move_sentence);
 				return;
-			case outcome::moved:
+			case outcome::failed:
+				report(order_not_saved_sentence);
+				return;
 			case outcome::unchanged:
+				// Dropped back where it was: nothing written and nothing said,
+				// the focus kept on what moved it.
+				ui::focus_in_place({focus[0], focus[1], focus[2]});
+				return;
+			case outcome::moved:
 				ui::focus_in_place({focus[0], focus[1], focus[2]});
 				announce(said(*moved, position, count));
 				return;
@@ -2554,7 +2583,6 @@ namespace admin
 		note_if_changed(changed, before.page.title, after.page.title, "title");
 		note_if_changed(changed, before.page.nav_label, after.page.nav_label, "nav label");
 		note_if_changed(changed, before.page.meta_description, after.page.meta_description, "meta description");
-		note_if_changed(changed, before.page.nav_order, after.page.nav_order, "nav order");
 		if(before.page.published != after.page.published)
 		{
 			// The word either way — the history screen is text, and "published:
