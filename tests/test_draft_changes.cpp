@@ -11,6 +11,13 @@
 // built here, with no database.
 namespace
 {
+	// Every key in the image list.
+	admin::item_changes compare_all(admin::entity_kind kind, const admin::draft_payload& live,
+	                                const admin::draft_payload& draft)
+	{
+		return admin::compare(kind, live, draft, [](const std::string&) { return true; });
+	}
+
 	section_entry section(long long id, const std::string& type, const std::string& heading, const std::string& body,
 	                      const std::string& key = {})
 	{
@@ -93,7 +100,7 @@ namespace
 TEST_CASE("draft_changes: identical payloads are no change")
 {
 	const auto payload = page_payload(four_sections());
-	const auto changes = admin::compare(admin::entity_kind::page, payload, payload);
+	const auto changes = compare_all(admin::entity_kind::page, payload, payload);
 	CHECK(changes.empty());
 	CHECK(changes.sections.empty());
 	CHECK(changes.unchanged_sections == 4);
@@ -104,7 +111,7 @@ TEST_CASE("draft_changes: a body word changed is one changed section with the wo
 	auto draft_sections    = four_sections();
 	draft_sections[2].body = "Third paragraph.";
 	const auto changes =
-	  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft_sections));
+	  compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft_sections));
 	REQUIRE(changes.sections.size() == 1);
 	const auto& s = changes.sections.front();
 	CHECK(s.kind == admin::change_kind::changed);
@@ -132,8 +139,7 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 	{
 		auto draft = four_sections();
 		draft.push_back(section(-1, "text", "Five", "Fifth body."));
-		const auto changes =
-		  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 		REQUIRE(changes.sections.size() == 1);
 		const auto& s = changes.sections.front();
 		CHECK(s.kind == admin::change_kind::added);
@@ -153,8 +159,7 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 	{
 		auto draft = four_sections();
 		draft.erase(draft.begin() + 1);
-		const auto changes =
-		  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 		REQUIRE(changes.sections.size() == 1);
 		const auto& s = changes.sections.front();
 		CHECK(s.kind == admin::change_kind::removed);
@@ -171,8 +176,7 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 	{
 		auto draft = four_sections();
 		std::rotate(draft.begin() + 1, draft.begin() + 2, draft.end());
-		const auto changes =
-		  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 		REQUIRE(changes.sections.size() == 1);
 		const auto& s = changes.sections.front();
 		CHECK(s.kind == admin::change_kind::moved);
@@ -186,9 +190,8 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 	{
 		auto draft = four_sections();
 		std::rotate(draft.begin() + 1, draft.begin() + 2, draft.end());
-		draft[3].body = "Second body, edited.";
-		const auto changes =
-		  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		draft[3].body      = "Second body, edited.";
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 		REQUIRE(changes.sections.size() == 1);
 		const auto& s = changes.sections.front();
 		CHECK(s.kind == admin::change_kind::moved);
@@ -201,10 +204,9 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 	{
 		auto draft = four_sections();
 		draft.erase(draft.begin() + 1);
-		draft[0].body = "First body, edited.";
-		draft[2].body = "Fourth body, edited.";
-		const auto changes =
-		  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		draft[0].body      = "First body, edited.";
+		draft[2].body      = "Fourth body, edited.";
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 		REQUIRE(changes.sections.size() == 3);
 		CHECK(changes.sections[0].section_id == 10);
 		CHECK(changes.sections[1].section_id == 11);
@@ -215,7 +217,7 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 TEST_CASE("draft_changes: a page's nav_order is not a change")
 {
 	const auto changes =
-	  admin::compare(admin::entity_kind::page, page_payload(four_sections(), 1), page_payload(four_sections(), 5));
+	  compare_all(admin::entity_kind::page, page_payload(four_sections(), 1), page_payload(four_sections(), 5));
 	CHECK(changes.empty());
 	CHECK(changes.fields.empty());
 }
@@ -228,7 +230,7 @@ TEST_CASE("draft_changes: a page's own fields by their names")
 	p.slug    = "frc-team";
 	auto draft =
 	  admin::draft_payload{.snapshot_json = admin::to_draft_json(admin::page_snapshot{p, four_sections()})};
-	const auto               changes = admin::compare(admin::entity_kind::page, live, draft);
+	const auto               changes = compare_all(admin::entity_kind::page, live, draft);
 	std::vector<std::string> names;
 	for(const auto& f: changes.fields)
 	{
@@ -254,7 +256,7 @@ TEST_CASE("draft_changes: an album's photos as cards in album order, with the mo
 	                                            photo("u2"),
 	                                            photo("ad", "Added", "An added photo")};
 	const auto [l, d]  = gallery_pair(live, draft);
-	const auto changes = admin::compare(admin::entity_kind::page, l, d);
+	const auto changes = compare_all(admin::entity_kind::page, l, d);
 
 	REQUIRE(changes.sections.size() == 1);
 	const auto& s = changes.sections.front();
@@ -327,7 +329,7 @@ TEST_CASE("draft_changes: an album's photos as cards in album order, with the mo
 TEST_CASE("draft_changes: two photos swapped side by side are both moves")
 {
 	const auto [l, d]  = gallery_pair({photo("a"), photo("b"), photo("c")}, {photo("b"), photo("a"), photo("c")});
-	const auto changes = admin::compare(admin::entity_kind::page, l, d);
+	const auto changes = compare_all(admin::entity_kind::page, l, d);
 	REQUIRE(changes.sections.size() == 1);
 	REQUIRE(changes.sections.front().album.has_value());
 	const auto& album = *changes.sections.front().album;
@@ -342,8 +344,10 @@ TEST_CASE("draft_changes: two photos swapped side by side are both moves")
 
 TEST_CASE("draft_changes: the same key twice in one album gives two cards with their own ids")
 {
-	const auto [l, d] = gallery_pair({photo("x", "One"), photo("x", "Two")}, {photo("x", "Uno"), photo("x", "Dos")});
-	const auto changes = admin::compare(admin::entity_kind::page, l, d);
+	// Publish keeps a key's first occurrence in a state: the draft's second
+	// x is left out, so live's second x is removed.
+	const auto [l, d] = gallery_pair({photo("x", "One"), photo("x", "Two")}, {photo("x", "Uno"), photo("x", "Two")});
+	const auto changes = compare_all(admin::entity_kind::page, l, d);
 	REQUIRE(changes.sections.size() == 1);
 	REQUIRE(changes.sections.front().album.has_value());
 	const auto& album = *changes.sections.front().album;
@@ -351,18 +355,127 @@ TEST_CASE("draft_changes: the same key twice in one album gives two cards with t
 	CHECK(album.photos[0].kind == admin::change_kind::words_changed);
 	CHECK(album.photos[0].words.front().before == "One");
 	CHECK(album.photos[0].words.front().after == "Uno");
-	CHECK(album.photos[1].words.front().before == "Two");
-	CHECK(album.photos[1].words.front().after == "Dos");
 	CHECK(album.photos[0].id == "section-20-album-x-1");
+	CHECK(album.photos[1].kind == admin::change_kind::removed);
 	CHECK(album.photos[1].id == "section-20-album-x-2");
+	CHECK(album.final_keys == std::vector<std::string>{"x"});
 	CHECK(album.moves.empty());
+}
+
+TEST_CASE("draft_changes: a key twice live and once in the draft: the second is removed")
+{
+	const auto [l, d]  = gallery_pair({photo("x"), photo("y"), photo("x")}, {photo("x"), photo("y")});
+	const auto changes = compare_all(admin::entity_kind::page, l, d);
+	REQUIRE(changes.sections.size() == 1);
+	REQUIRE(changes.sections.front().album.has_value());
+	const auto& album = *changes.sections.front().album;
+	REQUIRE(album.photos.size() == 1);
+	CHECK(album.photos[0].kind == admin::change_kind::removed);
+	CHECK(album.photos[0].before_key == "x");
+	CHECK(album.photos[0].position == 3);
+	CHECK(album.photos[0].count == 3);
+	CHECK(album.photos[0].id == "section-20-album-x-2");
+	CHECK(album.unchanged == 2);
+}
+
+TEST_CASE("draft_changes: a photo whose key the image list lacks is not counted on the page")
+{
+	// Live: a b. Draft: a b gone new — "gone" was deleted from the image
+	// list since the copy began, "new" never reached it; b too is gone now.
+	const auto [l, d]  = gallery_pair({photo("a"), photo("b")}, {photo("a"), photo("b"), photo("new")});
+	const auto listed  = [](const std::string& key) { return key == "a"; };
+	const auto changes = admin::compare(admin::entity_kind::page, l, d, listed);
+	REQUIRE(changes.sections.size() == 1);
+	REQUIRE(changes.sections.front().album.has_value());
+	const auto& album = *changes.sections.front().album;
+	REQUIRE(album.photos.size() == 1);
+	CHECK(album.photos[0].kind == admin::change_kind::removed);
+	CHECK(album.photos[0].before_key == "b");
+	CHECK(album.photos[0].position == 2);
+	CHECK(album.photos[0].count == 2);
+	CHECK(album.final_keys == std::vector<std::string>{"a"});
+	CHECK(album.left_out == std::vector<std::string>{"new"});
+}
+
+TEST_CASE("draft_changes: a gallery added, or pointed at another album, shows that album's photos")
+{
+	// live_payload given the draft holds the live album of every album
+	// either side names: here "build-2025", which no draft state names.
+	auto live = page_payload(four_sections());
+	live.album_states.push_back(admin::album_state{.album  = "build-2025",
+	                                               .base   = {photo("p1", "One"), photo("p2")},
+	                                               .photos = {photo("p1", "One"), photo("p2")}});
+	live.album_states.push_back(
+	  admin::album_state{.album = "build-2024", .base = {photo("p0")}, .photos = {photo("p0")}});
+
+	SECTION("a new gallery section: every photo added")
+	{
+		auto sections = four_sections();
+		sections.push_back(section(-1, "gallery", "This year", "", "build-2025"));
+		const auto changes = compare_all(admin::entity_kind::page, live, page_payload(sections));
+		REQUIRE(changes.sections.size() == 1);
+		REQUIRE(changes.sections.front().album.has_value());
+		const auto& album = *changes.sections.front().album;
+		REQUIRE(album.photos.size() == 2);
+		CHECK(album.photos[0].kind == admin::change_kind::added);
+		CHECK(album.photos[0].after_key == "p1");
+		CHECK(album.photos[0].id == "section-new-1-album-p1-1");
+		CHECK(album.photos[1].after_key == "p2");
+	}
+	SECTION("a gallery pointed at another album: the old against the new")
+	{
+		auto was           = four_sections();
+		was[3]             = section(13, "gallery", "Gallery", "", "build-2024");
+		auto now           = was;
+		now[3].asset_key   = "build-2025";
+		live.snapshot_json = page_payload(was).snapshot_json;
+		const auto changes = compare_all(admin::entity_kind::page, live, page_payload(now));
+		REQUIRE(changes.sections.size() == 1);
+		REQUIRE(changes.sections.front().album.has_value());
+		const auto& album = *changes.sections.front().album;
+		CHECK(album.album == "build-2025");
+		CHECK(album.final_keys == std::vector<std::string>{"p1", "p2"});
+		REQUIRE(album.photos.size() == 2);
+		CHECK(album.photos[0].kind == admin::change_kind::replaced);
+		CHECK(album.photos[0].before_key == "p0");
+		CHECK(album.photos[1].kind == admin::change_kind::added);
+	}
+}
+
+TEST_CASE("draft_changes: a section made a gallery reports its Display")
+{
+	auto was               = four_sections();
+	auto now               = was;
+	now[0].type            = "gallery";
+	now[0].asset_key       = "build";
+	now[0].gallery_display = "strip";
+	const auto changes     = compare_all(admin::entity_kind::page, page_payload(was), page_payload(now));
+	REQUIRE(changes.sections.size() == 1);
+	const auto* display = field_named(changes.sections.front().fields, "Display");
+	REQUIRE(display != nullptr);
+	CHECK(display->before.empty());
+	CHECK(display->after == "Strip");
+}
+
+TEST_CASE("draft_changes: a list lost is a formatting change, not spacing")
+{
+	auto was           = four_sections();
+	was[0].body        = "Intro\n- a\n- b";
+	auto now           = was;
+	now[0].body        = "Intro - a - b";
+	const auto changes = compare_all(admin::entity_kind::page, page_payload(was), page_payload(now));
+	REQUIRE(changes.sections.size() == 1);
+	const auto* body = field_named(changes.sections.front().fields, "Body");
+	REQUIRE(body != nullptr);
+	CHECK_FALSE(body->text.format_notes.empty());
+	CHECK_FALSE(body->spacing_only);
 }
 
 TEST_CASE("draft_changes: a photo moved and re-captioned is a words card and a move")
 {
 	const auto [l, d]  = gallery_pair({photo("a", "A"), photo("b", "B"), photo("c", "C")},
 	                                  {photo("c", "C, captioned anew"), photo("a", "A"), photo("b", "B")});
-	const auto changes = admin::compare(admin::entity_kind::page, l, d);
+	const auto changes = compare_all(admin::entity_kind::page, l, d);
 	REQUIRE(changes.sections.size() == 1);
 	REQUIRE(changes.sections.front().album.has_value());
 	const auto& album = *changes.sections.front().album;
@@ -380,10 +493,9 @@ TEST_CASE("draft_changes: a photo moved and re-captioned is a words card and a m
 
 TEST_CASE("draft_changes: a whitespace-only body change is spacing only")
 {
-	auto draft    = four_sections();
-	draft[0].body = "First\n  body.\n";
-	const auto changes =
-	  admin::compare(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+	auto draft         = four_sections();
+	draft[0].body      = "First\n  body.\n";
+	const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
 	REQUIRE(changes.sections.size() == 1);
 	REQUIRE(changes.sections.front().fields.size() == 1);
 	CHECK(changes.sections.front().fields.front().field == "Body");
@@ -398,7 +510,7 @@ TEST_CASE("draft_changes: a snapshot key with no drawing of its own is a generic
 	const admin::draft_payload draft{
 	  .snapshot_json = R"({"entity_kind":"sponsor","name":"Acme","tier":"Gold","url":"https://acme.example",)"
 	                   R"("logo_asset_key":"","sort_order":1,"published":false,"ribbon_color":"green"})"};
-	const auto changes = admin::compare(admin::entity_kind::sponsor, live, draft);
+	const auto changes = compare_all(admin::entity_kind::sponsor, live, draft);
 	REQUIRE(changes.fields.size() == 1);
 	CHECK(changes.fields.front().field == "Ribbon color");
 	CHECK(changes.fields.front().before == "blue");
@@ -419,7 +531,7 @@ TEST_CASE("draft_changes: a robot with an empty live has every field it holds ad
 	admin::draft_payload draft{.snapshot_json = admin::to_json(r)};
 	draft.placements.push_back(admin::placement{.where = "robot-hero", .key = "robot.tim", .alt_text = "Tim"});
 
-	const auto            changes = admin::compare(admin::entity_kind::robot, admin::draft_payload{}, draft);
+	const auto            changes = compare_all(admin::entity_kind::robot, admin::draft_payload{}, draft);
 	std::set<std::string> names;
 	for(const auto& f: changes.fields)
 	{
@@ -449,7 +561,7 @@ TEST_CASE("draft_changes: a section's image replaced, and words kept from live w
 
 	SECTION("the same image with no placement in the draft keeps its live words: no change")
 	{
-		const auto changes = admin::compare(admin::entity_kind::page, live, page_payload(live_sections));
+		const auto changes = compare_all(admin::entity_kind::page, live, page_payload(live_sections));
 		CHECK(changes.empty());
 	}
 	SECTION("another image: replaced, with its words' change")
@@ -459,7 +571,7 @@ TEST_CASE("draft_changes: a section's image replaced, and words kept from live w
 		auto draft                  = page_payload(draft_sections);
 		draft.placements.push_back(
 		  admin::placement{.where = "section:10", .key = "photo.b", .alt_text = "New words", .decorative = false});
-		const auto changes = admin::compare(admin::entity_kind::page, live, draft);
+		const auto changes = compare_all(admin::entity_kind::page, live, draft);
 		REQUIRE(changes.sections.size() == 1);
 		REQUIRE(changes.sections.front().image.has_value());
 		const auto& image = *changes.sections.front().image;
@@ -476,7 +588,7 @@ TEST_CASE("draft_changes: a section's image replaced, and words kept from live w
 		auto draft = page_payload(live_sections);
 		draft.placements.push_back(
 		  admin::placement{.where = "section:10", .key = "photo.a", .alt_text = "", .decorative = true});
-		const auto changes = admin::compare(admin::entity_kind::page, live, draft);
+		const auto changes = compare_all(admin::entity_kind::page, live, draft);
 		REQUIRE(changes.sections.size() == 1);
 		REQUIRE(changes.sections.front().image.has_value());
 		const auto& image = *changes.sections.front().image;
@@ -499,8 +611,8 @@ TEST_CASE("draft_changes: an event's fields by their names")
 	after.all_day  = true;
 	after.location = "Cafeteria";
 	const auto changes =
-	  admin::compare(admin::entity_kind::event, admin::draft_payload{.snapshot_json = admin::to_json(e)},
-	                 admin::draft_payload{.snapshot_json = admin::to_json(after)});
+	  compare_all(admin::entity_kind::event, admin::draft_payload{.snapshot_json = admin::to_json(e)},
+	              admin::draft_payload{.snapshot_json = admin::to_json(after)});
 	std::vector<std::string> names;
 	for(const auto& f: changes.fields)
 	{

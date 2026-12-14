@@ -319,26 +319,53 @@ namespace admin::changes_detail
 		return std::nullopt;
 	}
 
-	std::optional<std::vector<album_photo>> draft_album(const draft_payload& live, const draft_payload& draft,
-	                                                    const std::string& name)
+	album_side published_photos(const album_state& state, const listed_key& listed)
+	{
+		album_side out;
+		for(const auto& p: state.photos)
+		{
+			if(!listed(p.key))
+			{
+				if(!std::ranges::contains(state.base, p.key, &album_photo::key) &&
+				   !std::ranges::contains(out.left_out, p.key))
+				{
+					out.left_out.push_back(p.key);
+				}
+				continue;
+			}
+			if(!std::ranges::contains(out.photos, p.key, &album_photo::key))
+			{
+				out.photos.push_back(p);
+			}
+		}
+		return out;
+	}
+
+	std::optional<album_side> draft_album(const draft_payload& live, const draft_payload& draft,
+	                                      const std::string& name, const listed_key& listed)
 	{
 		if(const auto* state = name.empty() ? nullptr : state_named(draft, name))
 		{
-			return state->photos;
+			return published_photos(*state, listed);
 		}
-		return live_album(live, draft, name);
+		auto photos = live_album(live, draft, name);
+		if(!photos.has_value())
+		{
+			return std::nullopt;
+		}
+		return album_side{.photos = std::move(*photos), .left_out = {}};
 	}
 
 	std::optional<album_changes> album_diff(const std::optional<std::vector<album_photo>>& before,
-	                                        const std::optional<std::vector<album_photo>>& after,
-	                                        const std::string& album, const std::string& heading,
-	                                        const std::string& id_prefix)
+	                                        const std::optional<album_side>& after, const std::string& album,
+	                                        const std::string& heading, const std::string& id_prefix)
 	{
 		if(!before.has_value() || !after.has_value())
 		{
 			return std::nullopt;
 		}
-		auto out = compare_album(*before, *after, album, heading, id_prefix);
+		auto out     = compare_album(*before, after->photos, album, heading, id_prefix);
+		out.left_out = after->left_out;
 		if(out.empty())
 		{
 			return std::nullopt;

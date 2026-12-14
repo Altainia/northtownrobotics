@@ -136,6 +136,42 @@ TEST_CASE("live_payload: a gallery's live album is a state whose base and photos
 	CHECK(editor_takes_as_its_base(fx, *ed, "page-editor-form", admin::entity_kind::page, page));
 }
 
+TEST_CASE("live_payload: given the draft, the live album of every album the draft shows")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"live-payload-draft-albums"};
+	fx.sign_in_as(auth::role::coach);
+	const auto page = fx.add_page("frc", true);
+	fx.add_section(page, 1, "text");
+
+	media::manifest_document doc;
+	fx.write_media_file("img/photo.a.png");
+	doc.assets.push_back(asset_entry{.id = 0, .key = "photo.a", .path = "img/photo.a.png", .width = 0, .height = 0});
+	doc.media_items.push_back(
+	  media_item_entry{.album = "build-2025", .caption = "First", .asset_key = "photo.a", .ordinal = 1});
+	REQUIRE(fx.seed_manifest(doc).ok);
+
+	// A draft adding a gallery section of an album live shows nowhere.
+	admin::page_snapshot snap{*fx.content.find_page_by_id(page), fx.content.load_sections(page)};
+	section_entry        gallery;
+	gallery.id        = -1;
+	gallery.page_id   = page;
+	gallery.type      = "gallery";
+	gallery.asset_key = "build-2025";
+	snap.sections.push_back(gallery);
+	const admin::draft_payload draft{.snapshot_json = admin::to_draft_json(snap)};
+
+	auto ctx = fx.context();
+	CHECK(admin::live_payload(ctx, admin::entity_kind::page, page)->album_states.empty());
+	const auto loaded = admin::live_payload(ctx, admin::entity_kind::page, page, &draft);
+	REQUIRE(loaded.has_value());
+	REQUIRE(loaded->album_states.size() == 1);
+	CHECK(loaded->album_states.front().album == "build-2025");
+	REQUIRE(loaded->album_states.front().photos.size() == 1);
+	CHECK(loaded->album_states.front().photos.front().key == "photo.a");
+}
+
 TEST_CASE("live_payload: a robot with no draft is the editor's base")
 {
 	Wt::Test::WTestEnvironment env;

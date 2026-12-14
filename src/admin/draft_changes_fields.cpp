@@ -31,6 +31,9 @@ namespace admin::changes_detail
 		if(markdown)
 		{
 			out.text = diff::md_diff(before, after);
+			// A list made or lost, a code block, a paragraph split: the same
+			// words, drawn differently, which the reader sees.
+			out.spacing_only = out.spacing_only && out.text.format_notes.empty();
 		}
 		else
 		{

@@ -91,15 +91,28 @@ namespace admin::changes_detail
 	std::optional<std::vector<album_photo>> live_album(const draft_payload& live, const draft_payload& draft,
 	                                                   const std::string& name);
 
-	// The album `name` as the draft will show it: the draft's state, else as
-	// it is live.
-	std::optional<std::vector<album_photo>> draft_album(const draft_payload& live, const draft_payload& draft,
-	                                                    const std::string& name);
+	// An album as Publish will leave it, and the photos the draft adds that
+	// Publish leaves out (album_changes::left_out).
+	struct album_side
+	{
+		std::vector<album_photo> photos;
+		std::vector<std::string> left_out;
+	};
+
+	// What Publish's merge makes of a state's photos (it is rebased on live
+	// already): those `listed` holds, each key once, the first kept. A refused
+	// photo the state's base lacks is left out; one it holds is simply gone,
+	// so the comparison shows it removed.
+	album_side published_photos(const album_state& state, const listed_key& listed);
+
+	// The album `name` as the draft will show it: the draft's state as Publish
+	// will write it, else as it is live.
+	std::optional<album_side> draft_album(const draft_payload& live, const draft_payload& draft,
+	                                      const std::string& name, const listed_key& listed);
 
 	// compare_album when both sides are known, and nothing when it finds no
 	// change.
 	std::optional<album_changes> album_diff(const std::optional<std::vector<album_photo>>& before,
-	                                        const std::optional<std::vector<album_photo>>& after,
-	                                        const std::string& album, const std::string& heading,
-	                                        const std::string& id_prefix);
+	                                        const std::optional<album_side>& after, const std::string& album,
+	                                        const std::string& heading, const std::string& id_prefix);
 } // namespace admin::changes_detail

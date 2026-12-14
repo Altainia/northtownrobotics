@@ -17,7 +17,11 @@ namespace admin
 	// every gallery the item shows as a state whose base and photos are both
 	// that album (none when the image list cannot be read). nullopt for an
 	// item that does not exist; an item never published still has its live
-	// row (Not on site) and so a payload. Reads the content and the image
-	// list; throws what they throw.
-	std::optional<draft_payload> live_payload(const render_context& ctx, entity_kind kind, long long id);
+	// row (Not on site) and so a payload. Given `draft`, the payload it is
+	// to be compared with (admin::compare), also the live album of every
+	// album that draft's content shows (a gallery section's, a robot's slug),
+	// so a gallery pointed at an existing album shows that album's photos.
+	// Reads the content and the image list; throws what they throw.
+	std::optional<draft_payload> live_payload(const render_context& ctx, entity_kind kind, long long id,
+	                                          const draft_payload* draft = nullptr);
 } // namespace admin

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,7 +32,9 @@
 // where <n> is the photo's occurrence of its key, from 1, on the side it is
 // drawn from (the draft's, or live's for a removed photo), so the same key
 // twice in one album gives two ids. A removed photo's (key, n) is never an
-// unmatched draft photo's, because those would have matched.
+// unmatched draft photo's, because those would have matched. A photo id holds
+// the asset key as it is: a consumer putting one in a path or a fragment
+// encodes it (ui::bookmark_url, or percent-encoding) first.
 namespace admin
 {
 	enum class change_kind
@@ -42,7 +45,6 @@ namespace admin
 		replaced,
 		words_changed,
 		moved,
-		spacing,
 	};
 
 	// One field that differs. `text` is the word diff of the field as a
@@ -51,9 +53,10 @@ namespace admin
 	// diff::word_diff, with no notes. `before` and `after` are the values as
 	// stored (a Markdown field's source; Yes or No for a switch; a type's or
 	// a display's label). `spacing_only` when the two differ only in
-	// whitespace, decided on the stored text (for Markdown, its source:
-	// re-wrapping a paragraph is spacing, though a blank line added is a
-	// paragraph break the reader sees and is called spacing too).
+	// whitespace, decided on the stored text, and for Markdown only when
+	// md_diff names no formatting change either: re-wrapping a paragraph is
+	// spacing, but a paragraph split, a list made or lost, or a code block is
+	// a change the reader sees (its format_notes), never spacing.
 	struct field_change
 	{
 		std::string     field;
@@ -96,8 +99,13 @@ namespace admin
 		std::vector<photo_move>   moves;  // in the order of where they go
 		int                       unchanged{0};
 		std::vector<std::string>  final_keys; // the album as it will be
+		// Photos the draft adds whose key the image list lacks (`listed`):
+		// Publish leaves them out, so they are no card and not in the count,
+		// but a reader may still want to know the draft named them. A photo
+		// on the page whose key the list lacks is a Removed card instead.
+		std::vector<std::string> left_out;
 
-		bool empty() const { return photos.empty() && moves.empty(); }
+		bool empty() const { return photos.empty() && moves.empty() && left_out.empty(); }
 	};
 
 	struct section_changes
@@ -129,14 +137,30 @@ namespace admin
 		bool empty() const;
 	};
 
-	// `live` is the payload of the item as it is live (live_payload.hpp);
-	// `draft` what Publish would write: its album states rebased on the live
-	// album (admin::rebased), as the editor draws them. A draft's place with
-	// no placement for the image it shows keeps that place's live words, as
-	// Publish does. An album photo is matched by its key and its occurrence
-	// of it (the first x with the first x), as merge_album_state matches by
-	// key. A gallery's live album is live's state for its name, else the
-	// draft state's base. A snapshot that does not read (an empty one: a
-	// robot never submitted) compares as empty, so every field is added.
-	item_changes compare(entity_kind kind, const draft_payload& live, const draft_payload& draft);
+	// Whether Publish's album step will find `key` in the image list: listed
+	// now, or a tray photo this draft's publish lists first.
+	using listed_key = std::function<bool(const std::string& key)>;
+
+	// `live` is live_payload(ctx, kind, id, &draft): the item as it is live,
+	// with the live album of every album either payload names. `draft` is what
+	// Publish would write: its album states rebased on the live album
+	// (admin::rebased, every key counted as listed), as the editor draws them.
+	// `listed` then does what merge_album_state's does at Publish: a state's
+	// photo whose key it refuses is left out, as is a key's second
+	// occurrence in one state (Publish keeps the first). An album no draft
+	// state names is live's, untouched.
+	//
+	// A draft's place with no placement for the image it shows keeps that
+	// place's live words, as Publish does. An album photo is matched by its key
+	// and its occurrence of it (the first x with the first x), as
+	// merge_album_state matches by key. What is left unmatched between the
+	// same two photos that kept their place is paired in order as Replaced,
+	// so where no photo kept its place (an album reversed) a removed photo and
+	// an added one are paired across positions. A gallery's live album is
+	// live's state for its name, else the draft state's base; an album neither
+	// payload holds is not compared (its name's change is still a field). A
+	// snapshot that does not read (an empty one: a robot never submitted)
+	// compares as empty, so every field is added.
+	item_changes compare(entity_kind kind, const draft_payload& live, const draft_payload& draft,
+	                     const listed_key& listed);
 } // namespace admin

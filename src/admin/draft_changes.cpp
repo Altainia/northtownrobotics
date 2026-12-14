@@ -84,8 +84,8 @@ namespace admin
 
 		// One section's fields, image and album, either side possibly absent
 		// (added or removed).
-		void compare_section(const draft_payload& live, const draft_payload& draft, const section_json* was,
-		                     const section_json* now, section_changes& out)
+		void compare_section(const draft_payload& live, const draft_payload& draft, const listed_key& listed,
+		                     const section_json* was, const section_json* now, section_changes& out)
 		{
 			static const Wt::Json::Object none;
 			const auto&                   before      = was != nullptr ? was->obj : none;
@@ -102,11 +102,13 @@ namespace admin
 
 			const bool before_gallery = before_type == "gallery";
 			const bool after_gallery  = after_type == "gallery";
-			if(before_gallery || after_gallery)
+			// A gallery's Display: whenever the section is one now (from none
+			// when it was not), or was one and is gone.
+			if(after_gallery || (before_gallery && now == nullptr))
 			{
 				const auto was_display = before_gallery ? display_label(before) : std::string{};
 				const auto now_display = after_gallery ? display_label(after) : std::string{};
-				if(was_display != now_display && (before_gallery == after_gallery || was == nullptr || now == nullptr))
+				if(was_display != now_display)
 				{
 					out.fields.push_back(text_change("Display", was_display, now_display, false));
 				}
@@ -131,8 +133,8 @@ namespace admin
                                content::section_asset_key_is_image(before_type) ? before_key : std::string{},
                                content::section_asset_key_is_image(after_type) ? after_key : std::string{},
                                anchor + "-image");
-			out.album         = album_diff(live_album(live, draft, before_album), draft_album(live, draft, after_album),
-                             after_album.empty() ? before_album : after_album, out.heading, anchor + "-album");
+			out.album = album_diff(live_album(live, draft, before_album), draft_album(live, draft, after_album, listed),
+			                       after_album.empty() ? before_album : after_album, out.heading, anchor + "-album");
 		}
 
 		bool has_changes(const section_changes& s)
@@ -140,8 +142,8 @@ namespace admin
 			return !s.fields.empty() || s.image.has_value() || s.album.has_value();
 		}
 
-		void compare_sections(const draft_payload& live, const draft_payload& draft, const Wt::Json::Object& live_root,
-		                      const Wt::Json::Object& draft_root, item_changes& out)
+		void compare_sections(const draft_payload& live, const draft_payload& draft, const listed_key& listed,
+		                      const Wt::Json::Object& live_root, const Wt::Json::Object& draft_root, item_changes& out)
 		{
 			const auto                       was = sections_of(live_root);
 			const auto                       now = sections_of(draft_root);
@@ -185,11 +187,11 @@ namespace admin
 				if(in_live == was_at.end())
 				{
 					change.kind = change_kind::added;
-					compare_section(live, draft, nullptr, &s, change);
+					compare_section(live, draft, listed, nullptr, &s, change);
 					found.emplace_back(order{static_cast<long long>(j), 0, 0}, std::move(change));
 					continue;
 				}
-				compare_section(live, draft, &was[in_live->second], &s, change);
+				compare_section(live, draft, listed, &was[in_live->second], &s, change);
 				if(moved.contains(std::to_string(s.id)))
 				{
 					change.kind       = change_kind::moved;
@@ -215,7 +217,7 @@ namespace admin
 				                       .heading    = text_at(s.obj, "heading"),
 				                       .kind       = change_kind::removed,
 				                       .id         = section_anchor(s.id)};
-				compare_section(live, draft, &s, nullptr, change);
+				compare_section(live, draft, listed, &s, nullptr, change);
 				// Where it was: after the kept section before it.
 				long long after = -1;
 				for(std::size_t k = i; k-- > 0;)
@@ -241,7 +243,8 @@ namespace admin
 		// Never compared: identity and live state, which a draft does not set.
 		const std::set<std::string> item_skip{"entity_kind", "id", "published"};
 
-		void compare_page(const draft_payload& live, const draft_payload& draft, item_changes& out)
+		void compare_page(const draft_payload& live, const draft_payload& draft, const listed_key& listed,
+		                  item_changes& out)
 		{
 			const auto live_root  = parse_object(live.snapshot_json);
 			const auto draft_root = parse_object(draft.snapshot_json);
@@ -259,10 +262,11 @@ namespace admin
 			                {"meta_description", "Description"}},
 			               {"id", "nav_order", "published"}, out.fields);
 			compare_fields(live_root, draft_root, {}, {"entity_kind", "page", "sections"}, out.fields);
-			compare_sections(live, draft, live_root, draft_root, out);
+			compare_sections(live, draft, listed, live_root, draft_root, out);
 		}
 
-		void compare_robot(const draft_payload& live, const draft_payload& draft, item_changes& out)
+		void compare_robot(const draft_payload& live, const draft_payload& draft, const listed_key& listed,
+		                   item_changes& out)
 		{
 			const auto before = parse_object(live.snapshot_json);
 			const auto after  = parse_object(draft.snapshot_json);
@@ -288,7 +292,8 @@ namespace admin
 				return;
 			}
 			const auto before_photos = was != nullptr ? was->photos : now->base;
-			const auto after_photos  = now != nullptr ? now->photos : before_photos;
+			const auto after_photos =
+			  now != nullptr ? published_photos(*now, listed) : album_side{.photos = before_photos, .left_out = {}};
 			out.album = album_diff(before_photos, after_photos, now != nullptr ? now->album : was->album, {},
 			                       std::string{robot_gallery_anchor});
 		}
@@ -322,16 +327,17 @@ namespace admin
 		return fields.empty() && sections.empty() && !image.has_value() && !album.has_value();
 	}
 
-	item_changes compare(entity_kind kind, const draft_payload& live, const draft_payload& draft)
+	item_changes compare(entity_kind kind, const draft_payload& live, const draft_payload& draft,
+	                     const listed_key& listed)
 	{
 		item_changes out{.kind = kind};
 		switch(kind)
 		{
 		case entity_kind::page:
-			compare_page(live, draft, out);
+			compare_page(live, draft, listed, out);
 			break;
 		case entity_kind::robot:
-			compare_robot(live, draft, out);
+			compare_robot(live, draft, listed, out);
 			break;
 		case entity_kind::sponsor:
 			compare_sponsor(live, draft, out);
