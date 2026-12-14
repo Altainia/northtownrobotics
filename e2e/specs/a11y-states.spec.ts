@@ -472,6 +472,30 @@ async function openAlbumSection(page: Page) {
   return section;
 }
 
+// In the coach's working copy of the Media page, the gallery's one photo
+// removed and fixture.svg added in its place, so the changes view draws a
+// Replaced card. Undone by discardUnsavedCopy(page, 'media').
+async function replaceMediaAlbumPhoto(page: Page) {
+  await discardUnsavedCopy(page, 'media');
+  await openPageEditorScripted(page, 'media');
+  const photos = page.locator('[id$="-album-photos"]').first();
+  await revealSection(page, photos);
+  await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+  await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+  await clickSettled(page, '#album-photo-remove');
+  await clickSettled(page, '#album-remove-action');
+  await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+  await clickSettled(page, page.locator('[id$="-album-add"]').first());
+  const dialog = page.locator('dialog#picker-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+  await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+  await page.locator('#placement-alt').fill('A11y replaced photo');
+  await clickSettled(page, '#placement-done');
+  await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
+}
+
 // /attendance/terminals fixtures. Named per state and per scheme, since every
 // state runs once in each scheme against one server, and revoked in undo():
 // there is no deleting a terminal, so each run leaves revoked rows behind.
@@ -3695,6 +3719,54 @@ const states: PageState[] = [
     ],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // The changes view's album (draft changes and review spec, mockup A): the
+    // header line, a Replaced card with its two pictures side by side, and
+    // the whole album as it will be in its own region, the changed tile
+    // outlined and labelled.
+    name: 'draft changes: album cards',
+    session: 'coach',
+    reach: async (page) => {
+      await replaceMediaAlbumPhoto(page);
+      await gotoSettled(page, '/admin/pages/media/changes');
+      await expect(page.locator('.changes-photo-replaced')).toBeVisible();
+    },
+    present: [
+      '.changes-album .changes-album-header',
+      '.changes-photo-replaced h3 .changes-tag',
+      '.changes-photo-replaced .changes-pair .changes-side a.changes-picture img',
+      '.changes-photo-replaced .changes-field .changes-text u',
+      '.changes-strip-region[role="region"] .changes-strip-tile[data-change="replaced"] .changes-strip-label',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+    },
+  },
+  {
+    // A Replaced card's picture pressed: the full-screen viewer, Before
+    // pressed so the photo on the site shows.
+    name: 'draft changes: photo viewer open',
+    session: 'coach',
+    reach: async (page) => {
+      await replaceMediaAlbumPhoto(page);
+      await gotoSettled(page, '/admin/pages/media/changes');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('.changes-photo-replaced .changes-side a.changes-picture').last());
+      await expect(page.locator('dialog#changes-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#changes-photo-first');
+      await expect(page.locator('#changes-photo-first')).toHaveAttribute('aria-pressed', 'true');
+    },
+    present: [
+      'dialog#changes-photo-dialog[open] #changes-photo-dialog-title',
+      '#changes-photo-first[aria-pressed="true"]',
+      '#changes-photo-second[aria-pressed="false"]',
+      'dialog#changes-photo-dialog[open] img.changes-viewer-picture',
+      'dialog#changes-photo-dialog[open] .changes-viewer-caption',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
     },
   },
   {

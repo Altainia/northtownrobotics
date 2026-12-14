@@ -5,12 +5,17 @@
 #include <Wt/Json/Value.h>
 #include <Wt/Utils.h>
 #include <Wt/WAnchor.h>
+#include <Wt/WEvent.h>
+#include <Wt/WImage.h>
+#include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -30,10 +35,15 @@
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
 #include "content/section_types.hpp"
+#include "media/image_source.hpp"
+#include "widgets/asset_image.hpp"
+#include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -217,6 +227,12 @@ namespace admin
 			// A drafter's: the images they may see (drafter_visible_keys),
 			// read once; nullopt for a coach, who sees every image.
 			std::optional<std::set<std::string>> visible;
+			// The pictures: the image list under the compared payload's
+			// overlay (draft_images), and for a drafter withholding_images.
+			// Set while the changes are drawn; lives only as long as that.
+			image_source* images{nullptr};
+			// The full-screen viewer, built with the view.
+			ui::modal_dialog* viewer{nullptr};
 
 			bool withheld(const std::string& key) const
 			{
@@ -269,36 +285,328 @@ namespace admin
 			}
 		}
 
-		// An item's single image or a section's own: what kind of change,
-		// and its words' changes. The pictures are drawn by the view's image
-		// part; a drafter is never shown the words of an image they may not
-		// see. One change to comment on: the image, whose words are part of
-		// it (every photo_change has a kind of its own).
-		void draw_image(Wt::WContainerWidget* parent, const view_state& view, const photo_change& photo)
+		// ── Images and albums as cards ─────────────────────────────────────
+
+		constexpr std::string_view not_shown_words = "Photo not shown to you";
+		constexpr std::string_view deleted_words   = "This image was deleted";
+
+		// One side the viewer can show: its button's word, the words under
+		// the picture, and the picture's address (empty when it draws none:
+		// withheld or deleted, `note` said instead).
+		struct viewer_side
 		{
-			auto* box = parent->addNew<Wt::WContainerWidget>();
-			box->setStyleClass("changes-image");
-			box->setId(change_anchor(photo.id));
-			auto* label = box->addNew<Wt::WContainerWidget>();
-			label->setStyleClass("changes-field-label");
-			ui::add_text(label, "Image ");
-			ui::add_text(label, kind_tag(photo.kind), tag_style(photo.kind));
-			if(view.withheld(photo.before_key) || view.withheld(photo.after_key))
+			std::string button, caption, src, note;
+		};
+
+		// Draws side `shown` of `sides` into the viewer's figure.
+		void draw_viewer_side(Wt::WContainerWidget* figure, const viewer_side& side)
+		{
+			figure->clear();
+			if(side.src.empty())
 			{
-				ui::add_paragraph(box, "Photo not shown to you", "changes-withheld");
+				ui::add_paragraph(figure, side.note, "changes-viewer-note");
 			}
 			else
 			{
-				for(const auto& w: photo.words)
-				{
-					draw_field(box, view, w, photo.id, false);
-				}
+				auto* img = figure->addNew<Wt::WImage>(Wt::WLink{side.src});
+				img->setAlternateText("");
+				img->setStyleClass("changes-viewer-picture");
 			}
-			view.ask_comment(box, photo.id);
+			ui::add_paragraph(figure, side.caption, "changes-viewer-caption");
 		}
 
-		// An album's header line; its photo cards are the image part's.
-		void draw_album(Wt::WContainerWidget* parent, const album_changes& album, const std::string& id)
+		// Refills the viewer with `sides` (one, or a Replaced card's two with
+		// Before / After to move between) showing `shown`, and opens it.
+		void open_viewer(ui::modal_dialog* viewer, const std::string& title, const std::vector<viewer_side>& sides,
+		                 std::size_t shown)
+		{
+			viewer->set_title(title);
+			viewer->set_wide(true);
+			viewer->content()->clear();
+			auto* body = viewer->content()->addNew<Wt::WContainerWidget>();
+			body->setStyleClass("changes-viewer");
+			Wt::WPushButton* first  = nullptr;
+			Wt::WPushButton* second = nullptr;
+			if(sides.size() == 2)
+			{
+				std::tie(first, second) =
+				  ui::add_button_pair(body, "Show the photo", sides[0].button, sides[1].button, "changes-photo");
+			}
+			auto* figure = body->addNew<Wt::WContainerWidget>();
+			figure->setStyleClass("changes-viewer-figure");
+			const auto show = [figure, first, second, sides](std::size_t i) {
+				draw_viewer_side(figure, sides[i]);
+				if(first != nullptr)
+				{
+					first->setAttributeValue("aria-pressed", i == 0 ? "true" : "false");
+					second->setAttributeValue("aria-pressed", i == 1 ? "true" : "false");
+				}
+			};
+			show(shown);
+			if(first != nullptr)
+			{
+				first->clicked().connect([show] { show(0); });
+				second->clicked().connect([show] { show(1); });
+			}
+			viewer->open();
+		}
+
+		// What a key draws as for this viewer.
+		enum class picture_state
+		{
+			shown,
+			withheld,
+			deleted,
+		};
+
+		picture_state state_of(const view_state& view, const std::string& key)
+		{
+			if(view.images->withheld(key).has_value())
+			{
+				return picture_state::withheld;
+			}
+			return view.images->find_asset(key).has_value() ? picture_state::shown : picture_state::deleted;
+		}
+
+		// The picture `key` names, in `parent`: a drafter's stand-in for a key
+		// they may not see, "This image was deleted" for one the image list
+		// no longer has, else the image (with no alt text: the card's words
+		// say what it is), as a link to the file, which opens `open` in the
+		// viewer with JavaScript. `small` for a tile of the whole album: no
+		// link. Answers the picture's address, or empty when none is drawn.
+		std::string draw_picture(Wt::WContainerWidget* parent, const view_state& view, const std::string& key,
+		                         const std::string& name, bool small, std::function<void()> open = {})
+		{
+			const auto state = state_of(view, key);
+			if(state != picture_state::shown)
+			{
+				ui::add_block(parent, state == picture_state::withheld ? not_shown_words : deleted_words,
+				              small ? "changes-picture-standin changes-picture-small" : "changes-picture-standin");
+				return {};
+			}
+			auto drawn = draw_asset_image(*view.images, key, media::place_words{.decorative = true});
+			if(drawn.widget == nullptr || drawn.image.src.empty())
+			{
+				ui::add_block(parent, deleted_words, "changes-picture-standin");
+				return {};
+			}
+			const auto src = drawn.image.src;
+			if(small)
+			{
+				auto* frame = parent->addNew<Wt::WContainerWidget>();
+				frame->setStyleClass("changes-picture changes-picture-small");
+				frame->addWidget(std::move(drawn.widget));
+				return src;
+			}
+			auto* link = parent->addNew<Wt::WAnchor>(ui::page_link(src));
+			link->setStyleClass("changes-picture");
+			link->addWidget(std::move(drawn.widget));
+			ui::add_text(link, "Open full size: " + name, "visually-hidden");
+			if(open)
+			{
+				ui::in_place(link);
+				link->clicked().connect([open](const Wt::WMouseEvent& event) {
+					if(event.modifiers().empty())
+					{
+						open();
+					}
+				});
+			}
+			return src;
+		}
+
+		std::string kind_slug(change_kind kind)
+		{
+			switch(kind)
+			{
+			case change_kind::added:
+				return "added";
+			case change_kind::removed:
+				return "removed";
+			case change_kind::replaced:
+				return "replaced";
+			case change_kind::words_changed:
+				return "words-changed";
+			case change_kind::moved:
+				return "moved";
+			case change_kind::changed:
+				break;
+			}
+			return "changed";
+		}
+
+		// "Photo 3 of 12", "was photo 10 of 12", "Photo 5 of 12 — same
+		// picture"; an item's single image is "Image".
+		std::string photo_title(const photo_change& photo)
+		{
+			auto title =
+			  photo.position > 0 ? std::format("Photo {} of {}", photo.position, photo.count) : std::string{"Image"};
+			if(photo.kind == change_kind::removed && photo.position > 0)
+			{
+				title = std::format("was photo {} of {}", photo.position, photo.count);
+			}
+			if(photo.kind == change_kind::words_changed)
+			{
+				title += " — same picture";
+			}
+			return title;
+		}
+
+		// A photo's card (an album photo, or an item's single image): its
+		// heading and kind, the picture large (a Replaced one's two side by
+		// side), and its words' changes under it. A drafter is never shown
+		// the words of an image they may not see. One change to comment on.
+		void draw_photo_card(Wt::WContainerWidget* parent, const view_state& view, const photo_change& photo,
+		                     const std::string& extra_style = {})
+		{
+			auto* card = parent->addNew<Wt::WContainerWidget>();
+			card->setStyleClass("changes-photo-card changes-photo-" + kind_slug(photo.kind) +
+			                    (extra_style.empty() ? std::string{} : " " + extra_style));
+			card->setId(change_anchor(photo.id));
+			const auto title   = photo_title(photo);
+			auto*      heading = card->addNew<Wt::WContainerWidget>();
+			heading->setHtmlTagName("h3");
+			heading->setStyleClass("changes-card-heading");
+			ui::add_text(heading, title, "changes-card-title");
+			ui::add_text(heading, " ");
+			ui::add_text(heading, kind_tag(photo.kind), tag_style(photo.kind));
+
+			// Filled once both pictures are drawn: each picture opens the
+			// viewer on its own side.
+			auto       sides  = std::make_shared<std::vector<viewer_side>>();
+			auto*      viewer = view.viewer;
+			const auto opener = [viewer, sides, title](std::size_t i) -> std::function<void()> {
+				if(viewer == nullptr)
+				{
+					return {};
+				}
+				return [viewer, sides, title, i] { open_viewer(viewer, title, *sides, i); };
+			};
+			const auto side_of = [&](const std::string& key, const std::string& button, const std::string& caption,
+			                         const std::string& src) {
+				const auto state = state_of(view, key);
+				return viewer_side{.button  = button,
+				                   .caption = caption,
+				                   .src     = src,
+				                   .note =
+				                     std::string{state == picture_state::withheld ? not_shown_words : deleted_words}};
+			};
+			if(photo.kind == change_kind::replaced)
+			{
+				auto* pair = card->addNew<Wt::WContainerWidget>();
+				pair->setStyleClass("changes-pair");
+				std::array<std::string, 2>              srcs;
+				const std::array<const std::string*, 2> keys{&photo.before_key, &photo.after_key};
+				const std::array<std::string, 2>        captions{"On the site", "In the draft"};
+				for(std::size_t i = 0; i < 2; ++i)
+				{
+					auto* side = pair->addNew<Wt::WContainerWidget>();
+					side->setStyleClass("changes-side");
+					ui::add_block(side, captions[i], "changes-side-label");
+					srcs[i] =
+					  draw_picture(side, view, *keys[i], title + ", " + std::string{i == 0 ? "on the site" : "in the draft"},
+					               false, opener(i));
+				}
+				sides->push_back(side_of(photo.before_key, "Before", captions[0], srcs[0]));
+				sides->push_back(side_of(photo.after_key, "After", captions[1], srcs[1]));
+			}
+			else
+			{
+				const bool  removed = photo.kind == change_kind::removed;
+				const auto& key     = removed ? photo.before_key : photo.after_key;
+				auto*       single  = card->addNew<Wt::WContainerWidget>();
+				single->setStyleClass(removed ? "changes-single changes-single-removed" : "changes-single");
+				const auto caption =
+				  removed
+				    ? std::string{"On the site, removed in the draft"}
+				    : std::string{photo.kind == change_kind::added ? "In the draft" : "On the site and in the draft"};
+				const auto src = draw_picture(single, view, key, title, false, opener(0));
+				sides->push_back(side_of(key, "", caption, src));
+			}
+			if(!view.withheld(photo.before_key) && !view.withheld(photo.after_key))
+			{
+				for(const auto& w: photo.words)
+				{
+					draw_field(card, view, w, photo.id, false);
+				}
+			}
+			view.ask_comment(card, photo.id);
+		}
+
+		// "Photo 1 → 4 (“Kickoff”), photo 4 → 1 (“Robot reveal”)": a photo
+		// a drafter may not see is named by its positions only.
+		std::string moves_line(const view_state& view, const std::vector<photo_move>& moves)
+		{
+			std::string line;
+			for(const auto& m: moves)
+			{
+				line += line.empty() ? "Photo " : ", photo ";
+				line += std::format("{} → {}", m.from, m.to);
+				if(!view.withheld(m.key) && !m.label.empty())
+				{
+					line += " (“" + m.label + "”)";
+				}
+			}
+			return line;
+		}
+
+		// The whole album as it will be: a tile per photo, in a region that
+		// scrolls sideways, each changed one marked (data-change, for its
+		// outline) and labelled in words.
+		void draw_strip(Wt::WContainerWidget* parent, const view_state& view, const album_changes& album,
+		                const std::string& id)
+		{
+			const auto heading_id = change_anchor(id) + "-strip-heading";
+			ui::add_heading(parent, "h3", "The whole album as it will be", "changes-strip-heading")->setId(heading_id);
+			if(album.final_keys.empty())
+			{
+				ui::add_paragraph(parent, "The album will be empty.", "changes-strip-empty");
+				return;
+			}
+			auto* region = ui::add_scroll_region(parent, heading_id, "changes-strip-region");
+			auto* strip  = region->addNew<Wt::WContainerWidget>();
+			strip->setList(true);
+			strip->setStyleClass("changes-strip");
+			const auto count = static_cast<int>(album.final_keys.size());
+			for(int position = 1; position <= count; ++position)
+			{
+				std::optional<change_kind> kind;
+				for(const auto& p: album.photos)
+				{
+					if(p.kind != change_kind::removed && p.position == position)
+					{
+						kind = p.kind;
+					}
+				}
+				if(!kind.has_value() && std::ranges::any_of(album.moves, [&](const auto& m) { return m.to == position; }))
+				{
+					kind = change_kind::moved;
+				}
+				auto* tile = strip->addNew<Wt::WContainerWidget>();
+				tile->setStyleClass("changes-strip-tile");
+				if(kind.has_value())
+				{
+					tile->setAttributeValue("data-change", Wt::WString::fromUTF8(kind_slug(*kind)));
+				}
+				draw_picture(tile, view, album.final_keys[static_cast<std::size_t>(position - 1)],
+				             std::format("Photo {}", position), true);
+				auto* label = tile->addNew<Wt::WContainerWidget>();
+				label->setStyleClass("changes-strip-caption");
+				ui::add_text(label, "Photo ", "visually-hidden");
+				ui::add_text(label, std::to_string(position), "changes-strip-number");
+				if(kind.has_value())
+				{
+					ui::add_text(label, " ");
+					ui::add_text(label, kind_tag(*kind), "changes-strip-label");
+				}
+			}
+		}
+
+		// An album: its header line, a card per changed photo in album order,
+		// the moves in one line, what Publish leaves out, and the whole album
+		// as it will be.
+		void draw_album(Wt::WContainerWidget* parent, const view_state& view, const album_changes& album,
+		                const std::string& id)
 		{
 			auto* box = parent->addNew<Wt::WContainerWidget>();
 			box->setStyleClass("changes-album");
@@ -330,7 +638,37 @@ namespace admin
 				}
 			}
 			ui::add_paragraph(box, line, "changes-album-header");
-			box->addNew<Wt::WContainerWidget>()->setStyleClass("changes-album-cards");
+			if(!album.photos.empty())
+			{
+				auto* cards = box->addNew<Wt::WContainerWidget>();
+				cards->setList(true);
+				cards->setStyleClass("changes-album-cards");
+				for(const auto& photo: album.photos)
+				{
+					draw_photo_card(cards, view, photo);
+				}
+			}
+			if(!album.moves.empty())
+			{
+				auto* moved = box->addNew<Wt::WContainerWidget>();
+				moved->setStyleClass("changes-album-moves");
+				ui::add_text(moved, kind_tag(change_kind::moved), tag_style(change_kind::moved));
+				ui::add_text(moved, " ");
+				ui::add_text(moved, moves_line(view, album.moves));
+			}
+			if(!album.left_out.empty())
+			{
+				std::string keys;
+				for(const auto& key: album.left_out)
+				{
+					keys += (keys.empty() ? "" : ", ") + key;
+				}
+				ui::add_paragraph(box,
+				                  std::format("Left out when published, because the image list does not have {}: {}.",
+				                              album.left_out.size() == 1 ? "it" : "them", keys),
+				                  "changes-album-left-out");
+			}
+			draw_strip(box, view, album, id);
 		}
 
 		// A box: its heading (title and tag) and its body.
@@ -437,11 +775,13 @@ namespace admin
 			}
 			if(s.image.has_value())
 			{
-				draw_image(body, view, *s.image);
+				// A tray photo the draft places resolves in its own section.
+				view.images->begin_section(s.section_id);
+				draw_photo_card(body, view, *s.image, "changes-image");
 			}
 			if(s.album.has_value())
 			{
-				draw_album(body, *s.album, s.id + "-album");
+				draw_album(body, view, *s.album, s.id + "-album");
 			}
 			if(whole)
 			{
@@ -549,10 +889,21 @@ namespace admin
 			return draft;
 		}
 
-		void draw_changes(Wt::WContainerWidget* view_root, const view_state& view, entity_kind kind,
+		void draw_changes(Wt::WContainerWidget* view_root, const view_state& outer, entity_kind kind,
 		                  const draft_payload& live, const draft_payload& raw_draft)
 		{
-			const auto draft  = as_published(raw_draft, live);
+			const auto draft = as_published(raw_draft, live);
+			// The pictures, as a preview draws them: the image list under the
+			// draft's overlay (its tray photos), withheld for a drafter.
+			live_images                       live_source{outer.ctx.media};
+			draft_images                      draft_source{live_source, outer.ctx.tray, draft};
+			std::optional<withholding_images> withholding;
+			view_state                        view = outer;
+			view.images                            = &draft_source;
+			if(view.visible.has_value())
+			{
+				view.images = &withholding.emplace(draft_source, *view.visible, std::string{not_shown_words});
+			}
 			const auto listed = [&](const std::string& key) {
 				if(view.ctx.media.find_asset(key).has_value())
 				{
@@ -578,11 +929,12 @@ namespace admin
 				}
 				if(changes.image.has_value())
 				{
-					draw_image(body, view, *changes.image);
+					view.images->begin_item(kind == entity_kind::sponsor ? "sponsor-logo" : "robot-hero");
+					draw_photo_card(body, view, *changes.image, "changes-image");
 				}
 				if(changes.album.has_value())
 				{
-					draw_album(body, *changes.album, std::string{robot_gallery_anchor});
+					draw_album(body, view, *changes.album, std::string{robot_gallery_anchor});
 				}
 			}
 			if(kind == entity_kind::page)
@@ -593,8 +945,11 @@ namespace admin
 
 		// The view's frame: its heading, what it is a view of ("Of the page
 		// “FRC”") and the way back to the editor.
+		//
+		// The full-screen photo viewer is built here, once, and refilled for
+		// each photo (a <dialog> is never made in an Ajax update).
 		std::unique_ptr<Wt::WContainerWidget> make_view(const std::string& heading, const std::string& subject,
-		                                                const std::string& editor)
+		                                                const std::string& editor, ui::modal_dialog*& viewer)
 		{
 			auto view = std::make_unique<Wt::WContainerWidget>();
 			view->setStyleClass("draft-changes");
@@ -605,6 +960,7 @@ namespace admin
 			back->setId("changes-back");
 			back->setStyleClass("changes-back");
 			ui::add_text(back, "Back to the editor");
+			viewer = view->addNew<ui::modal_dialog>("changes-photo-dialog", "Photo");
 			return view;
 		}
 
@@ -645,7 +1001,7 @@ namespace admin
 				const auto when = ui::full_when(sub->submitted_at, ctx.formats, attendance::team_zone().value_or(nullptr));
 				auto       root = make_view(
           std::format("Changes submitted {} by {}", when, auth::display_name_for(ctx.users, sub->submitted_by)),
-          subject, editor);
+          subject, editor, view.viewer);
 				draw_changes(root.get(), view, kind, sub->live, sub->submitted);
 				return root;
 			}
@@ -679,7 +1035,7 @@ namespace admin
 			{
 				compared = draft->payload;
 			}
-			auto root = make_view(heading, subject, editor);
+			auto root = make_view(heading, subject, editor, view.viewer);
 			if(copy_unreadable)
 			{
 				ui::add_paragraph(root.get(),

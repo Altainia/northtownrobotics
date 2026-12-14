@@ -199,4 +199,111 @@ test.describe('The changes view', () => {
       await context.close();
     }
   });
+
+  // Albums and images as cards (mockup A): in this coach's own working copy
+  // of the seeded Guido robot (whose gallery of five nothing else edits, and
+  // a working copy is private), the fifth photo removed and fixture.svg added
+  // in its place, so /changes draws a Replaced card.
+  test('an album change is a card, and a Replaced photo opens full screen', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { context, page } = await asCoach(browser);
+    let editor = '';
+    try {
+      await gotoSettled(page, '/admin/robots');
+      const href = await page.locator('main a', { hasText: /^Guido$/ }).getAttribute('href');
+      expect(href, 'no Guido on /admin/robots').toBeTruthy();
+      editor = new URL(href!, page.url()).pathname;
+      await gotoSettled(page, editor);
+      await scripted(page);
+      const photos = page.locator('#robot-gallery-album-photos');
+      await expect(photos.locator('ul.album-grid > li > button')).toHaveCount(5);
+      await clickSettled(page, photos.locator('ul.album-grid > li > button').nth(4));
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#album-photo-remove');
+      await clickSettled(page, '#album-remove-action');
+      await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+      await clickSettled(page, '#robot-gallery-album-add');
+      const picker = page.locator('dialog#picker-dialog[open]');
+      await expect(picker).toBeVisible();
+      await clickSettled(page, picker.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
+      await clickSettled(page, picker.getByRole('button', { name: 'Use fixture.svg' }));
+      await page.locator('#placement-alt').fill('A square in its place');
+      await clickSettled(page, '#placement-done');
+      await expect(picker).toHaveCount(0);
+      await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
+
+      await gotoSettled(page, `${editor}/changes`);
+      await scripted(page);
+      const album = page.locator('.changes-album');
+      await expect(album.locator('.changes-album-header')).toHaveText('Gallery — 1 change, 4 unchanged');
+      const card = album.locator('li.changes-photo-replaced');
+      await expect(card).toHaveCount(1);
+      await expect(card.locator('.changes-card-title')).toHaveText('Photo 5 of 5');
+      await expect(card.locator('.changes-tag')).toHaveText('Replaced');
+      await expect(card.locator('.changes-side img')).toHaveCount(2);
+      await expect(card.locator('.changes-side').nth(1).locator('img')).toHaveAttribute('src', /fixture\.svg$/);
+      // The alt text, word by word against the photo it replaces.
+      const alt = card.locator('[id$="-alt-text"] .changes-text');
+      await expect(alt).toContainText('added: ');
+      await expect(alt.locator('u').last()).toHaveText('in its place');
+      // The whole album as it will be: five tiles, the last outlined and
+      // labelled Replaced.
+      const tiles = album.locator('.changes-strip-region[role="region"] li.changes-strip-tile');
+      await expect(tiles).toHaveCount(5);
+      await expect(tiles.nth(4)).toHaveAttribute('data-change', 'replaced');
+      await expect(tiles.nth(4)).toContainText('Replaced');
+      await expect(album.locator('[data-change]')).toHaveCount(1);
+
+      // The draft's picture, full screen; Before shows the one on the site;
+      // Escape closes.
+      await clickSettled(page, card.locator('.changes-side').nth(1).locator('a.changes-picture'));
+      const viewer = page.locator('dialog#changes-photo-dialog[open]');
+      await expect(viewer).toBeVisible();
+      await expect(viewer.locator('#changes-photo-dialog-title')).toHaveText('Photo 5 of 5');
+      await expect(page.locator('#changes-photo-second')).toHaveAttribute('aria-pressed', 'true');
+      await expect(viewer.locator('img.changes-viewer-picture')).toHaveAttribute('src', /fixture\.svg$/);
+      await clickSettled(page, '#changes-photo-first');
+      await expect(page.locator('#changes-photo-first')).toHaveAttribute('aria-pressed', 'true');
+      await expect(viewer.locator('img.changes-viewer-picture')).not.toHaveAttribute('src', /fixture\.svg$/);
+      await expect(viewer.locator('.changes-viewer-caption')).toHaveText('On the site');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#changes-photo-dialog[open]')).toHaveCount(0);
+
+      // At a phone's width the two pictures stay side by side, and the
+      // album scrolls inside its own region, never the page.
+      const phone = await asCoach(browser, { viewport: { width: 390, height: 844 } });
+      try {
+        await gotoSettled(phone.page, `${editor}/changes`);
+        const sides = phone.page.locator('li.changes-photo-replaced .changes-side');
+        await expect(sides).toHaveCount(2);
+        const [left, right] = [await sides.nth(0).boundingBox(), await sides.nth(1).boundingBox()];
+        expect(left && right).toBeTruthy();
+        expect(Math.abs(left!.y - right!.y)).toBeLessThan(2);
+        expect(right!.x).toBeGreaterThan(left!.x + left!.width - 1);
+        const region = phone.page.locator('.changes-strip-region');
+        const overflow = await region.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(overflow).toBeGreaterThan(0);
+        const sideways = await phone.page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(sideways).toBeLessThanOrEqual(0);
+      } finally {
+        await phone.context.close();
+      }
+    } finally {
+      try {
+        if (editor !== '') {
+          await gotoSettled(page, editor);
+          await scripted(page);
+          if (await page.locator('#discard-mine').isVisible()) {
+            await clickSettled(page, '#discard-mine');
+            await clickSettled(page, '#discard-mine-confirm');
+            await expect(page.locator('#discard-mine')).toBeHidden();
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
 });

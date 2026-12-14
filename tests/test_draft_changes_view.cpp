@@ -494,3 +494,223 @@ TEST_CASE("changes view: a working copy that cannot be read is said, and the dra
 	CHECK(html.find("Changes in the draft") != std::string::npos);
 	CHECK(html.find("<s>fourth</s>") != std::string::npos);
 }
+
+// ── Images and albums as cards (draft changes and review spec, "Albums and
+// images: changes first") ───────────────────────────────────────────────────
+namespace
+{
+	// A robot showing `live_hero`, with a draft showing `draft_hero` placed
+	// with `draft_alt`. The image list holds `keys`, the live hero's place
+	// described "Old hero words".
+	long long robot_with_hero_draft(changes_fixture& fx, const std::vector<std::string>& keys,
+	                                const std::string& live_hero, const std::string& draft_hero,
+	                                const std::string& draft_alt, bool published = true)
+	{
+		robot_entry r;
+		r.slug           = "tim";
+		r.name           = "Tim";
+		r.season         = "2024";
+		r.hero_asset_key = live_hero;
+		r.published      = published;
+		const auto id    = fx.content.add_robot(r);
+		REQUIRE(fx.seed_described(keys, {media::place_entry{.key       = {.kind = media::place_kind::robot, .id = id},
+		                                                    .image_key = live_hero,
+		                                                    .words     = {.alt_text = "Old hero words"}}})
+		          .ok);
+		auto draft           = r;
+		draft.id             = id;
+		draft.hero_asset_key = draft_hero;
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(draft);
+		admin::placement place;
+		place.where    = "robot-hero";
+		place.key      = draft_hero;
+		place.alt_text = draft_alt;
+		payload.placements.push_back(place);
+		REQUIRE(fx.drafts.save(admin::entity_kind::robot, id, payload, std::nullopt, fx.user_id, 0) ==
+		        admin::draft_save::saved);
+		return id;
+	}
+
+	admin::album_photo album_photo(const std::string& key, const std::string& caption = {},
+	                               const std::string& alt = {})
+	{
+		return admin::album_photo{.key = key, .caption = caption, .words = {.alt_text = alt}};
+	}
+} // namespace
+
+TEST_CASE("changes view: a replaced hero is drawn before and after, side by side, with its words' changes",
+          "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const auto id = robot_with_hero_draft(fx, {"photo.a", "photo.b"}, "photo.a", "photo.b", "New hero words");
+
+	const auto widget = admin::make_item_changes(admin::entity_kind::robot, id, fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(count(html, "class=\"changes-pair") == 1);
+	CHECK(html.find("img/photo.a.png") != std::string::npos);
+	CHECK(html.find("img/photo.b.png") != std::string::npos);
+	CHECK(html.find("On the site") != std::string::npos);
+	CHECK(html.find("In the draft") != std::string::npos);
+	CHECK(html.find(">Replaced<") != std::string::npos);
+	CHECK(html.find("<s>Old</s>") != std::string::npos);
+	CHECK(html.find("<u>New</u>") != std::string::npos);
+	// Each picture opens the full-screen viewer, built once with the view.
+	CHECK(count(html, "id=\"changes-photo-dialog\"") == 1);
+	CHECK(html.find("This image was deleted") == std::string::npos);
+}
+
+TEST_CASE("changes view: an image the image list no longer has says it was deleted", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// photo.gone is live but not listed: deleted since.
+	const auto id = robot_with_hero_draft(fx, {"photo.b"}, "photo.gone", "photo.b", "New hero words");
+
+	const auto widget = admin::make_item_changes(admin::entity_kind::robot, id, fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(html.find("This image was deleted") != std::string::npos);
+	CHECK(html.find("img/photo.b.png") != std::string::npos);
+	CHECK(html.find("photo.gone.png") == std::string::npos);
+}
+
+TEST_CASE("changes view: a drafter sees a withheld image as the stand-in on both sides, with no words",
+          "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// An unpublished robot: nothing published shows either photo.
+	const auto id           = robot_with_hero_draft(fx, {"photo.a", "photo.staff"}, "photo.a", "photo.staff",
+	                                                "Secret words about a coach", false);
+	fx.session.capabilities = auth::to_set(auth::capability::draft_content);
+
+	const auto widget = admin::make_item_changes(admin::entity_kind::robot, id, fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(count(html, "class=\"changes-pair") == 1);
+	CHECK(count(html, "Photo not shown to you") == 2);
+	CHECK(html.find("photo.a.png") == std::string::npos);
+	CHECK(html.find("photo.staff.png") == std::string::npos);
+	CHECK(html.find("Secret words") == std::string::npos);
+	CHECK(html.find("Old hero words") == std::string::npos);
+}
+
+TEST_CASE("changes view: an album's changes as cards in album order, the moves, and the whole album",
+          "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// Live:  s1 b rm c s2 w rp u1 u2
+	// Draft: s2 b c s1 w' rp2 u1 u2 ad
+	const std::vector<admin::album_photo> live{album_photo("s1", "Kickoff"),
+	                                           album_photo("b"),
+	                                           album_photo("rm", "Gone"),
+	                                           album_photo("c"),
+	                                           album_photo("s2", "Robot reveal"),
+	                                           album_photo("w", "Old words"),
+	                                           album_photo("rp"),
+	                                           album_photo("u1"),
+	                                           album_photo("u2")};
+	const std::vector<admin::album_photo> drafted{album_photo("s2", "Robot reveal"),
+	                                              album_photo("b"),
+	                                              album_photo("c"),
+	                                              album_photo("s1", "Kickoff"),
+	                                              album_photo("w", "New words"),
+	                                              album_photo("rp2", "Fresh"),
+	                                              album_photo("u1"),
+	                                              album_photo("u2"),
+	                                              album_photo("ad", "Added", "An added photo")};
+
+	media::manifest_document doc;
+	for(const auto* key: {"s1", "b", "rm", "c", "s2", "w", "rp", "rp2", "u1", "u2", "ad"})
+	{
+		fx.write_media_file(std::string{"img/"} + key + ".png");
+		doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = std::string{"img/"} + key + ".png"});
+	}
+	int ordinal = 0;
+	for(const auto& p: live)
+	{
+		doc.media_items.push_back(media_item_entry{.id        = 0,
+		                                           .year      = 2025,
+		                                           .album     = "build",
+		                                           .caption   = p.caption,
+		                                           .asset_key = p.key,
+		                                           .ordinal   = ++ordinal,
+		                                           .words     = {.decorative = true}});
+	}
+	REQUIRE(fx.seed_manifest(doc).ok);
+	const auto sections = fx.content.load_sections(fx.page_id);
+	auto       gallery  = sections[0];
+	gallery.type        = "gallery";
+	gallery.heading     = "Build season";
+	gallery.asset_key   = "build";
+	REQUIRE(fx.content.update_section(gallery));
+	auto live_state = live;
+	for(auto& p: live_state)
+	{
+		p.words.decorative = true;
+	}
+	auto draft_state = drafted;
+	for(auto& p: draft_state)
+	{
+		if(p.words.alt_text.empty())
+		{
+			p.words.decorative = true;
+		}
+	}
+	save_page_draft(fx, fx.page_id, {}, {},
+	                {admin::album_state{.album = "build", .base = live_state, .photos = draft_state}});
+
+	std::vector<std::string> asked;
+	const auto               widget = admin::make_page_changes(
+    "frc", fx.context(), draft_view(), [&](Wt::WContainerWidget*, const std::string& id) { asked.push_back(id); });
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(html.find("Gallery · “Build season” — 4 changes, 2 moved, 4 unchanged") != std::string::npos);
+	// The cards, in album order, each with its heading and kind.
+	const auto removed  = html.find("was photo 3 of 9");
+	const auto words    = html.find("Photo 5 of 9 — same picture");
+	const auto replaced = html.find("Photo 6 of 9<");
+	const auto added    = html.find("Photo 9 of 9<");
+	REQUIRE(removed != std::string::npos);
+	REQUIRE(words != std::string::npos);
+	REQUIRE(replaced != std::string::npos);
+	REQUIRE(added != std::string::npos);
+	CHECK(removed < words);
+	CHECK(words < replaced);
+	CHECK(replaced < added);
+	CHECK(count(html, "class=\"changes-photo-card") == 4);
+	CHECK(html.find(">Removed<") != std::string::npos);
+	CHECK(html.find(">Words changed<") != std::string::npos);
+	CHECK(html.find(">Replaced<") != std::string::npos);
+	CHECK(html.find(">Added<") != std::string::npos);
+	CHECK(count(html, "class=\"changes-pair") == 1);
+	CHECK(html.find("<u>An added photo</u>") != std::string::npos);
+	// One line for the moves.
+	CHECK(html.find("Photo 5 → 1 (“Robot reveal”), photo 1 → 4 (“Kickoff”)") != std::string::npos);
+	// The album as it will be, in its own region named by its heading, the
+	// changed tiles marked and labelled.
+	CHECK(html.find(">The whole album as it will be<") != std::string::npos);
+	CHECK(html.find("role=\"region\"") != std::string::npos);
+	CHECK(count(html, "class=\"changes-strip-tile") == 9);
+	CHECK(count(html, "data-change=\"moved\"") == 2);
+	CHECK(count(html, "data-change=\"words-changed\"") == 1);
+	CHECK(count(html, "data-change=\"replaced\"") == 1);
+	CHECK(count(html, "data-change=\"added\"") == 1);
+	CHECK(count(html, "data-change=") == 5);
+	// The ids of the cards, and one comment hook per card.
+	CHECK(html.find("id=\"" + admin::change_anchor("section-" + std::to_string(gallery.id) + "-album-rp2-1") +
+	                "\"") != std::string::npos);
+	CHECK(asked.size() == 4);
+}
