@@ -273,3 +273,224 @@ TEST_CASE("changes view: paths, anchors and the drafter's route gate", "[draft_c
 	CHECK_FALSE(admin::parse_changes_tail("/changes/").has_value());
 	CHECK_FALSE(admin::parse_changes_tail("/changes/submission/02").has_value());
 }
+
+namespace
+{
+	// Words a person typed, carrying markup.
+	constexpr std::string_view hostile = "<script>alert(1)</script> & \"q\"";
+
+	bool escaped(const std::string& html)
+	{
+		return html.find("<script") == std::string::npos && html.find("&lt;script&gt;") != std::string::npos &&
+		       html.find("&amp;") != std::string::npos;
+	}
+
+	// The image list holding `keys`, with `section` showing `live_key` live,
+	// its place described.
+	void seed_section_image(changes_fixture& fx, long long section, const std::vector<std::string>& keys,
+	                        const std::string& live_key)
+	{
+		REQUIRE(fx.seed_described(keys, {media::place_entry{.key = {.kind = media::place_kind::section, .id = section},
+		                                                    .image_key = live_key,
+		                                                    .words     = {.alt_text = "Live words"}}})
+		          .ok);
+		auto s = fx.content.load_sections(fx.page_id);
+		for(auto& one: s)
+		{
+			if(one.id == section)
+			{
+				one.asset_key = live_key;
+				REQUIRE(fx.content.update_section(one));
+			}
+		}
+	}
+} // namespace
+
+TEST_CASE("changes view: everything a person typed is escaped", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	auto                       page = *fx.content.find_page("frc");
+	page.title                      = "Title " + std::string{hostile};
+	REQUIRE(fx.content.update_page(page));
+	const std::string link = "https://example.org/?a=<script>x</script>&b=\"q\"";
+	save_page_draft(fx, fx.page_id, [&](admin::page_snapshot& snap) {
+		for(auto& s: snap.sections)
+		{
+			if(s.body == "We placed fourth at the regional.")
+			{
+				s.heading = "Heading " + std::string{hostile} + " <b>bold</b>";
+				s.body    = "We placed [fourth](" + link + ") at the " + std::string{hostile} + " regional.";
+			}
+		}
+	});
+
+	const auto widget = admin::make_page_changes("frc", fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	// The format note names the link, and the "Of the page" line the title.
+	CHECK(html.find("made a link to") != std::string::npos);
+	CHECK(html.find("Of the page") != std::string::npos);
+	CHECK(escaped(html));
+	// A field's runs, on their own: markup typed in the Heading is words,
+	// never elements (Wt's own filter would drop a <script>, but not a <b>).
+	// A Markdown body's inline markup is not words at all (cmark reads it).
+	const auto heading = html.find("-heading\" class=\"changes-field\"");
+	REQUIRE(heading != std::string::npos);
+	const auto runs = html.substr(heading, html.find("</div></div>", heading) - heading);
+	CHECK(runs.find("<u>&lt;script&gt;alert(1)&lt;/script&gt; &amp; \"q\" &lt;b&gt;bold&lt;/b&gt;</u>") !=
+	      std::string::npos);
+	CHECK(runs.find("<b>") == std::string::npos);
+	CHECK(html.find("<u>alert(1) &amp; \"q\" ") != std::string::npos);
+}
+
+TEST_CASE("changes view: a drafter never sees the words of an image they may not see", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const auto                 sections = fx.content.load_sections(fx.page_id);
+	// Listed, but nothing published shows photo.staff: not a drafter's.
+	REQUIRE(fx.seed_described({"photo.staff"}).ok);
+	admin::placement place;
+	place.where    = "section:" + std::to_string(sections[0].id);
+	place.key      = "photo.staff";
+	place.alt_text = "Secret words about a coach";
+	save_page_draft(fx, fx.page_id, [](admin::page_snapshot& snap) { snap.sections[0].asset_key = "photo.staff"; },
+	                {place});
+
+	fx.session.capabilities = auth::to_set(auth::capability::draft_content);
+	const auto drafter      = admin::make_page_changes("frc", fx.context(), draft_view());
+	REQUIRE(drafter != nullptr);
+	const auto html = render(*drafter);
+	CHECK(html.find("Photo not shown to you") != std::string::npos);
+	CHECK(html.find("Secret words") == std::string::npos);
+
+	// A coach sees them.
+	fx.session.capabilities = auth::to_set(auth::capability::administer_site);
+	const auto coach        = admin::make_page_changes("frc", fx.context(), draft_view());
+	REQUIRE(coach != nullptr);
+	const auto coach_html = render(*coach);
+	CHECK(coach_html.find("Secret words") != std::string::npos);
+	CHECK(coach_html.find("Photo not shown to you") == std::string::npos);
+}
+
+TEST_CASE("changes view: a sponsor's and an event's fields", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+
+	sponsor_entry sponsor;
+	sponsor.name          = "Acme";
+	sponsor.tier          = "gold";
+	sponsor.url           = "https://acme.example";
+	const auto sponsor_id = fx.content.add_sponsor(sponsor);
+	auto       drafted    = sponsor;
+	drafted.id            = sponsor_id;
+	drafted.url           = "https://acme.example/robots";
+	admin::draft_payload sponsor_payload;
+	sponsor_payload.snapshot_json = admin::to_json(drafted);
+	REQUIRE(fx.drafts.save(admin::entity_kind::sponsor, sponsor_id, sponsor_payload, std::nullopt, fx.user_id, 0) ==
+	        admin::draft_save::saved);
+	const auto sponsor_view =
+	  admin::make_item_changes(admin::entity_kind::sponsor, sponsor_id, fx.context(), draft_view());
+	REQUIRE(sponsor_view != nullptr);
+	const auto sponsor_html = render(*sponsor_view);
+	INFO(sponsor_html);
+	CHECK(sponsor_html.find("Of the sponsor “Acme”") != std::string::npos);
+	CHECK(sponsor_html.find("Sponsor details") != std::string::npos);
+	CHECK(sponsor_html.find(">Website<") != std::string::npos);
+	CHECK(sponsor_html.find("<u>") != std::string::npos);
+
+	event_entry event;
+	event.title         = "Kickoff";
+	event.location      = "The gym";
+	event.season        = 2027;
+	event.all_day       = true;
+	event.starts_at     = Wt::WDateTime{Wt::WDate{2027, 1, 9}};
+	const auto event_id = fx.content.add_event(event);
+	auto       changed  = event;
+	changed.id          = event_id;
+	changed.location    = "The cafeteria";
+	admin::draft_payload event_payload;
+	event_payload.snapshot_json = admin::to_json(changed);
+	REQUIRE(fx.drafts.save(admin::entity_kind::event, event_id, event_payload, std::nullopt, fx.user_id, 0) ==
+	        admin::draft_save::saved);
+	const auto event_view =
+	  admin::make_item_changes(admin::entity_kind::event, event_id, fx.context(), draft_view());
+	REQUIRE(event_view != nullptr);
+	const auto event_html = render(*event_view);
+	INFO(event_html);
+	CHECK(event_html.find("Of the event “Kickoff”") != std::string::npos);
+	CHECK(event_html.find(">Location<") != std::string::npos);
+	CHECK(event_html.find("<s>gym</s>") != std::string::npos);
+	CHECK(event_html.find("<u>cafeteria</u>") != std::string::npos);
+	CHECK(event_html.find("id=\"changes-back\" href=\"admin/events/" + std::to_string(event_id) + "\"") !=
+	      std::string::npos);
+}
+
+TEST_CASE("changes view: one comment hook per change a reviewer would comment on", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const auto                 sections = fx.content.load_sections(fx.page_id);
+	seed_section_image(fx, sections[1].id, {"photo.a", "photo.b"}, "photo.a");
+	admin::placement place;
+	place.where    = "section:" + std::to_string(sections[1].id);
+	place.key      = "photo.b";
+	place.alt_text = "New words";
+	save_page_draft(fx, fx.page_id,
+	                [&](admin::page_snapshot& snap) {
+		                // The third section moved first and its body edited; the second's
+		                // image replaced, with new words.
+		                for(auto& s: snap.sections)
+		                {
+			                if(s.id == sections[2].id)
+			                {
+				                s.ordinal = -1;
+				                s.body    = "Body 3, edited.";
+			                }
+			                if(s.id == sections[1].id)
+			                {
+				                s.asset_key = "photo.b";
+			                }
+		                }
+		                std::ranges::sort(snap.sections, {}, &section_entry::ordinal);
+	                },
+	                {place});
+
+	std::vector<std::string> asked;
+	const auto               widget = admin::make_page_changes(
+    "frc", fx.context(), draft_view(), [&](Wt::WContainerWidget*, const std::string& id) { asked.push_back(id); });
+	REQUIRE(widget != nullptr);
+	INFO(render(*widget));
+	const auto moved = "section-" + std::to_string(sections[2].id);
+	const auto image = "section-" + std::to_string(sections[1].id) + "-image";
+	CHECK(std::ranges::count(asked, moved) == 1);
+	CHECK(std::ranges::count(asked, moved + "-body") == 1);
+	CHECK(std::ranges::count(asked, image) == 1);
+	CHECK(asked.size() == 3);
+}
+
+TEST_CASE("changes view: a working copy that cannot be read is said, and the draft shown", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	fx.draft_third_place();
+	admin::draft_payload broken;
+	broken.snapshot_json = "not a snapshot";
+	REQUIRE(fx.drafts.store_working(fx.user_id, admin::entity_kind::page, fx.page_id, broken, {}, 0).outcome ==
+	        admin::store_outcome::stored);
+
+	const auto widget = admin::make_page_changes("frc", fx.context(), {.of = admin::changes_of::mine});
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Your unsaved edits could not be read; showing the draft.") != std::string::npos);
+	CHECK(html.find("Changes in the draft") != std::string::npos);
+	CHECK(html.find("<s>fourth</s>") != std::string::npos);
+}

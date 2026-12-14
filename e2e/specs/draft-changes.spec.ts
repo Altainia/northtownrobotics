@@ -173,7 +173,12 @@ test.describe('The changes view', () => {
       await expect(folded).toHaveJSProperty('open', true);
       await expect(folded.locator('.changes-unchanged-section')).toContainText('These words stay as they are.');
 
-      // A path under /changes the view does not answer is the ordinary 404.
+      // A tail under /changes the view does not answer is the ordinary 404,
+      // for a coach too.
+      await gotoSettled(page, `/admin/pages/${slug}/changes/x`);
+      await expect(page.locator('main h1')).toHaveText('Page not found');
+      // So is a submission the page has not had: this coach's draft was a
+      // coach's Submit, and the page has had at most a couple, never 99.
       await gotoSettled(page, `/admin/pages/${slug}/changes/submission/99`);
       await expect(page.locator('main h1')).toHaveText('Page not found');
     } finally {

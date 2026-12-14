@@ -233,7 +233,7 @@ namespace admin
 		};
 
 		void draw_field(Wt::WContainerWidget* parent, const view_state& view, const field_change& f,
-		                const std::string& owner_id)
+		                const std::string& owner_id, bool hook = true)
 		{
 			const auto id    = owner_id + "-" + slug_of(f.field);
 			auto*      field = parent->addNew<Wt::WContainerWidget>();
@@ -263,13 +263,17 @@ namespace admin
 					ui::add_text(item, note);
 				}
 			}
-			view.ask_comment(field, id);
+			if(hook)
+			{
+				view.ask_comment(field, id);
+			}
 		}
 
 		// An item's single image or a section's own: what kind of change,
 		// and its words' changes. The pictures are drawn by the view's image
 		// part; a drafter is never shown the words of an image they may not
-		// see.
+		// see. One change to comment on: the image, whose words are part of
+		// it (every photo_change has a kind of its own).
 		void draw_image(Wt::WContainerWidget* parent, const view_state& view, const photo_change& photo)
 		{
 			auto* box = parent->addNew<Wt::WContainerWidget>();
@@ -287,7 +291,7 @@ namespace admin
 			{
 				for(const auto& w: photo.words)
 				{
-					draw_field(box, view, w, photo.id);
+					draw_field(box, view, w, photo.id, false);
 				}
 			}
 			view.ask_comment(box, photo.id);
@@ -416,14 +420,20 @@ namespace admin
 		void draw_section(Wt::WContainerWidget* parent, const view_state& view, const section_changes& s)
 		{
 			auto* body = add_box(parent, "changes-section", s.id, section_title(s.position, s.type, s.heading), s.kind);
+			// The changes a reviewer comments on: an added or a removed
+			// section as a whole; a move, and each field changed besides.
+			const bool whole = s.kind == change_kind::added || s.kind == change_kind::removed;
 			if(s.moved_from.has_value())
 			{
-				ui::add_paragraph(body, std::format("Moved from section {} to {}", *s.moved_from, s.position),
+				auto* moved = body->addNew<Wt::WContainerWidget>();
+				moved->setStyleClass("changes-move");
+				ui::add_paragraph(moved, std::format("Moved from section {} to {}", *s.moved_from, s.position),
 				                  "changes-moved");
+				view.ask_comment(moved, s.id);
 			}
 			for(const auto& f: s.fields)
 			{
-				draw_field(body, view, f, s.id);
+				draw_field(body, view, f, s.id, !whole);
 			}
 			if(s.image.has_value())
 			{
@@ -433,8 +443,7 @@ namespace admin
 			{
 				draw_album(body, *s.album, s.id + "-album");
 			}
-			if(s.kind == change_kind::added || s.kind == change_kind::removed ||
-			   (s.kind == change_kind::moved && s.fields.empty()))
+			if(whole)
 			{
 				view.ask_comment(body, s.id);
 			}
@@ -648,13 +657,22 @@ namespace admin
 			}
 			std::optional<draft_payload> compared;
 			std::string                  heading = "Changes in the draft";
+			bool                         copy_unreadable{false};
 			if(which.of == changes_of::mine && ctx.session.user_id != 0)
 			{
-				if(const auto copy = ctx.drafts.find_unsaved(ctx.session.user_id, kind, id);
-				   copy.has_value() && readable(kind, copy->payload))
+				if(const auto copy = ctx.drafts.find_unsaved(ctx.session.user_id, kind, id); copy.has_value())
 				{
-					compared = copy->payload;
-					heading  = "Changes in your unsaved edits";
+					if(readable(kind, copy->payload))
+					{
+						compared = copy->payload;
+						heading  = "Changes in your unsaved edits";
+					}
+					else
+					{
+						std::cerr << "admin: a working copy of " << to_string(kind) << " " << id
+						          << " could not be parsed; the changes view shows what is saved\n";
+						copy_unreadable = true;
+					}
 				}
 			}
 			if(!compared.has_value() && draft.has_value())
@@ -662,6 +680,14 @@ namespace admin
 				compared = draft->payload;
 			}
 			auto root = make_view(heading, subject, editor);
+			if(copy_unreadable)
+			{
+				ui::add_paragraph(root.get(),
+				                  draft.has_value() ? "Your unsaved edits could not be read; showing the draft."
+				                                    : "Your unsaved edits could not be read.",
+				                  "changes-copy-unreadable")
+				  ->setId("changes-copy-unreadable");
+			}
 			if(!compared.has_value())
 			{
 				ui::add_paragraph(root.get(), "There is no draft; nothing differs from the site.", "changes-none")
@@ -709,11 +735,14 @@ namespace admin
 			return nullptr;
 		}
 		std::optional<std::string> subject;
+		std::string                editor;
 		const auto                 name_of = [&]<typename Entry>(std::type_identity<Entry>) {
       using traits = item_traits<Entry>;
       if(const auto live = traits::find(ctx.content, id); live.has_value())
       {
         subject = std::format("Of the {} “{}”", traits::noun, traits::name(*live));
+        // The editor's path, as draft_item_editor spells it.
+        editor = std::format("{}/{}", path_for(traits::list), id);
       }
 		};
 		switch(kind)
@@ -734,7 +763,6 @@ namespace admin
 		{
 			return nullptr;
 		}
-		const auto editor = changes_path(kind, std::to_string(id), which);
-		return build(kind, id, *subject, editor.substr(0, editor.find("/changes")), ctx, which, comment_link);
+		return build(kind, id, *subject, editor, ctx, which, comment_link);
 	}
 } // namespace admin
