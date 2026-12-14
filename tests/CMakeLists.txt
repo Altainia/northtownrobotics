@@ -2886,3 +2886,11 @@ add_executable(test_word_diff test_word_diff.cpp
 target_include_directories(test_word_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_word_diff PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_word_diff)
+
+# test_md_runs — diff::md_words / md_diff (src/diff/md_runs.cpp), cmark, no Wt.
+add_executable(test_md_runs test_md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_md_runs PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_md_runs PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
+catch_discover_tests(test_md_runs)
