@@ -20,6 +20,7 @@
 #include "tasks/timeline_view.hpp"
 #include "tasks_test_fixture.hpp"
 #include "actor_check_fixture.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -145,8 +146,9 @@ namespace
 
 TEST_CASE("the timeline is a table with a caption and scoped headers")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-table"};
 	dated_task(fx.db, "Build the drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 9});
@@ -167,8 +169,9 @@ TEST_CASE("the timeline is a table with a caption and scoped headers")
 
 TEST_CASE("undated tasks are counted, not silently dropped")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-undated"};
 	dated_task(fx.db, "Dated", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -185,8 +188,9 @@ TEST_CASE("undated tasks are counted, not silently dropped")
 
 TEST_CASE("the note is absent, and correctly singular, as the count changes")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-note-count"};
 	dated_task(fx.db, "Dated", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -207,8 +211,9 @@ TEST_CASE("the note is absent, and correctly singular, as the count changes")
 
 TEST_CASE("a task outside the window is not rendered as a bar")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-window"};
 	dated_task(fx.db, "Inside", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -223,8 +228,9 @@ TEST_CASE("a task outside the window is not rendered as a bar")
 
 TEST_CASE("a bar carries its span as CSS custom properties")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-bar"};
 	// Days 2 through 4 of a window starting on the 5th.
@@ -258,8 +264,9 @@ TEST_CASE("a bar carries its span as CSS custom properties")
 
 TEST_CASE("the timeline's caption and day headers are in the reader's order")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-format"};
 
@@ -279,8 +286,9 @@ TEST_CASE("the timeline's caption and day headers are in the reader's order")
 
 TEST_CASE("a timeline across New Year names both years")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-new-year"};
 
@@ -292,8 +300,9 @@ TEST_CASE("a timeline across New Year names both years")
 
 TEST_CASE("the table carries explicit roles")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-roles"};
 	const auto       build    = fx.db.create_type("Build", "#336699");
@@ -339,8 +348,9 @@ TEST_CASE("the table carries explicit roles")
 
 TEST_CASE("a task name is a page link to its task")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-name-link"};
 	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -366,8 +376,9 @@ TEST_CASE("a task name is a page link to its task")
 
 TEST_CASE("the bar says its real dates and its clipping")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-bar-words"};
 	dated_task(fx.db, "Long haul", Wt::WDate{2026, 1, 1}, Wt::WDate{2026, 1, 20});
@@ -386,8 +397,9 @@ TEST_CASE("the bar says its real dates and its clipping")
 
 TEST_CASE("today is marked")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-today"};
 
@@ -435,8 +447,9 @@ TEST_CASE("today is marked")
 
 TEST_CASE("the controls are links to the right paths")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture     fx{"timeline-controls"};
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 12, 20}, 30)};
@@ -468,8 +481,9 @@ TEST_CASE("the controls are links to the right paths")
 
 TEST_CASE("no Apply and no window combo")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture     fx{"timeline-no-apply"};
 	tasks::timeline_view view{fx.db, fx.users, live_actor(), fx.viewer, fx.options(Wt::WDate{2026, 1, 5})};
@@ -481,8 +495,9 @@ TEST_CASE("no Apply and no window combo")
 
 TEST_CASE("the person select lists board users and Show goes there")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-person"};
 	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, auth::actor::system());
@@ -538,8 +553,9 @@ TEST_CASE("the person select lists board users and Show goes there")
 
 TEST_CASE("the caption names the filter")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-caption-filter"};
 	const auto       priya = fx.users.create_user("priya", "Priya Shah", auth::role::student, auth::actor::system());
@@ -590,8 +606,9 @@ TEST_CASE("the caption names the filter")
 
 TEST_CASE("closing a quick look on a task that left the window focuses Today")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-quick-look"};
 	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -628,8 +645,9 @@ TEST_CASE("closing a quick look on a task that left the window focuses Today")
 
 TEST_CASE("archiving from inside the quick look announces it on the timeline and focuses Today")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	timeline_fixture fx{"timeline-quick-look-archive"};
 	const auto       id = dated_task(fx.db, "Drivetrain", Wt::WDate{2026, 1, 5}, Wt::WDate{2026, 1, 6});
@@ -642,7 +660,7 @@ TEST_CASE("archiving from inside the quick look announces it on the timeline and
 
 	CHECK(fx.db.find_task(id)->is_archived);
 	CHECK(view.quick_look_for_test() == nullptr);
-	const auto html = render(view);
+	const auto html = render(view) + test_support::toast_said();
 	CHECK(html.find("Drivetrain was archived.") != std::string::npos);
 	// Its name left with it, so focus has no link to return to.
 	CHECK(table_of(html).find("Drivetrain") == std::string::npos);

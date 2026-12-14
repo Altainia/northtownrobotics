@@ -86,7 +86,7 @@ namespace admin
 		return hits;
 	}
 
-	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts)
+	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts, long long viewer)
 	{
 		auto hits = find_needs_input(content);
 		for(const auto& draft: drafts.all())
@@ -98,11 +98,12 @@ namespace admin
 			}
 			if(const auto found = needs_input_in_draft(draft); found > 0)
 			{
+				const auto copy = viewer == 0 ? std::nullopt : drafts.find_unsaved(viewer, draft.kind, draft.entity_id);
 				hits.push_back({.where       = subject->label,
 				                .editor_path = subject->editor_path,
 				                .count       = found,
 				                .in_draft    = true,
-				                .anchor      = needs_input_anchor_in_draft(draft)});
+				                .anchor      = needs_input_anchor_for(draft, copy)});
 			}
 		}
 		return hits;
@@ -131,15 +132,17 @@ namespace admin
 		return count_needs_input(raw);
 	}
 
-	std::string needs_input_anchor_in_draft(const draft_entry& draft)
+	std::string needs_input_anchor_for(const draft_entry& draft, const std::optional<unsaved_copy>& viewer_copy)
 	{
 		if(draft.kind != entity_kind::page)
 		{
 			return {};
 		}
-		const auto parsed = page_from_json(draft.payload.snapshot_json);
+		const auto parsed =
+		  page_from_json(viewer_copy.has_value() ? viewer_copy->payload.snapshot_json : draft.payload.snapshot_json);
 		if(!parsed.has_value())
 		{
+			// An unparseable payload has no sections to point at: the top.
 			return {};
 		}
 		for(const auto& section: parsed->sections)

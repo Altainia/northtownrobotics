@@ -7,6 +7,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/draft_checks.hpp"
 #include "admin/history_view.hpp"
+#include "admin/page_order.hpp"
 #include "admin_test_fixture.hpp"
 #include "media/manifest_document.hpp"
 #include "widgets/date_text.hpp"
@@ -96,6 +97,53 @@ TEST_CASE("pressing Revert restores the page and appends a revision")
 	const auto history = fx.revisions.history_for(admin::entity_kind::page, target.page_id);
 	REQUIRE(history.size() == 2);
 	CHECK(history[0].summary == "State before an attempted revert to revision 1");
+}
+
+TEST_CASE("a page's revert restores its content and keeps its current place in the menu")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me     = fx.sign_in_as(auth::role::admin);
+	const auto     target = make_edited_page(fx, me);
+	// The snapshot says 0; the Pages list has since put the page third.
+	auto moved      = *fx.content.find_page_by_id(target.page_id);
+	moved.nav_order = 3;
+	REQUIRE(fx.content.update_page(moved));
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	click(*view, "revert-" + std::to_string(target.revision_id));
+
+	const auto restored = fx.content.find_page_by_id(target.page_id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->title == "Original title");
+	CHECK(restored->nav_order == 3);
+}
+
+TEST_CASE("a move on the Pages list is listed with no Revert, which would restore no order")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture       fx;
+	const auto           me     = fx.sign_in_as(auth::role::admin);
+	const auto           target = make_edited_page(fx, me);
+	admin::page_snapshot now;
+	now.page        = *fx.content.find_page_by_id(target.page_id);
+	now.sections    = fx.content.load_sections(target.page_id);
+	const auto move = fx.revisions.record(admin::entity_kind::page, target.page_id, admin::to_json(now), me,
+	                                      std::string{admin::reorder_summary});
+
+	auto       ctx  = fx.context();
+	auto       view = admin::make_history_view(ctx);
+	const auto html = render(*view);
+	CHECK(html.find("Reordered the pages") != std::string::npos);
+	CHECK(html.find("revert-" + std::to_string(move) + "\"") == std::string::npos);
+	CHECK(text_of(*view, "revert-none-" + std::to_string(move)) == "The order is set on the Pages list.");
+	// The page's content revision keeps its Revert.
+	CHECK(html.find("revert-" + std::to_string(target.revision_id) + "\"") != std::string::npos);
 }
 
 TEST_CASE("a revert through the screen is credited to the signed-in administrator")

@@ -12,6 +12,7 @@
 #include "form_field.hpp"
 #include "widgets/button.hpp"
 #include "widgets/section_heading.hpp"
+#include "widgets/toast.hpp"
 
 namespace
 {
@@ -76,9 +77,6 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry& sect
 
 	auto* const submit = ui::add_button(form, "Send message", ui::button_kind::primary);
 
-	// Announced politely on success, so the confirmation is not missed.
-	auto* const live = add_live_region(form);
-
 	const auto rendered_at = now_ms();
 
 	submit->clicked().connect([=, &store, &limiter] {
@@ -87,7 +85,6 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry& sect
 			clear_field_error(*f);
 		}
 		summary->hide();
-		live->setText("");
 
 		contact::submission_input input;
 		input.name                = name.control->valueText().toUTF8();
@@ -145,7 +142,9 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry& sect
 		subject.control->setValueText("");
 		body.control->setValueText("");
 
-		live->setText("Thank you. Your message has been received.");
+		// A toast, as every confirmation is: said in the page's live region,
+		// so it is not missed.
+		ui::toast("Thank you. Your message has been received.");
 	});
 
 	return container;

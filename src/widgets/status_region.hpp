@@ -4,61 +4,66 @@
 #include <Wt/WText.h>
 
 #include <string>
+#include <utility>
 #include <string_view>
 
 #include "widgets/form_field.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
-// The two elements every screen uses to say what just happened, and the rules
-// for which one speaks.
+// How every screen says what just happened, and the rules for which one
+// speaks.
 //
-// A screen has exactly two things to report: a failure, which must interrupt
+// A screen has two things to report: a failure, which must interrupt
 // (role="alert", shown, focused, so a screen-reader user learns the
-// submission failed rather than silently re-reading the fields), and a
-// success, which must not (role="status" aria-live="polite"). Fifteen screens
-// implemented that pair independently — twelve of them with byte-identical
-// report() and announce() methods, three more inline — and one of them,
-// admin/attachment_review.cpp, got it right where the rest did not.
+// submission failed rather than silently re-reading the fields) and stays in
+// place where the reader can consult it; and a success, which must not
+// interrupt, and which is a toast (ui::toast, widgets/toast.hpp): said in the
+// page's one polite live region and drawn at the foot of the page, never in
+// the screen, so nothing moves under the control just pressed.
 //
-// THE RULE THE OTHERS MISSED: the two are mutually exclusive on screen, so
-// each must clear the other. announce() hiding the summary was universal.
-// report() clearing the live region was not — and add_live_region never hides
-// its element, so on fourteen screens a failure that followed a success
-// rendered its error directly beside the success text still sitting there.
-// The pair reads as though the action both worked and did not. Reproducible
-// before this type existed: on /admin/media, upload an image (announces
-// "Uploaded the image for …"), then fail any save.
+// A success that carries a consequence or an instruction (a revert that left
+// images needing a description, a photo kept because a draft uses it) says
+// the plain confirmation as a toast and keeps the rest in place: the note
+// (announce's second argument), a polite live region under the summary that
+// stays shown until the screen next speaks, because a toast fades in seconds
+// and the reader may need to act on it later.
 //
-// attachment_review.cpp's own comment is where that reasoning is written out
-// at length; this class is that comment made structural, so a screen cannot
-// hold the pair without also holding the rule.
+// THE RULE THE OTHERS MISSED: the two are mutually exclusive on screen.
+// announce() hides the summary, so a success after a failure does not leave
+// the failure standing beside it. Fifteen screens once held this pair
+// independently, and most forgot half of it; this class is that rule made
+// structural, so a screen cannot hold the pair without also holding the rule.
 class status_region
 {
 public:
-	// Creates the summary and, unless suppressed, the live region — in that
-	// DOM order, as the first children of `parent`. Call before the screen
-	// adds its own content, which is the order every screen already used.
+	// Creates the summary as the first child of `parent`. Call before the
+	// screen adds its own content, which is the order every screen already
+	// used.
 	//
-	// A screen with nothing to confirm (the four list screens, the user
-	// admin panel) passes with_live_region=false and simply never calls
-	// announce(). report() stays correct either way: it clears a live region
-	// that is not there by not having one to clear.
+	// `with_live_region` is kept for the callers that still pass it: a
+	// screen once held a live region of its own for its successes, and a
+	// success is now a toast, said in the page's one live region (#toasts),
+	// so no screen draws one.
 	void attach(Wt::WContainerWidget* parent, std::string_view summary_id, bool with_live_region = true)
 	{
+		(void)with_live_region;
 		m_summary = add_error_summary(parent, std::string{summary_id});
-		m_live    = with_live_region ? add_live_region(parent) : nullptr;
+		// The note: empty (and so not drawn, .form-success:empty) until a
+		// success with a consequence fills it. Built with the summary, so it
+		// is on the page before its words arrive.
+		m_note = add_live_region(parent);
+		m_note->setId(std::string{summary_id} + "-note");
 	}
 
-	// A failure. Shown, focused, and announced as an alert.
+	// A failure. Shown, focused, and announced as an alert. The toast this
+	// region last raised is taken down, so a failure never stands beside the
+	// success it contradicts ("Removed Sam." and then "…the takedown is not
+	// complete"), in the same press or from an earlier one.
 	void report(std::string_view message)
 	{
-		// The live region is cleared FIRST, not merely left alone. See the
-		// class comment: it survives the rebuild that produced it, so
-		// without this a failure renders beside the previous success.
-		if(m_live != nullptr)
-		{
-			ui::set_plain_text(m_live, "");
-		}
+		withdraw_own_toast();
+		set_note({});
 		ui::set_plain_text(m_summary, message);
 		m_summary->show();
 		m_summary->setFocus();
@@ -71,10 +76,7 @@ public:
 	// still a change, as for announce(), so a second failure is heard too.
 	void alert(std::string_view message)
 	{
-		if(m_live != nullptr)
-		{
-			ui::set_plain_text(m_live, "");
-		}
+		withdraw_own_toast();
 		const auto current = m_summary->text().toUTF8();
 		ui::set_plain_text(m_summary, !m_summary->isHidden() && current == message
 		                                ? std::string{message} + std::string{repeat_mark}
@@ -100,52 +102,61 @@ public:
 		}
 	}
 
-	// A success. Politely announced, and the mirror image of report(): it
-	// hides the summary for the same reason report() clears the live region.
+	// A success: a toast (ui::toast), and the mirror image of report(): it
+	// hides the summary, so a success never stands beside an earlier
+	// failure. Nothing is written in the screen. The same words twice are
+	// still a change the toast area's live region sends (its repeat mark), so
+	// a card that saves on change is heard at every change.
 	//
-	// THE SAME WORDS TWICE ARE STILL A CHANGE. A card that saves on change
-	// says "Saved." for every change, and that announcement is its only
-	// confirmation; but text set to what it already holds sends the browser
-	// nothing, so a screen reader would hear the first "Saved." and never
-	// another. A repeat therefore alternates a trailing no-break space,
-	// which nobody reads or sees (and Playwright's toHaveText trims), but
-	// which is a new text node to the live region.
-	void announce(std::string_view message)
+	// `note`, when not empty, is what the reader must act on or remember
+	// after the confirmation has faded: kept in place, in the note, until the
+	// screen next speaks. An empty one takes down any note said before.
+	void announce(std::string_view message, std::string_view note = {})
 	{
 		m_summary->hide();
-		if(m_live != nullptr)
-		{
-			const auto current = m_live->text().toUTF8();
-			if(current == message)
-			{
-				ui::set_plain_text(m_live, std::string{message} + std::string{repeat_mark});
-			}
-			else
-			{
-				ui::set_plain_text(m_live, message);
-			}
-		}
+		set_note(note);
+		m_toasted = std::string{message};
+		ui::toast(message);
 	}
 
 	// Neither speaking — for a handler that is about to decide which.
 	void clear()
 	{
 		m_summary->hide();
-		if(m_live != nullptr)
-		{
-			ui::set_plain_text(m_live, "");
-		}
+		set_note({});
 	}
 
 	// For the handful of call sites that need the element itself: setting an
 	// id, or a test reaching for it. Prefer report()/announce().
 	Wt::WText* summary() const { return m_summary; }
-	Wt::WText* live() const { return m_live; }
+	// The note (announce's second argument); null before attach().
+	Wt::WText* note() const { return m_note; }
 
 private:
-	// U+00A0, appended to a repeated announcement (see announce()).
+	void set_note(std::string_view note)
+	{
+		if(m_note == nullptr)
+		{
+			return;
+		}
+		// The same words again are still a change, so they are heard again.
+		const auto current = m_note->text().toUTF8();
+		ui::set_plain_text(m_note, !note.empty() && current == note ? std::string{note} + std::string{repeat_mark}
+		                                                            : std::string{note});
+	}
+
+	void withdraw_own_toast()
+	{
+		if(!m_toasted.empty())
+		{
+			ui::withdraw_toast(std::exchange(m_toasted, {}));
+		}
+	}
+
+	// U+00A0, appended to a repeated alert (see alert()).
 	static constexpr std::string_view repeat_mark{"\u00a0"};
 
-	Wt::WText* m_summary{nullptr};
-	Wt::WText* m_live{nullptr};
+	Wt::WText*  m_summary{nullptr};
+	Wt::WText*  m_note{nullptr};
+	std::string m_toasted; // the words of the last toast announce() raised
 };

@@ -66,12 +66,15 @@ const docListeners = {};
 const winListeners = {};
 const timers = new Map();
 let nextTimer = 1;
+const appended = [];
 const body = element({
   appendChild(node) {
     node.parentNode = body;
+    appended.push(node);
   },
   removeChild(node) {
     node.parentNode = null;
+    appended.splice(appended.indexOf(node), 1);
   },
 });
 const document = {
@@ -81,7 +84,7 @@ const document = {
   body,
   documentElement: element(),
   createElement: () => element(),
-  getElementById: () => null,
+  getElementById: (id) => appended.find((n) => n.id === id) || null,
   activeElement: null,
   hidden: false,
 };
@@ -107,6 +110,7 @@ const context = { window, document, navigator: {}, HTMLDetailsElement, WeakMap }
 vm.runInNewContext(read('drag_gesture.js'), context);
 vm.runInNewContext(read('album_drag.js'), context);
 vm.runInNewContext(read('section_drag.js'), context);
+vm.runInNewContext(read('documents_drag.js'), context);
 const g = window.ntrDragGesture;
 assert.ok(g, 'drag_gesture.js defines window.ntrDragGesture');
 
@@ -138,6 +142,77 @@ check(g.finalIndex(1, 2), null, 'after itself');
 check(g.finalIndex(0, 3), 2, 'later: one less');
 check(g.finalIndex(3, 0), 0, 'earlier: the slot');
 check(g.finalIndex(0, null), null, 'nothing under the pointer');
+
+// slotAcross: the list whose item (or, empty, whose zone) is nearest the
+// pointer within 12 px, and the slot in it; nothing further away.
+{
+  // Three lists one above the other: two items side by side, then an empty
+  // list with a drop zone, then one item.
+  const groups = [
+    {
+      rects: [
+        { left: 0, top: 0, right: 100, bottom: 40 },
+        { left: 110, top: 0, right: 210, bottom: 40 },
+      ],
+      zone: null,
+    },
+    { rects: [], zone: { left: 0, top: 60, right: 210, bottom: 90 } },
+    { rects: [{ left: 0, top: 110, right: 100, bottom: 150 }], zone: null },
+  ];
+  check(g.slotAcross(groups, 150, 20, g.slotAt), { list: 0, slot: 1 }, 'the left half of the second item');
+  check(g.slotAcross(groups, 180, 20, g.slotAt), { list: 0, slot: 2 }, 'the right half of the second item');
+  check(g.slotAcross(groups, 50, 75, g.slotAt), { list: 1, slot: 0 }, 'an empty list\'s zone');
+  check(g.slotAcross(groups, 80, 140, g.slotAt), { list: 2, slot: 1 }, 'the last list\'s item');
+  check(g.slotAcross(groups, 50, 100, g.slotAt), { list: 1, slot: 0 }, 'a gap counts for the nearest within 12 px');
+  check(g.slotAcross(groups, 500, 500, g.slotAt), null, 'nowhere near a list');
+  check(g.slotAcross([{ rects: [], zone: null }], 0, 0, g.slotAt), null, 'an empty list without a zone');
+}
+
+// placeAcross: in its own list finalIndex's place, in another the slot.
+check(g.placeAcross(0, 1, { list: 0, slot: 1 }), null, 'its own place');
+check(g.placeAcross(0, 0, { list: 0, slot: 2 }), { list: 0, index: 1 }, 'later in its own list');
+check(g.placeAcross(0, 1, { list: 2, slot: 0 }), { list: 2, index: 0 }, 'the start of another list');
+check(g.placeAcross(0, 1, { list: 1, slot: 3 }), { list: 1, index: 3 }, 'the end of another list');
+check(g.placeAcross(0, 1, null), null, 'nothing under the pointer');
+
+// keyStep: one place at a time, across the end of a list into the next
+// (through an empty one), and no further than the very first or last place.
+{
+  // The lifted item's list holds one other; then an empty list; then two.
+  const counts = [1, 0, 2];
+  check(g.keyStep(counts, { list: 0, index: 0 }, 1), { list: 0, index: 1 }, 'down within its list');
+  check(g.keyStep(counts, { list: 0, index: 1 }, 1), { list: 1, index: 0 }, 'down into the empty list');
+  check(g.keyStep(counts, { list: 1, index: 0 }, 1), { list: 2, index: 0 }, 'down to the next list\'s start');
+  check(g.keyStep(counts, { list: 2, index: 2 }, 1), { list: 2, index: 2 }, 'the very last place stays');
+  check(g.keyStep(counts, { list: 2, index: 0 }, -1), { list: 1, index: 0 }, 'up into the empty list');
+  check(g.keyStep(counts, { list: 1, index: 0 }, -1), { list: 0, index: 1 }, 'up to the end of the list above');
+  check(g.keyStep(counts, { list: 0, index: 0 }, -1), { list: 0, index: 0 }, 'the very first place stays');
+}
+
+// slotOfPlace: in its own list a place after the item is one slot further.
+check(g.slotOfPlace(true, 1, 0), 0, 'before the item');
+check(g.slotOfPlace(true, 1, 1), 1, 'where it was');
+check(g.slotOfPlace(true, 1, 2), 3, 'after the next item');
+check(g.slotOfPlace(false, 1, 2), 2, 'another list: the slot');
+
+// documents_drag.js's geometry: rows in a column, the top or bottom half of a
+// row before or after it, and an empty heading's bar across its zone.
+{
+  const d = window.ntrDocumentsDrag;
+  const rows = [
+    { left: 0, top: 0, right: 300, bottom: 40 },
+    { left: 0, top: 44, right: 300, bottom: 84 },
+  ];
+  check(d.slotAt(rows, 100, 10), 0, 'the top half of the first row');
+  check(d.slotAt(rows, 100, 70), 2, 'the bottom half of the last row');
+  check(d.barAt(rows, 1), { left: 0, top: 42, width: 300 }, 'between the rows');
+  check(d.barAt([], 0, 0, { left: 10, top: 100, right: 210, bottom: 140 }), { left: 10, top: 120, width: 200 },
+    'across an empty heading\'s zone');
+  check(d.barAt([], 0, 0, null), null, 'no zone, no bar');
+  check(d.buildFor('5,6', '7', false), '5,6|7', 'a drop to another heading sends both lists');
+  check(d.buildFor('5,6', '5,6', true), '5,6', 'a drop within its heading sends its one list');
+  check(d.buildFor('5', '', false), '5|', 'an empty target heading\'s list is empty');
+}
 
 // releaseWatch: only the same pointer's release or cancel ends the wait.
 {
@@ -297,6 +372,151 @@ check(dropped.length, 1, 'still only the one drop');
   check(ended.prevented, false, 'a later touch with the cancelled one\'s number is its own');
   check(click(), false, 'and its click is not swallowed');
   check(dropped.length, 1, 'a touchcancel drops nothing');
+}
+
+// ── Several lists, and the keyboard ────────────────────────────────────
+
+const multiDropped = [];
+let multiLists = null;
+g.register({
+  name: 'multi',
+  keyboard: true,
+  ready: () => true,
+  find: (target) => {
+    if (!target.isMultiItem || !multiLists) return null;
+    const list = multiLists.find((l) => l.items.includes(target));
+    return { origin: target, list, lists: multiLists };
+  },
+  items: (list) => list.items,
+  itemOf: (origin) => origin,
+  copy: (origin) => ({ node: element(), box: origin }),
+  copyHeight: false,
+  slotAt: g.slotAt,
+  zone: (list) => list.zoneElement,
+  barAt: (rects, slot, y, zone) => {
+    if (!rects.length) return zone ? { left: zone.left, top: zone.top, width: zone.right - zone.left } : null;
+    const at = g.barBetween(rects, slot, y);
+    return at ? { left: at.x, top: at.top, height: at.height } : null;
+  },
+  menuSelector: '.multi',
+  label: (origin) => origin.name,
+  listLabel: (list) => list.name,
+  describe: (origin) => ({ name: origin.name }),
+  drop: (described, from, to, list) => multiDropped.push([described.name, from, to, list.name]),
+});
+
+// List A: two items in a row at the top; list B: empty, its zone below; list
+// C: one item below that.
+const box = (r) => () => ({ ...r, width: r.right - r.left, height: r.bottom - r.top });
+const multiItem = (name, r) => element({ isMultiItem: true, name, getBoundingClientRect: box(r) });
+const makeLists = () => {
+  const a = element({
+    name: 'A',
+    items: [
+      multiItem('a1', { left: 0, top: 0, right: 100, bottom: 40 }),
+      multiItem('a2', { left: 110, top: 0, right: 210, bottom: 40 }),
+    ],
+    zoneElement: null,
+  });
+  const b = element({
+    name: 'B',
+    items: [],
+    zoneElement: element({ getBoundingClientRect: box({ left: 0, top: 60, right: 210, bottom: 90 }) }),
+  });
+  const c = element({
+    name: 'C',
+    items: [multiItem('c1', { left: 0, top: 110, right: 100, bottom: 150 })],
+    zoneElement: null,
+  });
+  return [a, b, c];
+};
+const flushTimers = () => {
+  for (const [id, fn] of [...timers]) {
+    timers.delete(id);
+    fn();
+  }
+};
+const status = () => (document.getElementById('drag-status') || {}).textContent;
+
+// A pointer drag from list A into the empty list B.
+multiLists = makeLists();
+fireDoc('pointerdown', pointer(1, 50, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 60, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 50, 75, multiLists[0].items[0]));
+fireDoc('pointerup', pointer(1, 50, 75));
+check(multiDropped, [['a1', 0, 0, 'B']], 'a drop into an empty list\'s zone');
+click();
+
+// To the end of list C.
+multiLists = makeLists();
+fireDoc('pointerdown', pointer(1, 50, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 60, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 80, 140, multiLists[0].items[0]));
+fireDoc('pointerup', pointer(1, 80, 140));
+check(multiDropped[1], ['a1', 0, 1, 'C'], 'a drop after another list\'s last item');
+click();
+
+// Within its own list, the place counted with it taken out.
+multiLists = makeLists();
+fireDoc('pointerdown', pointer(1, 50, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 60, 20, multiLists[0].items[0]));
+fireDoc('pointermove', pointer(1, 190, 20, multiLists[0].items[0]));
+fireDoc('pointerup', pointer(1, 190, 20));
+check(multiDropped[2], ['a1', 0, 1, 'A'], 'a drop later in its own list');
+click();
+check(multiDropped.length, 3, 'three drops');
+
+// The keyboard: Space lifts, Down crosses into the next lists, Enter drops.
+{
+  multiLists = makeLists();
+  const keydown = (key, target) => fireDoc('keydown', { key, target });
+  const lifted = keydown(' ', multiLists[0].items[1]);
+  check(lifted.prevented, true, 'Space on a keyboard kind\'s item is taken');
+  check(multiLists[0].items[1].classList.contains('is-drag-origin'), true, 'Space lifts');
+  flushTimers();
+  check(status(), 'Lifted a2. Up and Down arrows move it, Enter drops it, Escape puts it back.', 'the lift is said');
+  check(keydown('ArrowDown', multiLists[0].items[1]).prevented, true, 'Down is taken');
+  flushTimers();
+  check(status(), 'Position 1 of 1 in B.', 'the end of A is followed by the empty list B');
+  keydown('ArrowDown', multiLists[0].items[1]);
+  keydown('ArrowDown', multiLists[0].items[1]);
+  flushTimers();
+  check(status(), 'Position 2 of 2 in C.', 'then the start of C, then its end');
+  keydown('ArrowDown', multiLists[0].items[1]);
+  flushTimers();
+  check(status(), 'Position 2 of 2 in C.', 'the very last place stays');
+  keydown('ArrowUp', multiLists[0].items[1]);
+  keydown('Enter', multiLists[0].items[1]);
+  check(multiDropped[3], ['a2', 1, 0, 'C'], 'Enter drops at the start of C');
+  check(click(), false, 'no click is swallowed after a keyboard drop');
+
+  // Up to its own place, then Enter: put back, nothing sent.
+  multiLists = makeLists();
+  keydown('Enter', multiLists[0].items[1]);
+  keydown('ArrowDown', multiLists[0].items[1]);
+  keydown('ArrowUp', multiLists[0].items[1]);
+  flushTimers();
+  check(status(), 'Position 2 of 2 in A. Where it was.', 'back where it was');
+  keydown('Enter', multiLists[0].items[1]);
+  check(multiDropped.length, 4, 'a drop where it was sends nothing');
+  check(multiLists[0].items[1].classList.contains('is-drag-origin'), false, 'and is put back');
+
+  // Escape puts it back.
+  keydown(' ', multiLists[0].items[0]);
+  keydown('ArrowUp', multiLists[0].items[0]);
+  keydown('ArrowDown', multiLists[0].items[0]);
+  const escaped = keydown('Escape', multiLists[0].items[0]);
+  check(escaped.prevented, true, 'Escape is taken');
+  flushTimers();
+  check(status(), 'a1 put back.', 'Escape is said');
+  check(multiDropped.length, 4, 'Escape sends nothing');
+
+  // A kind not marked keyboard is never lifted from the keyboard.
+  kindList = makeList();
+  const plain = keydown(' ', kindList.items[0]);
+  check(plain.prevented, false, 'Space on a pointer-only kind is left alone');
+  check(kindList.items[0].classList.contains('is-drag-origin'), false, 'and lifts nothing');
+  multiLists = null;
 }
 
 // ── Nothing held once the gesture is over ───────────────────────────────

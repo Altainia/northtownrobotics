@@ -393,6 +393,13 @@ $pair-ui-switch-on-fill:  contrast.ensure-contrast($size-large, false, $switch-o
 $pair-ui-switch-knob:     contrast.ensure-contrast($size-large, false, $switch-knob, list.nth($pair-ui-switch-on-fill, 1));
 $pair-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $switch-knob-mark, list.nth($pair-ui-switch-knob, 1));
 
+// A toast (widgets/toast.hpp, _toast.scss): a raised card, its words and X in
+// body text on its fill, its brand edge against the page and against a popup's
+// raised fill, which a toast raised over a popup sits on (3:1, "ui").
+$pair-toast:                contrast.ensure-contrast($size-body, false, $ink, $white);
+$pair-ui-toast-border:        contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+$pair-ui-toast-border-raised: contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
 $pair-dark-body-surface:  contrast.ensure-contrast($size-body, false, $dark-text, $dark-surface);
@@ -457,6 +464,9 @@ $pair-dark-ui-switch-off-edge: contrast.ensure-contrast($size-large, false, $dar
 $pair-dark-ui-switch-on-fill:  contrast.ensure-contrast($size-large, false, $dark-switch-on-fill, $dark-surface);
 $pair-dark-ui-switch-knob:     contrast.ensure-contrast($size-large, false, $dark-switch-knob, list.nth($pair-dark-ui-switch-on-fill, 1));
 $pair-dark-ui-switch-mark:     contrast.ensure-contrast($size-large, false, $dark-switch-knob-mark, list.nth($pair-dark-ui-switch-knob, 1));
+$pair-dark-toast:                contrast.ensure-contrast($size-body, false, $dark-text, $dark-raised);
+$pair-dark-ui-toast-border:        contrast.ensure-contrast($size-large, false, $brand-purple, $dark-page);
+$pair-dark-ui-toast-border-raised: contrast.ensure-contrast($size-large, false, $brand-purple, $dark-raised);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -555,6 +565,9 @@ $roles-light: (
   'switch-on-fill':    list.nth($pair-ui-switch-on-fill, 1),        // an on switch's track
   'switch-knob':       list.nth($pair-ui-switch-knob, 1),           // an on switch's knob
   'switch-knob-mark':  list.nth($pair-ui-switch-mark, 1),           // the check on that knob
+  'toast-surface':     list.nth($pair-toast, 2),                    // a toast's fill
+  'toast-text':        list.nth($pair-toast, 1),                    // its words and X
+  'toast-border':      shared-fg('toast-border', $pair-ui-toast-border, $pair-ui-toast-border-raised), // its edge
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -627,6 +640,9 @@ $roles-dark: (
   'switch-on-fill':    list.nth($pair-dark-ui-switch-on-fill, 1),
   'switch-knob':       list.nth($pair-dark-ui-switch-knob, 1),
   'switch-knob-mark':  list.nth($pair-dark-ui-switch-mark, 1),
+  'toast-surface':     list.nth($pair-dark-toast, 2),
+  'toast-text':        list.nth($pair-dark-toast, 1),
+  'toast-border':      shared-fg('dark toast-border', $pair-dark-ui-toast-border, $pair-dark-ui-toast-border-raised),
 );
 
 // Key parity, both directions.
@@ -738,6 +754,9 @@ $contrast-pairs: (
   'ui-switch-on-fill': $pair-ui-switch-on-fill,
   'ui-switch-mark':    $pair-ui-switch-mark,
   'ui-switch-knob':    $pair-ui-switch-knob,
+  'toast':             $pair-toast,
+  'ui-toast-border':   $pair-ui-toast-border,
+  'ui-toast-border-raised': $pair-ui-toast-border-raised,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -799,6 +818,9 @@ $contrast-pairs: (
   'dark-ui-switch-on-fill': $pair-dark-ui-switch-on-fill,
   'dark-ui-switch-mark': $pair-dark-ui-switch-mark,
   'dark-ui-switch-knob': $pair-dark-ui-switch-knob,
+  'dark-toast':        $pair-dark-toast,
+  'dark-ui-toast-border': $pair-dark-ui-toast-border,
+  'dark-ui-toast-border-raised': $pair-dark-ui-toast-border-raised,
 );
 
 @mixin emit-contrast-pairs {

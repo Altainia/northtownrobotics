@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 
+#include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/draft_db.hpp"
 #include "media/tray_db.hpp"
@@ -208,7 +209,10 @@ struct render_context
 	// carry_notice leaves them with northtown_app, which hands them to the
 	// next admin screen it builds as carried_notice / carried_focus and then
 	// forgets them. Last and defaulted, like `account_notice`.
-	std::function<void(std::string text, std::string focus_id)> carry_notice{};
-	std::string                                                 carried_notice{};
-	std::string                                                 carried_focus{};
+	// `note` is what the screen keeps in place beside the toast
+	// (status_region::announce's second argument), handed on as carried_note.
+	std::function<void(admin::carried_notice)> carry_notice{};
+	std::string                                carried_notice{};
+	std::string                                carried_focus{};
+	std::string                                carried_note{};
 };

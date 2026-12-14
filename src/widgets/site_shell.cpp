@@ -11,6 +11,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace
@@ -67,6 +68,16 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	m_member_area = add_landmark(header, "nav", "member-area");
 	m_member_area->setAttributeValue("aria-label", "Member");
 	m_member_area->hide();
+
+	// The toast area (widgets/toast.hpp): every confirmation of an action
+	// taken. Built here, on every page's full render, so its live region
+	// exists before anything is said in it (one that arrives holding its words
+	// is often not read); resources/js/toast.js shows, times and dismisses the
+	// toasts at the foot of the screen, and lifts the area into an open
+	// popup's top layer. It sits before <main> for a browser without scripts,
+	// where a toast is drawn in the page's flow (_toast.scss) rather than over
+	// the controls at the foot of the screen, and is seen where the page opens.
+	addNew<ui::toast_area>();
 
 	m_main = add_landmark(this, "main", "site-main");
 	m_main->setId("main-content");
@@ -179,7 +190,7 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/working_copy.js?v=" BUILD_VERSION);
 	// Dragging a task board card between columns (board_view's ntrBoardDrop).
 	app->require("/js/board_drag.js?v=" BUILD_VERSION);
-	// The drag gesture the three below are configurations of
+	// The drag gesture the four below are configurations of
 	// (window.ntrDragGesture); before them, which register with it as they load.
 	app->require("/js/drag_gesture.js?v=" BUILD_VERSION);
 	// Dragging an album photo to a new place (album_drop_bridge's ntrAlbumDrop).
@@ -191,6 +202,14 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// (section_list_bridge's ntrSectionDrop), every open and close reported
 	// (ntrSectionToggle) and the bar following its Heading field.
 	app->require("/js/section_drag.js?v=" BUILD_VERSION);
+	// Dragging a team document by its grip, within its heading or to another,
+	// or lifting it with Space or Enter (documents_drop_bridge's
+	// ntrDocumentsDrop).
+	app->require("/js/documents_drag.js?v=" BUILD_VERSION);
+	// Dragging a page by its grip on the Pages list, which sets the menu's
+	// order, or lifting it with Space or Enter (pages_drop_bridge's
+	// ntrPagesDrop). After documents_drag.js, whose geometry it shares.
+	app->require("/js/pages_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);
@@ -208,8 +227,11 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// A gallery strip's Previous and Next (widgets/gallery.hpp), with the
 	// page for the same reason: they arrive with the Ajax upgrade.
 	app->require("/js/gallery_strip.js?v=" BUILD_VERSION);
-	// The Documents form's Title from the chosen file and its Everyone box.
+	// The Documents form's Title from the chosen file and its All / None buttons.
 	app->require("/js/document_form.js?v=" BUILD_VERSION);
+	// The toasts (ui::toast_area): their timers, pause, Escape and X, and the
+	// lift into an open popup's top layer.
+	app->require("/js/toast.js?v=" BUILD_VERSION);
 }
 
 void site_shell::build_links()

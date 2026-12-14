@@ -13,6 +13,7 @@
 #include "attendance/visits.hpp"
 #include "display/date_format.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "toast_capture.hpp"
 
 // Correcting one day (attendance/correct_day.cpp): the preview sentence, the
 // record's popup ("Correct this day", "Add a missing day"), and the day page
@@ -155,9 +156,10 @@ TEST_CASE("preview_sentence: setting aside a sign-out says what is left", "[corr
 TEST_CASE("Correct this day opens one popup listing the day's sign-ins and sign-outs, each with Set aside…",
           "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
 	f.press(f.sam, local(monday, 18h, 25min) + 20s); // pressed again
 	auto  widget = f.open_sam();
 	auto& dialog = open_day(*widget, "2026-11-16");
@@ -196,10 +198,11 @@ TEST_CASE("Correct this day opens one popup listing the day's sign-ins and sign-
 TEST_CASE("opening one row's Set aside form closes any other, and it says what the day becomes",
           "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
 	open_day(*widget, "2026-11-16");
 	const auto first  = std::to_string(f.set_aside - 2);
 	const auto second = std::to_string(f.set_aside - 1);
@@ -224,13 +227,14 @@ TEST_CASE("opening one row's Set aside form closes any other, and it says what t
 TEST_CASE("Set aside with no reason is refused inside the popup, which stays open; with one it saves and closes",
           "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
-	auto&                      dialog = open_day(*widget, "2026-11-16");
-	const auto                 logged = f.logs();
-	const auto                 first  = std::to_string(f.set_aside - 2);
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
+	auto&                       dialog = open_day(*widget, "2026-11-16");
+	const auto                  logged = f.logs();
+	const auto                  first  = std::to_string(f.set_aside - 2);
 
 	click(*widget, "correct-void-open-" + first);
 	click(*widget, "correct-void-save-" + first);
@@ -244,7 +248,7 @@ TEST_CASE("Set aside with no reason is refused inside the popup, which stays ope
 	type_into(*widget, "correct-void-reason-" + first, "Pressed for a friend");
 	click(*widget, "correct-void-save-" + first);
 	REQUIRE_FALSE(dialog_in(*widget)->is_open());
-	CHECK(text_of(*widget, "record-live") == "Set aside.");
+	CHECK(test_support::toast_said() == "Set aside.");
 	CHECK(f.voids() == 2);
 	CHECK(f.logs() == logged + 1);
 	// The day, the totals and the calendar are drawn again.
@@ -267,11 +271,12 @@ TEST_CASE("Set aside with no reason is refused inside the popup, which stays ope
 TEST_CASE("the add form has a Time field and previews what the day becomes as the time changes",
           "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
-	auto&                      dialog = open_day(*widget, "2026-11-18");
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
+	auto&                       dialog = open_day(*widget, "2026-11-18");
 
 	const auto html = render(dialog);
 	CHECK(html.find(R"(id="correct-add-time")") != std::string::npos);
@@ -313,10 +318,11 @@ TEST_CASE("the add form has a Time field and previews what the day becomes as th
 TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day and the totals",
           "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
 	open_day(*widget, "2026-11-18");
 	const auto logged = f.logs();
 
@@ -324,7 +330,7 @@ TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day an
 	type_into(*widget, "correct-add-reason", "Left with a parent");
 	click(*widget, "correct-add");
 	CHECK_FALSE(dialog_in(*widget)->is_open());
-	CHECK(text_of(*widget, "record-live") == "Added.");
+	CHECK(test_support::toast_said() == "Added.");
 	CHECK(f.logs() == logged + 1);
 	const auto wednesday = html_of(*widget, "day-2026-11-18");
 	CHECK(wednesday.find("Signed out 6:30 pm, added by Cora Coach") != std::string::npos);
@@ -348,13 +354,14 @@ TEST_CASE("Add whose time arrives with the click previews it instead of saving; 
 	// click: changed() never drew a preview of it. Add must not save what
 	// the reader has not been shown (the anti-goal the day page's Confirm
 	// keeps), so it draws the preview and says so.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
-	auto&                      dialog = open_day(*widget, "2026-11-18");
-	const auto                 before = f.entries();
-	const auto                 logged = f.logs();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
+	auto&                       dialog = open_day(*widget, "2026-11-18");
+	const auto                  before = f.entries();
+	const auto                  logged = f.logs();
 
 	SECTION("no preview drawn at all")
 	{
@@ -392,13 +399,14 @@ TEST_CASE("Add whose time arrives with the click previews it instead of saving; 
 
 TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget         = f.open_sam();
-	const auto                 before_entries = f.entries();
-	const auto                 before_voids   = f.voids();
-	const auto                 before_logs    = f.logs();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget         = f.open_sam();
+	const auto                  before_entries = f.entries();
+	const auto                  before_voids   = f.voids();
+	const auto                  before_logs    = f.logs();
 
 	SECTION("a time that has not happened yet")
 	{
@@ -475,10 +483,11 @@ TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[
 
 TEST_CASE("Add a missing day asks for the date first; a date with entries loads that day", "[correct_day][popup]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
-	auto                       widget = f.open_sam();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        widget = f.open_sam();
 	click(*widget, "add-missing-day");
 	auto* const dialog = dialog_in(*widget);
 	REQUIRE(dialog->is_open());
@@ -526,9 +535,10 @@ TEST_CASE("the day page shows every row's Set aside form, no live preview, and a
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
-	popup_fixture    f;
-	auto             page = f.open_page(f.day_path("2026-11-16"));
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        page = f.open_page(f.day_path("2026-11-16"));
 	REQUIRE(page != nullptr);
 
 	const auto html = render(*page);
@@ -575,14 +585,14 @@ TEST_CASE("the day page shows every row's Set aside form, no live preview, and a
 	type_into(*page, "correct-add-time", "19:00");
 	click(*page, "correct-add");
 	click(*page, "correct-add-confirm");
-	CHECK(text_of(*page, "correct-live") == "Added.");
+	CHECK(test_support::toast_said() == "Added.");
 	CHECK(text_of(*page, "correct-now").find("then signed in 7:00 pm, never signed out") != std::string::npos);
 	CHECK(f.entries() == 5);
 
 	const auto entry = std::to_string(f.set_aside - 1);
 	type_into(*page, "correct-void-reason-" + entry, "Typed on the wrong day");
 	click(*page, "correct-void-save-" + entry);
-	CHECK(text_of(*page, "correct-live") == "Set aside.");
+	CHECK(test_support::toast_said() == "Set aside.");
 	CHECK(f.voids() == 2);
 	CHECK(text_of(*page, "correct-now") == "Sam Student · now 3:00 pm to 7:00 pm, 4 h");
 
@@ -597,9 +607,10 @@ TEST_CASE("the day page without a day asks for one, and Continue goes to that da
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
-	popup_fixture    f;
-	auto             page = f.open_page("/attendance/student/" + std::to_string(f.sam) + "/day");
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
+	auto                        page = f.open_page("/attendance/student/" + std::to_string(f.sam) + "/day");
 	REQUIRE(page != nullptr);
 	CHECK(render(*page).find("Add a missing day") != std::string::npos);
 	CHECK(has(*page, "correct-date"));
@@ -621,9 +632,10 @@ TEST_CASE("the day page without a day asks for one, and Continue goes to that da
 TEST_CASE("the day page is nothing (the 404) for anyone who may not correct, or for no record",
           "[correct_day][page]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	popup_fixture              f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	popup_fixture               f;
 	CHECK(f.open_page(f.day_path("2026-11-16")) != nullptr);
 	// Not a day page.
 	CHECK(f.open_page("/attendance/student/" + std::to_string(f.sam)) == nullptr);

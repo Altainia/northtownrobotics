@@ -166,6 +166,15 @@ namespace admin
 		return access_changed_message(what_did_not_happen, "edit this site's content");
 	}
 
+	// Whether the session may export the site's text: the Admin role alone,
+	// not every account holding administer_site (a coach does too). Read from
+	// the session as refresh_actor last wrote it, so the press tests the role
+	// the account holds now.
+	inline bool may_export_content(const auth::session_data& session)
+	{
+		return session.logged_in && session.user_role == auth::role::admin && may_edit_content(session);
+	}
+
 	// The whole guard for a content deletion, in the shape all five delete
 	// handlers need: re-read the actor, test administer_site against what the
 	// re-read wrote, and hand back the sentence to report if the answer is

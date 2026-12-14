@@ -174,11 +174,25 @@ namespace ui
 			holder = add_scroll_region(gallery, labelled_by, "gallery-track");
 			holder->setId(track_id);
 			track = holder;
+			// A Strip is always a strip: with scripts the stylesheet centres
+			// it from its first frame (_sections.scss), so gallery_strip.js's
+			// first run moves nothing.
+			if(display == content::gallery_display::strip)
+			{
+				holder->setAttributeValue("data-strip", "strip");
+			}
 		}
 
 		auto* const list = holder->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
 		list->setStyleClass("gallery-items");
+		// The last photo's shape, for the room after it that lets it reach
+		// the middle of a centred strip (_sections.scss).
+		if(track != nullptr)
+		{
+			list->setAttributeValue(
+			  "style", "--last-ratio: " + number(ratio_of(photos.back().width, photos.back().height)) + ";");
+		}
 
 		for(auto& photo: photos)
 		{

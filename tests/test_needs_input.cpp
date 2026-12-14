@@ -344,14 +344,13 @@ TEST_CASE("a draft's anchor is its first marked section, else the page details, 
           "[needs_input][drafts]")
 {
 	content_fixture f;
-	const auto      frc = f.add_page("frc", "FRC", "", true);
-	admin::draft_db drafts{f.path.string()};
+	f.add_page("frc", "FRC", "", true);
 
 	const auto anchor_of = [&](admin::page_snapshot snap) {
 		admin::draft_entry entry;
 		entry.kind                  = admin::entity_kind::page;
 		entry.payload.snapshot_json = admin::to_json(snap);
-		return admin::needs_input_anchor_in_draft(entry);
+		return admin::needs_input_anchor_for(entry, std::nullopt);
 	};
 
 	section_entry clean;
@@ -371,6 +370,95 @@ TEST_CASE("a draft's anchor is its first marked section, else the page details, 
 	CHECK(anchor_of({page, {clean, added}}) == "section-new-2");
 	page.title = "FRC";
 	CHECK(anchor_of({page, {clean}}).empty());
-	(void)frc;
-	(void)drafts;
+}
+
+TEST_CASE("a draft's Edit anchor follows the viewer's own copy, else the draft", "[needs_input][drafts]")
+{
+	section_entry marked;
+	marked.type = "text";
+	marked.body = "NEEDS-INPUT: new";
+	page_entry page;
+	page.slug  = "frc";
+	page.title = "FRC";
+
+	const auto json_of = [&](long long id, bool with_marker) {
+		auto s = marked;
+		s.id   = id;
+		if(!with_marker)
+		{
+			s.body = "Fine.";
+		}
+		return admin::to_json(admin::page_snapshot{page, {s}});
+	};
+
+	admin::draft_entry draft;
+	draft.kind                  = admin::entity_kind::page;
+	draft.payload.snapshot_json = json_of(-1, true);
+
+	// No copy: the draft's.
+	CHECK(admin::needs_input_anchor_for(draft, std::nullopt) == "section-new-1");
+
+	// The viewer's copy numbers the same section differently: the copy's.
+	admin::unsaved_copy copy;
+	copy.kind                  = admin::entity_kind::page;
+	copy.payload.snapshot_json = json_of(-2, true);
+	CHECK(admin::needs_input_anchor_for(draft, copy) == "section-new-2");
+
+	// A copy with no marked section and a clean page: nothing to land on.
+	copy.payload.snapshot_json = json_of(-2, false);
+	CHECK(admin::needs_input_anchor_for(draft, copy).empty());
+
+	// A copy whose page's own fields are marked: the page details.
+	page.title                 = "NEEDS-INPUT";
+	copy.payload.snapshot_json = json_of(-2, false);
+	CHECK(admin::needs_input_anchor_for(draft, copy) == "page-details");
+}
+
+TEST_CASE("find_needs_input's draft anchor follows only the viewer's own working copy", "[needs_input][drafts]")
+{
+	// Privacy: a working copy is its owner's alone. Another person's copy of
+	// the same page must never steer the link the viewer is given.
+	content_fixture f;
+	const auto      frc = f.add_page("frc", "FRC", "", true);
+	admin::draft_db drafts{f.path.string()};
+
+	const auto payload_of = [&](long long section_id) {
+		auto page = f.content.find_page_by_id(frc);
+		REQUIRE(page.has_value());
+		section_entry s;
+		s.id   = section_id;
+		s.type = "text";
+		s.body = "NEEDS-INPUT: new";
+		admin::draft_payload payload;
+		payload.snapshot_json = admin::to_json(admin::page_snapshot{*page, {s}});
+		return payload;
+	};
+
+	REQUIRE(drafts.save(admin::entity_kind::page, frc, payload_of(-1), std::nullopt, 0, 0) ==
+	        admin::draft_save::saved);
+	const auto base = drafts.find(admin::entity_kind::page, frc);
+	REQUIRE(base.has_value());
+
+	constexpr long long ava = 501;
+	constexpr long long ben = 502;
+	constexpr long long cam = 503;
+	REQUIRE(drafts.store_working(ava, admin::entity_kind::page, frc, payload_of(-2), base->payload, 0).outcome ==
+	        admin::store_outcome::stored);
+	REQUIRE(drafts.store_working(ben, admin::entity_kind::page, frc, payload_of(-3), base->payload, 0).outcome ==
+	        admin::store_outcome::stored);
+
+	const auto anchor_for = [&](long long viewer) {
+		const auto hits = admin::find_needs_input(f.content, drafts, viewer);
+		const auto hit  = std::ranges::find_if(hits, [](const admin::needs_input_hit& h) { return h.in_draft; });
+		REQUIRE(hit != hits.end());
+		return hit->anchor;
+	};
+
+	// Each viewer lands where their own editor draws the section.
+	CHECK(anchor_for(ava) == "section-new-2");
+	CHECK(anchor_for(ben) == "section-new-3");
+	// Someone with no copy, or no viewer at all, gets the draft's: never
+	// anyone else's copy.
+	CHECK(anchor_for(cam) == "section-new-1");
+	CHECK(anchor_for(0) == "section-new-1");
 }

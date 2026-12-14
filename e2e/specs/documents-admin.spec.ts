@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -11,6 +11,7 @@ import { claimAccount } from '../claim-flow';
 import { removeSeededDocument, seedDocument, pdfBytes, type SeededDocument } from '../document-fixtures';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md, "The
 // Site admin tab"): a coach adds headings, reorders them, renames one and
@@ -34,6 +35,8 @@ let coach: { username: string; password: string } | undefined;
 // A second coach: the first signs in ten times an hour at most, and is spent by the tests above.
 let formCoach: { username: string; password: string } | undefined;
 let drafter: { username: string; password: string } | undefined;
+// The drag tests' coach: each sign-in counts against the first coach's hour.
+let dragCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
 let full: SeededDocument | undefined;
@@ -86,6 +89,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   }
   coach = await members.create(browser, 'coach', 'Coach');
   formCoach = await members.create(browser, 'formcoach', 'Coach');
+  dragCoach = await members.create(browser, 'dragcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -127,7 +131,7 @@ test('with scripts, a coach adds two headings, reorders them, renames one and de
       await page.locator('#documents-heading-title').fill(title);
       await clickSettled(page, '#documents-heading-save');
       await expect(dialog).toHaveCount(0);
-      await expect(page.locator('#documents-admin-live')).toContainText(`Added the heading ${title}.`);
+      await expectToastContaining(page, `Added the heading ${title}.`);
     }
     const firstId = await headingIdNamed(page, first);
     const secondId = await headingIdNamed(page, second);
@@ -289,7 +293,7 @@ for (const javaScriptEnabled of [true, false]) {
       );
       if (javaScriptEnabled) {
         await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-        await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+        await expectToast(page, `Added ${title}.`);
       } else {
         await expect(page).toHaveURL(/\/admin\/documents$/);
       }
@@ -331,7 +335,7 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.locator('#documents-title')).toHaveValue(title);
         await submitForm(page, [['#documents-role-student', { checked: true }]], '#documents-save');
         await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-        await expect(page.locator('#documents-admin-live')).toHaveText(`Saved ${title}.`);
+        await expectToast(page, `Saved ${title}.`);
       } else {
         await page.locator(`#documents-edit-${id}`).click();
         await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}$`));
@@ -474,7 +478,7 @@ test('with scripts, an add refused for its roles after the upload saves once a r
 
     await submitForm(page, [['#documents-role-parent', { checked: true }]], '#documents-save');
     await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
-    await expect(page.locator('#documents-admin-live')).toHaveText(`Added ${title}.`);
+    await expectToast(page, `Added ${title}.`);
     await expect(page.locator(`#documents-heading-${headingId} tr[id^="documents-row-"]`)).toHaveCount(1);
     const id = await documentIdUnder(page, headingId, title);
     const asParent = await downloadAs(browser, parent!, id);
@@ -494,9 +498,7 @@ test('with scripts, an add refused for its roles after the upload saves once a r
 
 const ROLES = ['student', 'mentor', 'parent', 'coach', 'admin'];
 
-test('with scripts, the Title follows the chosen file until one is typed, and Everyone ticks the five', async ({
-  browser,
-}) => {
+test('with scripts, the Title follows the chosen file until one is typed', async ({ browser }) => {
   const { context, page } = await signedIn(browser, formCoach!);
   try {
     await gotoSettled(page, '/admin/documents');
@@ -517,57 +519,103 @@ test('with scripts, the Title follows the chosen file until one is typed, and Ev
     await page.locator('#documents-title').fill('Typed first');
     await file.setInputFiles({ name: 'Other.pdf', mimeType: 'application/pdf', buffer: bytes });
     await expect(page.locator('#documents-title')).toHaveValue('Typed first');
-
-    // Everyone and the five.
-    const everyone = page.locator('#documents-role-everyone');
-    await expect(everyone).not.toBeChecked();
-    await everyone.check();
-    for (const role of ROLES) {
-      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
-    }
-    await page.locator('#documents-role-parent').uncheck();
-    await expect(everyone).not.toBeChecked();
-    await expect(page.locator('#documents-role-student')).toBeChecked();
-    await page.locator('#documents-role-parent').check();
-    await expect(everyone).toBeChecked();
   } finally {
     await context.close();
   }
 });
 
-test('without scripts, Everyone saves all five and unticked with none ticked is refused', async ({ browser }) => {
+// All and None (spec 2026-12-13-toasts-drag-batch-design.md, §5): a joined
+// pair before the five, ticking and unticking them in the browser as typing.
+test('with scripts, All ticks the five and None unticks them, as one joined pair, counted as a change', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, formCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, `#documents-edit-${full!.id}`);
+    const dialog = page.locator('dialog#documents-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#documents-role-everyone')).toHaveCount(0);
+
+    const group = page.getByRole('group', { name: 'Select roles' });
+    await expect(group).toBeVisible();
+    const all = group.getByRole('button', { name: 'All', exact: true });
+    const none = group.getByRole('button', { name: 'None', exact: true });
+    await expect(all).toHaveId('documents-roles-first');
+    await expect(none).toHaveId('documents-roles-second');
+
+    // One group: the same size, side by side, touching.
+    const a = (await all.boundingBox())!;
+    const n = (await none.boundingBox())!;
+    expect(Math.abs(a.width - n.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.height - n.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.y - n.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.x + a.width - n.x)).toBeLessThanOrEqual(1);
+
+    // The seeded document is for Coaches alone.
+    await expect(page.locator('#documents-role-coach')).toBeChecked();
+    await all.click();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
+    }
+    await none.click();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).not.toBeChecked();
+    }
+
+    // Coaches was ticked when the popup opened, so closing now asks.
+    await page.locator('#documents-dialog-close').click();
+    await expect(page.locator('#documents-dialog-confirm')).toBeVisible();
+    await expect(page.locator('#documents-dialog-confirm-q')).toHaveText("Discard what you've entered?");
+    await page.locator('#documents-dialog-keep').click();
+    await expect(page.locator('#documents-dialog-confirm')).toBeHidden();
+    await expect(page.locator('#documents-role-coach')).not.toBeChecked();
+
+    // Coaches back by hand: nothing differs from the popup's opening, so
+    // closing asks nothing.
+    await page.locator('#documents-role-coach').check();
+    await page.locator('#documents-dialog-close').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#documents-dialog-confirm')).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
+test('without scripts, there is no All or None, the five ticked save all five, and none ticked is refused', async ({
+  browser,
+}) => {
   test.setTimeout(90_000);
   const stamp = Date.now().toString(36);
-  const title = `E2E tab everyone ${stamp}`;
+  const title = `E2E tab all roles ${stamp}`;
   const { context, page } = await signedIn(browser, formCoach!, false);
   try {
     await gotoSettled(page, `/admin/documents/new/${full!.headingId}`);
+    await expect(page.locator('#documents-roles-first')).toHaveCount(0);
+    await expect(page.locator('#documents-roles-second')).toHaveCount(0);
+    await expect(page.locator('#documents-role-everyone')).toHaveCount(0);
     await page
       .locator('#documents-file-group input[type="file"]')
-      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+      .setInputFiles({ name: 'All.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`all ${stamp}`) });
     await submitForm(page, [['#documents-title', title]], '#documents-save');
     await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
 
     // A page posted without scripts comes back with an empty file control.
     await page
       .locator('#documents-file-group input[type="file"]')
-      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+      .setInputFiles({ name: 'All.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`all ${stamp}`) });
     await submitForm(
       page,
-      [
-        ['#documents-role-everyone', { checked: true }],
-        ['#documents-role-parent', { checked: true }],
-      ],
+      ROLES.map((role) => [`#documents-role-${role}`, { checked: true }] as [string, { checked: boolean }]),
       '#documents-save',
     );
     await expect(page).toHaveURL(/\/admin\/documents$/);
     const id = await documentIdUnder(page, String(full!.headingId), title);
     await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
 
-    // Editing it without scripts: Everyone is not drawn ticked (it would put
-    // every role back), the five are, and unticking Parent takes Parent off.
+    // Editing it without scripts: the five are drawn ticked, and unticking
+    // Parent takes Parent off.
     await gotoSettled(page, `/admin/documents/${id}`);
-    await expect(page.locator('#documents-role-everyone')).not.toBeChecked();
     for (const role of ROLES) {
       await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
     }
@@ -578,26 +626,187 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
     await gotoSettled(page, `/admin/documents/${id}`);
     await expect(page.locator('#documents-role-parent')).not.toBeChecked();
 
-    // Put the five back and, with scripts, the popup shows Everyone ticked.
-    await submitForm(page, [['#documents-role-everyone', { checked: true }]], '#documents-save');
-    await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
-    const scripted = await signedIn(browser, formCoach!);
-    try {
-      await gotoSettled(scripted.page, '/admin/documents');
-      await clickSettled(scripted.page, `#documents-edit-${id}`);
-      await expect(scripted.page.locator('dialog#documents-dialog[open]')).toBeVisible();
-      await expect(scripted.page.locator('#documents-role-everyone')).toBeChecked();
-      await scripted.page.locator('#documents-role-parent').uncheck();
-      await expect(scripted.page.locator('#documents-role-everyone')).not.toBeChecked();
-    } finally {
-      await scripted.context.close();
-    }
-
+    await gotoSettled(page, '/admin/documents');
     await page.locator(`#documents-delete-${id}`).click();
     await submitForm(page, [], '#documents-delete-document-action');
     await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
   } finally {
     await context.close();
+  }
+});
+
+// Documents by drag (spec 2026-12-13-toasts-drag-batch-design.md, §4): two
+// headings of this test's own, seeded with a document each.
+
+// The id of the heading drawn just above `headingId`.
+async function headingAbove(page: Page, headingId: number): Promise<number> {
+  const order = await headingOrder(page);
+  const at = order.indexOf(String(headingId));
+  expect(at, 'the heading is not the first').toBeGreaterThan(0);
+  return Number(order[at - 1]);
+}
+
+// The ids of the documents drawn under a heading, in order.
+async function documentsUnder(page: Page, headingId: number): Promise<string[]> {
+  return page
+    .locator(`#documents-heading-${headingId} tr[data-document-id]`)
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-document-id') ?? ''));
+}
+
+// A mouse drag of `grip` to `to`, held over it for the bar, then let go.
+async function mouseDrag(page: Page, grip: Locator, to: () => Promise<{ x: number; y: number }>) {
+  await grip.scrollIntoViewIfNeeded();
+  const box = await grip.boundingBox();
+  expect(box, 'no grip').toBeTruthy();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2 + 10, { steps: 3 });
+  const target = await to();
+  await page.mouse.move(target.x, target.y, { steps: 12 });
+  await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+  await page.mouse.up();
+}
+
+// A point in the lower (or upper) part of `row`, where a drop lands after
+// (or before) it.
+function partOf(row: Locator, lower: boolean) {
+  return async () => {
+    const box = await row.boundingBox();
+    expect(box, 'no row').toBeTruthy();
+    return {
+      x: box!.x + box!.width / 2,
+      y: box!.y + box!.height * (lower ? 0.8 : 0.2),
+    };
+  };
+}
+
+// `act`, then its toast. Only the headings a drop touches are checked, and
+// they are this test's own, so documents other specs seed meanwhile never
+// make it stale.
+async function moveAndSay(page: Page, act: () => Promise<void>, words: string) {
+  await act();
+  await expectToast(page, words);
+}
+
+test('with scripts, a document is dragged to another heading, within it, into an empty one, and moved by keyboard', async ({
+  browser,
+}) => {
+  const stamp = Date.now().toString(36);
+  const one = seedDocument({
+    heading: `E2E tab drag one ${stamp}`,
+    title: `E2E drag alpha ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('drag one'),
+  });
+  const two = seedDocument({
+    heading: `E2E tab drag two ${stamp}`,
+    title: `E2E drag beta ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('drag two'),
+  });
+  const alpha = `E2E drag alpha ${stamp}`;
+  const beta = `E2E drag beta ${stamp}`;
+  const headingOne = `E2E tab drag one ${stamp}`;
+  const headingTwo = `E2E tab drag two ${stamp}`;
+  const { context, page } = await signedIn(browser, dragCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    const grip = (doc: { id: number }) => page.locator(`#documents-grip-${doc.id}`);
+    await expect(grip(one)).toHaveAccessibleName(`Move ${alpha}`);
+    await expect(page.locator(`#documents-up-${one.id}`)).toHaveAccessibleName(`Move ${alpha} up`);
+    await expect(page.locator(`#documents-down-${one.id}`)).toHaveAccessibleName(`Move ${alpha} down`);
+
+    // Alpha to another heading, after Beta.
+    await moveAndSay(
+      page,
+      () => mouseDrag(page, grip(one), partOf(page.locator(`#documents-row-${two.id}`), true)),
+      `Moved ${alpha} to position 2 of 2 under ${headingTwo}.`,
+    );
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(two.id), String(one.id)]);
+    await expect(grip(one)).toBeFocused();
+
+    // Within it, before Beta, from the keyboard: Space lifts, Up moves, Enter drops.
+    await moveAndSay(
+      page,
+      async () => {
+        await grip(one).focus();
+        await page.keyboard.press('Space');
+        await expect(page.locator(`#documents-row-${one.id}.is-drag-origin`)).toBeVisible();
+        await expect(page.locator('#drag-status')).toContainText(`Lifted ${alpha}.`);
+        await page.keyboard.press('ArrowUp');
+        await expect(page.locator('#drag-status')).toHaveText(`Position 1 of 2 in ${headingTwo}.`);
+        await page.keyboard.press('Enter');
+      },
+      `Moved ${alpha} to position 1 of 2 under ${headingTwo}.`,
+    );
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id), String(two.id)]);
+    await expect(grip(one)).toBeFocused();
+
+    // Escape puts it back and sends nothing.
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body > .documents-drop-bar')).toHaveCount(0);
+    await expect(page.locator('#drag-status')).toHaveText(`${alpha} put back.`);
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id), String(two.id)]);
+
+    // A document dropped into an empty heading: the first is empty now, and
+    // its line is the drop zone.
+    const zone = page.locator(`#documents-heading-empty-${one.headingId}`);
+    await expect(zone).toBeVisible();
+    await moveAndSay(
+      page,
+      () =>
+        mouseDrag(page, grip(two), async () => {
+          const box = await zone.boundingBox();
+          expect(box, 'no zone').toBeTruthy();
+          return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+        }),
+      `Moved ${beta} to position 1 of 1 under ${headingOne}.`,
+    );
+    expect(await documentsUnder(page, one.headingId)).toEqual([String(two.id)]);
+
+    // Move up from the top of a heading: the end of the heading drawn above
+    // it (another spec may have seeded one between this test's two).
+    const above = await headingAbove(page, two.headingId);
+    await moveAndSay(page, () => clickSettled(page, `#documents-up-${one.id}`), `Moved ${alpha} up.`);
+    expect((await documentsUnder(page, above)).at(-1)).toBe(String(one.id));
+    // And Move down from the bottom: the start of the heading below.
+    await moveAndSay(page, () => clickSettled(page, `#documents-down-${one.id}`), `Moved ${alpha} down.`);
+    expect(await documentsUnder(page, two.headingId)).toEqual([String(one.id)]);
+  } finally {
+    await context.close();
+    removeSeededDocument(one);
+    removeSeededDocument(two);
+  }
+});
+
+test('without scripts, there is no grip, and Move up posts across a heading', async ({ browser }) => {
+  const stamp = Date.now().toString(36);
+  const one = seedDocument({
+    heading: `E2E tab plain drag one ${stamp}`,
+    title: `E2E plain alpha ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('plain one'),
+  });
+  const two = seedDocument({
+    heading: `E2E tab plain drag two ${stamp}`,
+    title: `E2E plain beta ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('plain two'),
+  });
+  const { context, page } = await signedIn(browser, dragCoach!, false);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await expect(page.locator('[data-documents-grip]')).toHaveCount(0);
+    const above = await headingAbove(page, two.headingId);
+    await submitForm(page, [], `#documents-up-${two.id}`);
+    await expect.poll(async () => (await documentsUnder(page, above)).at(-1)).toBe(String(two.id));
+  } finally {
+    await context.close();
+    removeSeededDocument(one);
+    removeSeededDocument(two);
   }
 });
 

@@ -21,6 +21,7 @@
 #include "content/needs_input.hpp"
 #include "pages/content_page.hpp"
 #include "temp_path.hpp"
+#include "toast_capture.hpp"
 
 TEST_CASE("every admin screen has a distinct path under the admin prefix")
 {
@@ -54,8 +55,9 @@ TEST_CASE("an unknown admin path resolves to nothing")
 
 TEST_CASE("the shell renders exactly one h1 and a nav landmark")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	auto shell      = std::make_unique<admin::admin_shell>(admin::screen::pages, "Pages", admin::admin_access::full);
 	const auto html = render(*shell);
@@ -82,8 +84,9 @@ TEST_CASE("the shell renders exactly one h1 and a nav landmark")
 
 TEST_CASE("the active screen is marked with aria-current")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	auto shell = std::make_unique<admin::admin_shell>(admin::screen::events, "Events", admin::admin_access::full);
 	const auto html = render(*shell);
@@ -95,8 +98,9 @@ TEST_CASE("the active screen is marked with aria-current")
 
 TEST_CASE("every declared screen appears in the sub-nav")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	// A content screen, so the second row (Media among it) is drawn too.
 	auto shell      = std::make_unique<admin::admin_shell>(admin::screen::pages, "Admin", admin::admin_access::full);
@@ -122,8 +126,9 @@ TEST_CASE("every declared screen appears in the sub-nav")
 
 TEST_CASE("render_admin_screen answers the bare admin path with the dashboard")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx    = fixture.context();
@@ -137,8 +142,9 @@ TEST_CASE("render_admin_screen answers the bare admin path with the dashboard")
 
 TEST_CASE("render_admin_screen refuses a path no screen claims")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
@@ -155,8 +161,9 @@ TEST_CASE("render_admin_screen refuses a path no screen claims")
 
 TEST_CASE("the people screen answers on its exact path and nowhere else")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
@@ -215,8 +222,9 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 
 TEST_CASE("/admin/accounts is the account table, in the admin frame, and render_admin_screen does not answer it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
@@ -240,8 +248,9 @@ TEST_CASE("/admin/accounts is the account table, in the admin frame, and render_
 
 TEST_CASE("the inbox answers on its own paths and nowhere else")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture           fixture;
 	contact_submission_entry submission;
@@ -281,8 +290,9 @@ TEST_CASE("the inbox answers on its own paths and nowhere else")
 
 TEST_CASE("an unpublished page previewed by an administrator says so")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
@@ -390,8 +400,9 @@ namespace
 
 TEST_CASE("a content page's title sits in the page's centered column", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	section_entry  text;
@@ -406,8 +417,9 @@ TEST_CASE("a content page's title sits in the page's centered column", "[content
 
 TEST_CASE("a section with body text and exactly one image is laid out side by side", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// A split needs an image that resolves: a key naming nothing renders no
@@ -469,8 +481,9 @@ TEST_CASE("a section with body text and exactly one image is laid out side by si
 
 TEST_CASE("a cards section that is only a list of links is a compact link list", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	add_live_robot(fixture, "unnamed-robot-2025", "Unnamed Robot");
@@ -530,8 +543,9 @@ namespace
 
 TEST_CASE("link list drops a link to a Not-on-site robot for a visitor", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	add_live_robot(fixture, "live-robot", "Live Robot");
@@ -554,8 +568,9 @@ TEST_CASE("link list drops a link to a Not-on-site robot for a visitor", "[conte
 
 TEST_CASE("link list keeps a link to a Not-on-site robot in an administrator's preview", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	add_live_robot(fixture, "live-robot", "Live Robot");
@@ -575,8 +590,9 @@ TEST_CASE("link list keeps a link to a Not-on-site robot in an administrator's p
 
 TEST_CASE("a section with nothing under its heading is not rendered", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "gap.photo", .path = "img/gap.jpg"});
@@ -628,8 +644,9 @@ TEST_CASE("a section's missing image is looked up and logged once per render", "
 	// One lookup, so the split decision and the image drawn can never disagree
 	// (two reads of the media store, with an admin's delete between them,
 	// handed Wt a null widget), and one stderr line per missing key.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	for(const auto* type: {"text", "hero"})
@@ -660,8 +677,9 @@ TEST_CASE("a section's missing image is looked up and logged once per render", "
 
 TEST_CASE("a gallery is rendered only when one of its photos resolves", "[content_page]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "album.shown", .path = "img/shown.jpg"});
@@ -709,8 +727,9 @@ TEST_CASE("two galleries with cleared headings name their strips apart, and one 
 	// Each strip is a region; two named by the page's title alone would be
 	// two regions of one name. A cleared heading names it by the title and a
 	// hidden "Photos", numbered among the page's other such strips.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.media.upsert_asset({.key = "strip.one", .path = "img/strip-one.jpg"});
@@ -791,8 +810,9 @@ namespace
 
 TEST_CASE("the dashboard counts what the site holds and what it is still missing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
@@ -843,8 +863,9 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 // orphan, and that a file a manifest entry DOES name is not listed as one.
 TEST_CASE("the dashboard reports image files that no manifest entry names")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.write_media_file("img/logo.png");
@@ -875,8 +896,9 @@ TEST_CASE("the dashboard reports image files that no manifest entry names")
 // the link count differ and a list built per USE rather than per KEY fails.
 TEST_CASE("the dashboard lists each missing key as a list item with a View link")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
@@ -947,8 +969,9 @@ TEST_CASE("the dashboard lists each missing key as a list item with a View link"
 // names is not — and the dashboard finishes that upload before listing.
 TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files with their size")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	std::filesystem::create_directories(fixture.media_root / "pending");
@@ -999,8 +1022,9 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 // <img> there would be a broken image.
 TEST_CASE("the dashboard's unlisted rows show a preview thumbnail, or say a file is not an image")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	std::filesystem::create_directories(fixture.media_root / "pending");
@@ -1036,8 +1060,9 @@ TEST_CASE("the dashboard's unlisted rows show a preview thumbnail, or say a file
 // left unreachable.
 TEST_CASE("the dashboard finishes an unfinished upload before listing")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	std::filesystem::create_directories(fixture.media_root / "pending");
@@ -1065,8 +1090,9 @@ TEST_CASE("the dashboard finishes an unfinished upload before listing")
 // unlisted. The rest of the dashboard still renders.
 TEST_CASE("the dashboard says so when the image list cannot be read, rather than listing from half of it")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.write_media_file("img/named-by-the-broken-manifest.png");
@@ -1101,8 +1127,9 @@ TEST_CASE("the dashboard says so when the image list cannot be read, rather than
 // upload is pending, so nothing may claim one is unfinished.
 TEST_CASE("the dashboard still lists images when the image list only fails validation")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.write_media_file("img/present.png");
@@ -1151,8 +1178,9 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 // saying the image list has errors.
 TEST_CASE("an image list that only fails validation has its own glance row, never the empty sentence", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.write_media_file("img/present.png");
@@ -1206,7 +1234,8 @@ TEST_CASE("the dashboard's export button writes fixtures under the app root")
 	std::filesystem::create_directories(approot);
 	env.setAppRoot(approot.string());
 
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1232,7 +1261,7 @@ TEST_CASE("the dashboard's export button writes fixtures under the app root")
 	// leaves a coach with no way to find the files it wrote, and the
 	// destination is derived from --approot, which is the thing most likely to
 	// be wrong.
-	const auto html = render(*screen);
+	const auto html = render(*screen) + test_support::toast_said();
 	CHECK(html.find("Exported 1 pages") != std::string::npos);
 	CHECK(html.find((approot / "content").string()) != std::string::npos);
 
@@ -1254,7 +1283,8 @@ TEST_CASE("the dashboard says so when an export fails, rather than claiming one 
 	}
 	env.setAppRoot(approot.string());
 
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1296,7 +1326,8 @@ TEST_CASE("a refused export names every offending collection, not just the first
 	std::ofstream{approot / "content" / "sponsors.json"} << R"({"sponsors":[{"name":"A"},{"name":"B"}]})";
 
 	env.setAppRoot(approot.string());
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1337,12 +1368,14 @@ TEST_CASE("a refused export names every offending collection, not just the first
 
 TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every th")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
-	auto           ctx     = fixture.context();
-	const auto     page_id = fixture.add_page("frc", true);
+	fixture.sign_in_as(auth::role::admin);
+	auto       ctx     = fixture.context();
+	const auto page_id = fixture.add_page("frc", true);
 	fixture.revisions.record(admin::entity_kind::page, 1, "{}", 0, "Changed the title");
 	// One missing image, so the glance has a table to check.
 	section_entry hero;
@@ -1403,11 +1436,13 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 
 TEST_CASE("the dashboard renders rather than 500s when the database cannot be read")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
-	auto           ctx = fixture.context();
+	fixture.sign_in_as(auth::role::admin);
+	auto ctx = fixture.context();
 	fixture.add_page("frc", true);
 
 	// Corrupt the file the five stores share. Wt::Dbo then throws
@@ -1440,12 +1475,40 @@ TEST_CASE("the dashboard renders rather than 500s when the database cannot be re
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance-empty") == nullptr);
 
-	// The export button still renders. It is the one control here that might
-	// help, and export_content catches its own failures.
+	// The export button still renders for an Admin. It is the one control here
+	// that might help, and export_content catches its own failures.
 	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "export-content") != nullptr);
 
-	// And pressing it says so rather than throwing.
-	REQUIRE_NOTHROW(click(*screen, "export-content"));
+	// Pressing it is not driven here: the press re-reads the account first
+	// (every admin write does), and the corrupted file is the account store too.
+}
+
+TEST_CASE("an export pressed after the admin became a coach writes nothing", "[admin_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	const auto                 approot = test_support::unique_temp_path("ntr-dashboard-export-demoted");
+	std::filesystem::create_directories(approot);
+	env.setAppRoot(approot.string());
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture;
+	const auto     user = fixture.sign_in_as(auth::role::admin);
+	auto           ctx  = fixture.context();
+	fixture.add_page("frc", true);
+
+	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "export-content") != nullptr);
+
+	fixture.demote(user, auth::role::coach);
+	click(*screen, "export-content");
+
+	CHECK(text_of(*screen, "dashboard-summary")
+	        .starts_with("Nothing was exported: you are no longer permitted to export the site's text"));
+	CHECK_FALSE(std::filesystem::exists(approot / "content" / "pages.json"));
+
+	std::filesystem::remove_all(approot);
 }
 
 TEST_CASE("the render context carries the media store's location and its writer", "[admin_shell]")
@@ -1490,8 +1553,9 @@ TEST_CASE("path_for and find_screen agree for every admin screen", "[admin_route
 // it, and the row leaving its list with the counts following.
 TEST_CASE("reviewing an unlisted file and deleting it removes its row and updates the count", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1548,8 +1612,9 @@ TEST_CASE("reviewing an unlisted file and deleting it removes its row and update
 
 TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1591,8 +1656,9 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 
 TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1615,14 +1681,16 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").empty());
-	CHECK(render(*screen).find("Added img/drawing.svg to the image list as \"drawing\". Removed from the SVG: a "
-	                           "link.") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said())
+	        .find("Added img/drawing.svg to the image list as \"drawing\". Removed from the SVG: a "
+	              "link.") != std::string::npos);
 }
 
 TEST_CASE("a refusal stays in the review popup", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1653,8 +1721,9 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 // close.
 TEST_CASE("a review opened on a file that is already gone says so, and only so", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1684,7 +1753,8 @@ TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1701,8 +1771,9 @@ TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[
 
 TEST_CASE("adopting a file under a missing key takes that row off the missing list", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1749,8 +1820,9 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 
 TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1781,8 +1853,9 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 
 TEST_CASE("continuing without choosing a key refuses against the select", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// The review actions re-read the actor before they write.
@@ -1829,8 +1902,9 @@ namespace
 
 TEST_CASE("a review action by a session demoted since the popup opened is refused and changes nothing", "[review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	const auto     user = fixture.sign_in_as(auth::role::coach);
@@ -1900,8 +1974,9 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 TEST_CASE("the unused review names the image's key and file and where it is used, never words of its own",
           "[review][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2011,8 +2086,9 @@ namespace
 
 TEST_CASE("the Inbox tab label counts unhandled messages", "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-tab-label"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2054,8 +2130,9 @@ TEST_CASE("the Inbox tab label counts unhandled messages", "[inbox]")
 TEST_CASE("the Inbox list shows only unhandled messages by default, with a New tag on ones the viewer hasn't read",
           "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-default-view"};
 	const auto     viewer = fixture.sign_in_as(auth::role::admin);
@@ -2085,8 +2162,9 @@ TEST_CASE("the Inbox list shows only unhandled messages by default, with a New t
 
 TEST_CASE("/admin/inbox/all lists handled ones too, and links back", "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-all-view"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2117,8 +2195,9 @@ TEST_CASE("/admin/inbox/all lists handled ones too, and links back", "[inbox]")
 
 TEST_CASE("the empty list says There are no unhandled messages.", "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-empty-view"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2138,8 +2217,9 @@ TEST_CASE("the empty list says There are no unhandled messages.", "[inbox]")
 TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as handled / Mark as unhandled",
           "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-detail-wording"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2161,7 +2241,7 @@ TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as ha
 	button = find_by_id<Wt::WPushButton>(*screen, "inbox-mark-handled");
 	REQUIRE(button != nullptr);
 	CHECK(button->text().toUTF8() == "Mark as unhandled");
-	CHECK(render(*screen).find("Marked as handled.") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said()).find("Marked as handled.") != std::string::npos);
 	// The tab follows the press, not only the next navigation.
 	CHECK(render(*screen).find(">Inbox</span>") != std::string::npos);
 	CHECK(render(*screen).find("admin-nav-count") == std::string::npos);
@@ -2169,15 +2249,16 @@ TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as ha
 	click(*screen, "inbox-mark-handled");
 	CHECK_FALSE(fixture.contact_store.find(id).value().handled);
 	CHECK(text_of(*screen, "inbox-status") == "Unhandled");
-	CHECK(render(*screen).find("Marked as unhandled.") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said()).find("Marked as unhandled.") != std::string::npos);
 	CHECK(render(*screen).find("class=\"admin-nav-count\">1<") != std::string::npos);
 	CHECK(render(*screen).find("Needs a reply") == std::string::npos);
 }
 
 TEST_CASE("opening a message marks it read for the viewer and calls refresh_notifications once", "[inbox]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"inbox-read-on-open"};
 	const auto     viewer = fixture.sign_in_as(auth::role::admin);
@@ -2228,22 +2309,9 @@ namespace
 	// The live region's text (add_live_region gives it only its class).
 	std::string glance_live_text(Wt::WWidget& widget)
 	{
-		if(auto* const text = dynamic_cast<Wt::WText*>(&widget);
-		   text != nullptr && text->styleClass().toUTF8().find("form-success") != std::string::npos)
-		{
-			return text->text().toUTF8();
-		}
-		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(&widget); container != nullptr)
-		{
-			for(auto* const child: container->children())
-			{
-				if(auto found = glance_live_text(*child); !found.empty())
-				{
-					return found;
-				}
-			}
-		}
-		return {};
+		// A confirmation is a toast: what the page's toasts last said.
+		(void)widget;
+		return test_support::toast_said();
 	}
 
 	bool has_id(Wt::WWidget& root, const std::string& id)
@@ -2254,8 +2322,9 @@ namespace
 
 TEST_CASE("At a glance has no Pages, Robots, Sponsors, Events or contact rows", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.add_page("frc", true);
@@ -2297,8 +2366,9 @@ TEST_CASE("At a glance has no Pages, Robots, Sponsors, Events or contact rows", 
 
 TEST_CASE("a row appears only when its count is above zero, keeping its id", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	robot_entry    robot;
@@ -2327,8 +2397,9 @@ TEST_CASE("a row appears only when its count is above zero, keeping its id", "[g
 
 TEST_CASE("the tiles are links under Needs attention, each with its count, label, help and action", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.write_media_file("img/stray.png");
@@ -2363,8 +2434,9 @@ TEST_CASE("the tiles are links under Needs attention, each with its count, label
 
 TEST_CASE("all zero shows Nothing needs attention right now. and no tiles", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.add_page("frc", true);
@@ -2392,8 +2464,9 @@ TEST_CASE("all zero shows Nothing needs attention right now. and no tiles", "[gl
 
 TEST_CASE("an unreadable image list shows The image list can't be read, never the empty sentence", "[glance]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	{
@@ -2417,8 +2490,9 @@ TEST_CASE("an unreadable image list shows The image list can't be read, never th
 TEST_CASE("resolving the last item from a review removes its row, and the empty sentence appears",
           "[glance][review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2447,8 +2521,9 @@ TEST_CASE("resolving the last item from a review removes its row, and the empty 
 TEST_CASE("an adopt that creates the first unused image brings the table back with Unused images",
           "[glance][review]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2522,8 +2597,9 @@ namespace
 
 TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox for an admin", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-top"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
@@ -2549,8 +2625,9 @@ TEST_CASE("the top row is Overview, Content, Accounts, Terminals, History, Inbox
 
 TEST_CASE("on /admin/robots the Content tab is current and the second row shows Robots current", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-robots"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
@@ -2579,8 +2656,9 @@ TEST_CASE("on a robot's editor Content and Robots are current", "[admin_bar]")
 	// The spec names "each item's editor, its previews": a preview
 	// (/admin/robots/<id>/preview) is the public renderer's own page and
 	// carries no admin bar at all, so the editor is where this is asked.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-robot-editor"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
@@ -2604,8 +2682,9 @@ TEST_CASE("on a robot's editor Content and Robots are current", "[admin_bar]")
 
 TEST_CASE("on /admin/media/people People is current", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-people"};
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
@@ -2629,8 +2708,9 @@ TEST_CASE("on /admin/media/people People is current", "[admin_bar]")
 
 TEST_CASE("an uploader's top row is Content alone, and Content links to /admin/photos", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-uploader"};
 	fixture.sign_in_as(auth::role::student, "uploader", "Uploader");
@@ -2652,8 +2732,9 @@ TEST_CASE("an uploader's top row is Content alone, and Content links to /admin/p
 
 TEST_CASE("a drafter's Content links to /admin/pages and its row has no Media or People", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-drafter"};
 	fixture.sign_in_as(auth::role::student, "drafter", "Drafter");
@@ -2683,8 +2764,9 @@ TEST_CASE("a drafter's Content links to /admin/pages and its row has no Media or
 
 TEST_CASE("on /admin/accounts there is no second row", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-accounts"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
@@ -2701,8 +2783,9 @@ TEST_CASE("on /admin/accounts there is no second row", "[admin_bar]")
 
 TEST_CASE("on /attendance/terminals there is no second row and Terminals is the current page", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-terminals"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");
@@ -2724,8 +2807,9 @@ TEST_CASE("on /attendance/terminals there is no second row and Terminals is the 
 
 TEST_CASE("the Inbox tab keeps its badge and its accessible name", "[admin_bar]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"admin-bar-inbox"};
 	fixture.sign_in_as(auth::role::admin, "boss", "The Boss");

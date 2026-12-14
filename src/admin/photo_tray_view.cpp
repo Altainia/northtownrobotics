@@ -118,7 +118,6 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("photo-tray-summary");
-			status().live()->setId("photo-tray-live");
 
 			// Two limits, said apart: each photo's (what every image upload
 			// states, media::stated_upload_limit_bytes), and the one request

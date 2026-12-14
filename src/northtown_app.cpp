@@ -24,6 +24,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/google_sign_in.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/sign_in_methods.hpp"
 #include "pages/claim_page.hpp"
 #include "widgets/change_name_page.hpp"
@@ -405,6 +406,9 @@ void northtown_app::end_sign_in()
 		m_sign_in_notice = std::string{account_gone_notice};
 	}
 	forget_session(sign_in_ended ? ending::sign_in_ended : ending::account_gone);
+	// A toast raised in this event belongs to the page being left; the
+	// sign-in page says only why it is there.
+	ui::clear_toasts();
 
 	// Renders /members now, in this response. setInternalPath does nothing for
 	// the path the tab is already on, so /members itself is redrawn directly.
@@ -1067,8 +1071,7 @@ render_context northtown_app::make_render_context()
 		    return auth::tab_return{std::exchange(m_return_path, std::string{}), std::exchange(m_return_user_id, 0)};
 	    },
 	  .account_notice = m_account_notice,
-	  .carry_notice   = [this](std::string text,
-                           std::string focus_id) { m_carried.leave(std::move(text), std::move(focus_id)); }};
+	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); }};
 }
 
 void northtown_app::show_not_found()
@@ -1233,6 +1236,7 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 	{
 		ctx.carried_notice = carried->text;
 		ctx.carried_focus  = carried->focus_id;
+		ctx.carried_note   = carried->note;
 	}
 	if(auto screen = admin::render_admin_screen(path, ctx); screen)
 	{

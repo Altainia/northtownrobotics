@@ -451,6 +451,9 @@ TEST_CASE("an after_content that throws is a sentence in the result, never an ex
 	// The content is live, so it is published, and says what did not happen.
 	CHECK(result.outcome == admin::publish_outcome::published);
 	CHECK(result.message == "Published the robot. The gallery could not be moved.");
+	// What did not happen is the note the editor keeps in place; the toast
+	// is only the confirmation.
+	CHECK(result.note == "The gallery could not be moved.");
 	CHECK(kind.live == "after");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::robot, kind.id).has_value());
 }

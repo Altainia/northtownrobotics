@@ -675,6 +675,12 @@ namespace admin
 		details->setStyleClass("publish-details");
 
 		ui::add_paragraph(details, preview.summary, "publish-summary")->setId("publish-summary");
+		// A page going on the site: where the menu takes it, so the position
+		// is approved with the content.
+		if(!preview.menu_position.empty())
+		{
+			ui::add_paragraph(details, preview.menu_position, "publish-menu-position")->setId("publish-menu-position");
+		}
 
 		// A list under a lead sentence, each a <ul> a screen reader
 		// counts; plain text, because every entry is typed text.

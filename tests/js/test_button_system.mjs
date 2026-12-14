@@ -15,7 +15,8 @@ import assert from 'node:assert/strict';
 //      color, fill, border, padding, font or text-decoration. Layout and size
 //      stay with the hook; a pseudo-element of a hook may draw in currentColor.
 //   5. a family control (chip, menu item, tab, tile, toggle, option, add link,
-//      text or icon button) is given no class of its own at all.
+//      text or icon button, either button of a joined pair) is given no class
+//      of its own at all.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const srcDir = resolve(root, 'src');
@@ -24,7 +25,7 @@ const scssDir = resolve(root, 'resources/scss');
 const KIND = /^(button|button-primary|button-secondary|button-destructive|button-small)$/;
 // Whole tokens only: `board-filter-chip` is a layout class, not `filter-chip`.
 // `is-current` and `is-selected` are state classes used outside the families.
-const FAMILY = /^(filter-chip|menu-item|add-link-button|option-button|tile-button|tab-button(-[\w-]*)?|toggle-button(-[\w-]*)?|text-button(-[\w-]*)?|icon-button(-[\w-]*)?)$/;
+const FAMILY = /^(button-pair|filter-chip|menu-item|add-link-button|option-button|tile-button|tab-button(-[\w-]*)?|toggle-button(-[\w-]*)?|text-button(-[\w-]*)?|icon-button(-[\w-]*)?)$/;
 const ICON_FAMILY = /^icon-button(-[\w-]*)?$/;
 
 // The one file that writes every class name, and the one that may also write
@@ -139,6 +140,7 @@ function walk(dir, ext, out = []) {
 const BUILDERS = 'add_button|make_button|add_family_button|add_menu_item|add_icon_button|add_icon_link|add_container_button';
 const ASSIGNED = new RegExp(`\\b(\\w+)\\s*=\\s*(?:ui::)?(${BUILDERS})\\s*\\(`, 'g');
 const STYLED = /\b(?:ui::)?(style_as_button|style_as_family|style_as_filter_chip|mute_icon_button)\s*\(\s*(?:&\s*)?(\w+)(?:\.get\(\))?/g;
+const PAIRED = /\b(?:const\s+)?auto\s*(?:const\s*)?&?\s*\[\s*(\w+)\s*,\s*(\w+)\s*\]\s*=\s*(?:ui::)?add_button_pair\s*\(/g;
 const CHAINED = new RegExp(`(${BUILDERS})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
 
 // Part 5: a family control (a filter chip, menu item, tab, tile, toggle,
@@ -198,6 +200,10 @@ function collectHooks(rel, text) {
     for (const m of text.matchAll(via)) vars.push({ name: m[1], line: lineAt(m.index), family: true });
     const chained = new RegExp(`\\b(?:${wrappers.join('|')})\\s*\\([^;]*?\\)\\s*->\\s*(?:add|set)StyleClass\\(\\s*"([^"]*)"`, 'g');
     for (const m of text.matchAll(chained)) addHooks(m[1], `${rel}:${lineAt(m.index)}`, true);
+  }
+  // A joined pair's two buttons (`auto [all, none] = ui::add_button_pair(...)`).
+  for (const m of text.matchAll(PAIRED)) {
+    for (const name of [m[1], m[2]]) vars.push({ name, line: lineAt(m.index), family: true });
   }
   for (const m of text.matchAll(STYLED)) vars.push({ name: m[2], line: lineAt(m.index), family: FAMILY_BUILDER.test(m[1]) });
   for (const { name, line, family } of vars) {

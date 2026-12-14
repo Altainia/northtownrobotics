@@ -39,6 +39,7 @@
 #include "request_limit_guard.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "put_copy.hpp"
+#include "toast_capture.hpp"
 
 // The image picker (admin/image_picker.hpp), driven through the controls a
 // coach presses: the robot editor's Choose image… button for the field case,
@@ -150,8 +151,9 @@ namespace
 
 TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -227,8 +229,9 @@ TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]
 
 TEST_CASE("the search filters by key, by file name and by the words of a place that shows the image", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: opening the picker re-checks the sign-in.
@@ -282,8 +285,9 @@ TEST_CASE("the search filters by key, by file name and by the words of a place t
 
 TEST_CASE("a search with no matches, and an empty image list, each say so in a sentence", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	SECTION("no matches")
 	{
@@ -320,8 +324,9 @@ TEST_CASE("a search with no matches, and an empty image list, each say so in a s
 
 TEST_CASE("reopening after a refused upload shows no error and empty fields", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -356,8 +361,9 @@ TEST_CASE("reopening after a refused upload shows no error and empty fields", "[
 
 TEST_CASE("a successful upload in the picker fires chosen with the new key", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -389,8 +395,9 @@ TEST_CASE("a successful upload in the picker fires chosen with the new key", "[p
 
 TEST_CASE("the picker's tabs are a tablist, and each tab selects its panel", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: opening the picker re-checks the sign-in.
@@ -420,8 +427,9 @@ TEST_CASE("the picker's tabs are a tablist, and each tab selects its panel", "[p
 
 TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: opening the picker re-checks the sign-in.
@@ -447,8 +455,9 @@ TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image
 
 TEST_CASE("a page section gets a picker only when its key names an image", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -470,7 +479,8 @@ TEST_CASE("without JavaScript Choose image… is a sentence", "[picker]")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -488,8 +498,9 @@ TEST_CASE("without JavaScript Choose image… is a sentence", "[picker]")
 
 TEST_CASE("Add image on a missing key uploads under that key and the row leaves the list", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -531,14 +542,16 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	CHECK(text_of(*screen, "count-unused").empty());
 	// Shown only once described (alt text per use): the section has no words
 	// yet, so the sentence says so, and Missing descriptions counts it.
-	CHECK(render(*screen).find("The places that refer to it show it once each is described") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said())
+	        .find("The places that refer to it show it once each is described") != std::string::npos);
 	CHECK(text_of(*screen, "count-undescribed") == "1");
 }
 
 TEST_CASE("Choose on a missing key re-points every reference after a summary", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -624,8 +637,8 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	  admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::unused)}, ctx);
 	CHECK(render(*find_by_id<Wt::WWidget>(*unused_page, "dashboard-unused")).find("robot.tim.hero") ==
 	      std::string::npos);
-	CHECK(render(*screen).find("Changed 2 places to use \"robot.tim.hero\" instead of \"robot.gone\"") !=
-	      std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said())
+	        .find("Changed 2 places to use \"robot.tim.hero\" instead of \"robot.gone\"") != std::string::npos);
 
 	// The gallery-only key: the summary says it cannot be changed here,
 	// and there is nothing to confirm.
@@ -648,15 +661,18 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	const auto still = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
 	CHECK(still.find("gallery.gone") != std::string::npos);
 	CHECK(still.find("Robot: Other Robot") == std::string::npos);
-	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
-	CHECK(render(*screen).find("1 album photo still uses \"gallery.gone\"") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said()).find("stays in the list until nothing refers to it") !=
+	      std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said()).find("1 album photo still uses \"gallery.gone\"") !=
+	      std::string::npos);
 	CHECK(render(*screen).find("on Media") == std::string::npos);
 }
 
 TEST_CASE("the re-point summary says what is true of working copies, naming nobody", "[picker][unsaved]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -707,8 +723,9 @@ TEST_CASE("the re-point summary says what is true of working copies, naming nobo
 // test_media_editor.cpp's re-upload case).
 TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -737,8 +754,9 @@ TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picke
 // blank key is refused on the Key field, and nothing says "Sending…".
 TEST_CASE("the picker's Add tab checks the key at the press, before the file is sent", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::admin);
@@ -769,8 +787,9 @@ TEST_CASE("the picker's Add tab checks the key at the press, before the file is 
 // stores.
 TEST_CASE("a key chosen in the robot editor's picker is what Save draft stores, with its placement", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -811,29 +830,17 @@ namespace
 	// The live region's text: add_live_region gives it only its class.
 	std::string live_text(Wt::WWidget& widget)
 	{
-		if(auto* const text = dynamic_cast<Wt::WText*>(&widget);
-		   text != nullptr && text->styleClass().toUTF8().find("form-success") != std::string::npos)
-		{
-			return text->text().toUTF8();
-		}
-		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(&widget); container != nullptr)
-		{
-			for(auto* const child: container->children())
-			{
-				if(auto found = live_text(*child); !found.empty())
-				{
-					return found;
-				}
-			}
-		}
-		return {};
+		// A confirmation is a toast: what the page's toasts last said.
+		(void)widget;
+		return test_support::toast_said();
 	}
 } // namespace
 
 TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", "[picker][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -866,8 +873,9 @@ TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", 
 
 TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost", "[picker][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -895,8 +903,9 @@ TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost"
 
 TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: every admin write re-checks the sign-in.
@@ -1007,8 +1016,9 @@ namespace
 TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the image list yet'",
           "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1041,8 +1051,9 @@ TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the ima
 
 TEST_CASE("the unlisted group is not built for a session that may not edit content", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::mentor);
@@ -1058,8 +1069,9 @@ TEST_CASE("the unlisted group is not built for a session that may not edit conte
 
 TEST_CASE("an empty image list still offers its unlisted files", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1077,8 +1089,9 @@ TEST_CASE(
   "picking an unlisted file shows the adopt form, prefilled with the field's key when that key has no image",
   "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1109,8 +1122,9 @@ TEST_CASE(
 
 TEST_CASE("a prefill naming a listed key starts on Another key… with the filename's slug", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1129,8 +1143,9 @@ TEST_CASE("a prefill naming a listed key starts on Another key… with the filen
 
 TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1176,8 +1191,9 @@ TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
 
 TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1210,8 +1226,9 @@ TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][
 TEST_CASE("a refused adopt (no key, a taken key) stays open with the refusal in the picker's status",
           "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	const auto     user = fixture.sign_in_as(auth::role::coach);
@@ -1256,8 +1273,9 @@ TEST_CASE("a refused adopt (no key, a taken key) stays open with the refusal in 
 
 TEST_CASE("Back returns to the Choose tab", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1323,8 +1341,9 @@ namespace
 
 TEST_CASE("finish_step runs in place of closing, after Use, an upload and an adopt", "[picker][finish-step]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1400,8 +1419,9 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 
 TEST_CASE("with review and finish_step both set, Use reviews first", "[picker][finish-step]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	// Signed in: opening the picker re-checks the sign-in.
@@ -1437,8 +1457,9 @@ TEST_CASE("with review and finish_step both set, Use reviews first", "[picker][f
 
 TEST_CASE("adopting from a missing key's picker resolves the row with no re-point review", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1472,8 +1493,9 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	CHECK(text_of(*screen, "count-unresolved").empty());
 	// The place has no words yet (alt text per use), so it shows the image
 	// once described.
-	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". The places that refer to it "
-	                           "show it once each is described") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said())
+	        .find("Added the file to the image list as \"team.photo\". The places that refer to it "
+	              "show it once each is described") != std::string::npos);
 	// And the file has left the unlisted list: its tile is gone, and so is
 	// its row on the unlisted page.
 	CHECK(text_of(*screen, "count-orphans").empty());
@@ -1499,8 +1521,9 @@ namespace
 
 TEST_CASE("a finish step reached again after Back is the only one", "[picker][finish-step]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1537,8 +1560,9 @@ TEST_CASE("a finish step reached again after Back is the only one", "[picker][fi
 
 TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, not an upload", "[picker][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1560,8 +1584,9 @@ TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, 
 
 TEST_CASE("adopting under another missing key says that key is resolved, and its row leaves", "[picker][unlisted]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1604,9 +1629,10 @@ TEST_CASE("adopting under another missing key says that key is resolved, and its
 	CHECK(listed(fixture, "team.logo", "img/loose-photo.png"));
 	// Its section has no words for it, so it is not shown yet: the sentence
 	// is shown_now's, never "every place shows it".
-	CHECK(render(*screen).find("Added the file to the image list as \"team.logo\". The places that refer to it show "
-	                           "it once each is described: Missing descriptions lists those that are not. "
-	                           "\"team.photo\" is still missing.") != std::string::npos);
+	CHECK((render(*screen) + test_support::toast_said())
+	        .find("Added the file to the image list as \"team.logo\". The places that refer to it show "
+	              "it once each is described: Missing descriptions lists those that are not. "
+	              "\"team.photo\" is still missing.") != std::string::npos);
 	CHECK(render(*screen).find("shows it now") == std::string::npos);
 	CHECK(render(*screen).find("Nothing refers to it yet") == std::string::npos);
 	CHECK(text_of(*screen, "count-unresolved") == "1");
@@ -1711,8 +1737,9 @@ namespace
 
 TEST_CASE("a saved gallery section shows its album's photos in ordinal order, with alt text", "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1751,8 +1778,9 @@ TEST_CASE("a saved gallery section shows its album's photos in ordinal order, wi
 
 TEST_CASE("an empty album says so", "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1767,8 +1795,9 @@ TEST_CASE("an empty album says so", "[picker][album]")
 
 TEST_CASE("only a section saved as a gallery has album controls", "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1808,8 +1837,9 @@ TEST_CASE("only a section saved as a gallery has album controls", "[picker][albu
 
 TEST_CASE("a session that may not edit content gets the photo list but no Add image", "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::mentor);
@@ -1823,8 +1853,9 @@ TEST_CASE("a session that may not edit content gets the photo list but no Add im
 TEST_CASE("Add image to this album with a blank album field says so on the Album field and opens no picker",
           "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -1952,8 +1983,9 @@ namespace
 TEST_CASE("Add image to this album records the photo in the album state and does not write the manifest",
           "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	const auto     user = fixture.sign_in_as(auth::role::coach);
@@ -1996,8 +2028,8 @@ TEST_CASE("Add image to this album records the photo in the album state and does
 		CHECK(added.words.alt_text == "The Atlas Tube logo");
 		CHECK(payload.placements.empty());
 
-		CHECK(text_of(root, "page-editor-live") == draft_added);
-		CHECK(text_of(root, "page-editor-live").find("on the site now") == std::string::npos);
+		CHECK(test_support::toast_said() == draft_added);
+		CHECK(test_support::toast_said().find("on the site now") == std::string::npos);
 		const auto row = album_row_html(root, ed.prefix, "sponsor.atlas");
 		CHECK(row.find("Added, not on the site yet") != std::string::npos);
 		CHECK(row.find("Logo at the reveal") != std::string::npos);
@@ -2068,8 +2100,9 @@ TEST_CASE("Add image to this album records the photo in the album state and does
 
 TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2092,7 +2125,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 	CHECK(removed_html(root, ed.prefix).find("1 photo removed, still on the site until published") !=
 	      std::string::npos);
 	CHECK(removed_html(root, ed.prefix).find("Caption for robot.tim.hero") != std::string::npos);
-	CHECK(text_of(root, "page-editor-live") ==
+	CHECK(test_support::toast_said() ==
 	      "Removed from the album in your changes. It leaves the site when the page is published.");
 
 	SECTION("adding a removed photo back undoes the removal, asking for no words and keeping none")
@@ -2132,7 +2165,7 @@ TEST_CASE("removing a photo from the album records a remove", "[picker][album]")
 		// Back to the live album: no change.
 		CHECK(payload.album_states.empty());
 		CHECK(payload.placements.empty());
-		CHECK(text_of(root, "page-editor-live") == "Taken out of your changes.");
+		CHECK(test_support::toast_said() == "Taken out of your changes.");
 		CHECK(album_list_html(root, ed.prefix).find("sponsor.atlas") == std::string::npos);
 		CHECK(fixture.manifest.load().on_disk_text == before);
 	}
@@ -2142,8 +2175,9 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
           "'Removed, still on the site'",
           "[picker][album]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2193,8 +2227,9 @@ TEST_CASE("the album list shows the draft's album with pending changes marked 'A
 
 TEST_CASE("an SVG upload's notes do not follow a different image chosen after Back", "[picker][album][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2217,14 +2252,15 @@ TEST_CASE("an SVG upload's notes do not follow a different image chosen after Ba
 	CHECK(text_of(root, "placement-removed").empty());
 	describe_and_done(root);
 
-	CHECK(text_of(root, "page-editor-live") == draft_added);
+	CHECK(test_support::toast_said() == draft_added);
 }
 
 TEST_CASE("the album's placement step says what an uploaded or adopted SVG lost, before any close",
           "[picker][album][svg]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);
@@ -2255,8 +2291,9 @@ TEST_CASE("the album's placement step says what an uploaded or adopted SVG lost,
 
 TEST_CASE("the upload form renders an empty preview region and binds the script", "[upload_preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	Wt::WContainerWidget root;
 	admin::add_upload_form(&root, "up", [](const admin::upload_form&) {}, [](const std::string&) {});
@@ -2321,9 +2358,10 @@ namespace
 
 TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "");
@@ -2338,9 +2376,10 @@ TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
 TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no words of its own",
           "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "robot.tim.hero");
@@ -2356,9 +2395,10 @@ TEST_CASE("a listed key shows its thumbnail, alt=\"\" while the place has no wor
 
 TEST_CASE("an unknown key says No image has this key yet.", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "no.such.key");
@@ -2370,9 +2410,10 @@ TEST_CASE("an unknown key says No image has this key yet.", "[picker][key-previe
 
 TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	std::filesystem::create_directories(fixture.media_root / "pending");
 	fixture.write_media_file("pending/half.png");
@@ -2392,9 +2433,10 @@ TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview
 
 TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "");
@@ -2415,9 +2457,10 @@ TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][ke
 
 TEST_CASE("a pick refreshes the preview, including a pick of the key already there", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "old.key");
@@ -2444,9 +2487,10 @@ TEST_CASE("a pick refreshes the preview, including a pick of the key already the
 
 TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto robot = robot_editor_for(fixture, "brand.new");
@@ -2467,9 +2511,10 @@ TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker]
 
 TEST_CASE("a gallery section's album field has no key preview", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	const auto page    = fixture.add_page("picker-page", true);
 	const auto hero    = fixture.add_section(page, 1, "hero");
@@ -2484,9 +2529,10 @@ TEST_CASE("a gallery section's album field has no key preview", "[picker][key-pr
 
 TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::admin);
 	auto         document = two_images(fixture);
 	alumni_entry alumnus;
@@ -2517,9 +2563,10 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 TEST_CASE("a coach's popup on /admin/media/people has a Photo field with Choose image… and a preview",
           "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::admin);
 	auto        document = two_images(fixture);
 	staff_entry coach;
@@ -2567,9 +2614,10 @@ TEST_CASE("a coach's popup on /admin/media/people has a Photo field with Choose 
 
 TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	const auto page   = fixture.add_page("picker-page", true);
@@ -2584,8 +2632,9 @@ TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 
 TEST_CASE("opening the picker after the sign-in ended builds nothing and loads nothing", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::admin);
@@ -2784,9 +2833,10 @@ namespace
 TEST_CASE("drafter_visible_keys is what published content shows and the tray, never what a draft places",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 
 	// A robot is public, and so is the album named by its slug.
@@ -2836,9 +2886,10 @@ TEST_CASE("drafter_visible_keys over a tray list reads the tray from that list a
 	// what a drafter may see and which keys the save re-checks: a second read
 	// of the tray in here could see a Delete the first did not, and make a key
 	// visible that the save never looks for again.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	auto ctx = fixture.context();
 	REQUIRE(admin::drafter_visible_keys(ctx).contains(tray_key));
@@ -2853,10 +2904,11 @@ TEST_CASE("drafter_visible_keys over a tray list reads the tray from that list a
 
 TEST_CASE("a staff photo a coach placed in a draft is not shown to a drafter", "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	{
 		admin::draft_payload payload;
 		payload.snapshot_json = admin::to_json(
@@ -2891,9 +2943,10 @@ TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, 
           "unused image",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
@@ -2931,9 +2984,10 @@ TEST_CASE("a drafter's Choose tab lists published-shown images and tray photos, 
 
 TEST_CASE("tray photos are marked 'Not yet on the site'", "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
@@ -2952,9 +3006,10 @@ TEST_CASE("tray photos are marked 'Not yet on the site'", "[picker][drafter]")
 
 TEST_CASE("a drafter's picker has no Add tab; it has 'Upload to the tray'", "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	const auto drafter = sign_in_drafter(fixture);
 
@@ -2998,10 +3053,11 @@ TEST_CASE("a drafter's picker has no Add tab; it has 'Upload to the tray'", "[pi
 
 TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
@@ -3062,10 +3118,11 @@ TEST_CASE("choosing a listed image leaves the place's words empty, never another
           "it is shown",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
@@ -3111,10 +3168,11 @@ TEST_CASE("choosing a listed image leaves the place's words empty, never another
 
 TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][drafter][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
@@ -3165,10 +3223,11 @@ TEST_CASE("a drafter's typed key previews only a key they may see", "[picker][dr
 TEST_CASE("a tray photo placed Decorative previews as described, never as having no alt text",
           "[picker][drafter][key-preview]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
 	// The FRC page's draft shows the tray photo in its first hero, Decorative.
@@ -3199,11 +3258,12 @@ TEST_CASE("a tray photo placed Decorative previews as described, never as having
 TEST_CASE("a drafter's Add section stores a key they may not use only in their copy, and Submit refuses it",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w  = build_drafter_world(fixture);
-	const auto                 me = sign_in_drafter(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w  = build_drafter_world(fixture);
+	const auto                  me = sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_page_editor("frc", ctx);
@@ -3254,9 +3314,10 @@ TEST_CASE("a coach's picker with no placement is unchanged", "[picker][drafter]"
 	// A staff row's Photo on /admin/media/people: no placement (a person's
 	// photo is never a tray photo), so no tray and no placement step. The
 	// robot's hero, a section's image and an album photo are placed.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	fixture.sign_in_as(auth::role::coach);
 
@@ -3290,9 +3351,10 @@ TEST_CASE("a coach's picker with no placement is unchanged", "[picker][drafter]"
 TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text as used there",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	build_drafter_world(fixture);
 	fixture.sign_in_as(auth::role::coach);
 
@@ -3323,10 +3385,11 @@ TEST_CASE("a coach's robot hero picker offers the tray and asks for the alt text
 
 TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a placement", "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	fixture.sign_in_as(auth::role::coach);
 
 	auto       ctx    = fixture.context();
@@ -3358,10 +3421,11 @@ TEST_CASE("a coach choosing in the page editor keeps the Add tab and records a p
 TEST_CASE("a drafter does not see captions of album photos outside drafter_visible_keys",
           "[picker][album][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	{
 		// Captions on both albums' photos.
 		auto doc = fixture.manifest.load();
@@ -3404,10 +3468,11 @@ TEST_CASE("a drafter does not see captions of album photos outside drafter_visib
 
 TEST_CASE("a drafter adds a tray photo to an album, with its alt text and caption", "[picker][album][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 	const auto before = fixture.manifest.load().on_disk_text;
 
@@ -3474,10 +3539,11 @@ namespace
 TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already holds, and never shows its alt text",
           "[picker][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	{
 		// The coach's draft of frc: its first hero shows a staff photo.
 		admin::page_snapshot snap{*fixture.content.find_page_by_id(w.frc), fixture.content.load_sections(w.frc)};
@@ -3511,7 +3577,7 @@ TEST_CASE("a drafter's Save draft keeps a hidden key a coach's draft already hol
 	type_into(*editor, "page-title", "FRC, retitled by a drafter");
 	click(*editor, "save-draft");
 	CHECK(text_of(*editor, field + "-error").empty());
-	CHECK(text_of(*editor, "page-editor-live") == "Submitted for review.");
+	CHECK(test_support::toast_said() == "Submitted for review.");
 	const auto draft = fixture.drafts.find(admin::entity_kind::page, w.frc);
 	REQUIRE(draft.has_value());
 	CHECK(draft->version == 2);
@@ -3531,9 +3597,10 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
-	const auto       w = build_drafter_world(fixture);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 	const auto before = fixture.manifest.load().on_disk_text;
 
@@ -3577,8 +3644,7 @@ TEST_CASE("without JavaScript a drafter adds a tray photo to an album with the f
 	CHECK(placed->words.credit == "Photo: Ava");
 	CHECK(draft->placements.size() == 1);
 	CHECK(fixture.manifest.load().on_disk_text == before);
-	CHECK(text_of(*editor, "page-editor-live") ==
-	      "Added to your changes. It goes on the site when the page is published.");
+	CHECK(test_support::toast_said() == "Added to your changes. It goes on the site when the page is published.");
 	CHECK(album_row_html(*editor, prefix, tray_key).find("Added, not on the site yet") != std::string::npos);
 }
 
@@ -3590,9 +3656,10 @@ TEST_CASE("a drafter's album add and remove are stored with a typed key they may
 	// them of everything it hands over.
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
-	const auto       w = build_drafter_world(fixture);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 
 	auto       ctx    = fixture.context();
@@ -3632,8 +3699,9 @@ TEST_CASE("without JavaScript a coach's album form takes a listed key with the w
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
 	auto       ctx  = fixture.context();
@@ -3663,8 +3731,9 @@ TEST_CASE("without JavaScript a removed photo typed back undoes the removal with
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach);
 	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
 	auto       ctx = fixture.context();
@@ -3688,10 +3757,11 @@ TEST_CASE("without JavaScript a removed photo typed back undoes the removal with
 TEST_CASE("a drafter's add and remove of a photo they can no longer see are refused at the press",
           "[picker][album][drafter]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	editor_fixture             fixture;
-	const auto                 w = build_drafter_world(fixture);
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	const auto                  w = build_drafter_world(fixture);
 	sign_in_drafter(fixture);
 	auto       ctx    = fixture.context();
 	const auto editor = admin::make_page_editor("home", ctx);
@@ -3722,8 +3792,9 @@ TEST_CASE("a drafter's add and remove of a photo they can no longer see are refu
 
 TEST_CASE("a file the server refused in the picker names the server's limit", "[picker]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(20LL * 1024 * 1024);
@@ -3746,8 +3817,9 @@ TEST_CASE("a file the server refused in the picker names the server's limit", "[
 
 TEST_CASE("a team document's image is never offered on the Choose tab", "[picker][unlisted][documents]")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture;
 	fixture.sign_in_as(auth::role::coach);

@@ -15,6 +15,7 @@
 #include <array>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -35,6 +36,7 @@
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
+#include "admin/page_order.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
@@ -58,6 +60,8 @@
 #include "widgets/scripted_slot.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/nav_model.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -180,6 +184,22 @@ namespace admin
 			void build();
 			void create_page();
 
+			// Whether this session may move `page`: a coach any page, a
+			// drafter only one not on the site (toasts and drag batch §6).
+			bool may_move(const page_entry& page) const;
+			// The one move, for a drop and the Move buttons alike: page `id`
+			// to 0-based place `index` of `drawn` (the list as drawn, counted
+			// with the page taken out), checked against what is stored now
+			// (page_order.hpp's place_page) under the content write lock,
+			// every page renumbered 1..N, History recorded and the menu rebuilt.
+			// `said` is the move's sentence, `focus` the controls to focus after
+			// it, the first still drawn.
+			void move_page(long long id, std::size_t index, const std::vector<long long>& drawn,
+			               const std::function<std::string(const page_entry&, std::size_t, std::size_t)>& said,
+			               const std::array<std::string, 3>&                                              focus);
+			void drop_page(const std::string& page, int index, const std::string& build);
+			void add_move_buttons(Wt::WContainerWidget* cell, const page_entry& page, std::size_t at);
+
 			// References, never the render_context itself: that struct is built
 			// on the stack by the page controller and lives only for the
 			// duration of the render, while these handlers fire long after it
@@ -191,7 +211,11 @@ namespace admin
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
 			std::function<void()> m_on_signed_out;
+			// The main navigation's rebuild, after a move.
+			std::function<void()> m_on_nav_changed;
 			Wt::WContainerWidget* m_body{nullptr};
+			// Every page's id in the order build() drew them.
+			std::vector<long long> m_drawn;
 		};
 
 		page_list_screen::page_list_screen(const render_context& ctx):
@@ -201,14 +225,232 @@ namespace admin
 		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},
 		  m_session{ctx.session},
-		  m_on_signed_out{ctx.on_signed_out}
+		  m_on_signed_out{ctx.on_signed_out},
+		  m_on_nav_changed{ctx.on_nav_changed}
 		{
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
 			// because of it.
 			attach_status("page-list-summary", /*with_live_region=*/false);
+			// What a grip does, named by each grip's aria-describedby: with
+			// scripts only, as the grips are.
+			body()->addNew<ui::scripted_slot>(
+			  [](Wt::WContainerWidget* slot) {
+				  ui::add_paragraph(slot, "Drag to move it, or press Space or Enter, then the arrow keys.",
+				                    "visually-hidden")
+				    ->setId("pages-grip-help");
+			  },
+			  [](Wt::WContainerWidget*) {});
 			m_body = body()->addNew<Wt::WContainerWidget>();
+			// Outside m_body, which build() clears: built once with the screen.
+			body()->addNew<pages_drop_bridge>()->dropped().connect(
+			  this,
+			  [this](const std::string& page, int index, const std::string& stamp) { drop_page(page, index, stamp); });
 			build();
+		}
+
+		bool page_list_screen::may_move(const page_entry& page) const
+		{
+			if(content_write_refusal(m_session, {}).empty())
+			{
+				return true;
+			}
+			return draft_write_refusal(m_session, {}).empty() && !page.published;
+		}
+
+		void page_list_screen::move_page(
+		  long long id, std::size_t index, const std::vector<long long>& drawn,
+		  const std::function<std::string(const page_entry&, std::size_t, std::size_t)>& said,
+		  const std::array<std::string, 3>&                                              focus)
+		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			status().clear();
+			if(const auto refusal = draft_write_refusal(m_session, "moved"); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
+			enum class outcome
+			{
+				moved,
+				stale,
+				live,
+				unchanged,
+				failed
+			};
+			std::optional<page_entry> moved;
+			std::size_t               position = 0;
+			std::size_t               count    = 0;
+			// Where the move puts the page in the order as it is now: the
+			// outcome, and the order to write when it is a move. Read under
+			// the write lock (the scope's BEGIN IMMEDIATE).
+			const auto plan = [&](const std::vector<page_entry>& pages) -> std::pair<outcome, std::vector<long long>> {
+				std::vector<long long> current;
+				for(const auto& page: pages)
+				{
+					current.push_back(page.id);
+				}
+				const auto page   = std::ranges::find(pages, id, &page_entry::id);
+				const auto placed = page == pages.end() ? std::nullopt : place_page(current, drawn, id, index);
+				if(page != pages.end() && placed.has_value())
+				{
+					moved    = *page;
+					count    = placed->size();
+					position = static_cast<std::size_t>(std::ranges::find(*placed, id) - placed->begin()) + 1;
+				}
+				if(page != pages.end() && !may_move(*page))
+				{
+					return {outcome::live, {}};
+				}
+				if(!placed.has_value())
+				{
+					return {outcome::stale, {}};
+				}
+				if(*placed == current)
+				{
+					return {outcome::unchanged, {}};
+				}
+				return {outcome::moved, *placed};
+			};
+
+			// History is another connection to the file (revision_db), so it
+			// cannot share the order's transaction, and recording it from
+			// inside the content scope would wait on the lock this thread
+			// holds. So, as a revert does: the move is planned, History is
+			// recorded, then the order is planned again and written under one
+			// lock. History that cannot be written moves nothing; an order
+			// that cannot be written (or a list changed in between) leaves a
+			// "Reordered the pages" row holding the page as it still is, a
+			// truthful entry with no Revert (history_view.cpp).
+			auto result = outcome::failed;
+			try
+			{
+				{
+					content_db::transaction_scope scope{m_content};
+					result = plan(m_content.load_pages(false)).first;
+				}
+				if(result == outcome::moved)
+				{
+					result = outcome::failed;
+					if(const auto now = m_content.find_page_by_id(id); now.has_value())
+					{
+						m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
+						                   m_session.user_id, std::string{reorder_summary});
+						content_db::transaction_scope scope{m_content};
+						auto [again, order] = plan(m_content.load_pages(false));
+						result              = again;
+						if(again == outcome::moved)
+						{
+							result = m_content.reorder_pages(order) ? outcome::moved : outcome::stale;
+							if(result == outcome::moved)
+							{
+								scope.commit();
+							}
+						}
+					}
+				}
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: the pages' new order was not saved: " << e.what() << "\n";
+				result = outcome::failed;
+			}
+
+			if(result == outcome::moved && m_on_nav_changed)
+			{
+				m_on_nav_changed();
+			}
+			build();
+			switch(result)
+			{
+			case outcome::stale:
+				report(stale_list_sentence);
+				return;
+			case outcome::live:
+				report(live_page_move_sentence);
+				return;
+			case outcome::failed:
+				report(order_not_saved_sentence);
+				return;
+			case outcome::unchanged:
+				// Dropped back where it was: nothing written and nothing said,
+				// the focus kept on what moved it.
+				ui::focus_in_place({focus[0], focus[1], focus[2]});
+				return;
+			case outcome::moved:
+				ui::focus_in_place({focus[0], focus[1], focus[2]});
+				announce(said(*moved, position, count));
+				return;
+			}
+		}
+
+		void page_list_screen::drop_page(const std::string& page, int index, const std::string& stamp)
+		{
+			const auto id    = parse_page_stamp(page);
+			const auto drawn = parse_page_stamp(stamp);
+			if(!id.has_value() || id->size() != 1 || !drawn.has_value() || index < 0)
+			{
+				// Not what pages_drag.js sends: redrawn, the outline gone, and
+				// the focus on the page's heading rather than wherever Wt puts it.
+				if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+				{
+					return;
+				}
+				build();
+				ui::focus_heading_in_place("main-content");
+				return;
+			}
+			const auto key = std::to_string(id->front());
+			move_page(id->front(), static_cast<std::size_t>(index), *drawn,
+			          [](const page_entry& moved, std::size_t position, std::size_t count) {
+				          return "Moved " + moved.title + " to position " + std::to_string(position) + " of " +
+				                 std::to_string(count) + ".";
+			          },
+			          {"pages-grip-" + key, "pages-link-" + key, ""});
+		}
+
+		void page_list_screen::add_move_buttons(Wt::WContainerWidget* cell, const page_entry& page, std::size_t at)
+		{
+			const auto  key   = std::to_string(page.id);
+			auto* const stack = cell->addNew<Wt::WContainerWidget>();
+			stack->setStyleClass("pages-move-stack");
+			const auto drawn = m_drawn;
+			for(const bool up: {true, false})
+			{
+				auto* const button =
+				  ui::add_icon_button(stack, up ? ui::icon::chevron_up : ui::icon::chevron_down,
+				                      "Move " + page.title + (up ? " up" : " down"), up ? "Move up" : "Move down");
+				button->setId((up ? "pages-up-" : "pages-down-") + key);
+				// add_icon_button's type="button" posts nothing in a page
+				// without JavaScript, where these post.
+				button->setAttributeValue("type", "submit");
+				const bool at_end = up ? at == 0 : at + 1 == drawn.size();
+				button->setDisabled(at_end);
+				if(at_end)
+				{
+					continue;
+				}
+				// One step in the list as drawn: before the page drawn above
+				// it, or after the one drawn below.
+				const auto to = up ? at - 1 : at + 1;
+				button->clicked().connect([this, id = page.id, to, drawn, up, key] {
+					const auto same  = std::string{up ? "pages-up-" : "pages-down-"} + key;
+					const auto other = std::string{up ? "pages-down-" : "pages-up-"} + key;
+					move_page(id, to, drawn,
+					          [up](const page_entry& moved, std::size_t, std::size_t) {
+						          return "Moved " + moved.title + (up ? " up." : " down.");
+					          },
+					          // The same button, or at an end the other one.
+					          {to == 0 || to + 1 == drawn.size() ? other : same, same, "pages-link-" + key});
+				});
+			}
 		}
 
 		void page_list_screen::create_page()
@@ -269,7 +511,7 @@ namespace admin
 			// With an empty draft (drafts spec §2): whatever is typed next is
 			// the draft's, and the first Publish puts the page live.
 			draft_payload payload;
-			payload.snapshot_json = to_json(page_snapshot{created, {}});
+			payload.snapshot_json = to_draft_json(page_snapshot{created, {}});
 			m_drafts.save(entity_kind::page, created.id, payload, std::nullopt, m_session.user_id,
 			              m_revisions.latest_revision_id(entity_kind::page, created.id).value_or(0));
 
@@ -300,8 +542,32 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New page", ui::button_kind::primary, "new-page");
 			create->clicked().connect([this] { create_page(); });
 
-			auto* const rows =
-			  ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
+			ui::add_paragraph(m_body, "Pages on the site appear in the main navigation in this order.",
+			                  "pages-order-note")
+			  ->setId("pages-order-note");
+
+			const auto pages = m_content.load_pages(false);
+			m_drawn.clear();
+			for(const auto& page: pages)
+			{
+				m_drawn.push_back(page.id);
+			}
+
+			// The list pages_drag.js drops into, and the order it was drawn
+			// in, which a move is checked against.
+			auto* const list = m_body->addNew<Wt::WContainerWidget>();
+			list->setId("pages-admin-list");
+			list->setAttributeValue("data-pages-list", "true");
+			list->setAttributeValue("data-pages-build", page_list_stamp(m_drawn));
+
+			Wt::WContainerWidget* header_row = nullptr;
+			auto* const           rows       = ui::add_scrolling_table(list, "All pages", &header_row);
+			// The grips' column: named, but only for a screen reader.
+			ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
+			for(const auto* const label: {"Slug", "Title", "State", "Order"})
+			{
+				ui::add_header_cell(header_row, label);
+			}
 
 			std::set<long long> drafted;
 			for(const auto& draft: m_drafts.all())
@@ -312,10 +578,32 @@ namespace admin
 				}
 			}
 
-			for(const auto& page: m_content.load_pages(false))
+			for(std::size_t at = 0; at < pages.size(); ++at)
 			{
-				auto* const row = rows->addNew<Wt::WContainerWidget>();
+				const auto& page    = pages[at];
+				const auto  key     = std::to_string(page.id);
+				const bool  movable = may_move(page);
+				auto* const row     = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
+				row->setId("pages-row-" + key);
+				row->setAttributeValue("data-page-id", key);
+
+				// The grip, in a cell of its own: with scripts only,
+				// pages_drag.js lifting the row by it (a pointer, or Space or
+				// Enter); without scripts the cell is empty and the moves post.
+				auto* const grip_cell = ui::add_data_cell(row, "pages-admin-grip");
+				if(movable)
+				{
+					grip_cell->addNew<ui::scripted_slot>(
+					  [key, name = page.title](Wt::WContainerWidget* slot) {
+						  slot->setStyleClass("pages-grip-slot");
+						  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+						  grip->setId("pages-grip-" + key);
+						  grip->setAttributeValue("data-pages-grip", "true");
+						  grip->setAttributeValue("aria-describedby", "pages-grip-help");
+					  },
+					  [](Wt::WContainerWidget*) {});
+				}
 
 				auto* const slug_cell = row->addNew<Wt::WContainerWidget>();
 				slug_cell->setHtmlTagName("td");
@@ -327,9 +615,9 @@ namespace admin
 				// which says nothing about what following it does. The visible
 				// text stays inside the accessible name, as WCAG 2.5.3 requires.
 				link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + page.slug));
+				link->setId("pages-link-" + key);
 
 				add_cell(row, page.title, "page-row-title");
-				add_cell(row, std::to_string(page.nav_order), "page-row-order");
 
 				auto* const state = row->addNew<Wt::WContainerWidget>();
 				state->setHtmlTagName("td");
@@ -338,6 +626,18 @@ namespace admin
 				if(drafted.contains(page.id))
 				{
 					add_pill(state, "Draft", "draft");
+				}
+				// Where the menu leaves the page out, as nav::build decides:
+				// it keeps its place in the order all the same.
+				if(nav::build({page}).empty())
+				{
+					ui::add_text(state, "Not in the menu", "page-row-not-in-menu");
+				}
+
+				auto* const order = ui::add_data_cell(row, "pages-admin-order");
+				if(movable)
+				{
+					add_move_buttons(order, page, at);
 				}
 			}
 		}
@@ -574,7 +874,6 @@ namespace admin
 			form_field                m_title;
 			form_field                m_nav_label;
 			form_field                m_meta_description;
-			form_field                m_nav_order;
 			std::vector<section_form> m_sections;
 			// The sections drawn open, by id: kept across every rebuild
 			// (accordion spec §3, open state (d)).
@@ -637,7 +936,6 @@ namespace admin
 			// Both live outside m_body, which build() clears: a message about
 			// what just happened must survive the rebuild it triggered.
 			attach_status("page-editor-summary");
-			status().live()->setId("page-editor-live");
 
 			m_body = body()->addNew<working_form>();
 			m_body->setStyleClass("page-editor-form");
@@ -727,7 +1025,7 @@ namespace admin
 		                                             std::optional<std::vector<album_state>> states) const
 		{
 			draft_payload payload;
-			payload.snapshot_json = to_json(state);
+			payload.snapshot_json = to_draft_json(state);
 			payload.placements    = std::move(placements);
 			payload.album_states  = states.has_value() ? std::move(*states) : m_album_states;
 			// A state follows the albums the page's gallery sections name, and
@@ -872,6 +1170,8 @@ namespace admin
 			const auto owned = [this](page_snapshot& snapshot) {
 				snapshot.page.id        = m_live->id;
 				snapshot.page.published = m_live->published;
+				// Set on the Pages list alone: an old draft's order is ignored.
+				snapshot.page.nav_order = m_live->nav_order;
 				for(auto& section: snapshot.sections)
 				{
 					section.page_id = m_page_id;
@@ -921,7 +1221,6 @@ namespace admin
 			state.page.title            = trim(m_title.control->valueText().toUTF8());
 			state.page.nav_label        = trim(m_nav_label.control->valueText().toUTF8());
 			state.page.meta_description = m_meta_description.control->valueText().toUTF8();
-			state.page.nav_order        = parse_int(m_nav_order.control->valueText().toUTF8(), m_base.page.nav_order);
 
 			// From the form's sections, each over the base section with its
 			// id: a field this type does not edit keeps whatever it held. The
@@ -1012,7 +1311,6 @@ namespace admin
 			m_title            = {};
 			m_nav_label        = {};
 			m_meta_description = {};
-			m_nav_order        = {};
 			m_title_pills->clear();
 
 			if(!m_live.has_value())
@@ -1131,8 +1429,6 @@ namespace admin
 			  add_form_field(form, "page-nav-label", "Navigation label", std::make_unique<Wt::WLineEdit>(), false);
 			m_meta_description = add_form_field(form, "page-meta-description", "Meta description",
 			                                    std::make_unique<Wt::WTextArea>(), false);
-			m_nav_order =
-			  add_form_field(form, "page-nav-order", "Navigation order", std::make_unique<Wt::WLineEdit>(), false);
 			ui::add_field_help(m_slug, "Slug",
 			                   "The last part of this page's address: " + site_address(m_ctx.site_url) +
 			                     "/<slug>. Lower-case letters, digits and hyphens. Changing it changes the address, "
@@ -1144,12 +1440,6 @@ namespace admin
 			ui::add_field_help(m_meta_description, "Meta description",
 			                   "One or two sentences that search engines may show under the page's name in their "
 			                   "results. Visitors don't see it on the page.");
-			ui::add_field_help(m_nav_order, "Navigation order",
-			                   "Where the page sits in the site's menu: lower numbers come first.");
-			// type=number is a native input attribute, so the field still
-			// constrains input with JavaScript off; nothing here depends on a
-			// script to validate it.
-			m_nav_order.control->setAttributeValue("type", "number");
 			// No Published checkbox (drafts spec §7): publishing is the bar's
 			// Publish…, and taking a page off the site is Unpublish… below.
 
@@ -1157,7 +1447,6 @@ namespace admin
 			m_title.control->setValueText(Wt::WString::fromUTF8(page.title));
 			m_nav_label.control->setValueText(Wt::WString::fromUTF8(page.nav_label));
 			m_meta_description.control->setValueText(Wt::WString::fromUTF8(page.meta_description));
-			m_nav_order.control->setValueText(std::to_string(page.nav_order));
 		}
 
 		void page_editor_screen::build_sections(Wt::WContainerWidget* parent)
@@ -2216,7 +2505,10 @@ namespace admin
 				rebuilt();
 				if(result.outcome == publish_outcome::published)
 				{
-					announce(result.message);
+					// What must still be acted on stays in place; the rest is a toast.
+					announce(result.note.empty() ? result.message
+					                             : result.message.substr(0, result.message.size() - result.note.size() - 1),
+					         result.note);
 				}
 				else
 				{
@@ -2294,7 +2586,6 @@ namespace admin
 		note_if_changed(changed, before.page.title, after.page.title, "title");
 		note_if_changed(changed, before.page.nav_label, after.page.nav_label, "nav label");
 		note_if_changed(changed, before.page.meta_description, after.page.meta_description, "meta description");
-		note_if_changed(changed, before.page.nav_order, after.page.nav_order, "nav order");
 		if(before.page.published != after.page.published)
 		{
 			// The word either way — the history screen is text, and "published:
@@ -2355,5 +2646,28 @@ namespace admin
 			return nullptr;
 		}
 		return screen;
+	}
+
+	// ── pages_drop_bridge ────────────────────────────────────────────────────
+
+	pages_drop_bridge::pages_drop_bridge()
+	{
+		setId("pages-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void pages_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrPagesDrop=function(p,i,b){" +
+		                                           m_drop.createCall({"p", "i", "b"}) + "};");
+	}
+
+	void pages_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
 	}
 } // namespace admin

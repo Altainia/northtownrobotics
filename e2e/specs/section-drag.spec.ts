@@ -14,6 +14,7 @@ import { claimAccount } from '../claim-flow';
 import { assetIdPart } from '../media-cleanup';
 import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, sectionIds } from '../sections';
+import { expectToast } from '../toasts';
 
 // A page editor's sections (the accordion spec, §3): dragging one by its bar
 // to reorder (resources/js/section_drag.js, which calls window.ntrSectionDrop,
@@ -164,9 +165,7 @@ test.describe('dragging a section', () => {
 
     const after = moved(ids, 0, 2);
     await expect.poll(() => sectionIds(page)).toEqual(after);
-    await expect(page.locator('#page-editor-live')).toHaveText(
-      `Moved ${GALLERY_SECTIONS.grid} to position 3 of ${ids.length}.`,
-    );
+    await expectToast(page, `Moved ${GALLERY_SECTIONS.grid} to position 3 of ${ids.length}.`);
     await expect(summary(page, first)).toBeFocused();
     await expect(page.locator(LEFTOVERS)).toHaveCount(0);
     // The drag's click opened nothing.
@@ -272,9 +271,7 @@ test.describe('dragging a section', () => {
 
     const after = moved(ids, 2, 0);
     await expect.poll(() => sectionIds(page)).toEqual(after);
-    await expect(page.locator('#page-editor-live')).toHaveText(
-      `Moved ${GALLERY_SECTIONS.five} to position 1 of ${ids.length}.`,
-    );
+    await expectToast(page, `Moved ${GALLERY_SECTIONS.five} to position 1 of ${ids.length}.`);
     await expect(page.locator(LEFTOVERS)).toHaveCount(0);
     expect(await isOpen(page, last)).toBe(false);
   });

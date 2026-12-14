@@ -35,3 +35,16 @@ TEST_CASE("an empty notice is no notice", "[notice_carrier]")
 	carrier.leave("", "staff-publish-3");
 	CHECK_FALSE(carrier.take().has_value());
 }
+
+TEST_CASE("a carried notice keeps the note the screen says in place beside it", "[notice_carrier]")
+{
+	admin::notice_carrier carrier;
+	carrier.leave("Saved.", "people-staff-heading", "Their previous photo was kept because a draft uses it: X.");
+	const auto taken = carrier.take();
+	REQUIRE(taken.has_value());
+	CHECK(taken->text == "Saved.");
+	CHECK(taken->note == "Their previous photo was kept because a draft uses it: X.");
+
+	carrier.leave("Added Jane Doe.", "staff-publish-3");
+	CHECK(carrier.take()->note.empty());
+}

@@ -10,6 +10,7 @@ import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, reloadSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToastContaining } from '../toasts';
 
 // My account's "Remove my email" asks before it removes anything, in a popup
 // with JavaScript and in place without (specs 2026-11-30-confirm-remove-email
@@ -112,10 +113,22 @@ test.describe('Remove my email', () => {
       // A phone, where the card is one column: a button put back where Remove
       // my email was would be under the clicks that follow.
       await page.setViewportSize({ width: 390, height: 844 });
+      // In the middle of the screen, never where the resize happened to leave
+      // it: kept from the wide layout's scroll, it sat at the screen's foot
+      // (its top at 802 of 844), so a few pixels' difference in layout put
+      // the clicks below it and the question never opened.
+      await page.locator('#email-remove').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await waitForDomQuiet(page);
       const box = await page.locator('#email-remove').boundingBox();
       expect(box).not.toBeNull();
       const x = box!.x + box!.width / 2;
       const y = box!.y + box!.height / 2;
+      // The point the mouse presses is the button, before anything is pressed.
+      const onButton = await page.evaluate(
+        ([px, py]) => document.elementFromPoint(px, py)?.closest('#email-remove') !== null,
+        [x, y],
+      );
+      expect(onButton, 'the clicks land on Remove my email').toBe(true);
       // The first click asks. The ones a person keeps making land after the
       // question has replaced the button, at the same point on the screen
       // (three clicks sent at once all reach the old button before the
@@ -144,6 +157,9 @@ test.describe('Remove my email', () => {
       const { context, page } = await memberWithAddress(browser, `geo${viewport.width}`, address);
       try {
         await page.setViewportSize(viewport);
+        // Measured where it is pressed: in view. A box below the fold has no
+        // element at its centre for elementFromPoint, which read as a hit.
+        await page.locator('#email-remove').scrollIntoViewIfNeeded();
         const before = await page.locator('#email-remove').boundingBox();
         expect(before).not.toBeNull();
         await clickSettled(page, '#email-remove');
@@ -184,7 +200,7 @@ test.describe('Remove my email', () => {
       await clickSettled(page, '#email-remove');
       await clickSettled(page, '#email-remove-action');
       await expect(page.locator('#account-page-confirm')).toBeHidden();
-      await expect(page.locator('#signin-card-status')).toContainText('Email removed.');
+      await expectToastContaining(page, 'Email removed.');
       await expect(page.locator('#email-address')).toHaveValue('');
       await expect(page.locator('#email-address')).toBeFocused();
       await expect(page.locator('#email-remove')).toHaveCount(0);

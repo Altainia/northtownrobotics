@@ -669,6 +669,12 @@ What no automated test can show, checked by a person before a release.
   orange bar shows where it lands, a quick swipe still scrolls the page, and a tap still opens or
   closes the section. `section-drag.spec.ts` runs in Chromium and, as `webkit-iphone`, in WebKit with
   synthesised touch, which reaches `drag_gesture.js`'s logic but not iOS's own gestures.
+- **A toast is heard, over a popup too.** With NVDA (Firefox or Chrome) and VoiceOver (Safari): a
+  save's toast is read once; one raised while a popup is open (Manage's switches) is read and the popup
+  stays open; its X returns the focus; and a note kept in place (a History revert that leaves images
+  undescribed) is read after it. `toasts.spec.ts` checks only that the words reach `#toasts-live` after
+  the region has moved into the popup, not what a screen reader says. Inside the people editor's popup
+  the note's region is rebuilt in the update that fills it, so it may be shown but not read there.
 
 ## Tier-2 editing and media upload (sub-project 3 Part B)
 
@@ -4207,6 +4213,16 @@ within a frame fires one. `e2e/scroll-watch.ts` also samples after every `focus(
 frame, and a document load reads as `Infinity`.
 
 ---
+
+## A Strip gallery's first frame
+
+With scripts, a Strip gallery is drawn centred from its first frame (the server's `data-strip` on its track,
+keyed under `html[data-scripted]`), so `gallery_strip.js`'s first run moves nothing. Two cases still move once
+the script has measured: a Strip whose photos all fit (it starts centred, then goes plain when the script sets
+`data-fits`), and an Automatic gallery that is a strip at this width (more than 6 photos wide, more than 3 on a
+phone), which the server cannot know, so it is centred only once the script runs. A strip's ends are its first
+and last photo's snap positions, never the scroll's end alone, because Chromium leaves the track's end padding
+out of the scrollable area and other engines may not.
 
 ## The album editor and the media library
 

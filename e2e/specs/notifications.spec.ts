@@ -11,6 +11,7 @@ import { createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, openNewTaskPopup } from '../task-board';
 import { clickSettled, gotoSettled, markUnscripted, reloadSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // Notifications one at a time (spec 2026-11-29-notifications-design.md): a
 // stored row per recipient, read or unread on its own, every row on a task
@@ -48,7 +49,7 @@ function unique(what: string): string {
 }
 
 const bell = (page: Page) => page.locator('#notification-toggle');
-const live = (page: Page) => page.locator('#notifications-live');
+const live = (page: Page) => page.locator('#toasts-live');
 const row = (page: Page, id: string) => page.locator(`#notification-${id}`);
 const mark = (page: Page, id: string) => page.locator(`#notification-mark-${id}`);
 
@@ -113,7 +114,7 @@ async function readyTaskPage(page: Page, path: string) {
 
 async function save(page: Page) {
   await clickSettled(page, '#save-task');
-  await expect(page.locator('.task-page [role="status"]')).toContainText('Saved.');
+  await expectToastContaining(page, 'Saved.');
 }
 
 // The admin creates a task and assigns the student to it in a save of its
@@ -189,7 +190,7 @@ test.describe('notifications, one at a time', () => {
     );
 
     await clickSettled(page, mark(page, assigned));
-    await expect(live(page)).toHaveText('Marked read.');
+    await expectToast(page, 'Marked read.');
     await expectUnread(page, 1);
     // Read rows are hidden by default: the assignment went, the edit stayed.
     await expect(row(page, assigned)).toHaveCount(0);
@@ -225,7 +226,7 @@ test.describe('notifications, one at a time', () => {
     const assigned = await rowId(page, 'assigned you to this task');
     const edited = await rowId(page, 'edited this task');
     await clickSettled(page, mark(page, assigned));
-    await expect(live(page)).toHaveText('Marked read.');
+    await expectToast(page, 'Marked read.');
     await expect(row(page, assigned)).toHaveCount(0);
 
     const toggle = page.locator('#notifications-show-read');
@@ -271,7 +272,7 @@ test.describe('notifications, one at a time', () => {
       page.locator('#notifications-show-read').check(),
     ]);
     await clickSettled(page, mark(page, assigned));
-    await expect(live(page)).toHaveText('Marked read.');
+    await expectToast(page, 'Marked read.');
     await expectUnread(page, 0);
     // Shown read: the row stays, and so does the focus, on its new button.
     await expect(row(page, assigned)).toHaveClass(/notification-read/);
@@ -279,7 +280,7 @@ test.describe('notifications, one at a time', () => {
     await expect(mark(page, assigned)).toBeFocused();
 
     await clickSettled(page, mark(page, assigned));
-    await expect(live(page)).toHaveText('Marked unread.');
+    await expectToast(page, 'Marked unread.');
     await expect(row(page, assigned)).toHaveClass(/notification-unread/);
     await expect(mark(page, assigned)).toHaveText('Mark read');
     await expect(mark(page, assigned)).toBeFocused();
@@ -368,7 +369,7 @@ test.describe('notifications without JavaScript', () => {
     // can only save once: the box's changed() never fires in a plain post.
     await toggle.check();
     await mark(page, newest).click();
-    await expect(live(page)).toHaveText('Marked read.');
+    await expectToast(page, 'Marked read.');
     await expect(page.locator('#notifications-show-read')).not.toBeChecked();
     await expect(row(page, newest)).toHaveCount(0);
     await expectUnread(page, 54);
@@ -376,10 +377,12 @@ test.describe('notifications without JavaScript', () => {
     // The toggle's own Save: said once, and the read row shown.
     await page.locator('#notifications-show-read').check();
     await page.locator('#notifications-show-read-save').click();
-    await expect(live(page)).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await expect(page.locator('#notifications-show-read')).toBeChecked();
-    const said = (await page.locator('main').innerText()).match(/Saved\./g) ?? [];
-    expect(said).toHaveLength(1);
+    // Said once, in a toast (beside the Mark read one, which stays until the
+    // page changes without scripts), and never also on the page.
+    await expect(page.locator('#toast-list .toast', { hasText: 'Saved.' })).toHaveCount(1);
+    expect((await page.locator('main').innerText()).match(/Saved\./g) ?? []).toHaveLength(0);
     await expect(row(page, newest)).toHaveClass(/notification-read/);
     await expect(mark(page, newest)).toHaveText('Mark unread');
     // Still saved after a fresh load.
@@ -388,7 +391,7 @@ test.describe('notifications without JavaScript', () => {
 
     // Mark unread: back to unread, and counted again.
     await mark(page, newest).click();
-    await expect(live(page)).toHaveText('Marked unread.');
+    await expectToast(page, 'Marked unread.');
     await expect(row(page, newest)).toHaveClass(/notification-unread/);
     await expect(mark(page, newest)).toHaveText('Mark read');
     await expectUnread(page, 55);

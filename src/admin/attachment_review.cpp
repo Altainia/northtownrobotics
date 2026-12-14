@@ -179,7 +179,6 @@ namespace admin
 			// Outside m_host, which build() clears: a message about what just
 			// happened must survive the rebuild it triggered.
 			attach_status("attachment-review-summary");
-			status().live()->setId("attachment-review-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
 
@@ -231,6 +230,7 @@ namespace admin
 			    },
 			    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_list_heading; },
 			    .announce       = [this](const std::string& words) { announce(words); },
+			    .alert          = [this](const std::string& words) { status().alert(words); },
 			    .held           = {},
 			    .known_title    = {},
 			    .focused        = {},

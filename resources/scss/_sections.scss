@@ -315,6 +315,12 @@ $strip-widest: 2.5;
 // the surface fill rather than taking the strip to itself. Snaps photo by
 // photo; .scroll-region (_base.scss) scrolls it and keeps it a containing
 // block.
+// A strip photo's width: its height times its shape, never wider than the
+// list nor than $strip-widest heights.
+@function strip-photo-width($ratio, $height) {
+  @return min(calc(#{$ratio} * #{$height}), 100%, #{$strip-widest * $height});
+}
+
 @mixin gallery-strip($height) {
   .gallery-track {
     scroll-snap-type: x mandatory;
@@ -335,7 +341,7 @@ $strip-widest: 2.5;
 
   .gallery-items > li {
     flex: none;
-    --w: min(calc(var(--ratio, 1.3333) * #{$height}), 100%, #{$strip-widest * $height});
+    --w: #{strip-photo-width(var(--ratio, 1.3333), $height)};
     width: var(--w);
     scroll-snap-align: start;
   }
@@ -343,9 +349,12 @@ $strip-widest: 2.5;
   // With scripts, once the photos overflow (gallery_strip.js sets
   // data-centred), the photo in the middle is the current one: every photo
   // snaps to the centre, the first and last get room to reach it, and the
-  // others are smaller and dimmer. Without scripts the strip stays a plain
-  // scrolling row.
-  .gallery-track[data-centred] {
+  // others are smaller and dimmer. A Strip (the server's data-strip) is
+  // centred from its first frame, so the script's first run moves nothing,
+  // until the script finds its photos fit (data-fits). Without scripts the
+  // strip stays a plain scrolling row.
+  .gallery-track[data-centred],
+  html[data-scripted] & .gallery-track[data-strip]:not([data-fits]) {
     scroll-padding-inline: 0;
 
     .gallery-items > li {
@@ -357,8 +366,20 @@ $strip-widest: 2.5;
       margin-inline-start: calc(50% - var(--w) / 2);
     }
 
-    .gallery-items > li:last-child {
-      margin-inline-end: calc(50% - var(--w) / 2);
+    // The room after the last photo. A trailing margin would not do: a
+    // scroll container's scrollable area ends at its last item's border box,
+    // so the last photo could never reach the middle. This is an item of its
+    // own, as wide as that margin would be (the last photo's width from the
+    // server's --last-ratio), less the gap before it, plus the track's own
+    // end padding (.scroll-region's), which Chromium leaves out of the
+    // scrollable area. An engine that counts that padding scrolls a few
+    // pixels past the last photo; snapping still rests on it, and
+    // gallery_strip.js takes the last photo's snap position as the end.
+    .gallery-items::after {
+      content: '';
+      flex: none;
+      width: calc(50% - #{strip-photo-width(var(--last-ratio, 1.3333), $height)} / 2 + #{v.$space-xs});
+      margin-inline-start: calc(-1 * #{v.$space-md});
     }
 
     .gallery-items > li:not(.is-current) {
@@ -366,6 +387,16 @@ $strip-widest: 2.5;
 
       .gallery-photo img {
         opacity: 0.4;
+      }
+    }
+
+    // Before the script has marked one, the first photo is the current one,
+    // as it is once marked.
+    .gallery-items:not(:has(> .is-current)) > li:first-child {
+      transform: none;
+
+      .gallery-photo img {
+        opacity: 1;
       }
     }
 

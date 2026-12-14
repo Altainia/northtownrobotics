@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WJavaScript.h>
 
 #include <filesystem>
 #include <functional>
@@ -136,16 +137,41 @@ namespace admin
 		Wt::WContainerWidget*                              m_roles{nullptr};
 		Wt::WText*                                         m_roles_error{nullptr};
 		std::vector<std::pair<auth::role, Wt::WCheckBox*>> m_role_boxes;
-		Wt::WCheckBox*                                     m_everyone = nullptr;
+	};
+
+	// Where a document's drag reaches the server (resources/js/documents_drag.js):
+	// built once in the screen's constructor, outside the list reload()
+	// clears. The browser calls window.ntrDocumentsDrop(docId, headingId,
+	// index, build), which this defines in its constructor (a session already
+	// running scripts) and again in enableAjax() (a page load's upgrade), never
+	// through a JSlot; `dropped` carries the document's id, the heading's, the
+	// 0-based place it takes there and the build the list was drawn in.
+	class documents_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		documents_drop_bridge();
+
+		Wt::JSignal<std::string, std::string, int, std::string>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, std::string, int, std::string> m_drop{this, "documentsDrop"};
 	};
 
 	// /admin/documents (spec 2026-12-07-team-documents-design.md, "The Site
 	// admin tab"), administer_site's alone: a section per heading
 	// (#documents-heading-<id>: its h2, Move up, Move down, Rename…, Delete…,
 	// ids documents-heading-up-/-down-/-rename-/-delete-<id>), each with a
-	// captioned table of its documents (#documents-row-<id>: title, type and
-	// size, the roles as labels, Move up, Move down, Edit…, Delete…, ids
-	// documents-up-/-down-/-edit-/-delete-<id>), then "+ Add heading"
+	// captioned table of its documents (#documents-row-<id>: with scripts a
+	// grip, #documents-grip-<id>, "Move <title>"; title, type and size, the
+	// roles as labels, Edit…, Delete…, then Move up and Move down stacked as
+	// icon buttons, "Move <title> up" / "down", ids
+	// documents-edit-/-delete-/-up-/-down-<id>; a heading's Move up and Move
+	// down the same), then "+ Add heading"
 	// (#documents-add-heading) and, under each heading, "+ Add document" (#documents-add-<heading id>).
 	//
 	// Add and Rename heading are the popup #documents-heading-dialog (field
@@ -156,6 +182,16 @@ namespace admin
 	// (admin::refresh_actor), returns at once on a sign-out, refuses without
 	// administer_site, and says a document_error's sentence in the status
 	// region, then reloads.
+	//
+	// A document's Move up from the top of its heading goes to the end of the
+	// heading above, and Move down from the bottom to the start of the one
+	// below: each is disabled only at the very top and bottom. A drag's drop
+	// (documents_drop_bridge) takes it to any place under any heading, refused
+	// with "This list changed since it was shown. Nothing was moved." unless
+	// the lists it touches (the document's own heading and the target, each
+	// section's data-documents-build, a documents::list_stamp) are still as
+	// drawn; other headings may change freely. The check is made under the
+	// move's own write lock (document_db::move_document).
 	class documents_admin: public Wt::WContainerWidget
 	{
 	public:
@@ -172,6 +208,7 @@ namespace admin
 
 		void move_heading(long long id, documents::move m);
 		void move_document(long long id, documents::move m);
+		void drop_document(const std::string& doc, const std::string& heading, int index, const std::string& build);
 		void open_heading_form(std::optional<long long> id);
 		void save_heading();
 		void ask_delete_heading(long long id);
@@ -187,8 +224,9 @@ namespace admin
 		void add_heading_section(const documents::heading_entry&               heading,
 		                         const std::vector<documents::document_entry>& docs, std::size_t index,
 		                         std::size_t count);
-		void add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d, std::size_t index,
-		                      std::size_t count);
+		// `first` and `last`: the very first and very last document of the
+		// whole list, where Move up or Move down has nowhere to go.
+		void add_document_row(Wt::WContainerWidget* rows, const documents::document_entry& d, bool first, bool last);
 		// After a move: focus the same button, or at an end the other one, or
 		// with nothing to move past the row's next control.
 		void refocus_after_move(const std::string& prefix_up, const std::string& prefix_down,
@@ -201,9 +239,9 @@ namespace admin
 		Wt::WWidget*          m_add_heading{nullptr};
 
 		// The order reload() drew, for refocusing after a move.
-		std::vector<long long>                      m_heading_order;
-		std::map<long long, std::vector<long long>> m_document_order;
-		std::map<long long, long long>              m_heading_of;
+		std::vector<long long> m_heading_order;
+		// Every document, the headings' in turn.
+		std::vector<long long> m_document_order;
 		// Rename… buttons by heading id, for the popup's return focus.
 		std::map<long long, Wt::WWidget*> m_rename_buttons;
 

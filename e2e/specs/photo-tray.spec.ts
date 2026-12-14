@@ -10,6 +10,7 @@ import { CLAIM_LINK, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { expectToastContaining } from '../toasts';
 
 // /admin/photos: the shared photo tray (drafts spec section 4). An uploader
 // uploads several photos at once, sees everyone's, deletes only their own, and
@@ -96,7 +97,7 @@ test.describe('Photos tab', () => {
         { name: 'second.jpg', mimeType: 'image/jpeg', buffer: JPEG },
       ]);
       await clickSettled(page, '#photo-tray-submit');
-      await expect(page.locator('#photo-tray-live')).toContainText('Added 2 photos.', { timeout: 20_000 });
+      await expectToastContaining(page, 'Added 2 photos.', { timeout: 20_000 });
       await expect(cards(page)).toHaveCount(2);
       await expect(cards(page).first()).toContainText('Member ada');
       await expect(cards(page).first().locator('img')).toHaveAttribute('alt', /^Uploaded photo \d+$/);
@@ -161,7 +162,7 @@ test.describe('Photos tab', () => {
       await expect(opener).toBeFocused();
       await clickSettled(page, cards(page).first().getByRole('button', { name: 'Delete' }));
       await clickSettled(page, '#photo-delete-action');
-      await expect(page.locator('#photo-tray-live')).toContainText('Deleted the photo.');
+      await expectToastContaining(page, 'Deleted the photo.');
       await expect(cards(page)).toHaveCount(1);
     } finally {
       await context.close();
@@ -179,7 +180,7 @@ test.describe('Photos tab', () => {
         .locator('#photo-tray-file-group input[type="file"]')
         .setInputFiles({ name: 'plain.jpg', mimeType: 'image/jpeg', buffer: JPEG });
       await clickSettled(page, '#photo-tray-submit');
-      await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.');
+      await expectToastContaining(page, 'Added 1 photo.');
       await expect(cards(page)).toHaveCount(2);
     } finally {
       await context.close();
@@ -265,7 +266,7 @@ test.describe('Photos tab', () => {
       await fileInput(page).setInputFiles([{ name: 'once.jpg', mimeType: 'image/jpeg', buffer: JPEG }]);
       await expect(items(page)).toHaveCount(1);
       await clickSettled(page, '#photo-tray-submit');
-      await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+      await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
       await expect(bens(page)).toHaveCount(1);
       await expect(items(page)).toHaveCount(0);
       await expect
@@ -360,7 +361,7 @@ test.describe('Photos tab', () => {
         await expect(page.locator('#photo-tray-progress-bar')).toBeVisible();
         // The bar follows the bytes the server has received.
         await expect(page.locator('#photo-tray-progress-percent')).toHaveText(/^[1-9]\d?%$/, { timeout: 30_000 });
-        await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 60_000 });
+        await expectToastContaining(page, 'Added 1 photo.', { timeout: 60_000 });
         await expect(page.locator('#photo-tray-progress-status')).toHaveText('Sent.');
         await expect(page.locator('#photo-tray-progress-bar')).toBeHidden();
         await cdp.send('Network.emulateNetworkConditions', {

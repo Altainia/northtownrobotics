@@ -24,6 +24,7 @@ import {
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
+import { expectToast, expectToastContaining, toastContaining } from '../toasts';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
 // Create popups, and the pages that stand in for them without JavaScript.
@@ -311,7 +312,7 @@ test.describe('accounts', () => {
         ],
         '#new-user-submit',
       );
-      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      await expectToastContaining(page, `Account created for '${username}'`);
       await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toContainText(CLAIM_LINK);
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
       await expect(accountRow(page, username)).toHaveCount(1);
@@ -439,12 +440,14 @@ test.describe('accounts', () => {
       const copy = page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`);
       await expect(copy).toHaveAccessibleName('Copy link');
       await copy.click();
-      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('Copied.');
+      // "Copied." is a toast, raised in the browser above the popup; the
+      // status beside the button is only for a copy that failed.
+      await expectToast(page, 'Copied.');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
       const checked = copy.locator('svg path[d="m9 14 2 2 4-4"]');
       await expect(checked).toHaveCount(1);
       await expect(checked).toHaveCount(0, { timeout: 5000 });
-      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link-copy-status`)).toHaveText('');
 
       // Two presses inside two seconds still end on the clipboard icon.
       await copy.click();
@@ -513,7 +516,7 @@ test.describe('accounts', () => {
       await clickSettled(page, '#accounts-create');
       await expect(page.locator('#account-dialog-title')).toHaveText('Create account');
       await submitForm(page, [['#new-user-username', username]], '#new-user-submit');
-      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      await expectToastContaining(page, `Account created for '${username}'`);
       const created = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).match(CLAIM_LINK);
       expect(created).not.toBeNull();
       await page.locator('#account-dialog-close').click();
@@ -839,7 +842,7 @@ test.describe('accounts', () => {
 
       await expect(confirm).toHaveCount(0);
       await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
-      await expect(page.locator('#accounts-live')).toHaveText(`Deleted the account '${username}'.`);
+      await expectToast(page, `Deleted the account '${username}'.`);
       await expect(accountRow(page, username)).toHaveCount(0);
       await expect(page.locator('#accounts-search')).toBeFocused();
     } finally {
@@ -1129,6 +1132,89 @@ test.describe('accounts', () => {
     }
   });
 
+  // A confirmation the server says while Manage is open is heard: the live
+  // region's words are written only while it sits inside the open popup (never
+  // in the page the modal popup makes inert), and the region is never put in
+  // place already holding words (a region that arrives with its text is often
+  // not read). Recorded by an observer made before any of the page's scripts,
+  // so it sees each change before toast.js moves anything.
+  test('a server toast raised in Manage is said inside the popup, and its X leaves Manage open', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const student = `${PREFIX}toast-student`;
+    const { context, page: admin } = await adminContext(browser);
+    await admin.addInitScript(() => {
+      type entry = { what: string; text: string; inert: boolean; inDialog: boolean };
+      const w = window as unknown as { __liveLog: entry[]; __liveLogOn: boolean };
+      w.__liveLog = [];
+      w.__liveLogOn = false;
+      const record = (what: string) => {
+        const live = document.getElementById('toasts-live');
+        if (!live) return;
+        const modals = Array.from(document.querySelectorAll('dialog[open]')).filter((d) => d.matches(':modal'));
+        const tops = modals.filter((d) => !modals.some((o) => o !== d && d.contains(o)));
+        w.__liveLog.push({
+          what,
+          text: live.textContent ?? '',
+          inert: modals.length > 0 && !tops.some((d) => d.contains(live)),
+          inDialog: live.closest('dialog[open]') !== null,
+        });
+      };
+      new MutationObserver((records) => {
+        if (!w.__liveLogOn) return;
+        const live = document.getElementById('toasts-live');
+        if (!live) return;
+        for (const r of records) {
+          if (r.target === live || live.contains(r.target)) record('text');
+          else if (Array.from(r.addedNodes).some((n) => n === live || (n instanceof Element && n.contains(live))))
+            record('placed');
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    try {
+      await createAccount(admin, student, student, 'Student');
+      await openManagePopup(admin, student);
+      const id = (await accountRow(admin, student).getAttribute('id'))!.slice('account-row-'.length);
+      const sw = admin.locator(`${ACCOUNT_DIALOG} #task-creator-switch-${id}`);
+      await expect(sw).not.toBeChecked();
+      await admin.evaluate(() => {
+        (window as unknown as { __liveLogOn: boolean }).__liveLogOn = true;
+      });
+      await clickSettled(admin, sw);
+      const words = `'${student}' can now create, assign and archive tasks.`;
+      await expectToast(admin, words);
+      const log = await admin.evaluate(
+        () =>
+          (window as unknown as { __liveLog: { what: string; text: string; inert: boolean; inDialog: boolean }[] })
+            .__liveLog,
+      );
+      // The words were written, inside the popup and not inert.
+      const said = log.filter((e) => e.what === 'text' && e.text.trim() !== '');
+      expect(said.map((e) => e.text.trim())).toContain(words);
+      for (const e of said) expect(e, JSON.stringify(log)).toMatchObject({ inert: false, inDialog: true });
+      // Every placement found the region empty.
+      for (const e of log.filter((x) => x.what === 'placed')) expect(e.text, JSON.stringify(log)).toBe('');
+
+      // The toast's X (review I4): the toast goes, Manage stays open, and the
+      // focus stays in Manage rather than falling to <body>.
+      await sw.focus();
+      const x = toastContaining(admin, words).getByRole('button', { name: 'Dismiss notification' });
+      await x.click();
+      await expect(toastContaining(admin, words)).toHaveCount(0);
+      await waitForDomQuiet(admin);
+      await expect(admin.locator(ACCOUNT_DIALOG)).toBeVisible();
+      expect(
+        await admin.evaluate(() => {
+          const active = document.activeElement;
+          return active !== null && active !== document.body && active.closest('#account-dialog') !== null;
+        }),
+      ).toBe(true);
+      await expect(sw).toBeFocused();
+    } finally {
+      await deleteAccountIfPresent(admin, student);
+      await context.close();
+    }
+  });
+
   // The coach's override (accounts-names spec): Manage's "Change…" renames
   // anyone but oneself, whether or not they may rename themselves, over Manage
   // with JavaScript and in place without; Name history says who did it.
@@ -1314,7 +1400,7 @@ test.describe('accounts', () => {
         const refused = page.locator('#manage-name-summary', {
           hasText: 'That name is already in use. Choose another.',
         });
-        const saved = manageStatus(page).filter({ hasText: `to ${contested}.` });
+        const saved = toastContaining(page, `to ${contested}.`);
         await expect(refused.or(saved)).toBeVisible();
         return (await refused.isVisible()) ? 'refused' : 'saved';
       };
@@ -1483,6 +1569,26 @@ test.describe('accounts', () => {
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toContainText(CLAIM_LINK);
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
       await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+
+      // Confirmed in a toast raised as the stacked question closed: it is in
+      // Manage's top layer (toast.js moves the area into the innermost open
+      // popup), so it is drawn above Manage and its X is what a press there
+      // reaches, without closing Manage or taking the focus.
+      const said = toastContaining(page, `New claim link for '${member}'`);
+      await expectToastContaining(page, `New claim link for '${member}'`);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #toasts`)).toHaveCount(1);
+      const x = said.getByRole('button', { name: 'Dismiss notification' });
+      const box = (await x.boundingBox())!;
+      const hit = await page.evaluate(
+        ({ x: px, y: py }) => document.elementFromPoint(px, py)?.closest('button')?.getAttribute('data-toast-action'),
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+      );
+      expect(hit, 'the X is what a press there reaches').toBe('dismiss');
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
+      await x.click();
+      await expect(said).toHaveCount(0);
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeFocused();
 
       // One's own row offers no link at all, and says where to go instead.
       await openManagePopup(page, accountsAdminCredentials.username);

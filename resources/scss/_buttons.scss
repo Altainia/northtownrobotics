@@ -81,6 +81,39 @@ a.button {
   font-size: 0.875rem;
 }
 
+// A joined pair (ui::add_button_pair: the documents form's All / None): two
+// secondary buttons of one width, side by side, the edge between them drawn
+// once (the first's), the outer corners rounded and the inner square. A grid
+// of equal columns, so the wider word sets both widths.
+.button-pair {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  max-width: 100%;
+
+  > .button {
+    border-radius: 0;
+  }
+
+  > .button:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+
+  > .button:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+
+  > .button + .button {
+    border-left-width: 0;
+  }
+
+  // The focus ring is drawn over the neighbour, never under it.
+  > .button:focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+}
+
 // ── The families ───────────────────────────────────────────────────────────
 //
 // Controls that are not button kinds, each built by its helper in

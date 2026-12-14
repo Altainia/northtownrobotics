@@ -21,6 +21,7 @@ import {
 } from '../wt-helpers';
 import { deleteRobotAt } from '../robot-editor';
 import { scanBothSchemes } from '../axe-scan';
+import { expectToast } from '../toasts';
 
 // The preview of a person's own working copy (working-copy spec): an
 // editor's Preview stores the typing as the person's working copy and opens
@@ -135,7 +136,7 @@ async function newRobot(page: Page, name: string, slug: string) {
     ['#robot-slug', slug],
   ]);
   await clickSettled(page, '#save-draft');
-  await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
   return path;
 }
 

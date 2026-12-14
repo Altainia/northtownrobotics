@@ -169,6 +169,7 @@ namespace tasks
 		    // to return to: Today, which every view has.
 		    .fallback_focus = [this]() -> const Wt::WWidget& { return *m_today_link; },
 		    .announce       = [this](const std::string& words) { m_status.announce(words); },
+		    .alert          = [this](const std::string& words) { m_status.alert(words); },
 		    .held           = {},
 		    // A task deleted outright is named as this view last drew it.
 		    .known_title = [this](long long task_id) -> std::optional<std::string> {

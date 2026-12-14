@@ -139,7 +139,6 @@ namespace admin
 			// Outside m_host, which build() clears: what just happened must
 			// survive the rebuild it caused.
 			attach_status("terminals-summary");
-			status().live()->setId("terminals-live");
 
 			m_host    = body()->addNew<Wt::WContainerWidget>();
 			m_confirm = body()->addNew<ui::confirm_popup>("terminal-confirm");

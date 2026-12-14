@@ -13,6 +13,7 @@ import { createAccount } from '../accounts';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToast } from '../toasts';
 
 // The task quick look: a plain click on a board card's title opens that task's
 // whole editor in the board's popup (#board-dialog), without leaving the board
@@ -53,7 +54,7 @@ async function createTask(page: Page, title: string) {
   await openNewTaskPopup(page);
   await submitForm(page, [['#task-title', title]], '#task-create');
   await expect(page.locator('#board-dialog')).toBeHidden();
-  await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+  await expectToast(page, 'Created.');
   await expect(card(page, title)).toBeVisible();
 }
 
@@ -472,7 +473,7 @@ test.describe('the quick look, as a coach', () => {
     await expect(page.locator('#archive-dialog')).toBeHidden();
     await expect(page.locator('#board-dialog')).toBeHidden();
     await expect(card(page, title)).toHaveCount(0);
-    await expect(page.locator('.board > [role="status"]')).toHaveText(`${title} was archived.`);
+    await expectToast(page, `${title} was archived.`);
     await expect(page).toHaveURL(/\/tasks$/);
 
     // The board still answers: another card's quick look opens.
@@ -609,7 +610,7 @@ test.describe('the quick look, as a coach', () => {
     await addAssignee(page, quickLookCoachCredentials.username, '#task-assignees');
     await submitForm(page, [['#task-title', title]], '#task-create');
     await expect(page.locator('#board-dialog')).toBeHidden();
-    await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+    await expectToast(page, 'Created.');
     await gotoSettled(page, '/tasks/mine');
 
     // The card's title 24 px below the top of the window, as a reader would

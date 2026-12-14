@@ -20,6 +20,7 @@
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -68,15 +69,16 @@ namespace
 
 	struct accounts_fixture
 	{
-		Wt::Test::WTestEnvironment env;
-		Wt::WApplication           app{env};
-		editor_fixture             fixture;
-		attendance::attendance_db  store{":memory:", attendance::people_from(fixture.users)};
-		long long                  admin_id{0};
-		long long                  coach_id{0};
-		long long                  ava_id{0};
-		long long                  ben_id{0};
-		long long                  mona_id{0};
+		Wt::Test::WTestEnvironment  env;
+		Wt::WApplication            app{env};
+		test_support::toast_capture toasts;
+		editor_fixture              fixture;
+		attendance::attendance_db   store{":memory:", attendance::people_from(fixture.users)};
+		long long                   admin_id{0};
+		long long                   coach_id{0};
+		long long                   ava_id{0};
+		long long                   ben_id{0};
+		long long                   mona_id{0};
 
 		accounts_fixture()
 		{
@@ -384,7 +386,7 @@ TEST_CASE("deleting from the popup closes it, removes the row and says so")
 	CHECK_FALSE(f.fixture.users.find_user("ben.t").has_value());
 	CHECK_FALSE(dialog_of(*screen)->is_open());
 	CHECK_FALSE(has_row(*screen, f.ben_id));
-	CHECK(text_of(*screen, "accounts-live") == "Deleted the account 'ben.t'.");
+	CHECK(test_support::toast_said() == "Deleted the account 'ben.t'.");
 	CHECK_FALSE(confirm->is_open());
 }
 
@@ -438,8 +440,9 @@ TEST_CASE("without JavaScript, Manage and Create are links to their pages, and s
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
 	const auto ava =
 	  fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;
@@ -459,8 +462,9 @@ TEST_CASE("without JavaScript, the delete page asks for the username in place an
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication app{env};
-	editor_fixture   fixture;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
 	const auto ava =
 	  fixture.users.create_user("ava.q", "Ava Quill", auth::role::student, auth::actor::system())->user_id;

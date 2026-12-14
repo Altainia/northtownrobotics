@@ -23,6 +23,7 @@
 #include "media/manifest_writer.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/nav_model.hpp"
 
 namespace admin
 {
@@ -87,8 +88,11 @@ namespace admin
 				why = "The draft could not be read, so nothing was published. Save draft replaces it.";
 				return std::nullopt;
 			}
-			// The live row's identity, whatever the snapshot says.
-			snap->page.id = page_id;
+			// The live row's identity, whatever the snapshot says, and its
+			// place in the menu: only the Pages list sets that, and an old
+			// draft still holding an order has it ignored.
+			snap->page.id        = page_id;
+			snap->page.nav_order = live->nav_order;
 			for(auto& section: snap->sections)
 			{
 				section.page_id = page_id;
@@ -222,6 +226,33 @@ namespace admin
 			                             });
 		}
 
+		// Where a page not on the site goes in the main navigation once
+		// published (`page` as it will be): after the last page now in the
+		// menu that comes before it on the Pages list, or first. Nothing for a
+		// page already live (it is in its place) or one the menu leaves out.
+		std::string menu_position(const render_context& ctx, const page_entry& live, page_entry page)
+		{
+			page.published = true;
+			if(live.published || !content::is_for_visitors(page) || !content::is_shown_text(page.nav_label))
+			{
+				return {};
+			}
+			std::optional<std::string> before;
+			for(const auto& other: ctx.content.load_pages(false))
+			{
+				if(other.id == live.id)
+				{
+					break;
+				}
+				if(!nav::build({other}).empty())
+				{
+					before = other.nav_label;
+				}
+			}
+			return before.has_value() ? "It will appear in the menu after " + *before + "."
+			                          : std::string{"It will appear first in the menu."};
+		}
+
 		page_snapshot published_state(const page_draft& pd)
 		{
 			auto after           = pd.snap;
@@ -262,6 +293,9 @@ namespace admin
 
 			auto page = after.page;
 			page.id   = page_id;
+			// The order as stored now, under the write lock: a reorder since
+			// the draft was read is kept.
+			page.nav_order = locked->nav_order;
 			if(!ctx.content.update_page(page))
 			{
 				throw std::runtime_error{"the page row was not updated"};
@@ -829,7 +863,8 @@ namespace admin
 		};
 		ops.live_json = [&] {
 			const auto live_now = ctx.content.find_page_by_id(page_id);
-			return to_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
+			// A draft holds no place in the menu (the Pages list's alone).
+			return to_draft_json(page_snapshot{live_now.value_or(after->page), ctx.content.load_sections(page_id)});
 		};
 		ops.words = {
 		  .draft_saved_since        = "Someone saved a draft of this page since you opened Publish, so nothing was "
@@ -887,9 +922,11 @@ namespace admin
 		const page_snapshot before{pd->live, ctx.content.load_sections(page_id)};
 		preview.summary = publish_summary(ctx, *pd, before, published_state(*pd));
 
+		const auto& page      = pd->snap.page;
+		preview.menu_position = menu_position(ctx, pd->live, page);
+
 		// What a visitor sees instead of each marker (content::is_shown_text
 		// and is_for_visitors are the rules the renderers apply).
-		const auto& page = pd->snap.page;
 		if(content::is_needs_input(page.title))
 		{
 			preview.needs_input.emplace_back("Title: the page will not be found");

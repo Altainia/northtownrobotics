@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "widgets/name_form.hpp"
+#include "toast_capture.hpp"
 
 // ui::name_form: the one display-name form My account, Manage and the claim
 // page build. Everything here is the form's own behavior; whose name it is and
@@ -23,8 +24,9 @@ namespace
 {
 	struct fixture
 	{
-		Wt::Test::WTestEnvironment env;
-		Wt::WApplication           app{env};
+		Wt::Test::WTestEnvironment  env;
+		Wt::WApplication            app{env};
+		test_support::toast_capture toasts;
 
 		std::vector<std::string> submitted;
 		// What submit answers; unset, the typed text as it came.
@@ -224,7 +226,7 @@ TEST_CASE("the stored name typed is no change, whatever the form was drawn with"
 	f.press();
 	CHECK(f.submitted.empty());
 	CHECK_FALSE(f.summary_shown());
-	CHECK(f.form->status().live()->text().toUTF8() == "Nothing changed.");
+	CHECK(f.toasts.said() == "Nothing changed.");
 
 	// A third name saves.
 	f.type("Samwise");
@@ -351,7 +353,7 @@ TEST_CASE("a Save holding the name the form was drawn with changes nothing")
 		CHECK(f.submitted.empty());
 		CHECK(f.saved.empty());
 		CHECK_FALSE(f.summary_shown());
-		CHECK(f.form->status().live()->text().toUTF8() == "Nothing changed.");
+		CHECK(f.toasts.said() == "Nothing changed.");
 	}
 
 	// After a save the drawn name is the stored one: saving it again is no
@@ -369,13 +371,14 @@ TEST_CASE("a Save holding the name the form was drawn with changes nothing")
 
 TEST_CASE("with no stored callback, the drawn name stands in for the stored one")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	std::vector<std::string>   submitted;
-	ui::name_form              form{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	std::vector<std::string>    submitted;
+	ui::name_form               form{
     ui::name_form_options{.id      = "change-name",
-	                                     .current = "Sam",
-	                                     .submit = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
+	                                      .current = "Sam",
+	                                      .submit = [&submitted](std::string typed) -> std::expected<std::string, std::string> {
                             submitted.push_back(typed);
                             return typed;
                           }}};
@@ -384,7 +387,7 @@ TEST_CASE("with no stored callback, the drawn name stands in for the stored one"
 	field->setText("  Sam ");
 	form.submit();
 	CHECK(submitted.empty());
-	CHECK(form.status().live()->text().toUTF8() == "Nothing changed.");
+	CHECK(toasts.said() == "Nothing changed.");
 
 	field->setText("Samwise");
 	form.submit();

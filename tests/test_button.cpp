@@ -133,6 +133,38 @@ TEST_CASE("add_family_button gives each family its classes", "[button][family]")
 	CHECK(link->hasStyleClass("tasks-settings-delete"));
 }
 
+// A joined pair (the documents form's All / None): one group, two secondary
+// buttons of the same size sharing a border, the look in _buttons.scss.
+TEST_CASE("add_button_pair is one named group of two secondary buttons", "[button][family]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       container;
+
+	const auto [first, second] = ui::add_button_pair(&container, "Select roles", "All", "None", "documents-roles");
+	REQUIRE(first != nullptr);
+	REQUIRE(second != nullptr);
+	CHECK(first->id() == "documents-roles-first");
+	CHECK(second->id() == "documents-roles-second");
+	CHECK(first->text().toUTF8() == "All");
+	CHECK(second->text().toUTF8() == "None");
+	CHECK(first->textFormat() == Wt::TextFormat::Plain);
+	CHECK(first->parent() == second->parent());
+	auto* const group = dynamic_cast<Wt::WContainerWidget*>(first->parent());
+	REQUIRE(group != nullptr);
+	CHECK(group->parent() == &container);
+	CHECK(group->count() == 2);
+	CHECK(group->attributeValue("role") == "group");
+	CHECK(group->attributeValue("aria-label") == "Select roles");
+	CHECK(group->hasStyleClass("button-pair"));
+	for(auto* const b: {first, second})
+	{
+		CHECK(b->hasStyleClass("button"));
+		CHECK(b->hasStyleClass("button-secondary"));
+		CHECK_FALSE(b->hasStyleClass("button-small"));
+	}
+}
+
 TEST_CASE("add_container_button gives a button tag holding children", "[button][family]")
 {
 	Wt::Test::WTestEnvironment env;

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 // resources/js/document_form.js: the Documents form's Title taken from the
-// chosen file's name (less its last extension), and the Everyone box. Its pure
+// chosen file's name (less its last extension), and All / None. Its pure
 // part is window.ntrDocumentForm.
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../../resources/js/document_form.js'), 'utf8');

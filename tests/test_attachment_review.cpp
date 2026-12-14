@@ -28,6 +28,7 @@
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -229,8 +230,9 @@ namespace
 TEST_CASE("an empty board shows an empty state, not an empty page", "[attachment_review]")
 {
 	// A blank screen reads as broken. Say that there is nothing to review.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	auto           widget = f.open();
@@ -240,8 +242,9 @@ TEST_CASE("an empty board shows an empty state, not an empty page", "[attachment
 
 TEST_CASE("every attachment is listed with its alt text and its task", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach("photo.jpg", "Ada testing the intake");
@@ -259,8 +262,9 @@ TEST_CASE("every attachment is listed with its alt text and its task", "[attachm
 
 TEST_CASE("an image renders as an image, from the attachment route", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "Ada testing the intake");
@@ -281,8 +285,9 @@ TEST_CASE("an image with no alt text renders alt=\"\" and a filename caption", "
 	// uses to stay axe-clean without inventing a description: an EXPLICIT
 	// alt="" (axe flags an absent attribute, and accepts an empty one beside
 	// adjacent visible text) plus a figcaption naming the file.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "");
@@ -301,8 +306,9 @@ TEST_CASE("a non-image is listed too, with its text", "[attachment_review]")
 {
 	// A document can carry a student's name in its filename just as a
 	// photograph can, and a reviewer who only sees photographs misses it.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("ada-notes.pdf", "Season notes", "pdf");
@@ -321,8 +327,9 @@ TEST_CASE("an archived task's attachment is listed and marked", "[attachment_rev
 {
 	// Deliberate: archived tasks are where old photographs accumulate, and a
 	// takedown request reaches for exactly those.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach("photo.jpg", "");
@@ -343,8 +350,9 @@ TEST_CASE("a live task's attachment is NOT marked archived", "[attachment_review
 	// without it, `if(entry.task_archived)` hardcoded to true passes every
 	// assertion in this file, on the one screen whose entire job is telling
 	// old rows from current ones.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach("photo.jpg", "");
@@ -360,8 +368,9 @@ TEST_CASE("the archived marker marks the archived row and only that one", "[atta
 {
 	// Both rows on screen at once, so a marker that is right for one row and
 	// wrong for the other cannot hide behind a whole-page substring search.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     task_b = f.add_task("Order parts");
@@ -386,8 +395,9 @@ TEST_CASE("an attachment whose task has gone still renders a link with a name", 
 	// photograph a takedown request has the hardest time finding. Rendered
 	// verbatim that is an <a> with no text: an axe `link-name` violation, and
 	// a link a coach can neither see nor click.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "");
@@ -410,8 +420,9 @@ TEST_CASE("an attachment whose task has gone still renders a link with a name", 
 
 TEST_CASE("removing takes the row off the screen and the file off disk", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -438,8 +449,9 @@ TEST_CASE("a takedown whose unlink fails says so, and names the file still being
 	// gone, so nobody can reach it from here to try again.
 	require_not_root();
 
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("ada-at-competition.jpg");
@@ -457,7 +469,7 @@ TEST_CASE("a takedown whose unlink fails says so, and names the file still being
 	CHECK(summary.find("takedown is NOT complete") != std::string::npos);
 	// The path, because finishing the job by hand is the only route left.
 	CHECK(summary.find(f.stored_file(id).string()) != std::string::npos);
-	CHECK(text_of(*widget, "attachment-review-live").empty());
+	CHECK(test_support::toast_said().empty());
 
 	// The file really is still there, and the row really is gone -- without
 	// both, the message above would be describing a state that did not
@@ -478,8 +490,9 @@ TEST_CASE("the reason field says who will read it and that it is permanent", "[a
 	// request about a student reaches for that student's name here by
 	// reflex, which would publish a new permanent disclosure while removing
 	// one.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "");
@@ -507,8 +520,9 @@ TEST_CASE("a viewer who stops holding take_down_attachments between the render a
 	// student now, and the point is that the SESSION changing is enough. The
 	// mirror case, where the row changes and the session does not, is the
 	// revocation test at the end of this file.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -531,8 +545,9 @@ TEST_CASE("removal asks for confirmation first", "[attachment_review]")
 	// The file is unlinked and there is no undo, unlike a comment's soft
 	// delete or a person's Unpublish. Pressing Remove once must not be
 	// enough.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -551,8 +566,9 @@ TEST_CASE("removal asks for confirmation first", "[attachment_review]")
 
 TEST_CASE("cancelling the confirm step leaves the file alone", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -570,8 +586,9 @@ TEST_CASE("cancelling the confirm step leaves the file alone", "[attachment_revi
 
 TEST_CASE("the reason reaches the task's timeline", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -599,8 +616,9 @@ TEST_CASE("an archived task's attachment can be removed here", "[attachment_revi
 	// This screen is the caller that passes allow_archived. Without it the
 	// page cannot serve its own purpose: the oldest photographs are on the
 	// oldest, archived tasks.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -622,8 +640,9 @@ TEST_CASE("a viewer without take_down_attachments sees no Remove control", "[att
 	// coach and admin are the only roles holding both that and
 	// use_task_board — but the control's own guard must not depend on that
 	// coincidence holding forever.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "");
@@ -643,8 +662,9 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	// error summary ends up rendered next to "The file was removed." from the
 	// press before it — a pair that reads as though the removal both worked
 	// and did not.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     first  = f.attach_with_file("first.jpg");
@@ -655,7 +675,7 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	// One that succeeds, leaving the live region populated.
 	click(*widget, "attachment-remove-" + std::to_string(first));
 	click(*widget, "attachment-remove-confirm-" + std::to_string(first) + "-action");
-	REQUIRE_FALSE(text_of(*widget, "attachment-review-live").empty());
+	REQUIRE_FALSE(test_support::toast_said().empty());
 
 	// Then one that loses the race: the confirm step is open when somebody
 	// else takes the same file down.
@@ -666,7 +686,7 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	click(*widget, "attachment-remove-confirm-" + std::to_string(second) + "-action");
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);
-	CHECK(text_of(*widget, "attachment-review-live").empty());
+	CHECK(test_support::toast_said().empty());
 }
 
 // ── Mid-session revocation ────────────────────────────────────────────────────
@@ -678,8 +698,9 @@ TEST_CASE("a coach demoted in the database cannot take a file down", "[attachmen
 	// is what another administrator's demotion actually looks like from
 	// inside an already-open tab — and against a screen that only re-derives
 	// permissions_for() over the frozen session it cannot fail.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -705,8 +726,9 @@ TEST_CASE("a demotion takes the Remove control off the next render", "[attachmen
 	// What a demoted coach actually sees. handle_path refreshes the session
 	// before it dispatches, so the next internal navigation renders under the
 	// account's current authority.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach("photo.jpg", "A robot");
@@ -729,8 +751,9 @@ TEST_CASE("a coach removed in the database is signed out, not refused", "[attach
 	// gone there is not, and a tab left signed in as a deleted account —
 	// merely unable to take files down — still believes it may do everything
 	// else this session was ever granted.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("photo.jpg");
@@ -763,8 +786,9 @@ TEST_CASE("a store in agreement says so in one quiet line", "[attachment_review]
 	// The ordinary state, and it must read as ordinary. A screen that shouts
 	// about agreement teaches a coach to skip the section on the day it says
 	// something else.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach_with_file("intake.jpg");
@@ -782,8 +806,9 @@ TEST_CASE("a board with no attachments and no folder is in agreement, not broken
 	// media/tasks/ is created by the first upload rather than provisioned
 	// (CLAUDE.md), so its absence is the normal state of a deployment that has
 	// never used attachments -- not a fault to report.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	REQUIRE_FALSE(std::filesystem::exists(f.fixture.media_root / "tasks"));
@@ -799,8 +824,9 @@ TEST_CASE("a file with no row is named on screen, with its full path", "[attachm
 	// The severe direction: attachment_resource resolves this straight off
 	// disk without reading a row, so it is live to every board member with
 	// nothing in the database recording that it exists.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach_with_file("intake.jpg");
@@ -835,8 +861,9 @@ TEST_CASE("a file with no row is named on screen, with its full path", "[attachm
 
 TEST_CASE("a row whose file is gone is named on screen, and the row survives", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	// attach() writes the row and no file, which is exactly the half a hand
@@ -862,8 +889,9 @@ TEST_CASE("a row whose file is gone is named on screen, and the row survives", "
 
 TEST_CASE("a file under a name nothing here writes is reported rather than skipped", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	f.attach_with_file("intake.jpg");
@@ -889,8 +917,9 @@ TEST_CASE("the orphan report offers no way to delete anything, and says so", "[a
 	// button beside it, and its absence has to be an answer rather than a gap.
 	// If a cleanup control is ever added it will be a deliberate decision with
 	// its own confirm step -- and this case failing is what will say so.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     stray = f.fixture.media_root / "tasks";
@@ -930,8 +959,9 @@ TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then n
 	// it has just gone.
 	require_not_root();
 
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id = f.attach_with_file("ada-at-competition.jpg");
@@ -954,9 +984,10 @@ TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then n
 
 TEST_CASE("an attachment's time is in the reader's format and the team's zone", "[attachment_review]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	team_zone_in_scope         zone{"America/Chicago"};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	team_zone_in_scope          zone{"America/Chicago"};
 
 	review_fixture f;
 	f.fixture.formats = display::date_format{display::date_order::day_first, true};
@@ -978,8 +1009,9 @@ TEST_CASE("an attachment's time is in the reader's format and the team's zone", 
 TEST_CASE("Remove asks in the screen's popup, with the reason field, and only its action removes",
           "[attachment_review][confirm]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id      = f.attach_with_file("photo.jpg");
@@ -1015,7 +1047,8 @@ TEST_CASE("without JavaScript, Remove asks in the row, with the same ids", "[att
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     id      = f.attach_with_file("photo.jpg");
@@ -1042,8 +1075,9 @@ TEST_CASE("without JavaScript, Remove asks in the row, with the same ids", "[att
 TEST_CASE("a live task's name opens it in the quick look; an archived one's is a plain link",
           "[attachment_review][quick_look]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     live_attachment = f.attach("live.jpg", "");
@@ -1086,8 +1120,9 @@ TEST_CASE("a live task's name opens it in the quick look; an archived one's is a
 TEST_CASE("a task archived since the page was drawn says so in words that fit this page",
           "[attachment_review][quick_look]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	review_fixture f;
 	const auto     attachment = f.attach("live.jpg", "");
@@ -1101,7 +1136,8 @@ TEST_CASE("a task archived since the page was drawn says so in words that fit th
 	link->clicked().emit(Wt::WMouseEvent{});
 
 	// This page lists archived tasks, so "no longer on the board" is wrong here.
-	const auto said = text_of(*widget, "attachment-review-live");
+	// Said in place: the link the reader pressed leads nowhere.
+	const auto said = text_of(*widget, "attachment-review-summary");
 	CHECK(said == "Rebuild the intake is archived or was deleted.");
 	CHECK(said.find("board") == std::string::npos);
 }

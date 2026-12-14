@@ -26,6 +26,7 @@
 #include "widgets/modal_dialog.hpp"
 #include "png_fixtures.hpp"
 #include "put_copy.hpp"
+#include "toast_capture.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
 // decoration. The staff and alumni takedown re-reads the actor's row immediately
@@ -318,8 +319,9 @@ namespace
 
 TEST_CASE("the people editor lists staff and alumni", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-list"};
 	fixture.sign_in_as(auth::role::admin);
@@ -349,8 +351,9 @@ namespace
 
 TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-unpublish"};
 	fixture.sign_in_as(auth::role::admin);
@@ -374,8 +377,9 @@ TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 
 TEST_CASE("deleting a person removes them from the manifest and from the store", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -397,8 +401,9 @@ TEST_CASE("deleting a person removes them from the manifest and from the store",
 
 TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-purge"};
 	fixture.sign_in_as(auth::role::admin);
@@ -428,8 +433,9 @@ TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 
 TEST_CASE("the delete control says what it will destroy before it is pressed", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-warning"};
 	fixture.sign_in_as(auth::role::admin);
@@ -449,8 +455,9 @@ TEST_CASE("the delete control says what it will destroy before it is pressed", "
 
 TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-no-history"};
 	fixture.sign_in_as(auth::role::admin);
@@ -475,8 +482,9 @@ TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 
 TEST_CASE("editing a staff member saves the whole document, not just the people slice", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-whole-doc-edit"};
 	fixture.sign_in_as(auth::role::admin);
@@ -506,8 +514,9 @@ TEST_CASE("editing a staff member saves the whole document, not just the people 
 
 TEST_CASE("deleting a staff member saves the whole document, not just the people slice", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-whole-doc-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -551,8 +560,9 @@ TEST_CASE("a takedown reports when a manifest backup could not be confirmed purg
 		     "Run this test as a non-root user.");
 	}
 
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-purge-incomplete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -619,8 +629,9 @@ TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a d
 	// Before the fix, an index-only delete removed whichever row is at
 	// index 1 NOW — Carol — while Bob, who the coach actually clicked
 	// delete next to, silently survived. The fix must refuse instead.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-identity-delete-refused"};
 	fixture.sign_in_as(auth::role::admin);
@@ -667,8 +678,9 @@ TEST_CASE("a concurrent removal that makes the target index out of range is refu
 	// EVERY manifest backup unconditionally, even though Carol was never
 	// touched and is still on the site. The fix must refuse, and a refusal
 	// must never purge.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-identity-delete-out-of-range"};
 	fixture.sign_in_as(auth::role::admin);
@@ -711,8 +723,9 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	// year, team role, note and asset key all overwritten, with no error
 	// and a "Saved." confirmation. Tier-2 has no revision history, so
 	// nothing would have recovered it.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-identity-alumni-save-refused"};
 	fixture.sign_in_as(auth::role::admin);
@@ -752,8 +765,9 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 	// The identity guard must not simply refuse everything: an ordinary,
 	// uncontested save — the overwhelming majority of clicks this screen
 	// ever sees — has to keep working exactly as before.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-identity-save-still-works"};
 	fixture.sign_in_as(auth::role::admin);
@@ -791,8 +805,9 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a delete onto the wrong graduate",
           "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-duplicate-identity-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -844,8 +859,9 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wrong graduate's note on save",
           "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-duplicate-identity-save"};
 	fixture.sign_in_as(auth::role::admin);
@@ -891,8 +907,9 @@ TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a
 	// nothing else, and deletes straight away: the only possible cause is
 	// the collision itself, so the message had better say that and not
 	// blame an editor who was never there.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-duplicate-identity-no-concurrency"};
 	fixture.sign_in_as(auth::role::admin);
@@ -925,8 +942,9 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	// alongside the two Janes, and deleting him has to keep working — no
 	// concurrent edit at all here, just the duplicate the document already
 	// contains.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-duplicate-identity-unambiguous-still-works"};
 	fixture.sign_in_as(auth::role::admin);
@@ -952,7 +970,7 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	// region announces the takedown.
 	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.empty());
-	const auto live = text_of(*widget, "people-editor-live");
+	const auto live = test_support::toast_said();
 	CHECK(live.find("Removed") != std::string::npos);
 }
 
@@ -967,8 +985,9 @@ TEST_CASE("a rename whose own rescan comes back incomplete does not silently rep
 	// the old one on a clean rescan, so an incomplete rescan here can leave
 	// the old name live on the site right alongside the new one while this
 	// screen announces a plain, uncaveated "Saved."
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-rescan-incomplete-save"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1006,7 +1025,7 @@ TEST_CASE("a rename whose own rescan comes back incomplete does not silently rep
 	// site's own copy may not reflect this yet.
 	const auto summary = text_of(*widget, "person-summary");
 	CHECK(summary.find("may not appear") != std::string::npos);
-	const auto live = text_of(*widget, "person-status");
+	const auto live = test_support::toast_said();
 	CHECK(live.empty());
 }
 
@@ -1020,8 +1039,9 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 	// asserts the two things that branch exists to guarantee: purge_backups()
 	// does not run, and the coach is told the takedown is not complete
 	// rather than that it succeeded.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-rescan-incomplete-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1079,8 +1099,9 @@ TEST_CASE("a demotion between the render and the press removes nobody", "[people
 	// Staff and alumni in one case: they are separate handlers, and a guard
 	// added to one and forgotten on the other is the likeliest way this ships
 	// half-done.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-revocation"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -1130,8 +1151,9 @@ TEST_CASE("a demotion takes the people delete controls off the next render", "[p
 {
 	// Publish/Unpublish is deliberately NOT gated alongside them: it is
 	// reversible from this same screen, where a takedown is not.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-revocation-render"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -1166,8 +1188,9 @@ TEST_CASE("a demotion takes the people delete controls off the next render", "[p
 TEST_CASE("an account removed between the render and the press is signed out of the people screen",
           "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-removed"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -1269,13 +1292,29 @@ namespace
 		}
 		return std::ranges::any_of(document.alumni, [&row](const alumni_entry& p) { return p.name == row.name; });
 	}
+
+	// What the screen keeps in place beside a confirmation's toast (the
+	// status_region note): the popup's when it is showing words, else the
+	// screen's. Empty when neither holds any.
+	std::string kept_note(Wt::WWidget& root)
+	{
+		for(const auto* const id: {"person-summary-note", "people-editor-summary-note"})
+		{
+			if(auto* const note = find_by_id<Wt::WText>(root, id); note != nullptr && !note->text().empty())
+			{
+				return note->text().toUTF8();
+			}
+		}
+		return {};
+	}
 } // namespace
 
 TEST_CASE("a takedown that deletes the photo removes every place's words written for it",
           "[people_editor][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-places"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1308,8 +1347,9 @@ TEST_CASE("a takedown that deletes the photo removes every place's words written
 
 TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[people_editor][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-shared"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1355,8 +1395,9 @@ TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[
 
 TEST_CASE("a row with no photo shows nothing extra", "[people_editor][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-none"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1385,8 +1426,9 @@ TEST_CASE(
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-takedown"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1417,7 +1459,7 @@ TEST_CASE(
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / other.filename));
 
 			CHECK(text_of(*widget, "people-editor-summary").empty());
-			CHECK(text_of(*widget, "people-editor-live") == "Removed " + row.name + " and their photo.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + " and their photo.");
 		}
 	}
 }
@@ -1428,8 +1470,9 @@ TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_e
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-untick"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1453,8 +1496,7 @@ TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_e
 			const auto unused =
 			  admin::find_unused_images(admin::collect_image_references(fixture.content, reloaded), reloaded);
 			CHECK(std::ranges::any_of(unused, [&row](const asset_entry& a) { return a.key == row.key; }));
-			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed. Their details are gone from the site and from every backup.");
+			CHECK(test_support::toast_said() == "Removed. Their details are gone from the site and from every backup.");
 		}
 	}
 }
@@ -1465,8 +1507,9 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-late-use"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1496,8 +1539,9 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			CHECK_FALSE(person_listed(reloaded, row));
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed " + row.name + ". Their photo is now also used elsewhere, so it was kept.");
+			// The removal is a toast; the photo left on the site stays said.
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo is now also used elsewhere, so it was kept.");
 		}
 	}
 }
@@ -1508,8 +1552,9 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-file-fails"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1539,7 +1584,7 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 			      "Removed " + row.name +
 			        ", but their photo's file could not be deleted. It is listed on the dashboard under image files "
 			        "not in the image list; delete it there to finish the takedown.");
-			CHECK(text_of(*widget, "people-editor-live").empty());
+			CHECK(test_support::toast_said().empty());
 		}
 	}
 }
@@ -1551,8 +1596,9 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-shared-file"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1580,7 +1626,7 @@ TEST_CASE("a photo whose file another image also names is kept, and the takedown
 			      "Removed " + row.name +
 			        ", but their photo's file is also used by the image twin.key, so it was kept. Delete or replace "
 			        "that image on /admin/media to finish the takedown.");
-			CHECK(text_of(*widget, "people-editor-live").empty());
+			CHECK(test_support::toast_said().empty());
 		}
 	}
 }
@@ -1591,8 +1637,9 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-changed"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1633,8 +1680,8 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "new.jpg"));
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed " + row.name + ". Their photo changed since this page loaded, so it was kept.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo changed since this page loaded, so it was kept.");
 		}
 	}
 }
@@ -1667,8 +1714,9 @@ namespace
 
 TEST_CASE("an alumni row's photo field is labelled Photo, as a staff row's is", "[people_editor][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-label"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1697,8 +1745,9 @@ TEST_CASE(
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1735,7 +1784,7 @@ TEST_CASE(
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / other.filename));
 
 			CHECK(text_of(*widget, "person-summary").empty());
-			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+			CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -1746,8 +1795,9 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-clear"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1766,7 +1816,7 @@ TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo"
 			CHECK(saved_key(reloaded, row).empty());
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+			CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -1777,8 +1827,9 @@ TEST_CASE("Save that changes only the name leaves the photo and asks nothing", "
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-rename"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1799,7 +1850,7 @@ TEST_CASE("Save that changes only the name leaves the photo and asks nothing", "
 			CHECK(saved_key(reloaded, row) == row.key);
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") == "Saved.");
+			CHECK(test_support::toast_said() == "Saved.");
 		}
 	}
 }
@@ -1810,8 +1861,9 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-untick"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1834,7 +1886,7 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") == "Saved.");
+			CHECK(test_support::toast_said() == "Saved.");
 		}
 	}
 }
@@ -1842,8 +1894,9 @@ TEST_CASE("Save that changes the key with the box unticked keeps the old photo",
 TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps the old photo",
           "[people_editor][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-change-shared"};
 	fixture.sign_in_as(auth::role::admin);
@@ -1887,7 +1940,7 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 		// The second row's "Saved." repeats the first's, so status_region
 		// alternates a trailing no-break space to make it a change a screen
 		// reader hears; what a person reads is the same.
-		auto live = text_of(*widget, "person-status");
+		auto live = test_support::toast_said();
 		if(live.ends_with("\u00a0"))
 		{
 			live.erase(live.size() - std::string{"\u00a0"}.size());
@@ -1903,8 +1956,9 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-late-use"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1933,8 +1987,8 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") ==
-			      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+			CHECK(test_support::toast_said() == "Saved.");
+			CHECK(kept_note(*widget) == "Their previous photo is now also used elsewhere, so it was kept.");
 		}
 	}
 }
@@ -1945,8 +1999,9 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-changed"};
 			fixture.sign_in_as(auth::role::admin);
@@ -1980,8 +2035,9 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			CHECK(has_asset(reloaded, "third.photo"));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "third.jpg"));
 			CHECK(has_asset(reloaded, row.key));
-			CHECK(text_of(*widget, "person-status") ==
-			      "Saved. Their photo had changed since this page loaded, so none was deleted.");
+			// The plain confirmation fades; what the Save did not do stays.
+			CHECK(test_support::toast_said() == "Saved.");
+			CHECK(kept_note(*widget) == "Their photo had changed since this page loaded, so none was deleted.");
 		}
 	}
 }
@@ -1992,8 +2048,9 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-file-fails"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2022,7 +2079,7 @@ TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][pe
 			CHECK(text_of(*widget, "person-summary") ==
 			      "Saved, but their previous photo's file could not be deleted. It is listed on the dashboard under "
 			      "image files not in the image list; delete it there to finish removing it.");
-			CHECK(text_of(*widget, "person-status").empty());
+			CHECK(test_support::toast_said().empty());
 		}
 	}
 }
@@ -2034,8 +2091,9 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-shared-file"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2064,7 +2122,7 @@ TEST_CASE("a previous photo whose file another image also names is kept, and the
 			CHECK(text_of(*widget, "person-summary") ==
 			      "Saved, but their previous photo's file is also used by the image twin.key, so it was kept. "
 			      "Delete or replace that image on /admin/media to finish removing it.");
-			CHECK(text_of(*widget, "person-status").empty());
+			CHECK(test_support::toast_said().empty());
 		}
 	}
 }
@@ -2075,8 +2133,9 @@ TEST_CASE("a demotion between the render and a photo-changing Save saves nothing
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-change-demoted"};
 			const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -2111,8 +2170,9 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-draft-use"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2140,17 +2200,17 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			// ...and the photo the draft will show is not.
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") ==
-			      "Removed " + row.name +
-			        ". Their photo was kept because a draft uses it: Draft of the Title frc page.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo was kept because a draft uses it: Draft of the Title frc page.");
 		}
 	}
 }
 
 TEST_CASE("a row whose photo a draft uses says so and offers no box", "[people_editor][person_photo][drafts]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-draft-row"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2176,8 +2236,9 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-unsaved"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2226,7 +2287,7 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 			CHECK_FALSE(person_listed(reloaded, row));
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "people-editor-live") == "Removed " + row.name + " and their photo.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + " and their photo.");
 
 			// The copy no longer names the key, and keeps everything else.
 			const auto after = fixture.drafts.find_unsaved(4242, admin::entity_kind::page, page);
@@ -2255,8 +2316,9 @@ TEST_CASE("a takedown overrides a working copy naming the photo: the photo goes,
 TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do",
           "[people_editor][person_photo][unsaved]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-unsaved-draft"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2283,8 +2345,9 @@ TEST_CASE("a takedown still keeps a photo a saved draft uses, whatever copies do
 TEST_CASE("a Save that changes the photo, box ticked, overrides a working copy naming the previous one",
           "[people_editor][person_photo][unsaved]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-change-unsaved"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2401,8 +2464,9 @@ namespace
 
 TEST_CASE("the person form has no replace or delete photo box", "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-no-boxes"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2429,8 +2493,9 @@ TEST_CASE("a Save that changes the photo asks, and a ticked confirm deletes the 
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-save"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2468,7 +2533,7 @@ TEST_CASE("a Save that changes the photo asks, and a ticked confirm deletes the 
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+			CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -2480,8 +2545,9 @@ TEST_CASE("a Save question answered with the box unticked keeps the previous pho
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-untick"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2501,7 +2567,7 @@ TEST_CASE("a Save question answered with the box unticked keeps the previous pho
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(text_of(*widget, "person-status") == "Saved.");
+			CHECK(test_support::toast_said() == "Saved.");
 		}
 	}
 }
@@ -2512,8 +2578,9 @@ TEST_CASE("Cancel on the Save question saves nothing and keeps the typing", "[pe
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-cancel"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2545,8 +2612,9 @@ TEST_CASE("Cancel on the Save question saves nothing and keeps the typing", "[pe
 TEST_CASE("a Save that keeps the photo, or whose previous photo is used elsewhere, asks nothing",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-none"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2585,8 +2653,9 @@ TEST_CASE("a photo replaced before saving is offered and deleted with the previo
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-chain"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2620,7 +2689,7 @@ TEST_CASE("a photo replaced before saving is offered and deleted with the previo
 			CHECK_FALSE(has_asset(reloaded, row.key));
 			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
 			CHECK(has_asset(reloaded, "other.photo"));
-			CHECK(text_of(*widget, "person-status") ==
+			CHECK(test_support::toast_said() ==
 			      "Saved. Their previous photo was deleted. The photo you replaced before saving was deleted too.");
 		}
 	}
@@ -2633,8 +2702,9 @@ TEST_CASE("a library photo picked, or a key typed, then replaced is never offere
 	{
 		DYNAMIC_SECTION((typed ? "typed" : "picked"))
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-library"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2667,7 +2737,7 @@ TEST_CASE("a library photo picked, or a key typed, then replaced is never offere
 			CHECK(reloaded.staff[0].asset_key == "other.photo");
 			CHECK(has_asset(reloaded, "spare.photo"));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "spare.jpg"));
-			CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+			CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
 		}
 	}
 }
@@ -2679,8 +2749,9 @@ TEST_CASE("the saved photo put back after an upload asks about the upload alone"
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-put-back"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2707,15 +2778,16 @@ TEST_CASE("the saved photo put back after an upload asks about the upload alone"
 			CHECK(saved_key(reloaded, row) == row.key);
 			CHECK(has_asset(reloaded, row.key));
 			CHECK_FALSE(has_asset(reloaded, "upload.one"));
-			CHECK(text_of(*widget, "person-status") == "Saved. The photo you replaced before saving was deleted.");
+			CHECK(test_support::toast_said() == "Saved. The photo you replaced before saving was deleted.");
 		}
 	}
 }
 
 TEST_CASE("a replaced photo a draft has taken up is kept, naming the draft", "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-replaced-draft"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2741,16 +2813,17 @@ TEST_CASE("a replaced photo a draft has taken up is kept, naming the draft", "[p
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK(reloaded.staff[0].asset_key == "other.photo");
 	CHECK(has_asset(reloaded, "upload.one"));
-	CHECK(text_of(*widget, "person-status") ==
-	      "Saved. Their previous photo was deleted. The photo you replaced before saving was kept because a draft "
-	      "uses it: Draft of the Title frc page.");
+	CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
+	CHECK(kept_note(*widget) ==
+	      "The photo you replaced before saving was kept because a draft uses it: Draft of the Title frc page.");
 }
 
 TEST_CASE("several replaced photos are one choice, and a person with no photo is asked about them",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-several"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2782,14 +2855,15 @@ TEST_CASE("several replaced photos are one choice, and a person with no photo is
 	CHECK(has_asset(reloaded, "upload.two"));
 	CHECK(has_asset(reloaded, "coach.photo"));
 	CHECK(has_asset(reloaded, "other.photo"));
-	CHECK(text_of(*widget, "person-status") == "Saved.");
+	CHECK(test_support::toast_said() == "Saved.");
 }
 
 TEST_CASE("a use of the previous photo that appears while the question is open keeps it",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-late-use"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2815,8 +2889,8 @@ TEST_CASE("a use of the previous photo that appears while the question is open k
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK(reloaded.staff[0].asset_key == "spare.photo");
 	CHECK(has_asset(reloaded, "coach.photo"));
-	CHECK(text_of(*widget, "person-status") ==
-	      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+	CHECK(test_support::toast_said() == "Saved.");
+	CHECK(kept_note(*widget) == "Their previous photo is now also used elsewhere, so it was kept.");
 }
 
 TEST_CASE("the Delete question asks about the photo, and unticked keeps it", "[people_editor][photo_questions]")
@@ -2825,8 +2899,9 @@ TEST_CASE("the Delete question asks about the photo, and unticked keeps it", "[p
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-delete"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2858,8 +2933,9 @@ TEST_CASE("the Delete question asks about the photo, and unticked keeps it", "[p
 
 TEST_CASE("the Delete question offers no photo box for a photo used elsewhere", "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-delete-shared"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2889,7 +2965,8 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 		{
 			Wt::Test::WTestEnvironment environment;
 			environment.setAjax(false);
-			Wt::WApplication app{environment};
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-plain"};
 			fixture.sign_in_as(auth::role::admin);
@@ -2936,7 +3013,8 @@ TEST_CASE("without JavaScript Cancel on the Save question saves nothing and puts
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-plain-cancel"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2961,7 +3039,8 @@ TEST_CASE("without JavaScript the Delete question on a person's page asks about 
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-ask-plain-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -2989,8 +3068,9 @@ TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-delete-asks"};
 			fixture.sign_in_as(auth::role::admin);
@@ -3035,7 +3115,7 @@ TEST_CASE("a row's Delete removes nobody until the question's Delete", "[people_
 			// The person's popup closed before the takedown, so its words are
 			// the screen's.
 			CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
-			CHECK(text_of(*widget, "people-editor-live").starts_with("Removed"));
+			CHECK(test_support::toast_said().starts_with("Removed"));
 		}
 	}
 }
@@ -3048,7 +3128,8 @@ TEST_CASE("without JavaScript a row's Delete asks in place, with the same ids", 
 		{
 			Wt::Test::WTestEnvironment environment;
 			environment.setAjax(false);
-			Wt::WApplication app{environment};
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-delete-asks-plain"};
 			fixture.sign_in_as(auth::role::admin);
@@ -3091,7 +3172,8 @@ TEST_CASE("without JavaScript a refused delete that rebuilds nothing takes the q
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-delete-refused-plain"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3146,8 +3228,9 @@ TEST_CASE("a press for a person who is no longer the one the popup shows closes 
 		{
 			DYNAMIC_SECTION(kind << " " << press)
 			{
-				Wt::Test::WTestEnvironment environment;
-				Wt::WApplication           app{environment};
+				Wt::Test::WTestEnvironment  environment;
+				Wt::WApplication            app{environment};
+				test_support::toast_capture toasts;
 
 				editor_fixture fixture{"people-stale-popup"};
 				fixture.sign_in_as(auth::role::admin);
@@ -3217,8 +3300,9 @@ TEST_CASE("a photo Save answered after the person changed elsewhere sends the qu
 	// answer. The Save is refused as stale, the popup ends, and the
 	// question's focus goes where the screen says why: there is no Save left
 	// to go back to.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-question-stale"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3255,8 +3339,9 @@ TEST_CASE("a photo Save the editor refuses sends the question's focus to the pop
 	// reason the popup states (here a name and role another coach already
 	// has). The popup stays open with the reason in its summary, so the
 	// question's focus goes there rather than back to Save.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-question-refused"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3290,8 +3375,9 @@ TEST_CASE("a photo Save the editor refuses sends the question's focus to the pop
 TEST_CASE("a person edited to the name another row already has is refused in Add's words, the typing kept",
           "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-edit-duplicate"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3344,8 +3430,9 @@ TEST_CASE("a person edited to the name another row already has is refused in Add
 
 TEST_CASE("a refused delete that is not about who the person is keeps the popup open", "[people_editor][confirm]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-delete-keeps-popup"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3371,8 +3458,9 @@ TEST_CASE("a refused delete that is not about who the person is keeps the popup 
 TEST_CASE("a person's photo is described on their row, and the words survive a change of name and role",
           "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-words"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3420,8 +3508,9 @@ TEST_CASE("a person's photo is described on their row, and the words survive a c
 TEST_CASE("a person's photo neither described nor Decorative is refused on its row",
           "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-undescribed"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3451,8 +3540,9 @@ TEST_CASE("a person's photo neither described nor Decorative is refused on its r
 
 TEST_CASE("a person with no photo keeps no words, and is never asked for any", "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-no-photo-words"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3476,8 +3566,9 @@ TEST_CASE("a person with no photo keeps no words, and is never asked for any", "
 TEST_CASE("a person's photo changed with its words untouched is refused: words are for the photo they described",
           "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-change-words"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3537,8 +3628,9 @@ TEST_CASE("a person's photo changed with its words untouched is refused: words a
 TEST_CASE("a changed photo's fields follow the key: blank for a new photo, the row's own words for its own",
           "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-follow-key"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3643,8 +3735,9 @@ TEST_CASE(
   "without JavaScript a changed photo's untouched words are cleared, and the next save is the person's own",
   "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-change-nojs"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3686,8 +3779,9 @@ TEST_CASE(
 
 TEST_CASE("a row with no photo hides its words' fields until a key is given", "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-no-photo-hidden"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3729,8 +3823,9 @@ TEST_CASE("a row with no photo hides its words' fields until a key is given", "[
 
 TEST_CASE("a person's photo whose key the image list lacks needs no words", "[people_editor][alt_per_use]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-missing-key"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3755,8 +3850,9 @@ TEST_CASE("a person's photo whose key the image list lacks needs no words", "[pe
 
 TEST_CASE("people add: a coach with only a name is added unpublished at the end of Staff", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-coach"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3778,8 +3874,7 @@ TEST_CASE("people add: a coach with only a name is added unpublished at the end 
 	CHECK(doc.staff[3].ordinal == 4);
 	CHECK(doc.staff[3].role.empty());
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "staff-add-dialog")->is_open());
-	CHECK(text_of(*widget, "people-editor-live") ==
-	      "Added Dana Coach. They are not on the site until you publish them.");
+	CHECK(test_support::toast_said() == "Added Dana Coach. They are not on the site until you publish them.");
 	open_card(*widget, "staff-card-3");
 	CHECK(find_by_id<ui::form_switch>(*widget, "staff-on-site-3") != nullptr);
 	CHECK(
@@ -3791,8 +3886,9 @@ TEST_CASE("people add: a coach with only a name is added unpublished at the end 
 
 TEST_CASE("people add: a blank name is refused on the Name field and writes nothing", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-blank"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3818,8 +3914,9 @@ TEST_CASE("people add: a blank name is refused on the Name field and writes noth
 
 TEST_CASE("people add: a coach already listed by name and role is refused", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-duplicate"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3843,8 +3940,9 @@ TEST_CASE("people add: a coach already listed by name and role is refused", "[pe
 
 TEST_CASE("people add: a listed photo with no words is refused, and added once described", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-photo"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3875,8 +3973,9 @@ TEST_CASE("people add: a listed photo with no words is refused, and added once d
 
 TEST_CASE("people add: a photo key the image list lacks needs no words", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-missing-key"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3899,8 +3998,9 @@ TEST_CASE("people add: a photo key the image list lacks needs no words", "[peopl
 
 TEST_CASE("people add: each open starts empty", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-reopen"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3919,8 +4019,9 @@ TEST_CASE("people add: each open starts empty", "[people_editor][add]")
 
 TEST_CASE("people add: a demotion between the render and the press adds nobody", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-demotion"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -3942,8 +4043,9 @@ TEST_CASE("people add: a demotion between the render and the press adds nobody",
 
 TEST_CASE("people add: the Add control sits after the last staff card", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-place"};
 	fixture.sign_in_as(auth::role::admin);
@@ -3992,8 +4094,9 @@ namespace
 
 TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-alumni-order"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4007,8 +4110,7 @@ TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_edit
 	auto doc = fixture.manifest.load().document;
 	CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Mid Grad", "Grad One"});
 	CHECK_FALSE(doc.alumni[2].published);
-	CHECK(text_of(*widget, "people-editor-live") ==
-	      "Added Mid Grad. They are not on the site until you publish them.");
+	CHECK(test_support::toast_said() == "Added Mid Grad. They are not on the site until you publish them.");
 	open_card(*widget, "alumni-card-2");
 	CHECK(find_by_id<ui::form_switch>(*widget, "alumni-on-site-2") != nullptr);
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "alumni-add-dialog")->is_open());
@@ -4026,8 +4128,9 @@ TEST_CASE("people add: an alumnus lands in graduation-year order", "[people_edit
 
 TEST_CASE("people add: a graduation year that is not a number is refused", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-alumni-year"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4051,8 +4154,9 @@ TEST_CASE("people add: a graduation year that is not a number is refused", "[peo
 
 TEST_CASE("people add: an alumnus already listed by name and year is refused", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-alumni-duplicate"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4071,8 +4175,9 @@ TEST_CASE("people add: an alumnus already listed by name and year is refused", "
 
 TEST_CASE("people add: every alumnus field is kept", "[people_editor][add]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-alumni-fields"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4105,7 +4210,8 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-page"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4117,9 +4223,9 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 
 	{
@@ -4158,11 +4264,36 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 	}
 }
 
+TEST_CASE("people: a note carried back from a person's page stays in place on the list", "[people_editor]")
+{
+	// A Save on a person's page without JavaScript returns to the list: the
+	// confirmation is a toast there, and what the Save could not do (a photo
+	// kept) is kept in the screen's note rather than fading with it.
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-carried-note"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx           = fixture.context();
+	ctx.carried_notice = "Saved.";
+	ctx.carried_focus  = "people-staff-heading";
+	ctx.carried_note   = "Their previous photo was kept because a draft uses it: Draft of the Title frc page.";
+	auto widget        = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(test_support::toast_said() == "Saved.");
+	CHECK(kept_note(*widget) == ctx.carried_note);
+}
+
 TEST_CASE("people add: the list says what a page without JavaScript added", "[people_editor][add]")
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-carried"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4173,7 +4304,7 @@ TEST_CASE("people add: the list says what a page without JavaScript added", "[pe
 	ctx.carried_focus  = "staff-card-2";
 	auto widget        = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
-	CHECK(text_of(*widget, "people-editor-live") == ctx.carried_notice);
+	CHECK(test_support::toast_said() == ctx.carried_notice);
 	// Plain HTML: the browser focuses the new person's card on load.
 	const auto html = render(*widget);
 	const auto at   = html.find("id=\"staff-card-2\"");
@@ -4186,7 +4317,8 @@ TEST_CASE("people add: the Add control is a link to its page without JavaScript"
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-links"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4213,8 +4345,9 @@ TEST_CASE("people add: a graduation year is a text field, so what was typed reac
 {
 	// type=number posts "" for anything the browser cannot read, which the
 	// server would take as no year at all.
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-year-text"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4249,8 +4382,9 @@ TEST_CASE("people add: a graduation year is a text field, so what was typed reac
 
 TEST_CASE("a row's graduation year that is not a number is refused, not ignored", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-row-year"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4280,7 +4414,8 @@ TEST_CASE("people add: without JavaScript a duplicate keeps the typing and marks
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-add-page-duplicate"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4307,8 +4442,9 @@ TEST_CASE("people add: without JavaScript a duplicate keeps the typing and marks
 
 TEST_CASE("a row with no graduation year shows it blank and saves", "[people_editor]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-row-no-year"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4334,8 +4470,9 @@ TEST_CASE("a row with no graduation year shows it blank and saves", "[people_edi
 
 TEST_CASE("staff rows are drawn by ordinal, not array order", "[people_editor][people_order]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-staff-order"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4359,8 +4496,9 @@ TEST_CASE("staff rows are drawn by ordinal, not array order", "[people_editor][p
 TEST_CASE("alumni rows are drawn grouped by year, newest first, in array order within a year",
           "[people_editor][people_order]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-alumni-order"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4421,7 +4559,8 @@ TEST_CASE("a coach's page holds only their fields, their position and Back to pe
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-page"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4453,7 +4592,8 @@ TEST_CASE("the first coach's page cannot move earlier", "[people_editor][person_
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-page-first"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4470,8 +4610,9 @@ TEST_CASE("the first coach's page cannot move earlier", "[people_editor][person_
 
 TEST_CASE("a person index past the end is the 404", "[people_editor][person_page]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-page-404"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4485,8 +4626,9 @@ TEST_CASE("a person index past the end is the 404", "[people_editor][person_page
 
 TEST_CASE("the staff form asks no Order", "[people_editor][person_page]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-no-order"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4510,7 +4652,8 @@ TEST_CASE("Move earlier on a coach's page renumbers the staff", "[people_editor]
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-move-staff"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4529,20 +4672,21 @@ TEST_CASE("Move earlier on a coach's page renumbers the staff", "[people_editor]
 	// Carol first, then Bob, then Alice; the array untouched.
 	CHECK(doc.staff[0].name == "Alice Coach");
 	CHECK(staff_ordinals(doc) == std::vector<int>{3, 2, 1});
-	CHECK(text_of(*widget, "people-editor-live") == "Position 1 of 3.");
+	CHECK(test_support::toast_said() == "Position 1 of 3.");
 	CHECK(text_of(*widget, "person-position") == "Position 1 of 3 \xE2\x80\x94 first, before \xE2\x80\x9C"
 	                                             "Bob Mentor\xE2\x80\x9D");
 
 	click(*widget, "person-last");
 	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{2, 1, 3});
-	CHECK(text_of(*widget, "people-editor-live") == "Position 3 of 3.");
+	CHECK(test_support::toast_said() == "Position 3 of 3.");
 }
 
 TEST_CASE("Move later on an alumnus's page stays within their year", "[people_editor][person_page]")
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-move-alumni"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4551,9 +4695,9 @@ TEST_CASE("Move later on an alumnus's page stays within their year", "[people_ed
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two, 1 of 3 in 2019
 	REQUIRE(widget != nullptr);
@@ -4579,7 +4723,8 @@ TEST_CASE("a changed year on an alumnus's page moves them last in the new year",
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-year"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4587,7 +4732,7 @@ TEST_CASE("a changed year on an alumnus's page moves them last in the new year",
 
 	std::string carried;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string) { carried = std::move(text); };
+	ctx.carry_notice = [&](admin::carried_notice notice) { carried = std::move(notice.text); };
 	auto widget      = admin::make_people_editor(ctx, admin::people_view::alumni_person, 4); // Grad One, 2018
 	REQUIRE(widget != nullptr);
 	type_into(*widget, "alumni-year-4", "2019");
@@ -4596,7 +4741,7 @@ TEST_CASE("a changed year on an alumnus's page moves them last in the new year",
 	CHECK(alumni_names(fixture.manifest.load().document) ==
 	      std::vector<std::string>{"Grad Three", "Grad Two", "Grad Two B", "Grad Two C", "Grad One"});
 	// Same index, as it happens: the page stays, and says it saved.
-	CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+	CHECK(test_support::toast_said() == "Saved.");
 
 	// Grad Three (index 0) into 2019: last of 2019 (Grad One now among
 	// them), index 4.
@@ -4615,7 +4760,8 @@ TEST_CASE("a post whose index now holds someone else changes nothing and says th
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-stale"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4647,7 +4793,8 @@ TEST_CASE("a Save on a page whose index now holds someone else changes nothing",
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-stale-save"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4672,7 +4819,8 @@ TEST_CASE("a move on an ambiguous alumnus is refused with the ambiguity message"
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-ambiguous"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4692,7 +4840,8 @@ TEST_CASE("a demotion between render and a move moves nobody", "[people_editor][
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-demoted"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -4712,7 +4861,8 @@ TEST_CASE("Delete on a person's page is asked in place, then goes back to people
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4721,9 +4871,9 @@ TEST_CASE("Delete on a person's page is asked in place, then goes back to people
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
 	REQUIRE(widget != nullptr);
@@ -4739,8 +4889,9 @@ TEST_CASE("Delete on a person's page is asked in place, then goes back to people
 
 TEST_CASE("any alumni write leaves the array grouped", "[people_editor][people_order]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"person-grouped"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4774,8 +4925,9 @@ namespace
 
 TEST_CASE("the people screen draws a card per person and no fields", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4801,8 +4953,9 @@ TEST_CASE("the people screen draws a card per person and no fields", "[people_ed
 TEST_CASE("a card without a photo, or whose key names nothing, draws the person placeholder",
           "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-placeholder"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4835,8 +4988,9 @@ TEST_CASE("a card without a photo, or whose key names nothing, draws the person 
 
 TEST_CASE("a card's name says its position or its class", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-names"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4856,8 +5010,9 @@ TEST_CASE("a card's name says its position or its class", "[people_editor][cards
 
 TEST_CASE("a person not on the site carries Not on site", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-off"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4875,8 +5030,9 @@ TEST_CASE("a person not on the site carries Not on site", "[people_editor][cards
 
 TEST_CASE("alumni cards are grouped newest first with No year last", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-years"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4908,8 +5064,9 @@ TEST_CASE("alumni cards are grouped newest first with No year last", "[people_ed
 
 TEST_CASE("an empty section says so", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-empty"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4925,8 +5082,9 @@ TEST_CASE("an empty section says so", "[people_editor][cards]")
 
 TEST_CASE("opening a card fills the person popup with that person and their position", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-open"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4952,8 +5110,9 @@ TEST_CASE("opening a card fills the person popup with that person and their posi
 TEST_CASE("Move later in the popup redraws the grid and the position but keeps typed fields",
           "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-move"};
 	fixture.sign_in_as(auth::role::admin);
@@ -4971,7 +5130,7 @@ TEST_CASE("Move later in the popup redraws the grid and the position but keeps t
 	CHECK(text_of(*widget, "person-position") == "Position 2 of 3 \xE2\x80\x94 after \xE2\x80\x9C"
 	                                             "Bob Mentor\xE2\x80\x9D, before \xE2\x80\x9C"
 	                                             "Carol Mentor\xE2\x80\x9D");
-	CHECK(text_of(*widget, "person-status") == "Position 2 of 3.");
+	CHECK(test_support::toast_said() == "Position 2 of 3.");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-role-0")->valueText() == "Typed, not saved");
 	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Alice Coach, position 2 of 3");
 
@@ -4982,8 +5141,9 @@ TEST_CASE("Move later in the popup redraws the grid and the position but keeps t
 
 TEST_CASE("an alumnus moved in the popup is saved at their new index", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-alumni-move"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5005,8 +5165,9 @@ TEST_CASE("an alumnus moved in the popup is saved at their new index", "[people_
 
 TEST_CASE("a stale move from the popup changes nothing and says so", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-stale"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5034,8 +5195,9 @@ TEST_CASE("a stale move from the popup changes nothing and says so", "[people_ed
 
 TEST_CASE("a name with markup is plain text on the card", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-markup"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5056,8 +5218,9 @@ TEST_CASE("a name with markup is plain text on the card", "[people_editor][cards
 
 TEST_CASE("Delete in the popup asks over it and closes it", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-delete"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5074,15 +5237,15 @@ TEST_CASE("Delete in the popup asks over it and closes it", "[people_editor][car
 	click(*widget, "staff-delete-confirm-1-action");
 	CHECK(fixture.manifest.load().document.staff.size() == 2);
 	CHECK_FALSE(person_popup_open(*widget));
-	CHECK(text_of(*widget, "people-editor-live") ==
-	      "Removed. Their details are gone from the site and from every backup.");
+	CHECK(test_support::toast_said() == "Removed. Their details are gone from the site and from every backup.");
 	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-2") == nullptr);
 }
 
 TEST_CASE("a refusal in the popup is said in the popup", "[people_editor][cards]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-refusal"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5102,7 +5265,8 @@ TEST_CASE("without JavaScript each card is a link to the person's page", "[peopl
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication app{environment};
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-cards-links"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5120,8 +5284,9 @@ TEST_CASE("without JavaScript each card is a link to the person's page", "[peopl
 TEST_CASE("a Delete answered in the person popup with the photo box unticked removes them and keeps the photo",
           "[people_editor][cards][person_photo]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-popup-delete-keep"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5141,8 +5306,7 @@ TEST_CASE("a Delete answered in the person popup with the photo box unticked rem
 	CHECK(has_asset(document, staff_row.key));
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
 	CHECK(find_by_id<Wt::WWidget>(*widget, "person-status") == nullptr);
-	CHECK(text_of(*widget, "people-editor-live") ==
-	      "Removed. Their details are gone from the site and from every backup.");
+	CHECK(test_support::toast_said() == "Removed. Their details are gone from the site and from every backup.");
 }
 
 namespace
@@ -5173,8 +5337,9 @@ namespace
 
 TEST_CASE("a drop renumbers the staff and says where it went", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-staff"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5190,15 +5355,16 @@ TEST_CASE("a drop renumbers the staff and says where it went", "[people_editor][
 	// the ordinals, renumbered.
 	CHECK(doc.staff[0].name == "Alice Coach");
 	CHECK(staff_ordinals(doc) == std::vector<int>{3, 1, 2});
-	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+	CHECK(test_support::toast_said() == "Moved Alice Coach to position 3 of 3.");
 	CHECK(attribute_of(*widget, "staff-card-0", "aria-label") == "Alice Coach, position 3 of 3");
 	CHECK(attribute_of(*widget, "staff-card-0", "data-person-index") == "2");
 }
 
 TEST_CASE("a drop inside a year reorders only that year", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-alumni"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5211,15 +5377,16 @@ TEST_CASE("a drop inside a year reorders only that year", "[people_editor][peopl
 
 	CHECK(alumni_names(fixture.manifest.load().document) ==
 	      std::vector<std::string>{"Grad Three", "Grad Two B", "Grad Two C", "Grad Two", "Grad One"});
-	CHECK(text_of(*widget, "people-editor-live") == "Moved Grad Two to position 3 of 3.");
+	CHECK(test_support::toast_said() == "Moved Grad Two to position 3 of 3.");
 	// Grad Two is now at index 3, and its card is the third of 2019's.
 	CHECK(attribute_of(*widget, "alumni-card-3", "data-person-index") == "2");
 }
 
 TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-stale"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5258,8 +5425,9 @@ TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][pe
 
 TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-unknown"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5289,8 +5457,9 @@ TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_edito
 
 TEST_CASE("a demotion between render and a drop moves nobody", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-demoted"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -5308,8 +5477,9 @@ TEST_CASE("a demotion between render and a drop moves nobody", "[people_editor][
 
 TEST_CASE("a drop still lands when another coach's role was edited meanwhile", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-role-edit"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5324,13 +5494,14 @@ TEST_CASE("a drop still lands when another coach's role was edited meanwhile", "
 
 	drop(*widget, "people-staff-grid", 0, 2);
 	CHECK(staff_ordinals(fixture.manifest.load().document) == std::vector<int>{3, 1, 2});
-	CHECK(text_of(*widget, "people-editor-live") == "Moved Alice Coach to position 3 of 3.");
+	CHECK(test_support::toast_said() == "Moved Alice Coach to position 3 of 3.");
 }
 
 TEST_CASE("a drop from a grid drawn before the last move is refused", "[people_editor][people_drag]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-drop-stale-build"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5376,8 +5547,9 @@ namespace
 TEST_CASE("a person's page opened afresh starts with no replaced photos, whatever another screen uploaded",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-chain-fresh"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5409,8 +5581,9 @@ TEST_CASE("a person's page opened afresh starts with no replaced photos, whateve
 TEST_CASE("an unlisted file added through the picker, then replaced, is never offered",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-adopt"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5469,8 +5642,9 @@ namespace
 TEST_CASE("a replaced photo deleted from the image list meanwhile is not said to be used elsewhere",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-replaced-gone"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5489,14 +5663,15 @@ TEST_CASE("a replaced photo deleted from the image list meanwhile is not said to
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == "other.photo");
 	// Nothing was left to delete, and nothing else uses it: the previous
 	// photo's sentence alone, as for a previous photo already gone.
-	CHECK(text_of(*widget, "person-status") == "Saved. Their previous photo was deleted.");
+	CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
 }
 
 TEST_CASE("a replaced photo whose file will not go is said to be left for the dashboard, not used elsewhere",
           "[people_editor][photo_questions]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-photo-replaced-stuck"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5523,7 +5698,7 @@ TEST_CASE("a replaced photo whose file will not go is said to be left for the da
 	      "Saved, but the file of the photo you replaced before saving (upload.one) could not be deleted. It is "
 	      "listed on the dashboard under image files not in the image list; delete it there to finish removing "
 	      "it.");
-	CHECK(text_of(*widget, "person-status").find("used elsewhere") == std::string::npos);
+	CHECK(test_support::toast_said().find("used elsewhere") == std::string::npos);
 	std::filesystem::remove_all(stuck);
 }
 
@@ -5533,8 +5708,9 @@ TEST_CASE("the Save question names the person as this Save names them", "[people
 	{
 		DYNAMIC_SECTION(row.prefix)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-photo-ask-name"};
 			fixture.sign_in_as(auth::role::admin);
@@ -5562,8 +5738,9 @@ TEST_CASE("with scripts a person has an On the site switch, not a Publish button
 	{
 		DYNAMIC_SECTION(kind)
 		{
-			Wt::Test::WTestEnvironment environment;
-			Wt::WApplication           app{environment};
+			Wt::Test::WTestEnvironment  environment;
+			Wt::WApplication            app{environment};
+			test_support::toast_capture toasts;
 
 			editor_fixture fixture{"people-switch-shape"};
 			fixture.sign_in_as(auth::role::admin);
@@ -5587,8 +5764,9 @@ TEST_CASE("with scripts a person has an On the site switch, not a Publish button
 
 TEST_CASE("turning On the site off unpublishes and says so, and on publishes again", "[people_editor][switch]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-switch-flip"};
 	fixture.sign_in_as(auth::role::admin);
@@ -5601,14 +5779,14 @@ TEST_CASE("turning On the site off unpublishes and says so, and on publishes aga
 
 	flip(*widget, "staff-on-site-0", false);
 	CHECK_FALSE(fixture.manifest.load().document.staff[0].published);
-	CHECK(text_of(*widget, "person-status").find("Unpublished.") != std::string::npos);
+	CHECK(test_support::toast_said().find("Unpublished.") != std::string::npos);
 	auto* const sw = find_by_id<ui::form_switch>(*widget, "staff-on-site-0");
 	REQUIRE(sw != nullptr);
 	CHECK_FALSE(sw->isChecked());
 
 	flip(*widget, "staff-on-site-0", true);
 	CHECK(fixture.manifest.load().document.staff[0].published);
-	CHECK(text_of(*widget, "person-status").find("Published.") != std::string::npos);
+	CHECK(test_support::toast_said().find("Published.") != std::string::npos);
 }
 
 namespace
@@ -5627,8 +5805,9 @@ namespace
 
 TEST_CASE("a refused On the site flip puts the switch back as stored", "[people_editor][switch]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-switch-refused"};
 	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
@@ -5653,8 +5832,9 @@ TEST_CASE("a refused On the site flip puts the switch back as stored", "[people_
 TEST_CASE("an On the site flip for a person no longer listed closes the popup and says so",
           "[people_editor][switch]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
 
 	editor_fixture fixture{"people-switch-stale"};
 	fixture.sign_in_as(auth::role::admin);

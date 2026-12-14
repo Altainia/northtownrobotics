@@ -11,6 +11,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { expectToast } from '../toasts';
 
 // Dragging a person's card to a new place in its grid on /admin/media/people
 // (resources/js/people_drag.js; docs/superpowers/specs/
@@ -161,7 +162,7 @@ test.describe('dragging a card', () => {
 
     const after = moved(before, 0, 2);
     await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
-    await expect(page.locator('#people-editor-live')).toHaveText(new RegExp(`^Moved ${first} to position \\d+ of \\d+\\.$`));
+    await expectToast(page, new RegExp(`^Moved ${first} to position \\d+ of \\d+\\.$`));
     await expect(card(grid, first)).toBeFocused();
     await expect(page.locator(LEFTOVERS)).toHaveCount(0);
     // The drop's click opened no popup.
@@ -216,7 +217,7 @@ test.describe('dragging a card', () => {
 
     const after = moved(before, 0, 2);
     await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
-    await expect(page.locator('#people-editor-live')).toHaveText(`Moved ${before[0]} to position 3 of 3.`);
+    await expectToast(page, `Moved ${before[0]} to position 3 of 3.`);
     await expect(card(grid, before[0])).toBeFocused();
 
     expect(await publicOrder(page, '/alumni', '.alumni-card :is(h2, h3, h4)', prefix)).toEqual(after);
@@ -276,7 +277,7 @@ test.describe('dragging a card', () => {
 
     const after = moved(before, 2, 0);
     await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
-    await expect(page.locator('#people-editor-live')).toHaveText(new RegExp(`^Moved ${before[2]} to position \\d+ of \\d+\\.$`));
+    await expectToast(page, new RegExp(`^Moved ${before[2]} to position \\d+ of \\d+\\.$`));
     await expect(page.locator(LEFTOVERS)).toHaveCount(0);
     await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
 

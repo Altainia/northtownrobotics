@@ -546,21 +546,22 @@ the surface does not announce itself.
 
 The tab bar is two rows, each one line that scrolls sideways on a phone in its own region: six
 top tabs, Overview · Content · Accounts · Terminals · History · Inbox, and, inside any content
-screen, the Content row, Pages · Robots · Sponsors · Events · Photos · Media · People. Content
+screen, the Content row, Pages · Robots · Sponsors · Events · Photos · Media · People · Documents. Content
 leads to Pages (Photos for someone who may only upload photos). `admin::admin_screens` in
 `src/admin/admin_routes.hpp` is the single table routing and navigation both read, each screen's
 `group` naming its row:
 
 | Tab | Path | What it does |
 |---|---|---|
-| Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and **Export the text** |
-| Pages | `/admin/pages` | Page metadata and sections, saved as a draft; Preview, Publish and Unpublish |
+| Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and, for the Admin role only, **Export the text** |
+| Pages | `/admin/pages` | The pages in menu order: drag a row, or its Move up / Move down, to set the main navigation's order (a coach any page, a drafter only a page Not on site). Each page's metadata and sections, saved as a draft; Preview, Publish and Unpublish |
 | Robots | `/admin/robots` | Robot entries and each robot's gallery, saved as a draft; Preview, Publish and Unpublish |
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier, saved as a draft; Preview, Publish and Unpublish |
 | Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | Media | `/admin/media` | The image library: search, filters, sort, each image's popup with where it is used, **Replace file…** and **Delete…**, and image upload; links to `/admin/media/tasks` for every file attached to a task |
 | People | `/admin/media/people` | Staff and alumni as cards, each opening a popup with that person's fields, photo, Position, Publish and Delete; drag a card to reorder |
+| Documents | `/admin/documents` | Team documents under headings: add, edit, delete, and move a document with Move up / Move down or by dragging (across headings too); who can open each is chosen with a switch per role, and **All** / **None** with JavaScript. Coaches and admins |
 | Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the display name (**Change…**, never on your own) and its **Name history**, the role, attendance number, the attendance editing grant, the two drafting grants, "Changing their own name" and, for a student or mentor, "Creating, assigning and archiving tasks", a new claim link and its QR (asking first for an account already set up, never on your own), and deleting the account. `manage_users` only (coaches and admins) |
 | Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
@@ -1095,7 +1096,8 @@ To get changes made in the CMS back into `content/` as reviewable JSON:
 This runs and exits without starting a server. It writes the four fixture files in a
 deterministic order, so re-running it on an unchanged database produces byte-identical
 output and `git diff` shows only what actually changed. The `/admin` overview's **Export the
-text** button does the same thing, writing to `<approot>/content`. Nothing
+text** button (shown to the Admin role only; a coach does not see it) does the same thing, writing to
+`<approot>/content`. Nothing
 else is exported: accounts, contact submissions and the tier-2 media store are not part of
 a fixture, by design.
 

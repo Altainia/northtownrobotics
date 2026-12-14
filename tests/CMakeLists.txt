@@ -241,6 +241,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_MEDIA_SRC}
   ${NTR_AUTH_SRC}
@@ -497,6 +498,8 @@ catch_discover_tests(test_nav_model)
 # value, with nothing shadowed.
 add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  # The toast area is built with every page.
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # The leave question is built by ui::add_scripted_question.
@@ -514,6 +517,8 @@ catch_discover_tests(test_site_shell)
 add_executable(test_theme_switch test_theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  # The toast area is built with every page.
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   # The leave question is built by ui::add_scripted_question.
@@ -676,6 +681,13 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_scroll_to_use
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_scroll_to_use.mjs
+  )
+
+  # toast.js's limit and timers: at most three, the older ones shorter, the
+  # same words restarting a toast, pure.
+  add_test(
+    NAME    js_toast
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_toast.mjs
   )
 
   # A gallery strip's Previous and Next: where the track scrolls to, pure.
@@ -909,7 +921,8 @@ catch_discover_tests(test_visits)
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
 add_executable(test_form_field test_form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
 target_include_directories(test_form_field PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_field PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_field)
@@ -917,16 +930,26 @@ catch_discover_tests(test_form_field)
 # test_status_region — report()/announce() clear each other, and a repeated
 # announcement is still a DOM change. Header-only over form_field.cpp.
 add_executable(test_status_region test_status_region.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
 target_include_directories(test_status_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_status_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_status_region)
+
+# test_toast — the toast area: its live region (the repeat mark), at most
+# three toasts, the X without JavaScript, and a navigation taking them.
+add_executable(test_toast test_toast.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
+target_include_directories(test_toast PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_toast PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_toast)
 
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -1025,6 +1048,7 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${NTR_QR_SRC}
@@ -1060,6 +1084,7 @@ add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   # The display name's form (stacked over Manage, or in place) and the name
   # history's dates.
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
@@ -1093,6 +1118,7 @@ add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -1870,6 +1896,7 @@ add_executable(test_board_view test_board_view.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1896,6 +1923,7 @@ add_executable(test_quick_look test_quick_look.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_quick_look PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1940,6 +1968,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -1969,6 +1998,7 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -2003,6 +2033,7 @@ add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
@@ -2036,6 +2067,7 @@ add_executable(test_settings_view test_settings_view.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -2065,6 +2097,7 @@ add_executable(test_timeline_view test_timeline_view.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
 target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -2097,6 +2130,7 @@ add_executable(test_notifications_view test_notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
@@ -2235,6 +2269,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   # render_context's remaining stores, so editor_fixture (admin_test_fixture.hpp)
   # can construct a real one: content_db, media_db (plus manifest_writer's own
@@ -2495,6 +2530,7 @@ add_executable(test_change_password_form test_change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/change_password_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
@@ -2517,6 +2553,7 @@ add_executable(test_sign_in_methods test_sign_in_methods.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_sign_in.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/google_returns.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp
@@ -2539,7 +2576,8 @@ add_executable(test_name_form test_name_form.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/name_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
 target_include_directories(test_name_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_name_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_name_form)
@@ -2791,7 +2829,8 @@ add_executable(test_confirm_popup test_confirm_popup.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp)
 target_include_directories(test_confirm_popup PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_confirm_popup PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_confirm_popup)
@@ -2804,6 +2843,7 @@ add_executable(test_md_editor test_md_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
 target_include_directories(test_md_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)

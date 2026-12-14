@@ -29,6 +29,7 @@
 #include "widgets/md_editor.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -657,11 +658,6 @@ namespace tasks
 		return m_save != nullptr;
 	}
 
-	std::string task_editor::announcement_for_test() const
-	{
-		return m_status.live() == nullptr ? std::string{} : m_status.live()->text().toUTF8();
-	}
-
 	bool task_editor::has_conflict_detail() const
 	{
 		return m_conflict_detail->count() > 0;
@@ -976,7 +972,7 @@ namespace tasks
 		{
 			if(!fresh.move_cards)
 			{
-				status_note = " The status was not changed: you may no longer move tasks between columns.";
+				status_note = "The status was not changed: you may no longer move tasks between columns.";
 			}
 			else if(const auto moved =
 			          m_db.move_task(m_task_id, *chosen, std::numeric_limits<int>::max(), m_loaded_version, m_viewer_id);
@@ -1022,9 +1018,21 @@ namespace tasks
 			refresh_meta();
 			refresh_unsaved();
 			ui::mark_saved(m_save, std::string{task_form_id});
-			m_status.announce((moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
-			                                        : std::string{"Saved."}) +
-			                  status_note);
+			const auto saved = moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
+			                                        : std::string{"Saved."};
+			if(status_note.empty())
+			{
+				m_status.announce(saved);
+			}
+			else
+			{
+				// The fields were saved and the status was not: both are
+				// true, so the toast is raised beside the alert rather than
+				// through announce(), whose toast an alert would take down.
+				// The part refused stays in place, where it can be read again.
+				ui::toast(saved);
+				m_status.alert(status_note);
+			}
 			return;
 		}
 

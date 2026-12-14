@@ -4,7 +4,8 @@
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
 // eye-off, bell, external-link, x, ellipsis, user, and for ui::md_editor's
 // toolbar bold, italic, link, heading-3, list, list-ordered, quote, code; clipboard,
-// clipboard-check; circle-help). Only the drawing elements are taken; the
+// clipboard-check; circle-help; chevron-left, chevron-right, chevron-up, chevron-down;
+// grip-vertical). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -98,6 +99,9 @@ namespace ui
 		help,            // Lucide "circle-help": ui::add_help_button
 		chevron_left,    // Lucide "chevron-left": a gallery strip's Previous
 		chevron_right,   // Lucide "chevron-right": a gallery strip's Next
+		chevron_up,      // Lucide "chevron-up": a document's or a heading's Move up
+		chevron_down,    // Lucide "chevron-down": a document's or a heading's Move down
+		grip_vertical,   // Lucide "grip-vertical": a document's drag handle
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -154,6 +158,20 @@ namespace ui
 			                         "</svg>";
 		case icon::chevron_right:
 			return NTR_ICON_SVG_OPEN R"(<path d="m9 18 6-6-6-6" />)"
+			                         "</svg>";
+		case icon::chevron_up:
+			return NTR_ICON_SVG_OPEN R"(<path d="m18 15-6-6-6 6" />)"
+			                         "</svg>";
+		case icon::chevron_down:
+			return NTR_ICON_SVG_OPEN R"(<path d="m6 9 6 6 6-6" />)"
+			                         "</svg>";
+		case icon::grip_vertical:
+			return NTR_ICON_SVG_OPEN R"(<circle cx="9" cy="12" r="1" />)"
+			                         R"(<circle cx="9" cy="5" r="1" />)"
+			                         R"(<circle cx="9" cy="19" r="1" />)"
+			                         R"(<circle cx="15" cy="12" r="1" />)"
+			                         R"(<circle cx="15" cy="5" r="1" />)"
+			                         R"(<circle cx="15" cy="19" r="1" />)"
 			                         "</svg>";
 		case icon::person:
 			return NTR_ICON_SVG_OPEN R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"

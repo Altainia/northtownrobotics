@@ -22,6 +22,7 @@
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 #include "md_toolbar_check.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -1563,10 +1564,11 @@ TEST_CASE("Revert changes… asks in the screen's popup, naming the fields, then
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"page-revert"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-	const auto     id = db.create_task(minimal_task("Original"), 1);
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-revert"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto                  id = db.create_task(minimal_task("Original"), 1);
 
 	// The screen's popup, built with the screen: the editor is handed it.
 	ui::confirm_popup  popup{"task-confirm"};
@@ -1622,7 +1624,7 @@ TEST_CASE("Revert changes… asks in the screen's popup, naming the fields, then
 	CHECK_FALSE(dialog->is_open());
 	CHECK(editor.title_value() == "Original");
 	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
-	CHECK(editor.announcement_for_test() == "Your changes were reverted.");
+	CHECK(toasts.said() == "Your changes were reverted.");
 	CHECK(db.find_task(id)->title == "Original");
 }
 
@@ -1828,10 +1830,11 @@ TEST_CASE("without JavaScript, a Status chosen and then Save changes moves the t
 	env.setAjax(false);
 	Wt::WApplication app{env};
 
-	temp_db        file{"page-status-nojs-save"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-	const auto     id = db.create_task(minimal_task("Original"), 1);
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-status-nojs-save"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto                  id = db.create_task(minimal_task("Original"), 1);
 
 	auto editor = make_coach_editor(db, users, id);
 	editor.choose_status_for_test(tasks::status::review);
@@ -1841,7 +1844,7 @@ TEST_CASE("without JavaScript, a Status chosen and then Save changes moves the t
 	const auto now = db.find_task(id).value();
 	CHECK(now.task_status == tasks::status::review);
 	CHECK(now.title == "Edited");
-	CHECK(editor.announcement_for_test() == "Saved, and moved to Review.");
+	CHECK(toasts.said() == "Saved, and moved to Review.");
 	CHECK(editor.status_text_for_test() == "Review");
 }
 
@@ -1853,10 +1856,11 @@ TEST_CASE("Save changes with a Status chosen but move_cards revoked saves the fi
 	env.setAjax(false);
 	Wt::WApplication app{env};
 
-	temp_db        file{"page-status-nojs-revoked"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-	const auto     id = db.create_task(minimal_task("Original"), 1);
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-status-nojs-revoked"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto                  id = db.create_task(minimal_task("Original"), 1);
 
 	const auto         held = auth::capabilities_for(auth::role::student);
 	tasks::task_editor editor{db, id,   tasks::permissions_for(held, db.settings()), held, fixed_actor(held),
@@ -1874,7 +1878,8 @@ TEST_CASE("Save changes with a Status chosen but move_cards revoked saves the fi
 	const auto now = db.find_task(id).value();
 	CHECK(now.task_status == tasks::status::todo);
 	CHECK(now.title == "Edited");
-	CHECK(editor.announcement_for_test().find("The status was not changed") != std::string::npos);
+	CHECK(toasts.said() == "Saved.");
+	CHECK(editor.summary_text().find("The status was not changed") != std::string::npos);
 	CHECK(editor.status_text_for_test() == "To do");
 }
 
@@ -1883,11 +1888,12 @@ TEST_CASE("a task save after the sign-in ended writes nothing and touches no wid
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"editor-signed-out"};
-	tasks::task_db db{file.path()};
-	auth::user_db  users{file.path()};
-	const auto     id      = db.create_task(minimal_task("Original"), 1);
-	const auto     history = db.events_for(id).size();
+	test_support::toast_capture toasts;
+	temp_db                     file{"editor-signed-out"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto                  id      = db.create_task(minimal_task("Original"), 1);
+	const auto                  history = db.events_for(id).size();
 
 	const auto coach = auth::capabilities_for(auth::role::coach);
 	// Built while signed in; by the press, another device has ended the
@@ -1902,7 +1908,7 @@ TEST_CASE("a task save after the sign-in ended writes nothing and touches no wid
 	CHECK(db.find_task(id)->title == "Original");
 	CHECK(db.events_for(id).size() == history);
 	// It returned before reporting anything, success or failure.
-	CHECK(editor.announcement_for_test().empty());
+	CHECK(toasts.said().empty());
 	CHECK(editor.summary_text().empty());
 }
 

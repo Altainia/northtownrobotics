@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { clickSettled, waitForDomQuiet } from './wt-helpers';
+import { expectToastContaining } from './toasts';
 
 // "+ New task" (or a column's "+ Add to <column>"), pressed: the New task
 // popup, open with its title field. Since the layout overhaul the board has
@@ -33,14 +34,14 @@ export async function archiveTask(page: Page, reason = '') {
   }
   await clickSettled(page, '#archive-confirm');
   await expect(page.locator('#archive-dialog')).toBeHidden();
-  await expect(page.locator('.task-page [role="status"]')).toContainText('Task archived.');
+  await expectToastContaining(page, 'Task archived.');
 }
 
 // "Unarchive this task" from the menu, which acts at once.
 export async function unarchiveTask(page: Page) {
   await openTaskMenu(page);
   await clickSettled(page, '#archive-toggle');
-  await expect(page.locator('.task-page [role="status"]')).toContainText('Task unarchived.');
+  await expectToastContaining(page, 'Task unarchived.');
 }
 
 // The assignee picker's "Add a person…": types the name and presses the

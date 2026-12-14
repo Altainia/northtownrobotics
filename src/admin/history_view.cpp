@@ -13,10 +13,12 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/page_order.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
@@ -407,6 +409,17 @@ namespace admin
 				// same one, labelled for what it will actually do.
 				const bool restoring = !entity.exists;
 
+				// A move on the Pages list records the page as it stood, and a
+				// page's revert keeps the current order, so its Revert would
+				// put back no order and at most content another row already
+				// offers. It says where the order is set instead.
+				if(revision.kind == entity_kind::page && revision.summary == reorder_summary)
+				{
+					auto* const none = ui::add_text(action, "The order is set on the Pages list.");
+					none->setId("revert-none-" + std::to_string(revision.id));
+					continue;
+				}
+
 				// A button, never a link. This mutates live content, and a
 				// link would put a destructive act behind a GET that a
 				// prefetcher or a crawler can follow. It is inside the page's
@@ -556,7 +569,11 @@ namespace admin
 				build();
 				return;
 			}
-			announce(what + ". The change this undid is now itself in the history, so it can be put back." + words_note);
+			// The images left undescribed are the note, kept in place: an
+			// undescribed place draws nothing on the public page, which the
+			// coach must still act on after the confirmation has faded.
+			announce(what + ". The change this undid is now itself in the history, so it can be put back.",
+			         text::trim(words_note));
 			build();
 		}
 	} // namespace
@@ -807,6 +824,8 @@ namespace admin
 			// The snapshot describes what the page said, not which page it
 			// was. The revision is what says which page.
 			restored.id = revision->entity_id;
+			// Its place in the menu is the Pages list's, never a revert's.
+			restored.nav_order = live->nav_order;
 			if(!content.update_page(restored))
 			{
 				// Deleted between the find_page_by_id above and this write, by

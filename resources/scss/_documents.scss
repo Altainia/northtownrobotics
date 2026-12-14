@@ -75,6 +75,29 @@
   margin-top: v.$space-lg;
 }
 
+// A row's and a heading's actions end in Move up over Move down, two small
+// icon buttons stacked at the right (still 24px tall, the smallest target).
+.documents-admin-heading-actions,
+.documents-admin-row-actions {
+  align-items: center;
+}
+
+.documents-move-stack {
+  display: inline-flex;
+  flex-direction: column;
+  margin-inline-start: auto;
+}
+
+.documents-move-stack > button {
+  min-width: 32px;
+  min-height: 24px;
+}
+
+.documents-move-stack > button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 .documents-role-list {
   list-style: none;
   margin: 0;

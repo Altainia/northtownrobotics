@@ -41,7 +41,6 @@ namespace admin
 		// Both outside m_body, which build() clears: a message about what
 		// just happened must survive the rebuild it triggered.
 		attach_status(kind + "-editor-summary");
-		status().live()->setId(kind + "-editor-live");
 
 		m_body = body()->addNew<working_form>();
 		m_body->setStyleClass("page-editor-form");
@@ -629,7 +628,10 @@ namespace admin
 			rebuilt();
 			if(result.outcome == publish_outcome::published)
 			{
-				announce(result.message);
+				// What must still be acted on stays in place; the rest is a toast.
+				announce(result.note.empty() ? result.message
+				                             : result.message.substr(0, result.message.size() - result.note.size() - 1),
+				         result.note);
 			}
 			else
 			{

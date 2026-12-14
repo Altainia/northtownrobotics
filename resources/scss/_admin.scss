@@ -241,6 +241,44 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   padding: 0 v.$space-md v.$space-md;
 }
 
+// A document dragged by its grip (resources/js/documents_drag.js) is drawn as a
+// section is, below: its row outlined where it was, a copy of its title under
+// the pointer and the orange bar across the list; while it is lifted, a
+// heading with no document shows its line as a drop zone.
+#documents-admin-list tr.is-drag-origin,
+#pages-admin-list tr.is-drag-origin {
+  outline: 2px dashed v.role(border);
+  outline-offset: -2px;
+}
+
+html.documents-drag-active [data-documents-zone] {
+  padding: v.$space-sm v.$space-md;
+  outline: 2px dashed v.role(border);
+  outline-offset: 0;
+}
+
+// The grip: a hand to grab with, and a long press's own callout kept off it.
+// The grip's own narrow first column, so the row header reads the title once.
+.documents-admin-grip,
+.pages-admin-grip {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.documents-grip-slot,
+.pages-grip-slot {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.documents-grip-slot > button,
+.pages-grip-slot > button {
+  cursor: grab;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 // A section being dragged by its bar (resources/js/section_drag.js): where it
 // was, a dashed outline (as a photo's and a card's, below); a copy of its bar
 // under the pointer; and the orange bar, lying across the list, where it will
@@ -250,7 +288,9 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   outline-offset: 2px;
 }
 
-.section-drag-copy {
+.section-drag-copy,
+.documents-drag-copy,
+.pages-drag-copy {
   position: fixed;
   z-index: 1000;
   box-sizing: border-box;
@@ -270,12 +310,16 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .section-drag-copy {
+  .section-drag-copy,
+  .documents-drag-copy,
+  .pages-drag-copy {
     transform: rotate(-1deg);
   }
 }
 
-.section-drop-bar {
+.section-drop-bar,
+.documents-drop-bar,
+.pages-drop-bar {
   position: fixed;
   z-index: 1001;
   height: 4px;
@@ -286,7 +330,11 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 }
 
 html.section-drag-active,
-html.section-drag-active * {
+html.section-drag-active *,
+html.documents-drag-active,
+html.documents-drag-active *,
+html.pages-drag-active,
+html.pages-drag-active * {
   -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;
@@ -1554,4 +1602,30 @@ div.media-image-picture {
 
 .use-highlight.use-highlight-fading {
   outline-color: transparent;
+}
+
+// The Pages list (page_editor.cpp's page_list_screen): Move up over Move down
+// stacked in the Order column, as a document's are; "Not in the menu" set off
+// from the state pills before it.
+.pages-move-stack {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.pages-move-stack > button {
+  min-width: 32px;
+  min-height: 24px;
+}
+
+.pages-move-stack > button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.pages-admin-order {
+  width: 1%;
+}
+
+.page-row-not-in-menu {
+  margin-inline-start: v.$space-xs;
 }

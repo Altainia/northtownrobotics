@@ -33,6 +33,7 @@
 #include "sign_in_fixture.hpp"
 #include "temp_path.hpp"
 #include "qr/qr.hpp"
+#include "toast_capture.hpp"
 
 namespace
 {
@@ -173,28 +174,15 @@ namespace
 		return summary->isHidden() ? std::string{} : summary->text().toUTF8();
 	}
 
-	std::string success_of(Wt::WWidget& root, const std::string& status_id)
-	{
-		auto* const holder = find_by_id<Wt::WContainerWidget>(root, status_id);
-		REQUIRE(holder != nullptr);
-		for(int i = 0; i < holder->count(); ++i)
-		{
-			if(auto* const text = dynamic_cast<Wt::WText*>(holder->widget(i));
-			   text != nullptr && text->hasStyleClass("form-success"))
-			{
-				return text->text().toUTF8();
-			}
-		}
-		return {};
-	}
-
 	std::string manage_failure(Wt::WWidget& w)
 	{
 		return summary_of(w, "account-manage-summary");
 	}
+	// A confirmation is a toast: what the page's toasts last said.
 	std::string manage_success(Wt::WWidget& w)
 	{
-		return success_of(w, "account-manage-status");
+		(void)w;
+		return test_support::toast_said();
 	}
 	std::string create_failure(Wt::WWidget& w)
 	{
@@ -202,7 +190,8 @@ namespace
 	}
 	std::string create_success(Wt::WWidget& w)
 	{
-		return success_of(w, "account-create-status");
+		(void)w;
+		return test_support::toast_said();
 	}
 
 	// A coach, a member, and a Manage popup for the member, with the hooks
@@ -211,6 +200,7 @@ namespace
 	{
 		Wt::Test::WTestEnvironment             env;
 		Wt::WApplication                       app{env};
+		test_support::toast_capture            toasts;
 		ui::confirm_popup*                     confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
 		auth::user_db                          db{":memory:"};
 		auth::session_data                     session;
@@ -341,9 +331,10 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 
 TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date before")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
@@ -368,9 +359,10 @@ TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date befor
 
 TEST_CASE("an account with no recorded link reads Not yet")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 
 	auth::user_entry ghost;
 	ghost.id       = 999;
@@ -432,9 +424,10 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 {
 	// user_db re-derives the actor's authority from their row, never from the
 	// session the screen holds — which still says manage_users here.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	const auto alice_id  = db.create_user("alice", "Alice", auth::role::student, auth::actor::system())->user_id;
 	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
@@ -571,9 +564,10 @@ TEST_CASE("a button built before the account was set up still asks once it is")
 TEST_CASE("a claim confirmation pressed after the actor is demoted mints nothing")
 {
 	// No popup handed in: the confirmation in place of the sections.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
 	claim(db, keeper_id);
@@ -659,9 +653,10 @@ TEST_CASE("the page form links a claimed account's new claim link to a page that
 
 TEST_CASE("minting a new claim link surfaces a working link and invalidates the old one")
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 	const auto coach   = db.create_user("coach", "Coach", auth::role::coach, auth::actor::system())->user_id;
 	const auto created = db.create_user("alice", "Alice", auth::role::student, auth::actor::system());
 	REQUIRE(created.has_value());
@@ -686,9 +681,10 @@ TEST_CASE("minting a new claim link surfaces a working link and invalidates the 
 TEST_CASE("minting a new claim link is refused for an actor demoted mid-session")
 {
 	// A fresh claim link is a complete takeover of the account it names.
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-	auth::user_db              db{":memory:"};
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, auth::actor::system())->user_id;
 	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, auth::actor::system())->user_id;
 	auth::session_data session;
@@ -999,6 +995,7 @@ namespace
 	struct grant_fixture: grant_environment
 	{
 		Wt::WApplication                       app{env};
+		test_support::toast_capture            toasts;
 		auth::user_db                          db{":memory:"};
 		auth::session_data                     session;
 		long long                              admin_id{0};
@@ -1297,6 +1294,7 @@ namespace
 	{
 		Wt::Test::WTestEnvironment             env;
 		Wt::WApplication                       app{env};
+		test_support::toast_capture            toasts;
 		auth::user_db                          db{":memory:"};
 		attendance::attendance_db              store{":memory:", attendance::people_from(db)};
 		auth::session_data                     session;
@@ -1512,6 +1510,7 @@ namespace
 	{
 		Wt::Test::WTestEnvironment             env;
 		Wt::WApplication                       app{env};
+		test_support::toast_capture            toasts;
 		auth::user_db                          db{":memory:"};
 		auth::session_data                     session;
 		int                                    created{0};
@@ -1721,8 +1720,9 @@ TEST_CASE("without JavaScript the attendance record link is a page link")
 {
 	Wt::Test::WTestEnvironment env;
 	env.setAjax(false);
-	Wt::WApplication   app{env};
-	auth::user_db      db{":memory:"};
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auth::user_db               db{":memory:"};
 	const auto         coach   = db.create_user("cass", "Cass", auth::role::coach, auth::actor::system())->user_id;
 	const auto         student = db.create_user("sam", "Sam", auth::role::student, auth::actor::system())->user_id;
 	auth::session_data session;
@@ -1770,9 +1770,10 @@ namespace
 	// confirmation, and the name form's dialog stacked over Manage.
 	struct name_fixture
 	{
-		Wt::Test::WTestEnvironment env;
-		Wt::WApplication           app{env};
-		ui::confirm_popup*         confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
+		Wt::Test::WTestEnvironment  env;
+		Wt::WApplication            app{env};
+		test_support::toast_capture toasts;
+		ui::confirm_popup*          confirm{app.root()->addNew<ui::confirm_popup>("account-confirm")};
 		ui::modal_dialog* name_dialog{app.root()->addNew<ui::modal_dialog>("account-name-dialog", "Change name")};
 		// A file, so a test can fix a history row's time from outside.
 		std::filesystem::path                  path{test_support::unique_temp_path("manage-names.db")};

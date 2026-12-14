@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { clickSettled, gotoSettled } from './wt-helpers';
+import { expectToastContaining } from './toasts';
 
 // EVERY contact message the suite files is sent from an address at this
 // domain, and that is how one is recognised as the suite's own. `.invalid` is
@@ -60,7 +61,7 @@ export async function submitContactMessage(
     await page.fill('#contact-body', fields.body);
     await page.waitForTimeout(3500);
     await page.locator('main .button-primary').click();
-    await expect(page.locator('.form-success')).toContainText('received', { timeout: 8_000 });
+    await expectToastContaining(page, 'received', { timeout: 8_000 });
   }).toPass({ timeout: 75_000, intervals: [1_000, 2_000, 4_000, 8_000] });
 }
 

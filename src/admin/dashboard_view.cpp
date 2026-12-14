@@ -392,7 +392,7 @@ namespace admin
 					// Counted over exactly the text an export would write
 					// (admin/needs_input.hpp), plus each draft's own markers, which
 					// a publish would put on the site.
-					hits      = find_needs_input(m_content, m_ctx.drafts);
+					hits      = find_needs_input(m_content, m_ctx.drafts, m_ctx.session.user_id);
 					unhandled = m_ctx.contact_store.unhandled_count();
 
 					// The door terminals are an admin's alone, by role (attendance
@@ -463,7 +463,7 @@ namespace admin
 				// drawn with zeroes in them: zero is a number a coach would act
 				// on.
 				add_paragraph(m_body,
-				              m_page.has_value() || m_drafts_only
+				              m_page.has_value() || m_drafts_only || !may_export_content(m_ctx.session)
 				                ? "The site's content could not be read, so there is nothing to show here: " + read_error
 				                : "The site's content could not be read, so there is nothing to show here and the "
 				                  "Export button below will refuse: " +
@@ -475,7 +475,7 @@ namespace admin
 				// catches its own failures, and a screen that offered nothing
 				// at all would send a coach to the command line with no idea
 				// what to run.
-				if(!m_page.has_value() && !m_drafts_only)
+				if(!m_page.has_value() && !m_drafts_only && may_export_content(m_ctx.session))
 				{
 					add_export_section(m_body);
 				}
@@ -556,7 +556,10 @@ namespace admin
 				auto* const cards = m_body->addNew<Wt::WContainerWidget>();
 				cards->setStyleClass("admin-cards");
 				add_recent_changes(cards, revisions);
-				add_export_section(cards);
+				if(may_export_content(m_ctx.session))
+				{
+					add_export_section(cards);
+				}
 			}
 		}
 
@@ -1554,6 +1557,13 @@ namespace admin
 			if(const auto refusal = content_write_refusal(m_ctx.session, "exported"); !refusal.empty())
 			{
 				report(refusal);
+				return;
+			}
+			// Export is the Admin role's alone: a coach holds the same content
+			// capability, so the role itself is tested, as just re-read.
+			if(!may_export_content(m_ctx.session))
+			{
+				report(access_changed_message("exported", "export the site's text"));
 				return;
 			}
 			const auto destination = export_destination();

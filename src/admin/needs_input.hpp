@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,7 @@ namespace admin
 {
 	class draft_db;
 	struct draft_entry;
+	struct unsaved_copy;
 
 	// The marker the recreation uses for something the live site does not
 	// publish. Spelled once, in content/needs_input.hpp, because README.md and
@@ -65,16 +67,20 @@ namespace admin
 	// ("Draft of the FRC page", its editor, in_draft), newest saved first.
 	// Its total is an export's markers plus the drafts': the overview's
 	// Needs input count, since a draft's marker is still owed.
-	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts);
+	// `viewer` is the signed-in account whose editor each Edit link opens:
+	// a hit's anchor follows that person's own working copy of the item.
+	std::vector<needs_input_hit> find_needs_input(content_db& content, draft_db& drafts, long long viewer = 0);
 
 	// Markers in a draft's snapshot, counted over the text to_json writes
 	// for it (its raw text, when it will not parse): the count its hit in
 	// find_needs_input and its row in the drafts list both show.
 	int needs_input_in_draft(const draft_entry& draft);
 
-	// Where in its editor a draft's first marker is: the first marked
+	// Where in its editor a draft's first marker is, as the viewer's editor
+	// draws it: read from the viewer's own working copy when they have one
+	// (never anyone else's), else from the draft. The first marked
 	// section's anchor, else page-details for a page's own fields, else empty.
-	std::string needs_input_anchor_in_draft(const draft_entry& draft);
+	std::string needs_input_anchor_for(const draft_entry& draft, const std::optional<unsaved_copy>& viewer_copy);
 
 	// The total over `hits`.
 	int needs_input_total(const std::vector<needs_input_hit>& hits);

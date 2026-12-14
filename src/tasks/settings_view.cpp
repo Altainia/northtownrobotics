@@ -941,11 +941,6 @@ namespace tasks
 		return out;
 	}
 
-	std::string settings_view::live_message_for_test() const
-	{
-		return m_status.live()->text().toUTF8();
-	}
-
 	std::string settings_view::summary_for_test() const
 	{
 		return m_status.summary()->text().toUTF8();

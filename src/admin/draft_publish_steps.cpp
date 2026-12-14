@@ -736,13 +736,16 @@ namespace admin
 		if(!source->from_live && !ctx.drafts.discard(kind, id, source->draft.version) &&
 		   ctx.drafts.find(kind, id).has_value())
 		{
+			const auto kept = with_note("Someone saved the draft again while it was publishing; their newer draft is "
+			                            "still here.");
 			return {.outcome = publish_outcome::published,
-			        .message = with_note("Published. Someone saved the draft again while it was publishing; their "
-			                             "newer draft is still here."),
+			        .message = "Published. " + kept,
+			        .note    = kept,
 			        .summary = history.summary};
 		}
 		return {.outcome = publish_outcome::published,
 		        .message = with_note(ops.words.published),
+		        .note    = note,
 		        .summary = history.summary};
 	}
 	bool run_unpublish(const render_context& ctx, entity_kind kind, long long id, const unpublish_kind_ops& ops)

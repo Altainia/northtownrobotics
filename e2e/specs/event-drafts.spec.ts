@@ -13,6 +13,7 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { scanBothSchemes } from '../axe-scan';
+import { expectToast, expectToastContaining } from '../toasts';
 
 // The event editor on drafts (drafts Part B): Submit for review writes the event's
 // draft and never the live event; a new event is Not on site (in neither
@@ -79,7 +80,7 @@ async function publish(page: Page) {
   await clickSettled(page, '#publish-event');
   await expect(page.locator('dialog#editor-dialog[open] #publish-confirm')).toBeVisible();
   await clickSettled(page, '#publish-confirm');
-  await expect(page.locator('#event-editor-live')).toContainText('Published.');
+  await expectToastContaining(page, 'Published.');
 }
 
 // Deletes the event whose editor is at `path`, through Delete event… and its
@@ -177,7 +178,7 @@ test.describe('Event drafts', () => {
       ]);
       await setForm(page, [['#event-end-date', '2099-04-19']]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await expect(page.locator('#draft-banner-text')).toContainText('This event is not on the site yet.');
 
       // The list says so in words (the row is the live event's).
@@ -215,7 +216,7 @@ test.describe('Event drafts', () => {
       // Unpublish takes it off both again.
       await clickSettled(page, '#unpublish-event');
       await clickSettled(page, '#unpublish-confirm');
-      await expect(page.locator('#event-editor-live')).toContainText('Unpublished.');
+      await expectToastContaining(page, 'Unpublished.');
       await visitorSees(browser, title, false);
     } finally {
       try {
@@ -257,7 +258,7 @@ test.describe('Event drafts', () => {
       await expect(page.locator('#event-end-date')).toBeVisible();
       await setForm(page, [['#event-end-date', '2099-04-20']]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
 
       // Unticking a box hides its field and clears it.
       await setForm(page, [['#event-has-end-time', { checked: false }]]);
@@ -340,7 +341,7 @@ test.describe('Event drafts', () => {
         ['#event-end-date', '2099-04-20'],
       ]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
 
       // Without JavaScript a plain post omits an unticked box: the form
       // reads that as unticked (ui::form_checkbox), never as "unchanged".
@@ -357,7 +358,7 @@ test.describe('Event drafts', () => {
           ],
           '#save-draft',
         );
-        await expect(plain.page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+        await expectToast(plain.page, 'Submitted for review.');
 
         // A fresh load draws the draft as stored.
         await gotoSettled(plain.page, path);
@@ -408,7 +409,7 @@ test.describe('Event drafts', () => {
       ]);
       await setForm(page, [['#event-end-date', iso(day(1))]]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await publish(page);
 
       paths.push(await newEvent(page));
@@ -420,7 +421,7 @@ test.describe('Event drafts', () => {
       ]);
       await setForm(page, [['#event-end-time', '17:00']]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await publish(page);
 
       const visitor = await browser.newContext({ locale: 'en-US' });
@@ -476,7 +477,7 @@ test.describe('Event drafts', () => {
         ['#event-date', UPCOMING_DATE], ['#event-start-time', UPCOMING_TIME],
       ]);
       await clickSettled(page, '#save-draft');
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await visitorSees(browser, title, false);
 
       await gotoSettled(coachSide.page, path);
@@ -502,14 +503,14 @@ test.describe('Event drafts', () => {
       path = await newEvent(first.page);
       await setForm(first.page, [['#event-title', `E2E Stale Event ${Date.now().toString(36)}`]]);
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(first.page, 'Submitted for review.');
 
       // Both open the draft; the first saves again, then the second saves.
       await gotoSettled(second.page, path);
       await scripted(second.page);
       await first.page.locator('#event-location').fill('Saved first');
       await clickSettled(first.page, '#save-draft');
-      await expect(first.page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(first.page, 'Submitted for review.');
 
       await second.page.locator('#event-location').fill('Typed second');
       await clickSettled(second.page, '#save-draft');
@@ -547,7 +548,7 @@ test.describe('Event drafts', () => {
       await gotoSettled(drafterSide.page, path);
       await expect(drafterSide.page.locator('#save-draft')).toBeEnabled();
       await submitForm(drafterSide.page, [['#event-location', 'Drafted without scripts']], '#save-draft');
-      await expect(drafterSide.page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(drafterSide.page, 'Submitted for review.');
       await expect(drafterSide.page.locator('#draft-banner')).toBeVisible();
     } finally {
       try {
@@ -580,13 +581,13 @@ test.describe('Event drafts', () => {
         ],
         '#save-draft',
       );
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await visitorSees(browser, title, false);
 
       await clickSettled(page, '#publish-event');
       await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
-      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       await visitorSees(browser, title, true);
 
       await clickSettled(page, '#delete-event');

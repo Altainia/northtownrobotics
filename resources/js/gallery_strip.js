@@ -26,6 +26,10 @@
   // A pixel of slack: snapping and zoom leave the scroll a fraction off a
   // photo's start.
   var SLACK = 1;
+  // A photo's position is read from layout boxes, which are whole pixels
+  // (offsetLeft, offsetWidth, clientWidth), so it may be a pixel and a half
+  // off where the track really rests on it.
+  var ROUNDED = 2;
 
   // Where the track scrolls to from `at`, given where each photo starts
   // (`starts`, in the track's scroll coordinates), moving `step` (1 or -1),
@@ -34,22 +38,27 @@
     var i;
     if (step > 0) {
       for (i = 0; i < starts.length; i++) {
-        if (starts[i] > at + SLACK) return Math.min(starts[i], max);
+        if (starts[i] > at + ROUNDED) return Math.min(starts[i], max);
       }
       return at;
     }
     for (i = starts.length - 1; i >= 0; i--) {
-      if (starts[i] < at - SLACK) return Math.max(starts[i], 0);
+      if (starts[i] < at - ROUNDED) return Math.max(starts[i], 0);
     }
     return at;
   }
 
-  function atStart(at) {
-    return at <= SLACK;
+  // Whether the track is at its start or end: its scroll's own end, or, for
+  // a centred strip, the first or last photo's snap position (`first`,
+  // `last`). The track's end padding is in one engine's scrollable area and
+  // not in another's, so the scroll's end alone can lie a few pixels past
+  // the last photo, where Next would stay live and move nothing.
+  function atStart(at, first) {
+    return at <= SLACK || (first !== undefined && at <= first + ROUNDED);
   }
 
-  function atEnd(at, max) {
-    return at >= max - SLACK;
+  function atEnd(at, max, last) {
+    return at >= max - SLACK || (last !== undefined && at >= Math.min(max, last) - ROUNDED);
   }
 
   // Whether a track has anything to scroll: content wider than its box by
@@ -89,27 +98,29 @@
     return id ? document.getElementById(id) : null;
   }
 
-  // The scroll position that puts each photo in the middle of the track.
-  // (The track's inline padding, set while it is centred, lets the first and
-  // last photo get there.)
-  function startsOf(track) {
+  // The scroll position that puts each photo in the middle of the track: its
+  // centre (in the track's scroll coordinates: the track is the photos'
+  // offsetParent, .scroll-region being position: relative) less half the
+  // track. From layout boxes, never drawn rects. (The room before the first
+  // photo and after the last, set while it is centred, lets those two get
+  // there.)
+  function snapsOf(track) {
     var items = track.querySelectorAll('.gallery-items > li');
-    var box = track.getBoundingClientRect();
-    var middle = box.left + box.width / 2;
-    var starts = [];
+    var half = track.clientWidth / 2;
+    var snaps = [];
     for (var i = 0; i < items.length; i++) {
-      var r = items[i].getBoundingClientRect();
-      starts.push(track.scrollLeft + (r.left + r.width / 2) - middle);
+      snaps.push(items[i].offsetLeft + items[i].offsetWidth / 2 - half);
     }
-    return starts;
+    return snaps;
   }
+  window.ntrGalleryStrip.snapsOf = snapsOf;
 
   // Whether the photos themselves are wider than the track: measured from
   // their layout boxes (offsetLeft / offsetWidth), which ignore the
   // neighbours' scale(0.9) (a drawn rect would shrink the span once centring
   // is on and flip it off again), and not from scrollWidth, which the
-  // centring margins on the first and last photo would always push past the
-  // track.
+  // centring room before the first photo and after the last would always push
+  // past the track.
   function scrolls(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     if (!items.length) return false;
@@ -130,17 +141,18 @@
   function markCurrent(track) {
     var items = track.querySelectorAll('.gallery-items > li');
     var on = scrolls(track);
+    // data-fits turns off a Strip's centring, which the stylesheet starts
+    // from the server's data-strip so that this first run moves nothing.
     if (on) {
       track.setAttribute('data-centred', '');
+      track.removeAttribute('data-fits');
     } else {
       track.removeAttribute('data-centred');
+      track.setAttribute('data-fits', '');
     }
     var at = -1;
     if (on) {
-      var starts = startsOf(track);
-      var centres = [];
-      for (var i = 0; i < starts.length; i++) centres.push(starts[i]);
-      at = currentIndex(centres, track.scrollLeft);
+      at = currentIndex(snapsOf(track), track.scrollLeft);
     }
     for (var j = 0; j < items.length; j++) {
       if (j === at) {
@@ -151,6 +163,8 @@
     }
   }
 
+  window.ntrGalleryStrip.markCurrent = markCurrent;
+
   function maxOf(track) {
     return Math.max(0, track.scrollWidth - track.clientWidth);
   }
@@ -160,10 +174,14 @@
     if (!track) return;
     markCurrent(track);
     if (!track.id) return;
+    // A centred strip ends at its first and last photo's snap positions.
+    var snaps = track.hasAttribute('data-centred') ? snapsOf(track) : [];
     var buttons = document.querySelectorAll('[data-gallery-step][aria-controls="' + track.id + '"]');
     for (var i = 0; i < buttons.length; i++) {
       var back = buttons[i].getAttribute('data-gallery-step') === '-1';
-      var stuck = back ? atStart(track.scrollLeft) : atEnd(track.scrollLeft, maxOf(track));
+      var stuck = back
+        ? atStart(track.scrollLeft, snaps.length ? snaps[0] : undefined)
+        : atEnd(track.scrollLeft, maxOf(track), snaps.length ? snaps[snaps.length - 1] : undefined);
       if (stuck) {
         buttons[i].setAttribute('aria-disabled', 'true');
       } else {
@@ -239,7 +257,7 @@
     var track = trackOf(button);
     if (!track) return;
     var step = Number(button.getAttribute('data-gallery-step'));
-    var to = target(startsOf(track), track.scrollLeft, step, maxOf(track));
+    var to = target(snapsOf(track), track.scrollLeft, step, maxOf(track));
     // The stylesheet's scroll-behavior decides smooth or not (reduced
     // motion), so scrollTo says nothing about it.
     track.scrollTo({ left: to });

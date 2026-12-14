@@ -33,9 +33,10 @@ import {
 } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
 import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
-import { deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
+import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, revealSection, sectionIds } from '../sections';
+import { expectToast, expectToastContaining, holdToasts, raiseToast } from '../toasts';
 import {
   ACCOUNT_CONFIRM,
   ACCOUNT_DIALOG,
@@ -322,7 +323,7 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   if (title) entries.push(['#page-title', title]);
   await setForm(page, entries);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
 }
 
 // Discards `slug`'s draft, if it has one.
@@ -377,7 +378,7 @@ async function saveRobotDraft(page: Page, season: string) {
   await openRobotDraftEditor(page);
   await setForm(page, [['#robot-season', season]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#robot-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
 }
 
 async function discardRobotDraft(page: Page) {
@@ -404,7 +405,7 @@ async function saveSponsorDraft(page: Page, name: string) {
   await openSponsorDraftEditor(page);
   await setForm(page, [['#sponsor-name', name]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#sponsor-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
 }
 
 async function discardSponsorDraft(page: Page) {
@@ -435,7 +436,7 @@ async function createA11yEvent(page: Page, title: string) {
   await openA11yEvent(page, title);
   await setForm(page, [['#event-title', title]]);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
   await openA11yEvent(page, title);
 }
 
@@ -481,7 +482,7 @@ function terminalFixtureName(what: string, scheme: Scheme): string {
 async function registerTerminal(page: Page, name: string): Promise<string> {
   await gotoSettled(page, '/attendance/terminals');
   await submitForm(page, [['#terminal-name', name]], '#terminal-register');
-  await expect(page.locator('#terminals-live')).toContainText(`Registered ${name}.`);
+  await expectToastContaining(page, `Registered ${name}.`);
   return ((await page.locator('#terminal-key').textContent()) ?? '').trim();
 }
 
@@ -491,7 +492,7 @@ async function revokeTerminal(page: Page, name: string) {
   if ((await revoke.count()) === 0) return;
   await clickSettled(page, revoke);
   await clickSettled(page, page.getByRole('button', { name: `Revoke ${name} now`, exact: true }));
-  await expect(page.locator('#terminals-live')).toContainText(`Revoked ${name}.`);
+  await expectToastContaining(page, `Revoked ${name}.`);
 }
 
 // The attendance screens' fixtures (attendance spec §5): a student per state
@@ -562,7 +563,7 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
   }
   await setForm(page, [['.correct-void input', 'Pressed for a friend']]);
   await clickSettled(page, '.correct-void button');
-  await expect(page.locator('#correct-live')).toHaveText('Set aside.');
+  await expectToast(page, 'Set aside.');
   return { id, forgotten, setAside, range, claim };
 }
 
@@ -573,7 +574,7 @@ async function addOnDayPage(page: Page, id: string, day: string, time: string) {
   await submitForm(page, [['#correct-add-time', time]], '#correct-add');
   // Two steps on the page: what the day becomes, then Confirm.
   await clickSettled(page, '#correct-add-confirm');
-  await expect(page.locator('#correct-live')).toHaveText('Added.');
+  await expectToast(page, 'Added.');
 }
 
 // Opens the record's correction popup on one day ("Correct this day").
@@ -683,7 +684,7 @@ async function linkedStudent(page: Page, username: string, scripted: boolean) {
     await clickSettled(page, '#google-link-open');
     await page.locator('#google-link-current').fill(A11Y_BELL_STUDENT_PASSWORD);
     await clickSettled(page, '#google-link-submit');
-    await expect(page.locator('#signin-card-status')).toHaveText('Google account linked.');
+    await expectToast(page, 'Google account linked.');
   } else {
     await gotoSettled(page, '/account/google/link');
     await submitForm(page, [['#google-link-current', A11Y_BELL_STUDENT_PASSWORD]], '#google-link-submit');
@@ -734,7 +735,7 @@ async function plantNotifications(page: Page, username: string, comments: number
     await readyToComment(admin);
     await addAssignee(admin, username);
     await clickSettled(admin, '#save-task');
-    await expect(admin.locator('.task-page [role="status"]')).toContainText('Saved.');
+    await expectToastContaining(admin, 'Saved.');
     for (let i = 1; i <= comments; i++) {
       const body = `Notification row ${i} of ${comments}.`;
       await submitForm(admin, [['#comment-body', body]], '#comment-post');
@@ -773,7 +774,7 @@ async function uploadTrayPhoto(page: Page): Promise<{ key: string; file: string 
     buffer: REVIEW_PNG,
   });
   await clickSettled(page, '#photo-tray-submit');
-  await expect(page.locator('#photo-tray-live')).toContainText('Added 1 photo.', { timeout: 20_000 });
+  await expectToastContaining(page, 'Added 1 photo.', { timeout: 20_000 });
   const added = trayPhotosOf(a11yCoachCredentials.username).filter((p) => !before.has(p.id));
   uploadedTrayPhotos.push(...added);
   expect(added, 'the upload added exactly one photo to the coach\'s tray').toHaveLength(1);
@@ -837,7 +838,7 @@ async function deleteTrayCard(page: Page, { key, file }: { key: string; file: st
     throw new Error(
       `the tray photo ${key} (${file}) was not deleted.\n` +
         `  summary: ${await text('#photo-tray-summary')}\n` +
-        `  live: ${await text('#photo-tray-live')}\n` +
+        `  live: ${await text('#toasts-live')}\n` +
         `  card says: ${await text(`li.photo-tray-card:has(img[src$="/${file}"]) [id^="photo-uses-"]`)}\n` +
         `  confirmation still open: ${(await page.locator('dialog#photo-tray-dialog[open]').count()) > 0}\n` +
         `  stored uses of the key: ${storedUsesOfKey(key).join('; ') || 'none'}\n` +
@@ -888,7 +889,7 @@ async function draftWithTrayPhoto(page: Page, slug: string, alt: string, fields:
   await clickSettled(page, '#placement-done');
   await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
   await page.locator('#save-draft').click();
-  await expect(page.locator('#page-editor-live')).toHaveText('Submitted for review.');
+  await expectToast(page, 'Submitted for review.');
 }
 
 const states: PageState[] = [
@@ -1644,7 +1645,6 @@ const states: PageState[] = [
       '.correct-page h2',
       '#correct-back',
       '#correct-now',
-      '#correct-live',
       '.correct-void label',
       '[id^="correct-void-after-"]',
       'li.correct-entry s',
@@ -2097,7 +2097,7 @@ const states: PageState[] = [
         ['#prefs-clock', { option: '12-hour (5:57 pm)' }],
         ['#prefs-date-order', { option: 'Match my browser' }],
       ]);
-      await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
     },
     present: [
       '.display-preferences h2',
@@ -2106,7 +2106,6 @@ const states: PageState[] = [
       '#prefs-date-order',
       'label[for="prefs-date-order"]',
       '.display-preferences .card-saved-note',
-      '.display-preferences [role="status"]',
     ],
   },
   {
@@ -2127,7 +2126,7 @@ const states: PageState[] = [
       const before = await box.isChecked();
       await clickSettled(page, box);
       await expect(box).toBeChecked({ checked: !before });
-      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
     },
     undo: async (page) => {
       await gotoSettled(page, '/members');
@@ -2136,14 +2135,13 @@ const states: PageState[] = [
       if (!(await box.isChecked())) {
         await clickSettled(page, box);
         await expect(box).toBeChecked();
-        await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+        await expectToast(page, 'Saved.');
       }
     },
     present: [
       '.task-preferences h2',
       'label[for="task-pref-watch-on-create"]',
       '.task-preferences .card-saved-note',
-      '.task-preferences [role="status"]',
     ],
   },
   // My account as a coach sees it (layout overhaul spec §5): the header card
@@ -2225,9 +2223,9 @@ const states: PageState[] = [
       await page.locator('#change-password-again').fill(A11Y_SIGNED_OUT_SECOND_PASSWORD);
       await clickSettled(page, '#change-password-submit');
       await expect(page.locator('dialog#change-password-dialog')).toBeHidden();
-      await expect(page.locator('#signin-card-status')).toHaveText(CHANGE_PASSWORD_DONE);
+      await expectToast(page, CHANGE_PASSWORD_DONE);
     },
-    present: ['#signin-card-status[aria-live="polite"]', '#change-password-open'],
+    present: ['#change-password-open'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, changePasswordStudent('popup', scheme))),
   },
@@ -2572,7 +2570,7 @@ const states: PageState[] = [
       await clickSettled(page, '#password-remove-action');
       await expect(page.locator('#signin-add-password-note')).toBeVisible();
     },
-    present: ['#signin-card-status[aria-live="polite"]', '#signin-add-password-note', '#signin-google-status'],
+    present: ['#signin-add-password-note', '#signin-google-status'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, waysStudent('removed', scheme))),
   },
@@ -2694,7 +2692,7 @@ const states: PageState[] = [
         const setupPage = await setup.newPage();
         await gotoSettled(setupPage, firstClaim);
         await clickSettled(setupPage, '#claim-google');
-        await expect(setupPage.locator('#account-notice')).toBeVisible();
+        await expectToast(setupPage, 'Your account is set up with Google, and you are signed in.');
       } finally {
         await setup.close();
       }
@@ -2712,7 +2710,7 @@ const states: PageState[] = [
   },
   {
     // A claim set up with Google lands on My account in a new session,
-    // which says so above everything else.
+    // which says so in a toast.
     name: 'My account just after setting up with Google',
     session: 'signed out',
     reach: async (page, scheme) => {
@@ -2730,9 +2728,10 @@ const states: PageState[] = [
       // The finish step's redirect is itself a full page load of a new
       // session, so this is a direct load; the notice is shown once, so it
       // is scanned here and never reloaded.
-      await expect(page.locator('#account-notice')).toContainText('set up with Google');
+      await expectToast(page, 'Your account is set up with Google, and you are signed in.');
+      await holdToasts(page);
     },
-    present: ['#account-notice', '.account-panel'],
+    present: ['#toast-list .toast', '.account-panel'],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAccountIfPresent(admin, googleClaimStudent('done', scheme))),
   },
@@ -3152,7 +3151,7 @@ const states: PageState[] = [
         await gotoSettled(other, path);
         await other.locator('#task-editor-description').fill('Theirs.');
         await clickSettled(other, '#save-task');
-        await expect(other.locator('.task-page [role="status"]')).toHaveText('Saved.');
+        await expectToast(other, 'Saved.');
       } finally {
         await other.close();
       }
@@ -4388,7 +4387,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-all-day', { checked: true }]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await openA11yEvent(page, title);
       await expect(page.locator('#event-start-time')).toBeHidden();
     },
@@ -4414,7 +4413,7 @@ const states: PageState[] = [
         ['#event-end-date', '2099-04-20'],
       ]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await openA11yEvent(page, title);
     },
     present: ['#event-start-time', '#event-has-end-time', '#event-end-time', '#event-end-date'],
@@ -4466,7 +4465,7 @@ const states: PageState[] = [
       await setForm(page, [['#event-end-date', iso(1)]]);
       await clickSettled(page, '#publish-event');
       await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
-      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       await gotoSettled(page, '/upcoming-events');
       await expect(page.locator('main li.event').filter({ hasText: title })).toBeVisible();
     },
@@ -4486,7 +4485,7 @@ const states: PageState[] = [
       await createA11yEvent(page, title);
       await setForm(page, [['#event-description', `NEEDS-INPUT: a11y event ${scheme}`]]);
       await page.locator('#save-draft').click();
-      await expect(page.locator('#event-editor-live')).toHaveText('Submitted for review.');
+      await expectToast(page, 'Submitted for review.');
       await openA11yEvent(page, title);
       await clickSettled(page, '#publish-event');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
@@ -4531,7 +4530,7 @@ const states: PageState[] = [
       await setForm(page, [['#event-date', '2001-03-12'], ['#event-start-time', '08:30']]);
       await clickSettled(page, '#publish-event');
       await clickSettled(page, page.locator('dialog#editor-dialog[open] #publish-confirm'));
-      await expect(page.locator('#event-editor-live')).toContainText('Published.');
+      await expectToastContaining(page, 'Published.');
       await openA11yEvent(page, title);
       await clickSettled(page, '#unpublish-event');
       await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
@@ -5931,7 +5930,7 @@ const states: PageState[] = [
       await onNotificationsAs(page, username, claim);
       const assigned = page.locator('li.notification-row', { hasText: 'assigned you to this task' });
       await clickSettled(page, assigned.locator('.notification-mark'));
-      await expect(page.locator('#notifications-live')).toHaveText('Marked read.');
+      await expectToast(page, 'Marked read.');
       await page.locator('#notifications-show-read').check();
       // The read row coming back is the save's answer; nothing is said.
       await expect(assigned.locator('.notification-mark')).toHaveText('Mark unread');
@@ -6447,10 +6446,27 @@ const states: PageState[] = [
       'label[for="documents-heading-select"]',
       'fieldset#documents-roles legend',
       'label[for="documents-role-parent"]',
+      '#documents-roles-first',
+      '#documents-roles-second',
       '#documents-save',
       '#documents-cancel',
     ],
     cleanup: (scheme) => removeAdminDocument('add', scheme),
+  },
+  {
+    // All pressed: the five switches ticked by the script, the focus on All.
+    name: 'documents admin, add dialog with All pressed',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('all', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await page.locator('#documents-roles-first').click();
+      await expect(page.locator('#documents-role-admin')).toBeChecked();
+    },
+    present: ['#documents-roles-first:focus', '#documents-roles-second', '#documents-role-student:checked'],
+    cleanup: (scheme) => removeAdminDocument('all', scheme),
   },
   {
     name: 'documents admin, add dialog open with a refusal',
@@ -6508,6 +6524,86 @@ const states: PageState[] = [
       '#documents-back',
     ],
     cleanup: (scheme) => removeAdminDocument('page', scheme),
+  },
+  {
+    // A document lifted by its grip from the keyboard (documents_drag.js):
+    // Space lifts it and Down moves the orange bar into the next heading, a
+    // second seeded one. Escape puts it back, so nothing moves.
+    name: 'documents drag bar shown',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const a = seedAdminDocument('drag-a', scheme);
+      seedAdminDocument('drag-b', scheme);
+      await gotoSettled(page, '/admin/documents');
+      const grip = page.locator(`#documents-grip-${a.id}`);
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator(`#documents-row-${a.id}.is-drag-origin`)).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+    },
+    present: ['body > .documents-drop-bar', '#documents-admin-list tr.is-drag-origin', '[data-documents-grip]'],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .documents-drop-bar')).toHaveCount(0);
+    },
+    cleanup: (scheme) => {
+      removeAdminDocument('drag-a', scheme);
+      removeAdminDocument('drag-b', scheme);
+    },
+  },
+  {
+    // A page lifted by its grip on the Pages list from the keyboard
+    // (pages_drag.js): Space lifts the first page and Down moves the orange
+    // bar one place. Escape puts it back, so the menu's order never changes.
+    name: 'pages drag bar shown',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/pages');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const grip = page.locator('[data-pages-grip]').first();
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator('#pages-admin-list tr.is-drag-origin')).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .pages-drop-bar')).toBeVisible();
+    },
+    present: ['body > .pages-drop-bar', '#pages-admin-list tr.is-drag-origin', '[data-pages-grip]', '#pages-order-note'],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .pages-drop-bar')).toHaveCount(0);
+    },
+  },
+  {
+    // The toast area (src/widgets/toast.hpp) holding as many as it shows.
+    // Raised in the browser (ntrToast.show), the same element the server draws.
+    name: 'three toasts shown',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/');
+      for (const words of ['Saved.', 'Added Sam.', 'Published the page.']) await raiseToast(page, words);
+      await holdToasts(page);
+      await expect(page.locator('#toast-list .toast:not([hidden])')).toHaveCount(3);
+    },
+    present: ['#toasts .toast:nth-child(3)', '#toasts .toast:nth-child(3) .toast-dismiss button'],
+  },
+  {
+    // A server toast without JavaScript: drawn with the page a form post
+    // returns (the contact form's confirmation), its X a submit.
+    name: 'a toast without JavaScript, after the contact form sends',
+    session: 'signed out',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await page.goto('/contact');
+      await page.fill('#contact-name', `A11y toast ${scheme}`);
+      await page.fill('#contact-email', `a11y-toast${E2E_SENDER_DOMAIN}`);
+      await page.fill('#contact-body', 'A toast drawn with the page.');
+      await page.waitForTimeout(3500);
+      await page.locator('main .button-primary').click();
+      await expect(page.locator('#toast-list .toast')).toHaveCount(1);
+    },
+    present: ['#toast-list .toast .toast-text', '#toast-list .toast .toast-dismiss button'],
   },
   // "documents page, empty" is not here: a parent with nothing to open is
   // global state that documents.spec.ts changes from another worker. It is
@@ -6779,7 +6875,7 @@ test.describe('a11y state fixtures', () => {
           '#task-create',
         );
         await expect(coachPage.locator('#board-dialog')).toBeHidden();
-        await expect(coachPage.locator('.board > [role="status"]')).toHaveText('Created.');
+        await expectToast(coachPage, 'Created.');
 
         // Saved AFTER the fixture work, so nothing below re-signs this account in
         // — the per-username sign-in limiter caps attempts at ten, process-wide

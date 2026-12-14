@@ -16,6 +16,7 @@
 #include <memory>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "admin/documents_admin.hpp"
@@ -28,6 +29,7 @@
 #include "tasks/attachment_limits.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "toast_capture.hpp"
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md,
 // "The Site admin tab"): headings and their documents in order, moved,
@@ -98,9 +100,10 @@ namespace
 
 TEST_CASE("the tab lists headings and their documents in order, with their ids", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips = f.heading("Field trips");
 	const auto forms = f.heading("Forms");
@@ -144,9 +147,10 @@ TEST_CASE("the tab lists headings and their documents in order, with their ids",
 
 TEST_CASE("Move down then Move up restores the order of headings and of documents", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto first  = f.heading("First");
 	const auto second = f.heading("Second");
@@ -191,9 +195,10 @@ TEST_CASE("Move down then Move up restores the order of headings and of document
 
 TEST_CASE("a heading with documents under it is not deleted", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips = f.heading("Field trips");
 	f.document(trips, "Permission slip");
@@ -207,9 +212,10 @@ TEST_CASE("a heading with documents under it is not deleted", "[documents_admin]
 
 TEST_CASE("an empty heading is deleted behind its question", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto empty  = f.heading("Old heading");
 	auto       screen = f.open();
@@ -224,9 +230,10 @@ TEST_CASE("an empty heading is deleted behind its question", "[documents_admin]"
 TEST_CASE("a document deleted elsewhere before Delete is confirmed says so, and its row is gone",
           "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips  = f.heading("Field trips");
 	const auto slip   = f.document(trips, "Permission slip");
@@ -247,9 +254,10 @@ TEST_CASE("a document deleted elsewhere before Delete is confirmed says so, and 
 
 TEST_CASE("a document is deleted, row and file", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips = f.heading("Field trips");
 	const auto slip  = f.document(trips, "Permission slip");
@@ -266,10 +274,11 @@ TEST_CASE("a document is deleted, row and file", "[documents_admin]")
 
 TEST_CASE("a heading is added and renamed in the popup", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	auto                        screen = f.open();
 
 	click(*screen, "documents-add-heading");
 	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-heading-dialog")->is_open());
@@ -295,9 +304,10 @@ TEST_CASE("a heading is added and renamed in the popup", "[documents_admin]")
 
 TEST_CASE("a heading renamed after another session deleted it says so, and is gone", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto old    = f.heading("Old heading");
 	auto       screen = f.open();
@@ -315,9 +325,10 @@ TEST_CASE("a heading renamed after another session deleted it says so, and is go
 
 TEST_CASE("a press after the viewer lost administer_site changes nothing", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto first  = f.heading("First");
 	const auto second = f.heading("Second");
@@ -332,9 +343,10 @@ TEST_CASE("a press after the viewer lost administer_site changes nothing", "[doc
 
 TEST_CASE("a press after the account is gone signs out and changes nothing", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto first = f.heading("First");
 	f.heading("Second");
@@ -348,9 +360,10 @@ TEST_CASE("a press after the account is gone signs out and changes nothing", "[d
 
 TEST_CASE("the no-JavaScript pages answer on their paths and nowhere else", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips = f.heading("Field trips");
 	const auto slip  = f.document(trips, "Permission slip");
@@ -378,9 +391,10 @@ TEST_CASE("the no-JavaScript pages answer on their paths and nowhere else", "[do
 
 TEST_CASE("the delete page deletes the document and the heading page renames", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	const auto trips = f.heading("Field trips");
 	const auto slip  = f.document(trips, "Permission slip");
@@ -435,10 +449,11 @@ namespace
 
 TEST_CASE("with no heading yet the page says to add one and offers no Add document", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	auto                        screen = f.open();
 
 	const auto html = render(*screen);
 	CHECK(has(html, "Add a heading, then add documents under it."));
@@ -449,11 +464,12 @@ TEST_CASE("with no heading yet the page says to add one and offers no Add docume
 TEST_CASE("the add popup holds every field, and each refusal is said on its field with the rest kept",
           "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	const auto                 trips  = f.heading("Field trips");
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	auto                        screen = f.open();
 
 	click(*screen, "documents-add-" + std::to_string(trips));
 	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
@@ -470,7 +486,19 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D or an image (JPEG, PNG, WebP, SVG), up to " +
 	        std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
 	CHECK(has(html, ">Who can open it<"));
-	for(const auto* id: {"everyone", "student", "parent", "mentor", "coach", "admin"})
+	// No Everyone: All and None, a joined pair before the five.
+	CHECK_FALSE(has(html, "documents-role-everyone"));
+	CHECK_FALSE(has(html, "data-roles-everyone"));
+	CHECK(std::regex_search(html, std::regex{"<div[^>]*role=\"group\"[^>]*aria-label=\"Select roles\"|<div[^>]*"
+	                                         "aria-label=\"Select roles\"[^>]*role=\"group\""}));
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "documents-roles-first") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "documents-roles-first")->text().toUTF8() == "All");
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "documents-roles-second") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "documents-roles-second")->text().toUTF8() == "None");
+	CHECK(has(html, "data-roles-set=\"all\""));
+	CHECK(has(html, "data-roles-set=\"none\""));
+	CHECK(at(html, "id=\"documents-roles-first\"") < at(html, "id=\"documents-role-student\""));
+	for(const auto* id: {"student", "parent", "mentor", "coach", "admin"})
 	{
 		INFO(id);
 		const auto box = find_by_id<Wt::WCheckBox>(*screen, "documents-role-" + std::string{id});
@@ -523,9 +551,10 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 TEST_CASE("a heading deleted while the form was open is refused, and the Heading select no longer offers it",
           "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Forms");
 	const auto trips = f.heading("Field trips");
 	f.heading("Robots");
@@ -559,9 +588,10 @@ TEST_CASE("a heading deleted while the form was open is refused, and the Heading
 
 TEST_CASE("a valid add creates the row and the file, byte for byte, and closes the popup", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Forms");
 	const auto trips  = f.heading("Field trips");
 	auto       screen = f.open();
@@ -587,7 +617,7 @@ TEST_CASE("a valid add creates the row and the file, byte for byte, and closes t
 
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
 	CHECK(has(render(*screen), "id=\"documents-row-" + std::to_string(d.id) + "\""));
-	CHECK(text_of(*screen, "documents-admin-live") == "Added Permission slip.");
+	CHECK(test_support::toast_said() == "Added Permission slip.");
 }
 
 TEST_CASE("a file over the limit is refused with the limit, and one the server refused with the server's",
@@ -595,6 +625,7 @@ TEST_CASE("a file over the limit is refused with the limit, and one the server r
 {
 	Wt::Test::WTestEnvironment        environment;
 	Wt::WApplication                  app{environment};
+	test_support::toast_capture       toasts;
 	test_support::request_limit_guard limit_guard;
 	media::set_max_request_bytes(4LL * 1024 * 1024);
 
@@ -621,9 +652,10 @@ TEST_CASE("a file over the limit is refused with the limit, and one the server r
 
 TEST_CASE("edit changes title, description, heading and roles, and never offers a file", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Field trips");
 	const auto forms  = f.heading("Forms");
 	const auto slip   = f.document(f.db.headings().front().id, "Permission slip");
@@ -651,17 +683,18 @@ TEST_CASE("edit changes title, description, heading and roles, and never offers 
 	CHECK(d->heading_id == forms);
 	CHECK(d->roles == (role_bit(auth::role::student) | role_bit(auth::role::parent)));
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
-	CHECK(text_of(*screen, "documents-admin-live") == "Saved Signed slip.");
+	CHECK(test_support::toast_said() == "Saved Signed slip.");
 }
 
 TEST_CASE("an edit saved after another session deleted the document says so, and closes", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	const auto                 trips  = f.heading("Field trips");
-	const auto                 slip   = f.document(trips, "Permission slip");
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	const auto                  slip   = f.document(trips, "Permission slip");
+	auto                        screen = f.open();
 
 	click(*screen, "documents-edit-" + std::to_string(slip));
 	REQUIRE(documents::remove_document(f.db, f.fixture.media_root, slip).has_value());
@@ -685,8 +718,9 @@ TEST_CASE("the add page loaded without scripts gains the upload preview when scr
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication        app{environment};
-	documents_admin_fixture f;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Field trips");
 
 	upgradable_host host;
@@ -709,8 +743,9 @@ TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication        app{environment};
-	documents_admin_fixture f;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 
 	// No heading yet: said, and no form.
 	{
@@ -726,6 +761,12 @@ TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
 		CHECK(has(html, "id=\"documents-file\""));
 		CHECK(has(html, "id=\"documents-upload-note\""));
 		CHECK(has(html, "id=\"documents-back\""));
+		// All and None only with scripts, and no sentence in their place.
+		CHECK_FALSE(has(html, "documents-roles-first"));
+		CHECK_FALSE(has(html, "documents-roles-second"));
+		CHECK_FALSE(has(html, "Select roles"));
+		CHECK_FALSE(has(html, "documents-role-everyone"));
+		CHECK_FALSE(has(html, "script-needed"));
 	}
 	auto edit = f.open("/admin/documents/" + std::to_string(slip));
 	CHECK_FALSE(has(render(*edit), "id=\"documents-file\""));
@@ -748,11 +789,12 @@ TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
 
 TEST_CASE("a heading rename held up by a busy database keeps the popup and the typing", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	const auto                 trips  = f.heading("Field trips");
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	auto                        screen = f.open();
 
 	click(*screen, "documents-heading-rename-" + std::to_string(trips));
 	type_into(*screen, "documents-heading-title", "Trips");
@@ -776,11 +818,12 @@ TEST_CASE("a heading rename held up by a busy database keeps the popup and the t
 TEST_CASE("a heading delete refused for its documents shows the documents another session added",
           "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	const auto                 trips  = f.heading("Field trips");
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	auto                        screen = f.open();
 
 	const auto slip = f.document(trips, "Permission slip");
 	click(*screen, "documents-heading-delete-" + std::to_string(trips));
@@ -791,13 +834,14 @@ TEST_CASE("a heading delete refused for its documents shows the documents anothe
 TEST_CASE("a document delete refused at commit says nothing changed, and keeps the row and the file",
           "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
-	const auto                 trips  = f.heading("Field trips");
-	const auto                 slip   = f.document(trips, "Permission slip");
-	const auto                 file   = documents::stored_path(f.fixture.media_root, slip, "pdf");
-	auto                       screen = f.open();
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	const auto                  slip   = f.document(trips, "Permission slip");
+	const auto                  file   = documents::stored_path(f.fixture.media_root, slip, "pdf");
+	auto                        screen = f.open();
 
 	click(*screen, "documents-delete-" + std::to_string(slip));
 	{
@@ -819,9 +863,10 @@ TEST_CASE("a document delete refused at commit says nothing changed, and keeps t
 
 TEST_CASE("each heading's Add document opens the popup with that heading chosen", "[documents_admin]")
 {
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-	documents_admin_fixture    f;
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Forms");
 	const auto trips = f.heading("Field trips");
 	f.heading("Robots");
@@ -836,8 +881,9 @@ TEST_CASE("/admin/documents/new/<heading id> shows the form with that heading ch
 {
 	Wt::Test::WTestEnvironment environment;
 	environment.setAjax(false);
-	Wt::WApplication        app{environment};
-	documents_admin_fixture f;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
 	f.heading("Forms");
 	const auto trips = f.heading("Field trips");
 
@@ -849,4 +895,244 @@ TEST_CASE("/admin/documents/new/<heading id> shows the form with that heading ch
 	ctx.documents = &f.db;
 	CHECK(admin::make_documents_screen("/admin/documents/new/999999", ctx) == nullptr);
 	CHECK(admin::make_documents_screen("/admin/documents/new/x", ctx) == nullptr);
+}
+
+namespace
+{
+	// Each heading's documents, in the order the database lists them.
+	std::vector<std::pair<long long, long long>> placement(documents::document_db& db)
+	{
+		std::vector<std::pair<long long, long long>> out;
+		for(const auto& d: db.documents())
+		{
+			out.emplace_back(d.heading_id, d.id);
+		}
+		return out;
+	}
+
+	// A heading's list as drawn: its data-documents-build.
+	std::string stamp_of(Wt::WWidget& screen, long long heading)
+	{
+		auto* const section = find_by_id<Wt::WContainerWidget>(screen, "documents-heading-" + std::to_string(heading));
+		REQUIRE(section != nullptr);
+		return section->attributeValue("data-documents-build").toUTF8();
+	}
+
+	// What documents_drag.js sends for a drop from heading `from` to `to`: the
+	// source's stamp, then "|" and the target's when it is another heading.
+	std::string build_for(Wt::WWidget& screen, long long from, long long to)
+	{
+		return from == to ? stamp_of(screen, from) : stamp_of(screen, from) + "|" + stamp_of(screen, to);
+	}
+
+	void drop(Wt::WWidget& screen, long long doc, long long heading, int index, const std::string& build)
+	{
+		auto* const bridge = find_by_id<admin::documents_drop_bridge>(screen, "documents-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(std::to_string(doc), std::to_string(heading), index, build);
+	}
+} // namespace
+
+TEST_CASE("with scripts each document has a grip, and Move up and Move down are stacked icon buttons named for it",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips  = f.heading("Field trips");
+	const auto slip   = f.document(trips, "Permission slip");
+	const auto pack   = f.document(trips, "Packing list");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	const auto s      = std::to_string(slip);
+	const auto t      = std::to_string(trips);
+
+	// The grip, a named icon button.
+	CHECK(has(html, "id=\"documents-grip-" + s + "\""));
+	CHECK(has(html, ">Move Permission slip</span>"));
+	CHECK(has(html, "data-documents-grip"));
+	// The two moves, stacked after Edit… and Delete…, named for the document
+	// and showing "Move up" / "Move down".
+	CHECK(has(html, ">Move Permission slip up</span>"));
+	CHECK(has(html, ">Move Permission slip down</span>"));
+	CHECK(has(html, "class=\"icon-tooltip\" aria-hidden=\"true\">Move up</span>"));
+	CHECK(has(html, "class=\"icon-tooltip\" aria-hidden=\"true\">Move down</span>"));
+	CHECK(at(html, "id=\"documents-delete-" + s + "\"") < at(html, "id=\"documents-up-" + s + "\""));
+	CHECK(at(html, "id=\"documents-up-" + s + "\"") < at(html, "id=\"documents-down-" + s + "\""));
+	CHECK(has(html, "documents-move-stack"));
+	// A heading's moves are the same icon buttons.
+	CHECK(has(html, ">Move Field trips up</span>"));
+	CHECK(has(html, ">Move Field trips down</span>"));
+	// Each heading is a list the drag can drop into, and the build is stamped.
+	CHECK(has(html, "data-documents-heading=\"" + t + "\""));
+	CHECK(stamp_of(*screen, trips) == s + "," + std::to_string(pack));
+	// The grip is in a cell of its own before the row header, which names the
+	// row by its title alone.
+	const auto row    = html.substr(at(html, "id=\"documents-row-" + s + "\""));
+	const auto header = row.substr(at(row, "scope=\"row\""));
+	CHECK(at(row, "id=\"documents-grip-" + s + "\"") < at(row, "scope=\"row\""));
+	CHECK(header.substr(0, at(header, "</th>")).find("Move") == std::string::npos);
+	CHECK(has(html, ">Move</span>"));
+}
+
+TEST_CASE("without scripts there is no grip, and the moves still post", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips  = f.heading("Field trips");
+	const auto a      = f.document(trips, "Alpha");
+	const auto b      = f.document(trips, "Beta");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	CHECK_FALSE(has(html, "documents-grip-"));
+	auto* const down = find_by_id<Wt::WPushButton>(*screen, "documents-down-" + std::to_string(a));
+	REQUIRE(down != nullptr);
+	// An icon button is type="button", which posts nothing: these submit.
+	CHECK(down->attributeValue("type") == "submit");
+	click(*screen, "documents-down-" + std::to_string(a));
+	CHECK(placement(f.db) == std::vector<std::pair<long long, long long>>{{trips, b}, {trips, a}});
+}
+
+TEST_CASE("Move up and Move down cross headings, and are disabled only at the very top and bottom",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(second, "Beta");
+	const auto c      = f.document(second, "Gamma");
+	auto       screen = f.open();
+
+	const auto enabled = [&](const std::string& id) {
+		auto* const button = find_by_id<Wt::WPushButton>(*screen, id);
+		REQUIRE(button != nullptr);
+		return button->isEnabled();
+	};
+	CHECK_FALSE(enabled("documents-up-" + std::to_string(a)));
+	CHECK(enabled("documents-down-" + std::to_string(a)));
+	CHECK(enabled("documents-up-" + std::to_string(b)));
+	CHECK_FALSE(enabled("documents-down-" + std::to_string(c)));
+
+	using placed = std::vector<std::pair<long long, long long>>;
+	// Beta, first under Second, up: the end of First.
+	click(*screen, "documents-up-" + std::to_string(b));
+	CHECK(placement(f.db) == placed{{first, a}, {first, b}, {second, c}});
+	CHECK(toasts.shows("Moved Beta up."));
+	// And down again: the start of Second.
+	click(*screen, "documents-down-" + std::to_string(b));
+	CHECK(placement(f.db) == placed{{first, a}, {second, b}, {second, c}});
+	CHECK(toasts.shows("Moved Beta down."));
+}
+
+TEST_CASE("a drop moves a document within its heading, to another, and into an empty one", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto empty  = f.heading("Empty");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	const auto c      = f.document(second, "Gamma");
+	auto       screen = f.open();
+
+	using placed = std::vector<std::pair<long long, long long>>;
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
+	CHECK(placement(f.db) == placed{{first, b}, {first, a}, {second, c}});
+	CHECK(toasts.shows("Moved Alpha to position 2 of 2 under First."));
+
+	drop(*screen, a, second, 0, build_for(*screen, first, second));
+	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {second, c}});
+	CHECK(toasts.shows("Moved Alpha to position 1 of 2 under Second."));
+
+	// An empty heading shows no table, but still takes a drop.
+	CHECK(has(render(*screen), "data-documents-heading=\"" + std::to_string(empty) + "\""));
+	drop(*screen, c, empty, 0, build_for(*screen, second, empty));
+	CHECK(placement(f.db) == placed{{first, b}, {second, a}, {empty, c}});
+	CHECK(toasts.shows("Moved Gamma to position 1 of 1 under Empty."));
+}
+
+TEST_CASE("a drop is refused only when its own heading or its target changed since it was shown",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto other  = f.heading("Other");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	const auto c      = f.document(second, "Gamma");
+	auto       screen = f.open();
+
+	// Another session adds a document under an unrelated heading: no matter.
+	auto shown = build_for(*screen, first, second);
+	f.document(other, "Unrelated");
+	drop(*screen, a, second, 1, shown);
+	CHECK(summary(*screen).empty());
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{second, c});
+	CHECK(placement(f.db)[2] == std::pair<long long, long long>{second, a});
+
+	// The source heading changed since: refused with the sentence, nothing moved.
+	shown        = build_for(*screen, first, second);
+	const auto d = f.document(first, "Delta");
+	drop(*screen, b, second, 0, shown);
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, b});
+
+	// The target heading changed since: refused the same way.
+	shown = build_for(*screen, first, second);
+	f.document(second, "Epsilon");
+	drop(*screen, d, second, 0, shown);
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{first, d});
+
+	// Within one heading, its one stamp; and once redrawn, a drop is honored.
+	drop(*screen, d, first, 0, build_for(*screen, first, first));
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, d});
+	CHECK(placement(f.db)[1] == std::pair<long long, long long>{first, b});
+
+	// A forged drop (ids that do not read, no stamp) moves nothing.
+	drop(*screen, d, first, 1, "garbage");
+	CHECK(placement(f.db)[0] == std::pair<long long, long long>{first, d});
+}
+
+TEST_CASE("a drop re-checks the sign-in and administer_site", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first = f.heading("First");
+	const auto a     = f.document(first, "Alpha");
+	f.document(first, "Beta");
+	auto screen = f.open();
+
+	f.fixture.demote(f.coach_id, auth::role::mentor);
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
+	CHECK(f.db.documents().front().id == a);
+	CHECK(summary(*screen).find("you are no longer permitted to manage team documents") != std::string::npos);
+
+	f.fixture.remove_account(f.coach_id);
+	drop(*screen, a, first, 1, build_for(*screen, first, first));
+	CHECK(f.fixture.signed_out);
+	CHECK(f.db.documents().front().id == a);
 }

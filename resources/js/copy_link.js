@@ -1,9 +1,11 @@
 // Copy buttons (the claim link's, account_manage.cpp's add_claim_link). A
 // control marked data-copy-text copies that text to the clipboard in the
 // browser, so the secret makes no further round trip; data-copied-icon holds
-// the drawing shown for two seconds after, and data-copy-status names the
-// polite status that says what happened. Delegated from the document (never
-// a Wt::JSlot: its function would not reach a page upgraded from plain HTML).
+// the drawing shown for two seconds after. "Copied." is a toast
+// (window.ntrToast, resources/js/toast.js), as every confirmation is; a copy
+// that failed is said in the status data-copy-status names, in place, where
+// its instruction can be read again. Delegated from the document (never a
+// Wt::JSlot: its function would not reach a page upgraded from plain HTML).
 (function () {
   'use strict';
   var RESET_MS = 2000;
@@ -31,7 +33,13 @@
     }
     var before = originals.get(button);
     swapIcon(button, button.getAttribute('data-copied-icon'));
-    say(button.getAttribute('data-copy-status'), 'Copied.');
+    // An earlier failure no longer holds.
+    say(button.getAttribute('data-copy-status'), '');
+    if (window.ntrToast) {
+      window.ntrToast.show('Copied.');
+    } else {
+      say(button.getAttribute('data-copy-status'), 'Copied.');
+    }
     clearTimeout(timers.get(button));
     timers.set(button, setTimeout(function () {
       if (before && !button.hasAttribute('data-copy-keep')) {
@@ -39,7 +47,8 @@
         if (now && button.isConnected) swapIcon(button, before);
         originals.delete(button);
       }
-      say(button.getAttribute('data-copy-status'), '');
+      var status = document.getElementById(button.getAttribute('data-copy-status') || '');
+      if (status && status.textContent === 'Copied.') status.textContent = '';
     }, RESET_MS));
   }
 

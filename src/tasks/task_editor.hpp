@@ -197,8 +197,6 @@ namespace tasks
 		// Chooses a status without its change() firing: a no-JavaScript
 		// post, where the choice arrives with the Save press.
 		void choose_status_for_test(status s);
-		// The polite region's text (what a success said).
-		std::string announcement_for_test() const;
 		// The save bar's sentence (empty without JavaScript).
 		std::string unsaved_text_for_test() const;
 		// What the question's "Revert changes" does.

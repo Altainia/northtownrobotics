@@ -34,11 +34,13 @@
 // columns' names, the card's own marked "(now)" and not a target, and "Drop
 // here to cancel". While a card is lifted, a pointer within EDGE_BAND pixels
 // of the top of the window, or of its bottom (the bar's top, on a phone),
-// scrolls the window. After a drop on a phone, the board's live region is
-// watched, and its new sentence repeated in a strip at the bottom of the
-// screen (body > .board-drop-strip, never a pointer target) when the region
-// is out of sight; a new lift stops that watch and removes any strip, so no
-// strip is ever drawn over a lifted card's bar.
+// scrolls the window. A move is confirmed in a toast at the foot of the
+// screen; a refused one is said in the board's summary, above the columns.
+// After a drop on a phone that summary is watched, and a refusal it shows is
+// repeated in a strip at the bottom of the screen (body > .board-drop-strip,
+// never a pointer target) when the summary is out of sight; a new lift stops
+// that watch and removes any strip, so no strip is ever drawn over a lifted
+// card's bar.
 //
 // Nothing under the pointer is a target until it has moved more than
 // TOUCH_SLOP pixels from where the card lifted: the bar appears under a
@@ -266,8 +268,8 @@
       // keeps a title the person is not looking at from showing a focus ring.
       var active = document.activeElement;
       if (active && active !== document.body && current.board.contains(active) && active.blur) active.blur();
-      var region = current.bar ? current.board.querySelector(':scope > [role="status"]') : null;
-      var said = region ? region.textContent : null;
+      var region = current.bar ? current.board.querySelector(':scope > [role="alert"]') : null;
+      var said = region && shown(region) ? region.textContent : null;
       window.ntrBoardDrop(current.taskId, target.status);
       if (current.bar) watchOutcome(said);
     } else {
@@ -283,11 +285,11 @@
 
   // ── The outcome on a phone ──────────────────────────────────────────────
   //
-  // The board's live region sits above the columns, out of sight once a
-  // phone user has scrolled down to drag. The server's sentence, whatever it
-  // is, is repeated in a strip where the bar was when the region cannot be
-  // seen. The region is looked up afresh on every change: a rebuild may have
-  // replaced it.
+  // The board's summary sits above the columns, out of sight once a phone
+  // user has scrolled down to drag. A refusal it shows is repeated in a strip
+  // where the bar was when the summary cannot be seen; a move is a toast, at
+  // the foot of the screen already. The summary is looked up afresh on every
+  // change: a rebuild may have replaced it.
   var strip = null;
   var stripTimer = 0;
   // The pending watch for the last drop's sentence: {observer, giveUp}.
@@ -301,7 +303,12 @@
   }
 
   function liveRegion() {
-    return document.querySelector('.board > [role="status"]');
+    return document.querySelector('.board > [role="alert"]');
+  }
+
+  // Wt hides the summary (display: none) while it has nothing to say.
+  function shown(element) {
+    return element.style.display !== 'none' && !element.hidden;
   }
 
   function removeStrip() {
@@ -326,7 +333,7 @@
     var observer = new MutationObserver(function (records) {
       var region = liveRegion();
       if (!region) return;
-      var text = region.textContent;
+      var text = shown(region) ? region.textContent : '';
       var touched = records.some(function (record) {
         return region === record.target || region.contains(record.target);
       });

@@ -49,6 +49,11 @@ namespace admin
 	inline const std::string time_example = "18:30";
 
 	std::string to_json(const page_snapshot& snap);
+	// A page's snapshot as a draft or a working copy holds it: everything
+	// to_json writes but nav_order, which only the Pages list sets (toasts
+	// and drag batch §6). page_from_json reads an old payload that still
+	// holds an order; every reader of a draft takes the live order instead.
+	std::string to_draft_json(const page_snapshot& snap);
 	std::string to_json(const robot_entry& e);
 	std::string to_json(const sponsor_entry& e);
 	std::string to_json(const event_entry& e);

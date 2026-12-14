@@ -24,13 +24,15 @@ export function accountRow(page: Page, username: string): Locator {
     .filter({ has: page.locator('.account-username', { hasText: new RegExp(`^${escapeRegExp(username)}$`) }) });
 }
 
-// The status of a Manage body (popup or page) and of the create form.
+// What Manage (popup or page) and the create form confirmed: a toast, heard
+// from the page's one live region (src/widgets/toast.hpp). A refusal stays in
+// the form's own summary (#account-manage-summary, #account-create-summary).
 export function manageStatus(page: Page): Locator {
-  return page.locator('#account-manage-status');
+  return page.locator('#toasts-live');
 }
 
 export function createStatus(page: Page): Locator {
-  return page.locator('#account-create-status');
+  return page.locator('#toasts-live');
 }
 
 // Creates an account through /admin/accounts/new and returns the claim path

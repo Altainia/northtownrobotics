@@ -171,7 +171,6 @@ namespace admin
 				// Outside everything rebuilt: a message about what just
 				// happened survives the rebuild it caused.
 				attach_status("media-editor-summary");
-				status().live()->setId("media-editor-live");
 
 				// The popups, built with the screen: a <dialog> is not a tag Wt
 				// can create in an Ajax update. Each is refilled per use.
@@ -758,7 +757,6 @@ namespace admin
 				m_image_box    = m_image_dialog->content()->addNew<Wt::WContainerWidget>();
 				m_image_status = status_region{};
 				m_image_status.attach(m_image_box, "media-image-summary");
-				m_image_status.live()->setId("media-image-live");
 				fill_image(m_image_box, image, true);
 			}
 

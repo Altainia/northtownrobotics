@@ -16,19 +16,27 @@ namespace admin
 	{
 		std::string text;
 		std::string focus_id;
+		// What the screen keeps in place beside the toast (a consequence of
+		// the write: status_region::announce's note); empty for none.
+		std::string note{};
 	};
 
 	class notice_carrier
 	{
 	public:
-		void leave(std::string text, std::string focus_id)
+		void leave(std::string text, std::string focus_id, std::string note = {})
 		{
 			if(text.empty())
 			{
 				m_held.reset();
 				return;
 			}
-			m_held = carried_notice{std::move(text), std::move(focus_id)};
+			m_held = carried_notice{std::move(text), std::move(focus_id), std::move(note)};
+		}
+
+		void leave(carried_notice notice)
+		{
+			leave(std::move(notice.text), std::move(notice.focus_id), std::move(notice.note));
 		}
 
 		std::optional<carried_notice> take() { return std::exchange(m_held, std::nullopt); }

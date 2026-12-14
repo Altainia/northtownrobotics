@@ -200,7 +200,6 @@ namespace tasks
 		                                    });
 
 		m_status.attach(this, "notifications-summary");
-		m_status.live()->setId("notifications-live");
 		m_body = addNew<Wt::WContainerWidget>();
 
 		rebuild();

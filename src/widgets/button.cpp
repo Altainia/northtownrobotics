@@ -180,6 +180,21 @@ namespace ui
 		return button;
 	}
 
+	std::pair<Wt::WPushButton*, Wt::WPushButton*> add_button_pair(Wt::WContainerWidget* parent,
+	                                                              std::string_view      group_label,
+	                                                              std::string_view first, std::string_view second,
+	                                                              std::string_view id_prefix)
+	{
+		auto* const group = parent->addNew<Wt::WContainerWidget>();
+		group->setStyleClass("button-pair");
+		group->setAttributeValue("role", "group");
+		group->setAttributeValue("aria-label", Wt::WString::fromUTF8(std::string{group_label}));
+		const std::string prefix{id_prefix};
+		auto* const       a = add_button(group, first, button_kind::secondary, prefix + "-first");
+		auto* const       b = add_button(group, second, button_kind::secondary, prefix + "-second");
+		return {a, b};
+	}
+
 	void mute_icon_button(Wt::WPushButton* button)
 	{
 		button->addStyleClass("icon-button-muted");

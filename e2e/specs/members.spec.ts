@@ -18,6 +18,7 @@ import {
 import { createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
 import { claimAccount } from '../claim-flow';
+import { expectToast } from '../toasts';
 
 // Every navigation and every form submission here goes through the shared Wt
 // settle helpers, and that is a fix rather than a tidy-up.
@@ -678,7 +679,7 @@ test.describe('member accounts', () => {
       ['#prefs-clock', { option: '24-hour (17:57)' }],
       ['#prefs-date-order', { option: 'Day first (19 November 2026)' }],
     ]);
-    await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await waitForDomQuiet(page);
     // The bell is still there, redrawn rather than dropped.
     await expect(page.locator('#notification-toggle')).toBeVisible();
@@ -711,7 +712,7 @@ test.describe('member accounts', () => {
         ],
         '#prefs-save',
       );
-      await expect(plain.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+      await expectToast(plain, 'Saved.');
       await expect(selected(plain.locator('#prefs-clock'))).toHaveText('12-hour (5:57 pm)');
       await expect(selected(plain.locator('#prefs-date-order'))).toHaveText('Year first (2026 November 19)');
     } finally {
@@ -737,17 +738,24 @@ test.describe('member accounts', () => {
       'main .button-primary',
     );
     const box = page.locator('#task-pref-watch-on-create');
-    const status = page.locator('.task-preferences [role="status"]');
     await expect(box).toBeChecked();
+    // Measured in view: the press scrolls it there, and a box is measured
+    // against the viewport.
+    await box.scrollIntoViewIfNeeded();
+    const before = await box.boundingBox();
     await clickSettled(page, box);
-    await expect(status).toHaveText('Saved.');
+    // A toast, at the foot of the page: nothing in the card moves, so the
+    // switch stays under the pointer that pressed it.
+    await expectToast(page, 'Saved.');
+    await expect(page.locator('.task-preferences')).not.toContainText('Saved.');
+    expect(await box.boundingBox()).toEqual(before);
     await waitForDomQuiet(page);
     await reloadSettled(page);
     await expect(box).not.toBeChecked();
 
     // Put back, the same way.
     await clickSettled(page, box);
-    await expect(status).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await waitForDomQuiet(page);
     await reloadSettled(page);
     await expect(box).toBeChecked();
@@ -803,7 +811,7 @@ test.describe('member accounts', () => {
     await expect(current).toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(page.locator('#signin-card-status')).toHaveText('');
+    await expect(page.locator('#toasts-live')).toHaveText('');
   });
 
   // Without JavaScript the Task board notifications card has its own Save, and
@@ -828,18 +836,17 @@ test.describe('member accounts', () => {
         'main .button-primary',
       );
       const box = plain.locator('#task-pref-watch-on-assign');
-      const status = plain.locator('.task-preferences [role="status"]');
       await expect(plain.locator('#task-prefs-save')).toBeVisible();
       await expect(box).toBeChecked();
 
       await submitForm(plain, [['#task-pref-watch-on-assign', { checked: false }]], '#task-prefs-save');
-      await expect(status).toHaveText('Saved.');
+      await expectToast(plain, 'Saved.');
       await reloadSettled(plain);
       await expect(box).not.toBeChecked();
 
       // And back.
       await submitForm(plain, [['#task-pref-watch-on-assign', { checked: true }]], '#task-prefs-save');
-      await expect(status).toHaveText('Saved.');
+      await expectToast(plain, 'Saved.');
       await reloadSettled(plain);
       await expect(box).toBeChecked();
     } finally {
@@ -1123,7 +1130,7 @@ test.describe('changing your own name', () => {
       await clickSettled(page, '#change-name-save');
       await expect(dialog).toBeHidden();
       await expect(open).toBeFocused();
-      await expect(page.locator('#signin-card-status')).toHaveText('Name changed.');
+      await expectToast(page, 'Name changed.');
       await expect(page.locator('.account-identity')).toHaveText(after);
       await expect(page.locator('#signin-name')).toHaveText(after);
       await expect(page.locator('.account-initials')).toHaveText(/^S/);
@@ -1164,7 +1171,7 @@ test.describe('changing your own name', () => {
       await expect(page.locator('#change-name-field')).toHaveValue('not@allowed');
 
       await submitForm(page, [['#change-name-field', after]], '#change-name-save');
-      await expect(page.getByText('Name changed.')).toBeVisible();
+      await expectToast(page, 'Name changed.');
       await Promise.all([page.waitForURL(/\/members(\?|$)/), page.locator('#change-name-done-back').click()]);
       await expect(page.locator('.account-identity')).toHaveText(after);
     } finally {
@@ -1297,7 +1304,7 @@ test.describe('changing your own name', () => {
       const other = await context.newPage();
       await gotoSettled(other, '/account/name');
       await submitForm(other, [['#change-name-field', samwise]], '#change-name-save');
-      await expect(other.getByText('Name changed.')).toBeVisible();
+      await expectToast(other, 'Name changed.');
 
       await page.locator('#change-name-field').press('Enter');
       await expect(page.locator('#change-name-summary')).toHaveText(
@@ -1358,7 +1365,7 @@ test.describe('changing your own name', () => {
       // Sam renames themselves.
       await gotoSettled(samPage, '/account/name');
       await submitForm(samPage, [['#change-name-field', samwise]], '#change-name-save');
-      await expect(samPage.getByText('Name changed.')).toBeVisible();
+      await expectToast(samPage, 'Name changed.');
 
       // The earlier comment still mentions the same person, under the name
       // they have now, and its notification is still theirs.
@@ -1536,7 +1543,7 @@ test.describe('a Student has no email address', () => {
       await signInAs(page, username);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await setForm(page, [['#task-pref-digest-at', { option: '7:00 am' }]]);
-      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       expect(storedDigestAt(username)).toBe(7 * 60);
 
       const who = username;
@@ -1554,7 +1561,7 @@ test.describe('a Student has no email address', () => {
       const before = await box.isChecked();
       await clickSettled(page, box);
       await expect(box).toBeChecked({ checked: !before });
-      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      await expectToast(page, 'Saved.');
       expect(storedDigestAt(username)).toBe(7 * 60);
     } finally {
       await context.close();

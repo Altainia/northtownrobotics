@@ -12,6 +12,7 @@ import {
   removeAttendanceEditing,
   setAttendanceNumber,
 } from '../accounts';
+import { expectToastContaining } from '../toasts';
 
 // The door terminal's endpoint, driven EXACTLY as docs/attendance-terminal-
 // protocol.md tells the terminal's builders to drive it: register through the
@@ -121,7 +122,7 @@ test.describe('the door terminal endpoint', () => {
       await expect(terminalsTab).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]')).toHaveCount(1);
       await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-      await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+      await expectToastContaining(page, `Registered ${TERMINAL}.`);
       key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
       // §2: 43 characters of letters, digits, - and _.
       expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -248,13 +249,13 @@ test.describe('the door terminal endpoint', () => {
       // Settled after Cancel, so a revoke the stray click had started would
       // have landed by now.
       await waitForDomQuiet(page);
-      await expect(page.locator('#terminals-live')).not.toContainText(`Revoked ${TERMINAL}.`);
+      await expect(page.locator('#toasts-live')).not.toContainText(`Revoked ${TERMINAL}.`);
       await expect(revokeButton).toBeVisible();
       expect((await post(request, key, { roster_after: through, entries: [] })).status()).toBe(200);
 
       await clickSettled(page, revokeButton);
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
-      await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+      await expectToastContaining(page, `Revoked ${TERMINAL}.`);
       await expect(popup).toBeHidden();
       await expect(page.locator('#terminals-heading')).toBeFocused();
       const afterRevoke = await post(request, key, { roster_after: through, entries: [] });
@@ -267,7 +268,7 @@ test.describe('the door terminal endpoint', () => {
         if ((await revoke.count()) > 0) {
           await clickSettled(page, revoke);
           await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
-          await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+          await expectToastContaining(page, `Revoked ${TERMINAL}.`);
         }
       }
       // The student's number, entries and roster rows go with the account.

@@ -11,6 +11,7 @@ import { GALLERY_PAGE, ROBOT_GALLERY } from '../global-setup';
 import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, sectionIds } from '../sections';
+import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -258,7 +259,7 @@ test.describe.serial('no page scrolls sideways', () => {
 
     await gotoSettled(page, '/attendance/terminals');
     await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-    await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+    await expectToastContaining(page, `Registered ${TERMINAL}.`);
     key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
     expect(key).not.toBe('');
 
@@ -348,7 +349,7 @@ test.describe.serial('no page scrolls sideways', () => {
       await waitForDomQuiet(coach);
       await addAssignee(coach, overflowAdminCredentials.username);
       await clickSettled(coach, '#save-task');
-      await expect(coach.locator('.task-page [role="status"]')).toContainText('Saved.');
+      await expectToastContaining(coach, 'Saved.');
     } finally {
       await notifier.close();
     }
@@ -667,6 +668,23 @@ test.describe.serial('no page scrolls sideways', () => {
     }
   });
 
+  // Three toasts at the foot of a phone's page, each with long words, stay
+  // inside it (src/widgets/toast.hpp).
+  test('three toasts at 390 cause no sideways scroll', async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS[0]);
+    await gotoSettled(page, '/');
+    for (const words of ['Saved.', `Added ${'w'.repeat(120)}.`, 'Published the page Our robots and its menu label.']) {
+      await raiseToast(page, words);
+    }
+    await holdToasts(page);
+    await expect(page.locator('#toast-list .toast:not([hidden])')).toHaveCount(3);
+    const o = await overflow(page);
+    expect(o.scrollWidth, `three toasts at 390: ${o.culprits.join(', ')}`).toBeLessThanOrEqual(o.width);
+    const box = await page.locator('#toast-list').boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  });
+
   test('cleanup: the student, the type and the terminal go', async ({ page }) => {
     await signIn(page);
     await deleteAccountIfPresent(page, STUDENT);
@@ -684,7 +702,7 @@ test.describe.serial('no page scrolls sideways', () => {
       if ((await revoke.count()) > 0) {
         await clickSettled(page, revoke);
         await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
-        await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+        await expectToastContaining(page, `Revoked ${TERMINAL}.`);
       }
     }
   });
