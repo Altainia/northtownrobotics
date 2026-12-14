@@ -19,11 +19,6 @@ infrastructure and spam handling for little over this.
 Found on the last look before going live, and put off so the site could launch. Each is small; none
 is designed yet. (The accounts and documents items shipped: spec `2026-12-10-accounts-documents-followups-design.md`.)
 
-**A gallery's Strip: Previous and Next beside what they move.** Today they sit together under the strip
-(`gallery.hpp`, `resources/js/gallery_strip.js`). Put Previous at the strip's start and Next at its end,
-perhaps as small controls laid over the strip's edges, keeping `aria-disabled` at an end, the
-scripts-only rule and the strip's contrast in both palettes.
-
 **File types by content as well as name.** `media::file_kind_for_name` (`src/media/file_types.hpp`) judges
 a non-image file by its extension alone, so a Linux text file with no `.txt` is refused. Look at the
 browser's MIME type and the bytes too (a text file is valid UTF-8 with no NULs; PDF and the Office files
@@ -31,11 +26,22 @@ have signatures). The type a browser sends is the client's word, never the bound
 kind must still decide what the file is served as, and the download keeps `Content-Disposition:
 attachment` and `media::private_file_headers()`. Task attachments share the rule.
 
-**Yes / No settings as switches.** The Permissions block's "Yes" / "No" with an Allow / Remove button, and
-similar settings across the site, as one toggle control. It needs a new family in the button system
-(`src/widgets/button.hpp`, `_buttons.scss`, the `button_system` gate), `role="switch"` with
-`aria-checked`, a contrast pair for each state in both palettes, and a no-JavaScript form that still posts
-(never a bare `WCheckBox`: `ui::form_checkbox`'s un-tick rule).
+## Dragging, after the draft changes work (2026-12-14)
+
+Asked for on 2026-12-14, to be built once the draft changes and review work (spec
+`2026-12-14-draft-changes-review-design.md`) has shipped.
+
+**Sponsors reordered by dragging, as Documents are.** The Sponsors list gets a grip in its own first cell
+and stacked Move up / Move down icon buttons, a configuration of `resources/js/drag_gesture.js` with
+`lists` (a sponsor may be dragged to another tier) and `keyboard`, and a stale-list refusal checked inside
+the write lock as `document_db::move_document` does. Sponsors are drafted items, so decide in the design
+whether an order change is live at once (as the Pages list's menu order is, kept out of drafts) or part of
+a sponsor's draft.
+
+**Document headings collapsible and draggable.** On `/admin/documents`, each heading's section collapses
+and opens as a page's sections do in the page editor (`ui::add_disclosure`, its state kept across a
+rebuild), and headings are reordered by dragging their bar (another `drag_gesture.js` configuration) as
+well as by Move up / Move down.
 
 ## Backups of the live site
 
