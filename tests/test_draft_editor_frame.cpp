@@ -52,7 +52,8 @@ namespace
 			        .draft        = with_draft ? std::optional{a_draft(fx.session.user_id)} : std::nullopt,
 			        .publisher    = publisher,
 			        .may_delete   = true,
-			        .preview_path = "/admin/pages/frc/preview"};
+			        .preview_path = "/admin/pages/frc/preview",
+			        .changes_path = "/admin/pages/frc/changes/draft"};
 		}
 
 		void add_bar(const admin::frame_state& state)
@@ -147,6 +148,7 @@ TEST_CASE("the banner links the draft's changes, and Publish's question links th
 	auto* const link = find_by_id<Wt::WAnchor>(*f.form, "draft-changes-link");
 	REQUIRE(link != nullptr);
 	CHECK(link->link().url().ends_with("admin/pages/frc/changes/draft"));
+	CHECK(render(*link).find(">See changes<") != std::string::npos);
 
 	auto* const host = app.root()->addNew<Wt::WContainerWidget>();
 	admin::add_publish_details(host, admin::publish_preview{}, "/admin/pages/frc/changes");
@@ -154,6 +156,7 @@ TEST_CASE("the banner links the draft's changes, and Publish's question links th
 	REQUIRE(see != nullptr);
 	CHECK(see->link().url().ends_with("admin/pages/frc/changes"));
 	CHECK(see->link().target() == Wt::LinkTarget::NewWindow);
+	CHECK(render(*see).find("See all changes") != std::string::npos);
 }
 
 TEST_CASE("banner names the kind: a robot's live robot has not changed")

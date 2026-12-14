@@ -19,8 +19,8 @@
 #include "text.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
-#include "widgets/modal_dialog.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/ui_text.hpp"
@@ -165,13 +165,10 @@ namespace admin
 		preview->setId("draft-banner-preview");
 		ui::add_text(preview, "Preview the draft");
 
-		// What the draft changes against the live site (the preview path
-		// without its last segment, plus /changes/draft).
-		constexpr std::string_view tail = "/preview";
-		if(state.preview_path.ends_with(tail))
+		// What the draft changes against the live site.
+		if(!state.changes_path.empty())
 		{
-			auto* const changes = banner->addNew<Wt::WAnchor>(
-			  ui::page_link(state.preview_path.substr(0, state.preview_path.size() - tail.size()) + "/changes/draft"));
+			auto* const changes = banner->addNew<Wt::WAnchor>(ui::page_link(state.changes_path));
 			changes->setId("draft-changes-link");
 			ui::add_text(changes, "See changes");
 		}

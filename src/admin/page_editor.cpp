@@ -1389,10 +1389,11 @@ namespace admin
 			                   .draft_older = m_draft.has_value() &&
 			                                  m_revisions.latest_revision_id(entity_kind::page, m_page_id).value_or(0) !=
 			                                    m_draft->based_on_revision,
-			                   .publisher             = publish_refusal(m_session, {}).empty(),
-			                   .may_delete            = true,
-			                   .preview_path          = preview_path(m_live->slug),
-			                   .unsaved_from          = m_copy_at,
+			                   .publisher    = publish_refusal(m_session, {}).empty(),
+			                   .may_delete   = true,
+			                   .preview_path = preview_path(m_live->slug),
+			                   .changes_path = changes_path(entity_kind::page, m_live->slug, {.of = changes_of::draft}),
+			                   .unsaved_from = m_copy_at,
 			                   .unsaved_unreadable    = m_copy_unreadable,
 			                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
 			                   .has_copy              = m_copy_found.has_value()};

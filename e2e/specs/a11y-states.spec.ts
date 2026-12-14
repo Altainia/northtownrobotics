@@ -4220,6 +4220,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-photos img[alt]',
       // The alt text written for the photo, as visible words beside it.
@@ -4317,6 +4318,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
@@ -4398,6 +4400,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
@@ -4591,6 +4594,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',

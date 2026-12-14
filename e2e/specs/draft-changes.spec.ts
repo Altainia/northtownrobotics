@@ -160,7 +160,8 @@ test.describe('The changes view', () => {
       const see = page.locator('#publish-see-changes');
       await expect(see).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/changes$`));
       await expect(see).toHaveAttribute('target', '_blank');
-      await clickSettled(page, '#editor-dialog-close, [data-dialog-action="close"]:visible >> nth=0');
+      await expect(see).toContainText('See all changes');
+      await clickSettled(page, 'dialog#editor-dialog[open] #confirm-keep');
       await gotoSettled(page, '/admin/worklists/drafts');
       const listed = page.locator('a[id^="draft-changes-page-"][href$="/admin/pages/' + slug + '/changes/draft"]');
       await expect(listed).toHaveCount(1);

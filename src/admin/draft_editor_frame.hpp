@@ -178,6 +178,9 @@ namespace admin
 		// goes (this person's copy, else the draft, else live); the
 		// banner links the shared draft's, at <preview_path>/draft.
 		std::string preview_path;
+		// The shared draft's changes (changes_path(kind, id, draft)): the
+		// banner's "See changes".
+		std::string changes_path;
 		// When the fields were loaded from this person's working copy: when
 		// it was stored (the note under the banner).
 		std::optional<Wt::WDateTime> unsaved_from;
