@@ -28,7 +28,6 @@ import {
 import { accountId, createAccount, deleteAccountIfPresent, manageStatus, openManagePage } from '../accounts';
 import { freshMembers, newContext } from '../fresh-member';
 import { claimAccount } from '../claim-flow';
-import { debugRows } from '../document-fixtures';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
@@ -4511,27 +4510,17 @@ test.describe('an edited comment tells its author', () => {
         await clickSettled(coach, coach.locator(`#comment-edit-${ownId}`));
         await coach.locator(`#comment-edit-input-${ownId}`).fill('Gear ratio is 5:1.');
         await clickSettled(coach, coach.locator(`#comment-save-${ownId}`));
-        await expect(coach.locator(`#comment-${ownId}`)).toContainText('5:1');
+        // The saved body itself, and the form gone: the item as a whole is
+        // no proof, because its byline's time ("5:18 pm") contains "5:1",
+        // which passed before the save was sent and closed the page on it.
+        await expect(coach.locator(`#comment-edit-input-${ownId}`)).toHaveCount(0);
+        await expect(coach.locator(`#comment-${ownId} .comment-body`)).toHaveText('Gear ratio is 5:1.');
       } finally {
         await coach.close();
       }
-      const diag = () =>
-        JSON.stringify({
-          comment: debugRows('select id, task_id, author_id, version from task_comment where id = ?', Number(ownId)),
-          rows: debugRows('select * from task_notification where comment_id = ?', Number(ownId)),
-          author: debugRows('select id, role_name, display_name from auth_user where username = ?', author.username),
-          events: debugRows('select id, actor_id, event_type, occurred_at from task_comment_event where comment_id = ?', Number(ownId)),
-        });
-      // What the edit wrote, kept for the failure below: under the full
-      // parallel run this test has twice found no unread row, and the rows
-      // say whether it was never written or read since.
-      const afterEdit = diag();
 
       await gotoSettled(member, '/notifications');
       const group = member.locator('.notification-group', { hasText: taskTitle });
-      if ((await group.count()) === 0) {
-        console.log(`edited-comment rows after the edit: ${afterEdit}\nand now: ${diag()}`);
-      }
       await expect(group).toContainText('edited your comment');
       await expect(member.locator('#notification-toggle')).toHaveAccessibleName(`Notifications: ${before + 1} unread`);
 
