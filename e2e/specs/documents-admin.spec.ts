@@ -498,9 +498,7 @@ test('with scripts, an add refused for its roles after the upload saves once a r
 
 const ROLES = ['student', 'mentor', 'parent', 'coach', 'admin'];
 
-test('with scripts, the Title follows the chosen file until one is typed, and Everyone ticks the five', async ({
-  browser,
-}) => {
+test('with scripts, the Title follows the chosen file until one is typed', async ({ browser }) => {
   const { context, page } = await signedIn(browser, formCoach!);
   try {
     await gotoSettled(page, '/admin/documents');
@@ -521,57 +519,103 @@ test('with scripts, the Title follows the chosen file until one is typed, and Ev
     await page.locator('#documents-title').fill('Typed first');
     await file.setInputFiles({ name: 'Other.pdf', mimeType: 'application/pdf', buffer: bytes });
     await expect(page.locator('#documents-title')).toHaveValue('Typed first');
-
-    // Everyone and the five.
-    const everyone = page.locator('#documents-role-everyone');
-    await expect(everyone).not.toBeChecked();
-    await everyone.check();
-    for (const role of ROLES) {
-      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
-    }
-    await page.locator('#documents-role-parent').uncheck();
-    await expect(everyone).not.toBeChecked();
-    await expect(page.locator('#documents-role-student')).toBeChecked();
-    await page.locator('#documents-role-parent').check();
-    await expect(everyone).toBeChecked();
   } finally {
     await context.close();
   }
 });
 
-test('without scripts, Everyone saves all five and unticked with none ticked is refused', async ({ browser }) => {
+// All and None (spec 2026-12-13-toasts-drag-batch-design.md, §5): a joined
+// pair before the five, ticking and unticking them in the browser as typing.
+test('with scripts, All ticks the five and None unticks them, as one joined pair, counted as a change', async ({
+  browser,
+}) => {
+  const { context, page } = await signedIn(browser, formCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, `#documents-edit-${full!.id}`);
+    const dialog = page.locator('dialog#documents-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#documents-role-everyone')).toHaveCount(0);
+
+    const group = page.getByRole('group', { name: 'Select roles' });
+    await expect(group).toBeVisible();
+    const all = group.getByRole('button', { name: 'All', exact: true });
+    const none = group.getByRole('button', { name: 'None', exact: true });
+    await expect(all).toHaveId('documents-roles-first');
+    await expect(none).toHaveId('documents-roles-second');
+
+    // One group: the same size, side by side, touching.
+    const a = (await all.boundingBox())!;
+    const n = (await none.boundingBox())!;
+    expect(Math.abs(a.width - n.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.height - n.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.y - n.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(a.x + a.width - n.x)).toBeLessThanOrEqual(1);
+
+    // The seeded document is for Coaches alone.
+    await expect(page.locator('#documents-role-coach')).toBeChecked();
+    await all.click();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
+    }
+    await none.click();
+    for (const role of ROLES) {
+      await expect(page.locator(`#documents-role-${role}`)).not.toBeChecked();
+    }
+
+    // Coaches was ticked when the popup opened, so closing now asks.
+    await page.locator('#documents-dialog-close').click();
+    await expect(page.locator('#documents-dialog-confirm')).toBeVisible();
+    await expect(page.locator('#documents-dialog-confirm-q')).toHaveText("Discard what you've entered?");
+    await page.locator('#documents-dialog-keep').click();
+    await expect(page.locator('#documents-dialog-confirm')).toBeHidden();
+    await expect(page.locator('#documents-role-coach')).not.toBeChecked();
+
+    // Coaches back by hand: nothing differs from the popup's opening, so
+    // closing asks nothing.
+    await page.locator('#documents-role-coach').check();
+    await page.locator('#documents-dialog-close').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#documents-dialog-confirm')).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
+test('without scripts, there is no All or None, the five ticked save all five, and none ticked is refused', async ({
+  browser,
+}) => {
   test.setTimeout(90_000);
   const stamp = Date.now().toString(36);
-  const title = `E2E tab everyone ${stamp}`;
+  const title = `E2E tab all roles ${stamp}`;
   const { context, page } = await signedIn(browser, formCoach!, false);
   try {
     await gotoSettled(page, `/admin/documents/new/${full!.headingId}`);
+    await expect(page.locator('#documents-roles-first')).toHaveCount(0);
+    await expect(page.locator('#documents-roles-second')).toHaveCount(0);
+    await expect(page.locator('#documents-role-everyone')).toHaveCount(0);
     await page
       .locator('#documents-file-group input[type="file"]')
-      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+      .setInputFiles({ name: 'All.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`all ${stamp}`) });
     await submitForm(page, [['#documents-title', title]], '#documents-save');
     await expect(page.locator('#documents-roles-error')).toHaveText('Choose at least one role.');
 
     // A page posted without scripts comes back with an empty file control.
     await page
       .locator('#documents-file-group input[type="file"]')
-      .setInputFiles({ name: 'Everyone.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`everyone ${stamp}`) });
+      .setInputFiles({ name: 'All.pdf', mimeType: 'application/pdf', buffer: pdfBytes(`all ${stamp}`) });
     await submitForm(
       page,
-      [
-        ['#documents-role-everyone', { checked: true }],
-        ['#documents-role-parent', { checked: true }],
-      ],
+      ROLES.map((role) => [`#documents-role-${role}`, { checked: true }] as [string, { checked: boolean }]),
       '#documents-save',
     );
     await expect(page).toHaveURL(/\/admin\/documents$/);
     const id = await documentIdUnder(page, String(full!.headingId), title);
     await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
 
-    // Editing it without scripts: Everyone is not drawn ticked (it would put
-    // every role back), the five are, and unticking Parent takes Parent off.
+    // Editing it without scripts: the five are drawn ticked, and unticking
+    // Parent takes Parent off.
     await gotoSettled(page, `/admin/documents/${id}`);
-    await expect(page.locator('#documents-role-everyone')).not.toBeChecked();
     for (const role of ROLES) {
       await expect(page.locator(`#documents-role-${role}`)).toBeChecked();
     }
@@ -582,21 +626,7 @@ test('without scripts, Everyone saves all five and unticked with none ticked is 
     await gotoSettled(page, `/admin/documents/${id}`);
     await expect(page.locator('#documents-role-parent')).not.toBeChecked();
 
-    // Put the five back and, with scripts, the popup shows Everyone ticked.
-    await submitForm(page, [['#documents-role-everyone', { checked: true }]], '#documents-save');
-    await expect(page.locator(`#documents-row-${id} .documents-role`)).toHaveCount(5);
-    const scripted = await signedIn(browser, formCoach!);
-    try {
-      await gotoSettled(scripted.page, '/admin/documents');
-      await clickSettled(scripted.page, `#documents-edit-${id}`);
-      await expect(scripted.page.locator('dialog#documents-dialog[open]')).toBeVisible();
-      await expect(scripted.page.locator('#documents-role-everyone')).toBeChecked();
-      await scripted.page.locator('#documents-role-parent').uncheck();
-      await expect(scripted.page.locator('#documents-role-everyone')).not.toBeChecked();
-    } finally {
-      await scripted.context.close();
-    }
-
+    await gotoSettled(page, '/admin/documents');
     await page.locator(`#documents-delete-${id}`).click();
     await submitForm(page, [], '#documents-delete-document-action');
     await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);

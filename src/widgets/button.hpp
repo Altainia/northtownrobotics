@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string_view>
+#include <utility>
 
 // The one place a button's kind classes are spelled. Every button on the site
 // is built through these, so "button button-primary" is written in exactly one
@@ -88,6 +89,16 @@ namespace ui
 	// An icon button (ui::add_icon_button) in the quieter look a card's "⋯"
 	// takes: an outline only when hovered or open.
 	void mute_icon_button(Wt::WPushButton* button);
+
+	// A joined pair: two secondary buttons of the same size sharing one border
+	// (the shared edge drawn once, the outer corners rounded), in a
+	// role="group" container named by `group_label`. Ids `<id_prefix>-first`
+	// and `<id_prefix>-second`. The look is _buttons.scss's .button-pair; give
+	// neither button a class of its own (a data attribute for a script is fine).
+	std::pair<Wt::WPushButton*, Wt::WPushButton*> add_button_pair(Wt::WContainerWidget* parent,
+	                                                              std::string_view      group_label,
+	                                                              std::string_view first, std::string_view second,
+	                                                              std::string_view id_prefix);
 
 	// A family's classes. Used only inside button.cpp; exposed for the test.
 	std::string_view family_classes(button_family family);

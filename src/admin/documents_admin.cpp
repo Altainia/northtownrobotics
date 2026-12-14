@@ -514,21 +514,17 @@ namespace admin
 		m_roles->setStyleClass("field documents-roles");
 		m_roles->setAttributeValue("aria-describedby", "documents-roles-error");
 		ui::add_tagged(m_roles, "legend", "Who can open it");
-		{
-			// Everyone: document_form.js ticks the five with it and follows
-			// them; without scripts the server reads it as all five.
-			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
-			row->setStyleClass("documents-role-option");
-			m_everyone = row->addWidget(std::make_unique<ui::form_switch>());
-			m_everyone->setId("documents-role-everyone");
-			m_everyone->setAttributeValue("data-roles-everyone", "true");
-			// Never drawn ticked: a form posted without scripts would put
-			// every role back whatever the five say. document_form.js ticks
-			// it, on arrival, when all five are.
-			auto* const label = row->addNew<Wt::WLabel>();
-			ui::set_plain_text(label, "Everyone");
-			label->setBuddy(m_everyone);
-		}
+		// All and None: document_form.js ticks or unticks the five in the
+		// browser, as typing. Only with scripts and nothing in their place: a
+		// post without them would lose a file already chosen on Add, so a
+		// visitor without scripts ticks the five.
+		m_roles->addNew<ui::scripted_slot>(
+		  [](Wt::WContainerWidget* slot) {
+			  const auto [all, none] = ui::add_button_pair(slot, "Select roles", "All", "None", "documents-roles");
+			  all->setAttributeValue("data-roles-set", "all");
+			  none->setAttributeValue("data-roles-set", "none");
+		  },
+		  [](Wt::WContainerWidget*) {});
 		for(const auto r: auth::all_roles)
 		{
 			auto* const row = m_roles->addNew<Wt::WContainerWidget>();
@@ -697,11 +693,10 @@ namespace admin
 			set_field_error(m_title, sentence);
 			refusals.push_back(sentence);
 		}
-		documents::role_set roles    = 0;
-		const bool          everyone = m_everyone != nullptr && m_everyone->isChecked();
+		documents::role_set roles = 0;
 		for(const auto& [r, box]: m_role_boxes)
 		{
-			if(everyone || box->isChecked())
+			if(box->isChecked())
 			{
 				roles |= documents::role_bit(r);
 			}

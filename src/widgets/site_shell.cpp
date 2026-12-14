@@ -223,7 +223,7 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// A gallery strip's Previous and Next (widgets/gallery.hpp), with the
 	// page for the same reason: they arrive with the Ajax upgrade.
 	app->require("/js/gallery_strip.js?v=" BUILD_VERSION);
-	// The Documents form's Title from the chosen file and its Everyone box.
+	// The Documents form's Title from the chosen file and its All / None buttons.
 	app->require("/js/document_form.js?v=" BUILD_VERSION);
 	// The toasts (ui::toast_area): their timers, pause, Escape and X, and the
 	// lift into an open popup's top layer.

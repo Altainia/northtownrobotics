@@ -6446,10 +6446,27 @@ const states: PageState[] = [
       'label[for="documents-heading-select"]',
       'fieldset#documents-roles legend',
       'label[for="documents-role-parent"]',
+      '#documents-roles-first',
+      '#documents-roles-second',
       '#documents-save',
       '#documents-cancel',
     ],
     cleanup: (scheme) => removeAdminDocument('add', scheme),
+  },
+  {
+    // All pressed: the five switches ticked by the script, the focus on All.
+    name: 'documents admin, add dialog with All pressed',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('all', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await page.locator('#documents-roles-first').click();
+      await expect(page.locator('#documents-role-admin')).toBeChecked();
+    },
+    present: ['#documents-roles-first:focus', '#documents-roles-second', '#documents-role-student:checked'],
+    cleanup: (scheme) => removeAdminDocument('all', scheme),
   },
   {
     name: 'documents admin, add dialog open with a refusal',

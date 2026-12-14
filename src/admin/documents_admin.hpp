@@ -137,7 +137,6 @@ namespace admin
 		Wt::WContainerWidget*                              m_roles{nullptr};
 		Wt::WText*                                         m_roles_error{nullptr};
 		std::vector<std::pair<auth::role, Wt::WCheckBox*>> m_role_boxes;
-		Wt::WCheckBox*                                     m_everyone = nullptr;
 	};
 
 	// Where a document's drag reaches the server (resources/js/documents_drag.js):

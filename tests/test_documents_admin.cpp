@@ -486,7 +486,19 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D or an image (JPEG, PNG, WebP, SVG), up to " +
 	        std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
 	CHECK(has(html, ">Who can open it<"));
-	for(const auto* id: {"everyone", "student", "parent", "mentor", "coach", "admin"})
+	// No Everyone: All and None, a joined pair before the five.
+	CHECK_FALSE(has(html, "documents-role-everyone"));
+	CHECK_FALSE(has(html, "data-roles-everyone"));
+	CHECK(std::regex_search(html, std::regex{"<div[^>]*role=\"group\"[^>]*aria-label=\"Select roles\"|<div[^>]*"
+	                                         "aria-label=\"Select roles\"[^>]*role=\"group\""}));
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "documents-roles-first") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "documents-roles-first")->text().toUTF8() == "All");
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "documents-roles-second") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "documents-roles-second")->text().toUTF8() == "None");
+	CHECK(has(html, "data-roles-set=\"all\""));
+	CHECK(has(html, "data-roles-set=\"none\""));
+	CHECK(at(html, "id=\"documents-roles-first\"") < at(html, "id=\"documents-role-student\""));
+	for(const auto* id: {"student", "parent", "mentor", "coach", "admin"})
 	{
 		INFO(id);
 		const auto box = find_by_id<Wt::WCheckBox>(*screen, "documents-role-" + std::string{id});
@@ -749,6 +761,12 @@ TEST_CASE("the no-JavaScript add and edit pages", "[documents_admin]")
 		CHECK(has(html, "id=\"documents-file\""));
 		CHECK(has(html, "id=\"documents-upload-note\""));
 		CHECK(has(html, "id=\"documents-back\""));
+		// All and None only with scripts, and no sentence in their place.
+		CHECK_FALSE(has(html, "documents-roles-first"));
+		CHECK_FALSE(has(html, "documents-roles-second"));
+		CHECK_FALSE(has(html, "Select roles"));
+		CHECK_FALSE(has(html, "documents-role-everyone"));
+		CHECK_FALSE(has(html, "script-needed"));
 	}
 	auto edit = f.open("/admin/documents/" + std::to_string(slip));
 	CHECK_FALSE(has(render(*edit), "id=\"documents-file\""));
