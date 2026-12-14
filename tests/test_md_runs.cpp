@@ -105,3 +105,53 @@ TEST_CASE("md_runs: raw markers never appear in runs")
 	CHECK(joined(c.runs).find('`') == std::string::npos);
 	CHECK(joined(c.runs).find('[') == std::string::npos);
 }
+
+namespace
+{
+	std::vector<std::string> notes(std::string_view a, std::string_view b)
+	{
+		return diff::md_diff(a, b).format_notes;
+	}
+	using notes_t = std::vector<std::string>;
+}
+
+TEST_CASE("md_runs: a style boundary inside a token is named")
+{
+	CHECK(notes("(x)", "(**x**)") == notes_t{"“x” made bold"});
+	CHECK(notes("Robotics", "**Robot**ics") == notes_t{"“Robot” made bold"});
+	CHECK(notes("Robotics", "Robot**ics**") == notes_t{"“ics” made bold"});
+}
+
+TEST_CASE("md_runs: lists, quotes and code blocks")
+{
+	CHECK(notes("a\n\nb", "- a\n- b") == notes_t{"“a b” made a bullet list"});
+	CHECK(notes("- a\n- b", "a\n\nb") == notes_t{"“a b” no longer a list"});
+	CHECK(notes("- a", "1. a") == notes_t{"“a” made a numbered list"});
+	CHECK(notes("a", "> a") == notes_t{"“a” made a quote"});
+	CHECK(notes("> a", "a") == notes_t{"“a” no longer a quote"});
+	CHECK(notes("a", "```\na\n```") == notes_t{"“a” made a code block"});
+}
+
+TEST_CASE("md_runs: images and link changes")
+{
+	CHECK(notes("![pic](a.png)", "![pic](b.png)") == notes_t{"“pic” image address changed from a.png to b.png"});
+	CHECK(notes("![pic](a.png)", "pic") == notes_t{"“pic” no longer an image"});
+	CHECK(notes("[x](https://a.org)", "[x](https://b.org)") ==
+	      notes_t{"“x” link changed from https://a.org to https://b.org"});
+}
+
+TEST_CASE("md_runs: nested emphasis keeps the outer style")
+{
+	const auto w = diff::md_words("***a** b*");
+	REQUIRE(w.size() == 3);
+	CHECK(w[0].st.bold);
+	CHECK(w[0].st.italic);
+	CHECK_FALSE(w[2].st.bold);
+	CHECK(w[2].st.italic);
+}
+
+TEST_CASE("md_runs: an unmodelled difference is still reported")
+{
+	CHECK(notes("a", "a\n\n---") == notes_t{"formatting changed"});
+	CHECK(notes("a  b", "a b").empty());
+}

@@ -17,6 +17,10 @@ namespace diff
 		bool        code{};
 		std::string link;
 		int         heading{0};
+		int         list{0}; // 0 none, 1 bullet list, 2 numbered list (innermost)
+		bool        quote{};
+		bool        codeblock{};
+		std::string image; // the address, for the words of an image's alt text
 
 		bool operator==(const style&) const = default;
 	};
