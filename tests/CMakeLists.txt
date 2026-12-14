@@ -2878,3 +2878,11 @@ add_executable(test_photo_choices test_photo_choices.cpp)
 target_include_directories(test_photo_choices PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_photo_choices PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_photo_choices)
+
+# test_word_diff — diff::tokens / word_diff / whitespace_only
+# (src/diff/word_diff.cpp), pure, no Wt.
+add_executable(test_word_diff test_word_diff.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_word_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_word_diff PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_word_diff)
