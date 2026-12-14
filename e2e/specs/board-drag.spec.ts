@@ -786,7 +786,10 @@ test.describe('on a phone', () => {
     try {
       const otherPage = await other.newPage();
       await gotoSettled(otherPage, '/tasks');
-      await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
+      // The other browser is at phone width too (the context takes this
+      // describe's viewport), so its card goes to Done through the bar: a
+      // drag onto the Done column would let go wherever the bar then covers.
+      await mouseBarDrop(otherPage, edgeOf(otherPage, title), 'done');
       await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
     } finally {
       await other.close();
@@ -795,9 +798,16 @@ test.describe('on a phone', () => {
     from = await placeCard(page, title, 300);
     const region = await page.locator('.board > .form-summary').boundingBox();
     expect(region === null || region.y + region.height < 0, 'the summary is still in sight').toBe(true);
-    const columnAt = (await column(page, 'Review').boundingBox())?.y ?? Number.NaN;
-    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="in_progress"]'));
-    await watchScroll(page);
+    // Measured with the card held over the bar's entry, just before letting
+    // go: on its way there the finger crosses the band above the bar, which
+    // auto-scrolls the window for as long as it is in it (longer the slower
+    // the machine), and that scroll is the drag's, not the refusal's.
+    let columnAt = Number.NaN;
+    await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="in_progress"]'), 600, async () => {
+      await letScrollSettle(page);
+      columnAt = (await column(page, 'Review').boundingBox())?.y ?? Number.NaN;
+      await watchScroll(page);
+    });
     const refusal = `${title} was not moved: someone else moved it to Done. The board has been updated.`;
     await expect(boardSummary(page)).toHaveText(refusal);
     const strip = page.locator('body > .board-drop-strip[aria-hidden="true"]');
