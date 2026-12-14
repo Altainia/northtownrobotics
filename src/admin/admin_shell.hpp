@@ -78,7 +78,7 @@ namespace admin
 		}
 
 		void report(std::string_view message) { m_status.report(message); }
-		void announce(std::string_view message) { m_status.announce(message); }
+		void announce(std::string_view message, std::string_view note = {}) { m_status.announce(message, note); }
 
 		status_region&       status() { return m_status; }
 		const status_region& status() const { return m_status; }

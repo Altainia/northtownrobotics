@@ -2505,7 +2505,10 @@ namespace admin
 				rebuilt();
 				if(result.outcome == publish_outcome::published)
 				{
-					announce(result.message);
+					// What must still be acted on stays in place; the rest is a toast.
+					announce(result.note.empty() ? result.message
+					                             : result.message.substr(0, result.message.size() - result.note.size() - 1),
+					         result.note);
 				}
 				else
 				{

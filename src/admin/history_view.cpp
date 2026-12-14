@@ -18,6 +18,7 @@
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
@@ -568,7 +569,11 @@ namespace admin
 				build();
 				return;
 			}
-			announce(what + ". The change this undid is now itself in the history, so it can be put back." + words_note);
+			// The images left undescribed are the note, kept in place: an
+			// undescribed place draws nothing on the public page, which the
+			// coach must still act on after the confirmation has faded.
+			announce(what + ". The change this undid is now itself in the history, so it can be put back.",
+			         text::trim(words_note));
 			build();
 		}
 	} // namespace

@@ -37,6 +37,12 @@ namespace admin
 		// What the editor says: the reason for anything but `published`,
 		// and what happened for that.
 		std::string message;
+		// For `published`: what `message` says after the confirmation that
+		// the reader must still act on or remember (the gallery left behind
+		// by a slug change, a draft saved again while it published), which
+		// the editor keeps in place beside the toast (status_region's note).
+		// `message` is the whole, this its end; empty for none.
+		std::string note;
 		// The History summary recorded for the content step (empty when it
 		// did not run).
 		std::string summary;

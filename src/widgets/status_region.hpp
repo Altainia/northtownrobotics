@@ -22,6 +22,13 @@
 // page's one polite live region and drawn at the foot of the page, never in
 // the screen, so nothing moves under the control just pressed.
 //
+// A success that carries a consequence or an instruction (a revert that left
+// images needing a description, a photo kept because a draft uses it) says
+// the plain confirmation as a toast and keeps the rest in place: the note
+// (announce's second argument), a polite live region under the summary that
+// stays shown until the screen next speaks, because a toast fades in seconds
+// and the reader may need to act on it later.
+//
 // THE RULE THE OTHERS MISSED: the two are mutually exclusive on screen.
 // announce() hides the summary, so a success after a failure does not leave
 // the failure standing beside it. Fifteen screens once held this pair
@@ -42,6 +49,11 @@ public:
 	{
 		(void)with_live_region;
 		m_summary = add_error_summary(parent, std::string{summary_id});
+		// The note: empty (and so not drawn, .form-success:empty) until a
+		// success with a consequence fills it. Built with the summary, so it
+		// is on the page before its words arrive.
+		m_note = add_live_region(parent);
+		m_note->setId(std::string{summary_id} + "-note");
 	}
 
 	// A failure. Shown, focused, and announced as an alert. The toast this
@@ -51,6 +63,7 @@ public:
 	void report(std::string_view message)
 	{
 		withdraw_own_toast();
+		set_note({});
 		ui::set_plain_text(m_summary, message);
 		m_summary->show();
 		m_summary->setFocus();
@@ -94,21 +107,44 @@ public:
 	// failure. Nothing is written in the screen. The same words twice are
 	// still a change the toast area's live region sends (its repeat mark), so
 	// a card that saves on change is heard at every change.
-	void announce(std::string_view message)
+	//
+	// `note`, when not empty, is what the reader must act on or remember
+	// after the confirmation has faded: kept in place, in the note, until the
+	// screen next speaks. An empty one takes down any note said before.
+	void announce(std::string_view message, std::string_view note = {})
 	{
 		m_summary->hide();
+		set_note(note);
 		m_toasted = std::string{message};
 		ui::toast(message);
 	}
 
 	// Neither speaking — for a handler that is about to decide which.
-	void clear() { m_summary->hide(); }
+	void clear()
+	{
+		m_summary->hide();
+		set_note({});
+	}
 
 	// For the handful of call sites that need the element itself: setting an
 	// id, or a test reaching for it. Prefer report()/announce().
 	Wt::WText* summary() const { return m_summary; }
+	// The note (announce's second argument); null before attach().
+	Wt::WText* note() const { return m_note; }
 
 private:
+	void set_note(std::string_view note)
+	{
+		if(m_note == nullptr)
+		{
+			return;
+		}
+		// The same words again are still a change, so they are heard again.
+		const auto current = m_note->text().toUTF8();
+		ui::set_plain_text(m_note, !note.empty() && current == note ? std::string{note} + std::string{repeat_mark}
+		                                                            : std::string{note});
+	}
+
 	void withdraw_own_toast()
 	{
 		if(!m_toasted.empty())
@@ -121,5 +157,6 @@ private:
 	static constexpr std::string_view repeat_mark{"\u00a0"};
 
 	Wt::WText*  m_summary{nullptr};
+	Wt::WText*  m_note{nullptr};
 	std::string m_toasted; // the words of the last toast announce() raised
 };

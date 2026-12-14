@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -520,16 +521,17 @@ namespace admin
 			// the focus on its summary: never on a card found by an index
 			// that may now name someone else.
 			void end_popup_with(std::string_view message);
-			void announce(std::string_view message)
+			void announce(std::string_view message, std::string_view note = {})
 			{
 				if(popup_active())
 				{
 					m_said       = std::string{message};
+					m_said_note  = std::string{note};
 					m_said_alert = false;
-					m_person_status.announce(message);
+					m_person_status.announce(message, note);
 					return;
 				}
-				admin_shell::announce(message);
+				admin_shell::announce(message, note);
 			}
 			// After a write from a person's page: to their new address
 			// when their index changed, saying `notice` and focusing
@@ -766,9 +768,17 @@ namespace admin
 			// nothing was left undone (no report made).
 			bool finish_takedown(const apply_outcome& outcome, const std::string& name, const photo_takedown& photo);
 
+			// What a Save or a Delete says: the confirmation (a toast), and
+			// what it could not do as asked, kept in place
+			// (status_region::announce's note).
+			struct confirmation
+			{
+				std::string said;
+				std::string note;
+			};
 			// The confirmation a takedown announces, from what it did with the
 			// photo.
-			static std::string takedown_confirmation(const std::string& name, const photo_takedown& photo);
+			static confirmation takedown_confirmation(const std::string& name, const photo_takedown& photo);
 
 			// Inside a Save's mutation, on the freshly loaded row, BEFORE the
 			// new key is written to it: the previous photo detached by
@@ -804,7 +814,7 @@ namespace admin
 
 			// The confirmation a Save announces, from what it did with the
 			// photos.
-			static std::string photo_change_confirmation(const photo_change& change);
+			static confirmation photo_change_confirmation(const photo_change& change);
 
 			// The refusal for a Save whose answer would delete a photo, by a
 			// session that may no longer delete: empty when the Save may go
@@ -882,10 +892,13 @@ namespace admin
 			// What apply() last announced, for a notice carried to another
 			// address.
 			std::string m_last_announced;
+			// ...and what it kept in place with it (confirmation::note).
+			std::string m_last_note;
 			// What the popup's status last said, so a close that follows can
 			// say it again on the screen; and a refusal that makes the
 			// popup's person stale (report_stale).
 			std::string                m_said;
+			std::string                m_said_note;
 			bool                       m_said_alert = false;
 			std::optional<std::string> m_stale;
 			// Set while the On the site switch's press runs: a refusal is said
@@ -904,7 +917,7 @@ namespace admin
 			// it wrote anything.
 			unsigned m_writes{0};
 			// render_context::carry_notice, for an Add page's way back.
-			std::function<void(std::string, std::string)> m_carry_notice;
+			std::function<void(carried_notice)> m_carry_notice;
 			// An answered in-place question (no JavaScript), kept until the
 			// next one: its own button's click is what removed it.
 			std::unique_ptr<Wt::WWidget> m_retired_question;
@@ -1138,7 +1151,7 @@ namespace admin
 			// focus where it was carried.
 			if((m_view == people_view::list || person_page()) && !ctx.carried_notice.empty())
 			{
-				announce(ctx.carried_notice);
+				announce(ctx.carried_notice, ctx.carried_note);
 				if(auto* const target = m_host->findById(ctx.carried_focus);
 				   target != nullptr && !ctx.carried_focus.empty())
 				{
@@ -1633,7 +1646,9 @@ namespace admin
 				// answered with a 302 to the list, in this session.
 				if(m_carry_notice)
 				{
-					m_carry_notice(added_sentence(name), person_card_anchor(kind == person_kind::staff, outcome.index));
+					m_carry_notice({.text     = added_sentence(name),
+					                .focus_id = person_card_anchor(kind == person_kind::staff, outcome.index),
+					                .note     = {}});
 				}
 				auto* const app = Wt::WApplication::instance();
 				app->setInternalPath("/admin/media/people", false);
@@ -2215,26 +2230,32 @@ namespace admin
 			return photo;
 		}
 
-		std::string people_editor_screen::takedown_confirmation(const std::string& name, const photo_takedown& photo)
+		people_editor_screen::confirmation people_editor_screen::takedown_confirmation(const std::string&    name,
+		                                                                               const photo_takedown& photo)
 		{
+			// A photo kept that the person asked to delete is the note: it
+			// is still on the site, which they may need to act on.
 			if(photo.path.has_value())
 			{
-				return "Removed " + name + " and their photo.";
+				return {.said = "Removed " + name + " and their photo.", .note = {}};
 			}
 			if(photo.kept_changed)
 			{
-				return "Removed " + name + ". Their photo changed since this page loaded, so it was kept.";
+				return {.said = "Removed " + name + ".",
+				        .note = "Their photo changed since this page loaded, so it was kept."};
 			}
 			if(photo.kept_in_use)
 			{
-				return "Removed " + name + ". Their photo is now also used elsewhere, so it was kept.";
+				return {.said = "Removed " + name + ".",
+				        .note = "Their photo is now also used elsewhere, so it was kept."};
 			}
 			if(!photo.kept_for_drafts.empty())
 			{
-				return "Removed " + name +
-				       ". Their photo was kept because a draft uses it: " + text::join(photo.kept_for_drafts, "; ") + ".";
+				return {.said = "Removed " + name + ".",
+				        .note = "Their photo was kept because a draft uses it: " +
+				                text::join(photo.kept_for_drafts, "; ") + "."};
 			}
-			return "Removed. Their details are gone from the site and from every backup.";
+			return {.said = "Removed. Their details are gone from the site and from every backup.", .note = {}};
 		}
 
 		void people_editor_screen::add_photo_kept_note(Wt::WContainerWidget* row, const std::string& prefix,
@@ -2334,26 +2355,33 @@ namespace admin
 			return content_delete_refusal(m_users, m_session, m_on_signed_out, "saved");
 		}
 
-		std::string people_editor_screen::photo_change_confirmation(const photo_change& change)
+		people_editor_screen::confirmation people_editor_screen::photo_change_confirmation(const photo_change& change)
 		{
-			const auto& photo = change.previous;
-			std::string said  = "Saved.";
+			// `said` is the confirmation, a toast: what was done. `note` is
+			// what the Save could not do as asked (a photo kept, none
+			// deleted), which the person may need to act on after the toast
+			// has gone, so it stays in place (status_region::announce).
+			const auto&  photo = change.previous;
+			confirmation out{.said = "Saved.", .note = {}};
+			const auto   add_note = [&out](const std::string& sentence) {
+        out.note += (out.note.empty() ? "" : " ") + sentence;
+			};
 			if(photo.path.has_value())
 			{
-				said = "Saved. Their previous photo was deleted.";
+				out.said = "Saved. Their previous photo was deleted.";
 			}
 			else if(photo.kept_changed)
 			{
-				said = "Saved. Their photo had changed since this page loaded, so none was deleted.";
+				add_note("Their photo had changed since this page loaded, so none was deleted.");
 			}
 			else if(photo.kept_in_use)
 			{
-				said = "Saved. Their previous photo is now also used elsewhere, so it was kept.";
+				add_note("Their previous photo is now also used elsewhere, so it was kept.");
 			}
 			else if(!photo.kept_for_drafts.empty())
 			{
-				said = "Saved. Their previous photo was kept because a draft uses it: " +
-				       text::join(photo.kept_for_drafts, "; ") + ".";
+				add_note("Their previous photo was kept because a draft uses it: " +
+				         text::join(photo.kept_for_drafts, "; ") + ".");
 			}
 			const auto deleted =
 			  std::ranges::count_if(change.replaced, [](const photo_takedown& p) { return p.path.has_value(); });
@@ -2367,24 +2395,25 @@ namespace admin
 			const auto too = photo.path.has_value() ? std::string{" too"} : std::string{};
 			if(deleted == 1)
 			{
-				said += " The photo you replaced before saving was deleted" + too + ".";
+				out.said += " The photo you replaced before saving was deleted" + too + ".";
 			}
 			else if(deleted > 1)
 			{
-				said += " The " + std::to_string(deleted) + " photos you replaced before saving were deleted" + too + ".";
+				out.said +=
+				  " The " + std::to_string(deleted) + " photos you replaced before saving were deleted" + too + ".";
 			}
 			if(kept == 1 && change.replaced.size() == 1)
 			{
-				said += " The photo you replaced before saving is now used elsewhere, so it was kept.";
+				add_note("The photo you replaced before saving is now used elsewhere, so it was kept.");
 			}
 			else if(kept == 1)
 			{
-				said += " One of the photos you replaced before saving is now used elsewhere, so it was kept.";
+				add_note("One of the photos you replaced before saving is now used elsewhere, so it was kept.");
 			}
 			else if(kept > 1)
 			{
-				said += " " + std::to_string(kept) +
-				        " of the photos you replaced before saving are now used elsewhere, so they were kept.";
+				add_note(std::to_string(kept) +
+				         " of the photos you replaced before saving are now used elsewhere, so they were kept.");
 			}
 			for(const auto& replaced: change.replaced)
 			{
@@ -2395,10 +2424,9 @@ namespace admin
 				const auto which = change.replaced.size() == 1
 				                     ? std::string{"The photo you replaced before saving"}
 				                     : "The photo you replaced before saving, " + replaced.key + ",";
-				said +=
-				  " " + which + " was kept because a draft uses it: " + text::join(replaced.kept_for_drafts, "; ") + ".";
+				add_note(which + " was kept because a draft uses it: " + text::join(replaced.kept_for_drafts, "; ") + ".");
 			}
-			return said;
+			return out;
 		}
 
 		void people_editor_screen::strip_from_copies(const std::string& key)
@@ -2696,7 +2724,8 @@ namespace admin
 			m_navigated = true;
 			if(m_carry_notice)
 			{
-				m_carry_notice(notice, focus);
+				m_carry_notice(
+				  {.text = notice, .focus_id = focus, .note = notice == m_last_announced ? m_last_note : std::string{}});
 			}
 			// As after_add: marked new but not rendered, so a post without
 			// JavaScript is answered with a 302 to the new address.
@@ -2763,7 +2792,7 @@ namespace admin
 					}
 					if(!notice.empty())
 					{
-						m_person_status.announce(notice);
+						m_person_status.announce(notice, notice == m_last_announced ? m_last_note : std::string{});
 					}
 				}
 				refocus(focus);
@@ -3384,6 +3413,7 @@ namespace admin
 					           const auto who    = *m_open;
 					           const auto writes = m_writes;
 					           m_said.clear();
+					           m_said_note.clear();
 					           // The popup stays open until the person is gone,
 					           // so a refusal keeps what was typed in it.
 					           const bool clean =
@@ -3394,6 +3424,7 @@ namespace admin
 						           // Removed: what the takedown said in the popup
 						           // is said on the screen, where the person was.
 						           const auto said  = m_said;
+						           const auto note  = m_said_note;
 						           const auto alert = m_said_alert;
 						           if(auto* const summary = findById("people-editor-summary"); summary != nullptr)
 						           {
@@ -3408,7 +3439,7 @@ namespace admin
 							           }
 							           else
 							           {
-								           admin_shell::announce(said);
+								           admin_shell::announce(said, note);
 							           }
 						           }
 					           }
@@ -3429,6 +3460,7 @@ namespace admin
 			auto       loaded = m_manifest.load();
 			m_next_open.reset();
 			m_last_announced.clear();
+			m_last_note.clear();
 			m_stale.reset();
 			if(!loaded.errors.empty())
 			{
@@ -3528,8 +3560,17 @@ namespace admin
 			}
 			else
 			{
-				m_last_announced = confirm();
-				announce(m_last_announced);
+				if constexpr(std::is_same_v<std::invoke_result_t<Confirm>, confirmation>)
+				{
+					auto said        = confirm();
+					m_last_announced = std::move(said.said);
+					m_last_note      = std::move(said.note);
+				}
+				else
+				{
+					m_last_announced = confirm();
+				}
+				announce(m_last_announced, m_last_note);
 			}
 			m_saved_form = m_saving_form;
 			build();

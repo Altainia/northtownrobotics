@@ -1292,6 +1292,21 @@ namespace
 		}
 		return std::ranges::any_of(document.alumni, [&row](const alumni_entry& p) { return p.name == row.name; });
 	}
+
+	// What the screen keeps in place beside a confirmation's toast (the
+	// status_region note): the popup's when it is showing words, else the
+	// screen's. Empty when neither holds any.
+	std::string kept_note(Wt::WWidget& root)
+	{
+		for(const auto* const id: {"person-summary-note", "people-editor-summary-note"})
+		{
+			if(auto* const note = find_by_id<Wt::WText>(root, id); note != nullptr && !note->text().empty())
+			{
+				return note->text().toUTF8();
+			}
+		}
+		return {};
+	}
 } // namespace
 
 TEST_CASE("a takedown that deletes the photo removes every place's words written for it",
@@ -1524,8 +1539,9 @@ TEST_CASE("a use that appears after the screen was built keeps the photo", "[peo
 			CHECK_FALSE(person_listed(reloaded, row));
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(test_support::toast_said() ==
-			      "Removed " + row.name + ". Their photo is now also used elsewhere, so it was kept.");
+			// The removal is a toast; the photo left on the site stays said.
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo is now also used elsewhere, so it was kept.");
 		}
 	}
 }
@@ -1664,8 +1680,8 @@ TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "new.jpg"));
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(test_support::toast_said() ==
-			      "Removed " + row.name + ". Their photo changed since this page loaded, so it was kept.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo changed since this page loaded, so it was kept.");
 		}
 	}
 }
@@ -1971,8 +1987,8 @@ TEST_CASE("a use of the previous photo that appears after the screen was built k
 			CHECK(saved_key(reloaded, row) == "spare.photo");
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(test_support::toast_said() ==
-			      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+			CHECK(test_support::toast_said() == "Saved.");
+			CHECK(kept_note(*widget) == "Their previous photo is now also used elsewhere, so it was kept.");
 		}
 	}
 }
@@ -2019,8 +2035,9 @@ TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[
 			CHECK(has_asset(reloaded, "third.photo"));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / "third.jpg"));
 			CHECK(has_asset(reloaded, row.key));
-			CHECK(test_support::toast_said() ==
-			      "Saved. Their photo had changed since this page loaded, so none was deleted.");
+			// The plain confirmation fades; what the Save did not do stays.
+			CHECK(test_support::toast_said() == "Saved.");
+			CHECK(kept_note(*widget) == "Their photo had changed since this page loaded, so none was deleted.");
 		}
 	}
 }
@@ -2183,9 +2200,8 @@ TEST_CASE("deleting a person whose photo a draft places keeps the photo and says
 			// ...and the photo the draft will show is not.
 			CHECK(has_asset(reloaded, row.key));
 			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-			CHECK(test_support::toast_said() ==
-			      "Removed " + row.name +
-			        ". Their photo was kept because a draft uses it: Draft of the Title frc page.");
+			CHECK(test_support::toast_said() == "Removed " + row.name + ".");
+			CHECK(kept_note(*widget) == "Their photo was kept because a draft uses it: Draft of the Title frc page.");
 		}
 	}
 }
@@ -2797,9 +2813,9 @@ TEST_CASE("a replaced photo a draft has taken up is kept, naming the draft", "[p
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK(reloaded.staff[0].asset_key == "other.photo");
 	CHECK(has_asset(reloaded, "upload.one"));
-	CHECK(test_support::toast_said() ==
-	      "Saved. Their previous photo was deleted. The photo you replaced before saving was kept because a draft "
-	      "uses it: Draft of the Title frc page.");
+	CHECK(test_support::toast_said() == "Saved. Their previous photo was deleted.");
+	CHECK(kept_note(*widget) ==
+	      "The photo you replaced before saving was kept because a draft uses it: Draft of the Title frc page.");
 }
 
 TEST_CASE("several replaced photos are one choice, and a person with no photo is asked about them",
@@ -2873,7 +2889,8 @@ TEST_CASE("a use of the previous photo that appears while the question is open k
 	const auto reloaded = fixture.manifest.load().document;
 	CHECK(reloaded.staff[0].asset_key == "spare.photo");
 	CHECK(has_asset(reloaded, "coach.photo"));
-	CHECK(test_support::toast_said() == "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+	CHECK(test_support::toast_said() == "Saved.");
+	CHECK(kept_note(*widget) == "Their previous photo is now also used elsewhere, so it was kept.");
 }
 
 TEST_CASE("the Delete question asks about the photo, and unticked keeps it", "[people_editor][photo_questions]")
@@ -4206,9 +4223,9 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 
 	{
@@ -4245,6 +4262,30 @@ TEST_CASE("people add: without JavaScript the Add pages add the same way", "[peo
 		CHECK(alumni_names(doc) == std::vector<std::string>{"Grad Three", "Grad Two", "Page Grad", "Grad One"});
 		CHECK(carried_focus == "alumni-card-2");
 	}
+}
+
+TEST_CASE("people: a note carried back from a person's page stays in place on the list", "[people_editor]")
+{
+	// A Save on a person's page without JavaScript returns to the list: the
+	// confirmation is a toast there, and what the Save could not do (a photo
+	// kept) is kept in the screen's note rather than fading with it.
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-carried-note"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx           = fixture.context();
+	ctx.carried_notice = "Saved.";
+	ctx.carried_focus  = "people-staff-heading";
+	ctx.carried_note   = "Their previous photo was kept because a draft uses it: Draft of the Title frc page.";
+	auto widget        = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(test_support::toast_said() == "Saved.");
+	CHECK(kept_note(*widget) == ctx.carried_note);
 }
 
 TEST_CASE("people add: the list says what a page without JavaScript added", "[people_editor][add]")
@@ -4654,9 +4695,9 @@ TEST_CASE("Move later on an alumnus's page stays within their year", "[people_ed
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 	auto widget = admin::make_people_editor(ctx, admin::people_view::alumni_person, 1); // Grad Two, 1 of 3 in 2019
 	REQUIRE(widget != nullptr);
@@ -4691,7 +4732,7 @@ TEST_CASE("a changed year on an alumnus's page moves them last in the new year",
 
 	std::string carried;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string) { carried = std::move(text); };
+	ctx.carry_notice = [&](admin::carried_notice notice) { carried = std::move(notice.text); };
 	auto widget      = admin::make_people_editor(ctx, admin::people_view::alumni_person, 4); // Grad One, 2018
 	REQUIRE(widget != nullptr);
 	type_into(*widget, "alumni-year-4", "2019");
@@ -4830,9 +4871,9 @@ TEST_CASE("Delete on a person's page is asked in place, then goes back to people
 	std::string carried;
 	std::string carried_focus;
 	auto        ctx  = fixture.context();
-	ctx.carry_notice = [&](std::string text, std::string focus) {
-		carried       = std::move(text);
-		carried_focus = std::move(focus);
+	ctx.carry_notice = [&](admin::carried_notice notice) {
+		carried       = std::move(notice.text);
+		carried_focus = std::move(notice.focus_id);
 	};
 	auto widget = admin::make_people_editor(ctx, admin::people_view::staff_person, 1);
 	REQUIRE(widget != nullptr);

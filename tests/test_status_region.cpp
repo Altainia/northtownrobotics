@@ -29,14 +29,16 @@ namespace
 TEST_CASE("a success is a toast, and the screen holds no live region of its own", "[status_region]")
 {
 	fixture f;
-	// The summary alone: nothing in the screen for a success to be written in.
-	CHECK(f.root->count() == 1);
+	// The summary and the note, empty: a plain success writes nothing in the
+	// screen.
+	CHECK(f.root->count() == 2);
 
 	f.status.announce("Saved.");
 	CHECK(f.toasts.said() == "Saved.");
 	CHECK(f.toasts.shows("Saved."));
-	CHECK(f.root->count() == 1);
+	CHECK(f.root->count() == 2);
 	CHECK(f.status.summary()->isHidden());
+	CHECK(f.status.note()->text().empty());
 }
 
 TEST_CASE("a failure after a success is shown in place and focused", "[status_region]")
@@ -87,7 +89,34 @@ TEST_CASE("without a toast area a success says nothing and breaks nothing", "[st
 	status.report("No.");
 	status.announce("Saved.");
 	CHECK(status.summary()->isHidden());
-	CHECK(root->count() == 1);
+	CHECK(root->count() == 2);
+}
+
+TEST_CASE("a success with a consequence keeps the consequence in place, until the screen next speaks",
+          "[status_region]")
+{
+	fixture f;
+	f.status.announce("Saved.", "Their previous photo was kept because a draft uses it: X.");
+	// The confirmation is the toast alone.
+	CHECK(f.toasts.said() == "Saved.");
+	// The consequence stays in the screen, in a polite region that never fades.
+	auto* const note = f.status.note();
+	REQUIRE(note != nullptr);
+	CHECK(note->id() == "test-summary-note");
+	CHECK(note->attributeValue("role") == "status");
+	CHECK(note->text().toUTF8() == "Their previous photo was kept because a draft uses it: X.");
+	CHECK_FALSE(note->isHidden());
+
+	// The same consequence again is still heard.
+	f.status.announce("Saved.", "Their previous photo was kept because a draft uses it: X.");
+	CHECK(note->text().toUTF8() != "Their previous photo was kept because a draft uses it: X.");
+
+	// The next thing the screen says replaces it: a plain success, or a failure.
+	f.status.announce("Saved.");
+	CHECK(note->text().empty());
+	f.status.announce("Saved.", "Kept.");
+	f.status.report("That did not save.");
+	CHECK(note->text().empty());
 }
 
 TEST_CASE("a failure takes down the toast its own region raised, and no other", "[status_region]")

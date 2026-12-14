@@ -1071,8 +1071,7 @@ render_context northtown_app::make_render_context()
 		    return auth::tab_return{std::exchange(m_return_path, std::string{}), std::exchange(m_return_user_id, 0)};
 	    },
 	  .account_notice = m_account_notice,
-	  .carry_notice   = [this](std::string text,
-                           std::string focus_id) { m_carried.leave(std::move(text), std::move(focus_id)); }};
+	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); }};
 }
 
 void northtown_app::show_not_found()
@@ -1237,6 +1236,7 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 	{
 		ctx.carried_notice = carried->text;
 		ctx.carried_focus  = carried->focus_id;
+		ctx.carried_note   = carried->note;
 	}
 	if(auto screen = admin::render_admin_screen(path, ctx); screen)
 	{

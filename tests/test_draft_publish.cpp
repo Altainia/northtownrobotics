@@ -718,6 +718,10 @@ TEST_CASE("a draft saved again while a publish runs is kept, and the result says
 		              }});
 		CHECK(result.outcome == admin::publish_outcome::published);
 		CHECK(result.message.find("their newer draft is still here") != std::string::npos);
+		// Kept in place beside the toast: there is still a draft to review.
+		CHECK(result.note ==
+		      "Someone saved the draft again while it was publishing; their newer draft is still here.");
+		CHECK(result.message == "Published. " + result.note);
 		CHECK(live_of(fx, page).page.title == "Published title");
 		const auto kept = fx.drafts.find(admin::entity_kind::page, page);
 		REQUIRE(kept.has_value());
@@ -2758,8 +2762,15 @@ TEST_CASE("a History revert to a different image does not carry the old image's 
 	  admin::find_undescribed_places(admin::collect_image_references(fx.content, loaded.document), loaded.document);
 	REQUIRE(undescribed.size() == 1);
 	CHECK(undescribed.front().owner_id == sections.front().id);
-	const auto html = render(*view) + test_support::toast_said();
-	CHECK(html.find("1 image on this page now needs a description") != std::string::npos);
+	// The confirmation is a toast; what the coach must still do stays in
+	// place, in the screen's note, rather than fading with it.
+	CHECK(toasts.said().ends_with("so it can be put back."));
+	CHECK(toasts.said().find("needs a description") == std::string::npos);
+	auto* const note = find_by_id<Wt::WText>(*view, "history-summary-note");
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "1 image on this page now needs a description: Missing descriptions lists it.");
+	CHECK(note->attributeValue("role") == "status");
+	CHECK_FALSE(note->isHidden());
 }
 
 TEST_CASE("a History revert with two removed places on one image gives neither's words to anything")
