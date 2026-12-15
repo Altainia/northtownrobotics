@@ -91,6 +91,8 @@ test.describe('Review on the task board', () => {
   const slug = `e2e-review-${stamp}`;
   let created = '';
   let studentName = '';
+  // The "Comment on this change" address the scripted test followed.
+  let commentPath = '';
 
   test.afterAll(async ({ browser }) => {
     test.setTimeout(60_000 + members.count() * 8_000);
@@ -298,13 +300,15 @@ test.describe('Review on the task board', () => {
 
       // The description's link: the latest submission's view, its change's
       // "Comment on this change".
+      // Absolute, on the site's address (it is read in mail too).
       const changes = (await page.getByRole('link', { name: 'See what this draft changes' }).getAttribute('href')) ?? '';
-      expect(changes).toMatch(/\/changes\/submission\/\d+$/);
-      await gotoSettled(page, changes);
+      expect(changes).toMatch(/^https?:\/\/[^/]+\/admin\/pages\/[^/]+\/changes\/submission\/\d+$/);
+      await gotoSettled(page, new URL(changes).pathname);
       const titleChange = page.locator('#change-item-title');
       await expect(titleChange).toBeVisible();
       await clickSettled(page, '#change-item-title a.changes-comment');
       await expect(page).toHaveURL(new RegExp(`${taskPath}/comment/\\d+/item-title$`));
+      commentPath = new URL(page.url()).pathname;
       const box2 = page.locator('#comment-body');
       await expect(box2).toBeFocused();
       const prefilled = await box2.inputValue();
@@ -328,6 +332,29 @@ test.describe('Review on the task board', () => {
       await expect(page.locator('h1')).toHaveText('Page not found');
     } finally {
       await coach.context.close();
+    }
+  });
+
+  test('without JavaScript, the comment box holds the quote, posts it, and lands on the task', async ({ browser }) => {
+    test.setTimeout(90_000);
+    expect(commentPath, 'the test before found the comment link').toMatch(/^\/tasks\/\d+\/comment\/\d+\/item-title$/);
+    const taskPath = commentPath.replace(/\/comment\/.*$/, '');
+    const { context, page } = await as(browser, 'coach', false);
+    try {
+      await gotoSettled(page, commentPath);
+      const box = page.locator('#comment-body');
+      await expect(box).toBeVisible();
+      const prefilled = await box.inputValue();
+      expect(prefilled).toMatch(/^> Title — /);
+      expect(prefilled).toMatch(/\[See this change\]\(http[^)]*\/changes\/submission\/\d+#change-item-title\)$/);
+      await box.fill(`${prefilled}\n\nNo scripts here ${stamp}.`);
+      await clickSettled(page, '#comment-post');
+      // Posted, and on the task's own address, so a reload quotes nothing.
+      await expect(page.locator('main')).toContainText(`No scripts here ${stamp}.`);
+      expect(new URL(page.url()).pathname).toBe(taskPath);
+      await expect(page.locator('#comment-body')).toHaveValue('');
+    } finally {
+      await context.close();
     }
   });
 });
