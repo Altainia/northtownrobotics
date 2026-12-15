@@ -262,8 +262,9 @@ namespace admin
 			const auto review = review_for(kind, id);
 			// The mark first: no draft to mark (gone since the check) touches
 			// no task. A task step that fails then puts the mark back.
-			const auto prior = ctx.drafts.sent_back_of(kind, id);
-			switch(ctx.drafts.set_sent_back(kind, id, coach, draft_version))
+			const auto prior     = ctx.drafts.sent_back_of(kind, id);
+			const auto marked_at = Wt::WDateTime::currentDateTime();
+			switch(ctx.drafts.set_sent_back(kind, id, coach, draft_version, marked_at))
 			{
 			case sent_back_write::marked:
 				break;
@@ -275,16 +276,37 @@ namespace admin
 				return std::string{"The draft could not be sent back. Try again in a moment."};
 			}
 			// As it was: the earlier sender and time, and only over the
-			// version just marked (a Submit since has cleared every mark).
+			// version just marked; with no earlier mark, only this press's own
+			// is taken away. A Submit or discard since has cleared every mark
+			// already, which is nothing to put back.
 			const auto put_mark_back = [&] {
-				const bool ok = prior.has_value() ? ctx.drafts.set_sent_back(kind, id, prior->by, draft_version,
-				                                                             prior->at) == sent_back_write::marked
-				                                  : ctx.drafts.unmark_sent_back(kind, id);
-				if(!ok)
+				if(!prior.has_value())
 				{
+					if(!ctx.drafts.unmark_sent_back(kind, id, sent_back{.by = coach, .at = marked_at}))
+					{
+						std::cerr << "admin: the sent-back mark of the " << to_string(kind) << " " << id
+						          << " could not be taken away\n";
+					}
+					return;
+				}
+				switch(ctx.drafts.set_sent_back(kind, id, prior->by, draft_version, prior->at))
+				{
+				case sent_back_write::marked:
+				case sent_back_write::changed:
+				case sent_back_write::no_draft:
+					break;
+				case sent_back_write::failed:
 					std::cerr << "admin: the sent-back mark of the " << to_string(kind) << " " << id
 					          << " could not be put back\n";
+					break;
 				}
+			};
+			// Asked under the task write's lock: the draft the coach marked is
+			// still the draft (a Submit since would leave the task In progress
+			// over a draft in Review).
+			const auto still_current = [&] {
+				const auto now = ctx.drafts.find(kind, id);
+				return now.has_value() && now->version == draft_version;
 			};
 			// The task step; one that throws puts the mark back too.
 			std::expected<tasks::task_entry, tasks::task_error> moved = std::unexpected{tasks::task_error::not_found};
@@ -310,7 +332,19 @@ namespace admin
 						                   "again in a moment."};
 					}
 				}
-				moved = ctx.tasks_store.send_back_review(review, author, coach);
+				moved = ctx.tasks_store.send_back_review(review, author, coach, still_current);
+				if(!moved.has_value() && moved.error() == tasks::task_error::stale)
+				{
+					// Nothing moved. The draft went: its task is archived as a
+					// discard's would be. Else it was submitted again, and the
+					// Submit has put the task in Review.
+					put_mark_back();
+					if(close_if_draft_gone(ctx, kind, id, coach))
+					{
+						return std::string{no_draft};
+					}
+					return std::string{draft_changed};
+				}
 				if(!moved.has_value())
 				{
 					std::cerr << "admin: the review task for the " << to_string(kind) << " " << id

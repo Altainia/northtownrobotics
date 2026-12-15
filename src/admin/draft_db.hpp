@@ -321,9 +321,11 @@ namespace admin
 		                                       std::optional<Wt::WDateTime> at = std::nullopt);
 		std::optional<sent_back> sent_back_of(entity_kind kind, long long entity_id);
 		// Takes the sent-back mark away (a Send back whose task could not be
-		// moved puts the draft back as it was). False when the database
-		// refused (logged); nothing to take away is success.
-		bool unmark_sent_back(entity_kind kind, long long entity_id);
+		// moved puts the draft back as it was). With `only`, only while the
+		// stored mark is that one (its sender and time): a mark written since
+		// by someone else stays. False when the database refused (logged);
+		// nothing to take away is success.
+		bool unmark_sent_back(entity_kind kind, long long entity_id, std::optional<sent_back> only = std::nullopt);
 		// The item was deleted: its submissions and its sent-back row go,
 		// under BEGIN IMMEDIATE. Called after the item's delete has committed;
 		// never throws, and a failure (a transaction already open on this

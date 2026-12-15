@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -72,6 +73,11 @@ namespace tasks
 		// it: update_task, move_task, archive_task and unarchive_task refuse
 		// it, writing nothing. Checked under each write's own lock.
 		review_locked,
+		// The database refused the write (logged): everything it queued is
+		// rolled back and forgotten by the session, so no later transaction
+		// writes it. The review writes' own (submit_review, send_back_review,
+		// close_review).
+		failed,
 	};
 
 	// The tasks domain's newest schema version: 2 added task_review and
@@ -355,8 +361,15 @@ namespace tasks
 
 		// In progress, assigned to `author` alone (who is told "assigned you
 		// to this task" as by any assignment). not_found with no live task.
+		// `still_current`, when given, is asked under this write's lock,
+		// before anything is written: false (the draft was submitted again or
+		// discarded since the coach's Send back read it) writes nothing and
+		// answers stale. A draft save on another connection cannot commit
+		// while the lock is held, so what it reads stays true until this
+		// write commits.
 		std::expected<task_entry, task_error> send_back_review(const review_of& review, long long author,
-		                                                       long long actor);
+		                                                       long long                    actor,
+		                                                       const std::function<bool()>& still_current = {});
 
 		// Done, then archived with `reason` ("Published", "Draft discarded",
 		// "Deleted") as its note. not_found with no live task; the next

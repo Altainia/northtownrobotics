@@ -23,8 +23,10 @@
 #include "admin/draft_worklists.hpp"
 #include "admin/worklist_pages.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/live_payload.hpp"
 #include "admin/review_flow.hpp"
 #include "auth/capability.hpp"
+#include "tasks/board_roster.hpp"
 #include "tasks/review_link.hpp"
 #include "toast_capture.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -616,6 +618,80 @@ TEST_CASE("a Send back whose task step fails puts the earlier mark back with its
 	REQUIRE(back.has_value());
 	CHECK(back->by == other->user_id);
 	CHECK(back->at.toTime_t() == then.toTime_t());
+
+	// Nothing the failed step queued reaches the database later: the next
+	// read of the board (the editor's rebuild asks for the task) finds the
+	// task as it was, in Review, assigned to nobody, and nobody told.
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(fx.db_path.string()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("drop trigger refuse_task");
+		t.commit();
+	}
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+	CHECK(task->task_status == tasks::status::review);
+	CHECK(task->assignee_ids.empty());
+	// A later write on the same store commits only its own change.
+	REQUIRE(fx.tasks_store.post_comment(task->id, who.coach, "Looking now.",
+	                                    tasks::board_roster(fx.users, who.coach)) != 0);
+	const auto again = fx.tasks_store.find_task(task->id);
+	REQUIRE(again.has_value());
+	CHECK(again->task_status == tasks::status::review);
+	CHECK(again->assignee_ids.empty());
+	for(const auto& n: fx.tasks_store.notifications_for(who.student, true, 0, 50))
+	{
+		CHECK(n.kind != "assigned");
+	}
+}
+
+TEST_CASE("a Submit landing between Send back's mark and its task step leaves the task in Review")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back-resubmit-race"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	auto       ctx    = fx.context();
+	const auto opened = draft_version(fx, page);
+	{
+		// The student's Submit (its save, which clears the coach's mark, and
+		// its review step) lands after the mark, before the task moves.
+		bool             once = false;
+		const seam_guard seam{[&] {
+			if(once)
+			{
+				return;
+			}
+			once             = true;
+			const auto draft = fx.drafts.find(page_kind, page);
+			REQUIRE(draft.has_value());
+			const auto live = admin::live_payload(ctx, page_kind, page, &draft->payload);
+			REQUIRE(live.has_value());
+			REQUIRE(fx.drafts.save(page_kind, page, draft->payload, draft->version, who.student, 0, {},
+			                       admin::submission_record{.live = *live, .submitter = who.student}) ==
+			        admin::draft_save::saved);
+			CHECK_FALSE(admin::after_submit(ctx, page_kind, page, who.student).has_value());
+		}};
+		const auto       refusal = admin::send_back(ctx, page_kind, page, "Please fix the title.", opened);
+		REQUIRE(refusal.has_value());
+		CHECK(*refusal == "The draft changed since you opened it. Nothing was sent back.");
+	}
+	CHECK_FALSE(fx.drafts.sent_back_of(page_kind, page).has_value());
+	const auto now = fx.tasks_store.find_task(task->id);
+	REQUIRE(now.has_value());
+	CHECK(now->task_status == tasks::status::review);
+	CHECK(now->assignee_ids.empty());
+	CHECK_FALSE(has_comment(fx.tasks_store, task->id, who.coach, "Please fix the title."));
 }
 
 TEST_CASE("a Send back over a draft submitted again since the coach opened it is refused and says so")

@@ -920,7 +920,7 @@ namespace admin
 		}
 	}
 
-	bool draft_db::unmark_sent_back(entity_kind kind, long long entity_id)
+	bool draft_db::unmark_sent_back(entity_kind kind, long long entity_id, std::optional<sent_back> only)
 	{
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
@@ -929,7 +929,20 @@ namespace admin
 		}
 		try
 		{
-			clear_sent_back(dbo(), kind, entity_id);
+			if(only.has_value())
+			{
+				dbo()
+				  .execute("delete from draft_sent_back where entity_kind = ? and entity_id = ? and sent_by = ? and "
+				           "sent_at = ?")
+				  .bind(std::string{to_string(kind)})
+				  .bind(entity_id)
+				  .bind(only->by)
+				  .bind(only->at);
+			}
+			else
+			{
+				clear_sent_back(dbo(), kind, entity_id);
+			}
 			guard->commit();
 			return true;
 		}
@@ -1396,6 +1409,8 @@ namespace admin
 					query.bind(key);
 				}
 			}
+			// In id order, so a failure part way stops at a known row.
+			query.orderBy("id");
 			const auto rows = query.resultList();
 			for(const auto& [id, kind_name, s_snap, s_places, s_albums, l_snap, l_places, l_albums]: rows)
 			{
