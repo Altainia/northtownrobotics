@@ -178,11 +178,12 @@ namespace admin
 			for(std::size_t j = 0; j < now.size(); ++j)
 			{
 				const auto&     s = now[j];
-				section_changes change{.section_id = s.id,
-				                       .position   = static_cast<int>(j) + 1,
-				                       .type       = type_label(s.type),
-				                       .heading    = text_at(s.obj, "heading"),
-				                       .id         = section_anchor(s.id)};
+				section_changes change{.section_id      = s.id,
+				                       .position        = static_cast<int>(j) + 1,
+				                       .sections_before = static_cast<int>(j),
+				                       .type            = type_label(s.type),
+				                       .heading         = text_at(s.obj, "heading"),
+				                       .id              = section_anchor(s.id)};
 				const auto      in_live = was_at.find(s.id);
 				if(in_live == was_at.end())
 				{
@@ -229,6 +230,7 @@ namespace admin
 						break;
 					}
 				}
+				change.sections_before = static_cast<int>(after + 1);
 				found.emplace_back(order{after, 1, i}, std::move(change));
 			}
 			std::ranges::stable_sort(found, {}, &std::pair<order, section_changes>::first);

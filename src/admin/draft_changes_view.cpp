@@ -804,23 +804,13 @@ namespace admin
 		// The page's sections: each change where it is, the unchanged ones
 		// between them folded.
 		void draw_sections(Wt::WContainerWidget* parent, const view_state& view, const item_changes& changes,
-		                   const draft_payload& live, const draft_payload& draft)
+		                   const draft_payload& draft)
 		{
-			const auto                       now = sections_in(draft.snapshot_json);
-			const auto                       was = sections_in(live.snapshot_json);
-			std::set<long long>              changed, moved;
-			std::map<long long, std::size_t> now_at;
+			const auto          now = sections_in(draft.snapshot_json);
+			std::set<long long> changed;
 			for(const auto& c: changes.sections)
 			{
 				changed.insert(c.section_id);
-				if(c.kind == change_kind::moved)
-				{
-					moved.insert(c.section_id);
-				}
-			}
-			for(std::size_t j = 0; j < now.size(); ++j)
-			{
-				now_at.emplace(now[j].id, j);
 			}
 			// Folds the unchanged sections in [next, to).
 			int         serial  = 0;
@@ -839,29 +829,14 @@ namespace admin
         draw_folded(parent, view, now, start, to, serial);
         next = std::max(next, to);
 			};
+			// Each change where compare placed it among the draft's sections.
 			for(const auto& c: changes.sections)
 			{
-				if(c.kind == change_kind::removed)
+				const auto before = static_cast<std::size_t>(std::max(c.sections_before, 0));
+				fold_to(before);
+				if(c.kind != change_kind::removed)
 				{
-					// Where it was: after the kept section before it in live
-					// (compare places it the same way).
-					std::size_t after = 0;
-					const auto  at    = static_cast<std::size_t>(std::max(c.position - 1, 0));
-					for(std::size_t k = std::min(at, was.size()); k-- > 0;)
-					{
-						const auto kept = now_at.find(was[k].id);
-						if(kept != now_at.end() && !moved.contains(was[k].id))
-						{
-							after = kept->second + 1;
-							break;
-						}
-					}
-					fold_to(after);
-				}
-				else
-				{
-					fold_to(static_cast<std::size_t>(std::max(c.position - 1, 0)));
-					next = std::max(next, static_cast<std::size_t>(c.position));
+					next = std::max(next, before + 1);
 				}
 				draw_section(parent, view, c);
 			}
@@ -941,7 +916,7 @@ namespace admin
 			}
 			if(kind == entity_kind::page)
 			{
-				draw_sections(view_root, view, changes, live, draft);
+				draw_sections(view_root, view, changes, draft);
 			}
 		}
 
