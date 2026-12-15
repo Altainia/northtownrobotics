@@ -40,6 +40,14 @@ TEST_CASE("tokens keeps words and whitespace runs apart, punctuation with its wo
 	CHECK(diff::tokens("  a") == std::vector<std::string>{"  ", "a"});
 }
 
+TEST_CASE("tokens treats tabs and line breaks as whitespace, a mixed run as one token", "[word_diff]")
+{
+	const std::vector<std::string> want{"a", "\t", "b", "\r\n", "c", " \t\n ", "d"};
+	CHECK(diff::tokens("a\tb\r\nc \t\n d") == want);
+	CHECK(diff::tokens("\n") == std::vector<std::string>{"\n"});
+	CHECK(diff::tokens("x\t") == std::vector<std::string>{"x", "\t"});
+}
+
 TEST_CASE("tokens leaves a UTF-8 word whole", "[word_diff]")
 {
 	const std::vector<std::string> want{"Ava", " ", "Mart\xC3\xADnez"};
@@ -105,6 +113,16 @@ TEST_CASE("whitespace_only", "[word_diff]")
 	CHECK_FALSE(diff::whitespace_only("a b", "ab"));
 }
 
+TEST_CASE("whitespace_only ignores leading and trailing whitespace", "[word_diff]")
+{
+	CHECK(diff::whitespace_only("  a b", "a b"));
+	CHECK(diff::whitespace_only("a b\n", "a b"));
+	CHECK(diff::whitespace_only("\ta b ", " a  b\n\n"));
+	CHECK(diff::whitespace_only("", "  \n"));
+	CHECK_FALSE(diff::whitespace_only(" a", "a b "));
+	CHECK_FALSE(diff::whitespace_only("", "a"));
+}
+
 TEST_CASE("a 2,000-word text with one change is quick", "[word_diff]")
 {
 	std::string before;
@@ -162,6 +180,7 @@ TEST_CASE("two wholly different 2,000-word texts are still quick and rebuild", "
 	const auto start  = std::chrono::steady_clock::now();
 	const auto got    = diff::word_diff(before, after);
 	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1));
+	CHECK(got.size() == 3); // past the cap: removed, added, the shared trailing space
 	check_rebuilds(before, after, got);
 }
 

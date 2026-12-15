@@ -76,9 +76,10 @@ namespace diff
 		}
 
 		// The table is n * m cells, and a student can type a field of any size. Past the cap the middle is
-		// given as one removed run and one added run: coarse, but both texts still rebuild exactly.
+		// given as one removed run and one added run: coarse, but both texts still rebuild exactly. The cap is
+		// compared by division, so (n + 1) * (m + 1) is never computed and cannot overflow.
 		constexpr std::size_t max_cells = 4'000'000;
-		if(n != 0 && m != 0 && (n + 1) * (m + 1) > max_cells)
+		if(n != 0 && m != 0 && (n + 1) > max_cells / (m + 1))
 		{
 			std::string removed;
 			std::string added;
