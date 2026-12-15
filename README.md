@@ -556,7 +556,7 @@ leads to Pages (Photos for someone who may only upload photos). `admin::admin_sc
 | Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and, for the Admin role only, **Export the text** |
 | Pages | `/admin/pages` | The pages in menu order: drag a row, or its Move up / Move down, to set the main navigation's order (a coach any page, a drafter only a page Not on site). Each page's metadata and sections, saved as a draft; Preview, Publish and Unpublish |
 | Robots | `/admin/robots` | Robot entries and each robot's gallery, saved as a draft; Preview, Publish and Unpublish |
-| Sponsors | `/admin/sponsors` | Sponsor entries and tier, saved as a draft; Preview, Publish and Unpublish |
+| Sponsors | `/admin/sponsors` | A table per tier, in the order the sponsors page shows them: drag a row, or its Move up / Move down, to set the order within its tier, live at once (a coach any sponsor, a drafter only one Not on site). Each sponsor's name, tier, website and logo, saved as a draft; Preview, Publish and Unpublish |
 | Events | `/admin/events` | Event entries, saved as a draft; Preview, Publish and Unpublish |
 | Photos | `/admin/photos` | The photo tray: photos uploaded without alt text, waiting for a draft to use them |
 | Media | `/admin/media` | The image library: search, filters, sort, each image's popup with where it is used, **Replace file…** and **Delete…**, and image upload; links to `/admin/media/tasks` for every file attached to a task |

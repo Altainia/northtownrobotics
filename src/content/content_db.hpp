@@ -82,6 +82,9 @@ public:
 	bool update_page(const page_entry& e);
 	bool update_section(const section_entry& e);
 	bool update_robot(const robot_entry& e);
+	// Keeps the sponsor's stored sort_order whatever `e` holds, or puts it
+	// after the last of a new tier (sponsor_order_for): only the Sponsors
+	// list orders sponsors (reorder_sponsors).
 	bool update_sponsor(const sponsor_entry& e);
 	bool update_event(const event_entry& e);
 
@@ -122,6 +125,22 @@ public:
 	// transaction_scope over its read of the order and this write, so the
 	// order it computed from is the one replaced.
 	bool reorder_pages(const std::vector<long long>& ids_in_order);
+
+	// The Sponsors list's order within `tier`: every sponsor of that tier
+	// rewritten as 1..N in the order given, in one transaction, the other
+	// tiers untouched. False, writing nothing, unless `ids_in_order` names
+	// every sponsor of the tier exactly once. As reorder_pages, the caller
+	// holds a transaction_scope over its read of the order and this write.
+	// Nothing else writes sort_order once a sponsor exists: update_sponsor
+	// keeps it (sponsor_order_for).
+	bool reorder_sponsors(const std::string& tier, const std::vector<long long>& ids_in_order);
+
+	// The sort_order update_sponsor writes for sponsor `sponsor_id` saved in
+	// `tier`: its stored order when that is its stored tier, else one after
+	// the last of `tier` (1 for an empty tier), so a sponsor whose published
+	// tier changes goes to the end of its new tier; 0 for no such sponsor. A
+	// preview draws a draft's sponsor where Publish will put it with this.
+	int sponsor_order_for(long long sponsor_id, const std::string& tier);
 
 	// Rewrite this page's section ordinals to 1..n in their current order.
 	// Called after a delete or a reorder, because the editor asks a coach to
@@ -226,4 +245,7 @@ private:
 
 	Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
 	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
+
+	// sponsor_order_for inside a transaction already open.
+	int sponsor_order_locked(long long sponsor_id, const std::string& tier);
 };

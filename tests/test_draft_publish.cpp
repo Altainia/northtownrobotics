@@ -1425,7 +1425,7 @@ namespace
 	}
 } // namespace
 
-TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray logo, and records History")
+TEST_CASE("publish_sponsor_draft writes the sponsor, its tier and tray logo, and records History")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
@@ -1439,7 +1439,6 @@ TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray lo
 
 	auto snap           = *fx.content.find_sponsor_by_id(sponsor);
 	snap.tier           = "Education";
-	snap.sort_order     = 4;
 	snap.logo_asset_key = photo.key;
 	save_sponsor_draft(fx, snap, drafter, {logo_placement(photo)});
 	sign_in(fx, coach);
@@ -1451,11 +1450,12 @@ TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray lo
 	const auto result = admin::publish_sponsor_draft(ctx, sponsor, {}, version);
 	REQUIRE(result.outcome == admin::publish_outcome::published);
 	CHECK(result.message == "Published. The sponsors page now shows this version.");
-	CHECK(result.summary == "Published Ava Quill's draft: changed tier (now Education), logo and order");
+	CHECK(result.summary == "Published Ava Quill's draft: changed tier (now Education) and logo");
 
 	const auto live = fx.content.find_sponsor_by_id(sponsor);
 	CHECK(live->tier == "Education");
-	CHECK(live->sort_order == 4);
+	// The first in a tier that had none.
+	CHECK(live->sort_order == 1);
 	CHECK(live->logo_asset_key == photo.key);
 	CHECK(live->published);
 	CHECK(fx.content.load_sponsors_by_tier("Education", true).size() == 1);
@@ -1472,6 +1472,53 @@ TEST_CASE("publish_sponsor_draft writes the sponsor, its tier, order and tray lo
 	// What it replaced, not what it made.
 	CHECK(admin::sponsor_from_json(history.front().snapshot_json)->tier == "Business");
 	CHECK_FALSE(fx.drafts.find(admin::entity_kind::sponsor, sponsor).has_value());
+}
+
+TEST_CASE("a sponsor's publish keeps its place in the list, and a new tier puts it last there")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"sponsor-publish-order"};
+	const auto                  coach =
+	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
+	const auto    acme = add_sponsor(fx);
+	sponsor_entry other;
+	other.name        = "Beacon";
+	other.tier        = "Business";
+	other.sort_order  = 2;
+	other.published   = true;
+	const auto beacon = fx.content.add_sponsor(other);
+	other.name        = "NASA";
+	other.tier        = "Foundations";
+	other.sort_order  = 5;
+	fx.content.add_sponsor(other);
+	sign_in(fx, coach);
+	auto ctx = fx.context();
+
+	// An old draft still holding an order: the list's order stands.
+	admin::draft_payload payload;
+	payload.snapshot_json =
+	  R"({"entity_kind":"sponsor","name":"Acme Tooling","tier":"Business",)"
+	  R"("url":"https://acme.example.org","logo_asset_key":"","sort_order":9,"published":true})";
+	REQUIRE(fx.drafts.save(admin::entity_kind::sponsor, acme, payload, std::nullopt, coach, 0) ==
+	        admin::draft_save::saved);
+	auto result =
+	  admin::publish_sponsor_draft(ctx, acme, {}, fx.drafts.find(admin::entity_kind::sponsor, acme)->version);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(result.summary.find("order") == std::string::npos);
+	CHECK(fx.content.find_sponsor_by_id(acme)->name == "Acme Tooling");
+	CHECK(fx.content.find_sponsor_by_id(acme)->sort_order == 1);
+
+	// Beacon to Foundations: after NASA.
+	auto moved = *fx.content.find_sponsor_by_id(beacon);
+	moved.tier = "Foundations";
+	save_sponsor_draft(fx, moved, coach);
+	result =
+	  admin::publish_sponsor_draft(ctx, beacon, {}, fx.drafts.find(admin::entity_kind::sponsor, beacon)->version);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+	CHECK(fx.content.find_sponsor_by_id(beacon)->sort_order == 6);
+	CHECK(fx.content.load_sponsors_by_tier("Foundations", false).back().id == beacon);
 }
 
 TEST_CASE(
@@ -1521,12 +1568,12 @@ TEST_CASE("publish_sponsor_draft keeps a website the live sponsor already had, a
 	  fx.users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system())->user_id;
 	sign_in(fx, coach);
 
-	auto snap       = *fx.content.find_sponsor_by_id(s.id);
-	snap.sort_order = 3;
+	auto snap = *fx.content.find_sponsor_by_id(s.id);
+	snap.name = "Seeded Inc";
 	save_sponsor_draft(fx, snap, coach);
 	auto ctx = fx.context();
 	REQUIRE(admin::publish_sponsor_draft(ctx, s.id).outcome == admin::publish_outcome::published);
-	CHECK(fx.content.find_sponsor_by_id(s.id)->sort_order == 3);
+	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Seeded Inc");
 	CHECK(fx.content.find_sponsor_by_id(s.id)->url == "NEEDS-INPUT: their website");
 }
 

@@ -13,7 +13,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
-#include "admin/page_order.hpp"
+#include "admin/sponsor_order.hpp"
 #include "admin/revocation.hpp"
 #include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
@@ -409,13 +409,15 @@ namespace admin
 				// same one, labelled for what it will actually do.
 				const bool restoring = !entity.exists;
 
-				// A move on the Pages list records the page as it stood, and a
-				// page's revert keeps the current order, so its Revert would
-				// put back no order and at most content another row already
-				// offers. It says where the order is set instead.
-				if(revision.kind == entity_kind::page && revision.summary == reorder_summary)
+				// A move on the Pages or Sponsors list records the item as it
+				// stood, and a revert keeps the current order, so its Revert
+				// would put back no order and at most content another row
+				// already offers. It says where the order is set instead.
+				if(is_reorder_summary(revision.summary))
 				{
-					auto* const none = ui::add_text(action, "The order is set on the Pages list.");
+					auto* const none = ui::add_text(action, revision.kind == entity_kind::sponsor
+					                                          ? std::string{sponsor_order_set_where}
+					                                          : std::string{"The order is set on the Pages list."});
 					none->setId("revert-none-" + std::to_string(revision.id));
 					continue;
 				}

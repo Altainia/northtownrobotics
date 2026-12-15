@@ -17,7 +17,7 @@
 #include <thread>
 
 #include "admin/history_view.hpp"
-#include "admin/page_order.hpp"
+#include "admin/list_order.hpp"
 #include "admin/revision_db.hpp"
 #include "content/content_db.hpp"
 #include "paths.hpp"
@@ -140,12 +140,20 @@ TEST_CASE("recent spans every kind, newest first")
 	CHECK(recent[2].summary == "Two");
 }
 
-TEST_CASE("withdrawing a reorder removes only a Pages list move's row")
+TEST_CASE("withdrawing a reorder removes only a list move's row, a page's or a sponsor's")
 {
 	admin::revision_db db{":memory:"};
 
 	const auto edit  = db.record(admin::entity_kind::page, 1, "{}", 1, "Edited FRC");
-	const auto moved = db.record(admin::entity_kind::page, 1, "{}", 1, std::string{admin::reorder_summary});
+	const auto moved = db.record(admin::entity_kind::page, 1, "{}", 1, std::string{admin::page_reorder_summary});
+	const auto sponsor_edit = db.record(admin::entity_kind::sponsor, 2, "{}", 1, "Edited the sponsor 'Acme'");
+	const auto sponsor_moved =
+	  db.record(admin::entity_kind::sponsor, 2, "{}", 1, std::string{admin::sponsor_reorder_summary});
+
+	CHECK_FALSE(db.withdraw_reorder(sponsor_edit));
+	CHECK(db.withdraw_reorder(sponsor_moved));
+	CHECK_FALSE(db.find_revision(sponsor_moved).has_value());
+	CHECK(db.find_revision(sponsor_edit).has_value());
 
 	// History is append-only for content: an edit's row is never withdrawn.
 	CHECK_FALSE(db.withdraw_reorder(edit));
@@ -1369,6 +1377,23 @@ TEST_CASE("latest_revision_id is the newest id for that entity, nullopt when non
 	CHECK_FALSE(db.latest_revision_id(admin::entity_kind::robot, 1).has_value());
 }
 
+TEST_CASE("every reorder summary is a reorder for History and skipped by latest_revision_id")
+{
+	// One list: is_reorder_summary and latest_revision_id's filter must
+	// agree on every entry, so a third list's summary cannot be added to
+	// one and not the other.
+	REQUIRE_FALSE(admin::reorder_summaries.empty());
+	for(const auto summary: admin::reorder_summaries)
+	{
+		CHECK(admin::is_reorder_summary(summary));
+		admin::revision_db db{":memory:"};
+		const auto         edit = db.record(admin::entity_kind::sponsor, 3, "{}", 7, "Edited");
+		db.record(admin::entity_kind::sponsor, 3, "{}", 7, std::string{summary});
+		CHECK(db.latest_revision_id(admin::entity_kind::sponsor, 3) == edit);
+	}
+	CHECK_FALSE(admin::is_reorder_summary("Edited"));
+}
+
 TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on site")
 {
 	// A snapshot taken while the item was Live, reverted after it was taken
@@ -1421,6 +1446,48 @@ TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on
 	CHECK(content.find_sponsor_by_id(s.id)->published);
 	CHECK(content.find_event_by_id(e.id)->title == "Kickoff");
 	CHECK_FALSE(content.find_event_by_id(e.id)->published);
+}
+
+TEST_CASE("a sponsor's revert keeps its place in the list, and a tier it restores puts it last there")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	sponsor_entry s;
+	s.name       = "Acme";
+	s.tier       = "Business";
+	s.sort_order = 1;
+	s.published  = true;
+	s.id         = content.add_sponsor(s);
+	sponsor_entry other;
+	other.name        = "Beacon";
+	other.tier        = "Business";
+	other.sort_order  = 2;
+	const auto beacon = content.add_sponsor(other);
+	other.name        = "NASA";
+	other.tier        = "Foundations";
+	other.sort_order  = 3;
+	content.add_sponsor(other);
+
+	const auto rev = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                  admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Before");
+	// The list then puts Acme second, and its name changes.
+	REQUIRE(content.reorder_sponsors("Business", {beacon, s.id}));
+	auto renamed = *content.find_sponsor_by_id(s.id);
+	renamed.name = "Acme Tooling";
+	REQUIRE(content.update_sponsor(renamed));
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	CHECK(content.find_sponsor_by_id(s.id)->name == "Acme");
+	CHECK(content.find_sponsor_by_id(s.id)->sort_order == 2);
+
+	// A revert that puts back another tier: last in it.
+	const auto foundations = revisions.record(admin::entity_kind::sponsor, beacon,
+	                                          R"({"entity_kind":"sponsor","name":"Beacon","tier":"Foundations",)"
+	                                          R"("url":"","logo_asset_key":"","sort_order":1,"published":true})",
+	                                          7, "Was a foundation");
+	REQUIRE(admin::revert_to(foundations, content, revisions, 7));
+	CHECK(content.find_sponsor_by_id(beacon)->tier == "Foundations");
+	CHECK(content.find_sponsor_by_id(beacon)->sort_order == 4);
 }
 
 TEST_CASE("restoring a deleted robot, sponsor or event brings it back Not on site")

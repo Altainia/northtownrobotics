@@ -17,7 +17,8 @@ import { scanBothSchemes } from '../axe-scan';
 import { expectToast, expectToastContaining } from '../toasts';
 
 // The sponsor editor on drafts (drafts Part B): Submit for review writes the
-// sponsor's draft (its tier and order among it) and never the live sponsor; a
+// sponsor's draft (its tier among it, never its order: the Sponsors list sets
+// that, live) and never the live sponsor; a
 // new sponsor is Not on site (left off /sponsors) until a coach publishes it;
 // its logo is placed from the tray with its alt text; and a stale second Save
 // draft is refused with the typing kept.
@@ -193,7 +194,7 @@ test.describe('Sponsor drafts', () => {
     }
   });
 
-  test('a new sponsor is Not on site until published, in the tier and order its draft names', async ({ browser }) => {
+  test('a new sponsor is Not on site until published, in the tier its draft names', async ({ browser }) => {
     test.setTimeout(120_000);
     const stamp = Date.now().toString(36);
     const name = `E2E New Sponsor ${stamp}`;
@@ -527,6 +528,196 @@ test.describe('Sponsor drafts', () => {
         if (path) await deleteSponsorAt(scriptedSide.page, path);
       } finally {
         await scriptedSide.context.close();
+        await context.close();
+      }
+    }
+  });
+
+  test('the Sponsors list sets the order within a tier: a drag, the keyboard, and Move up without JavaScript', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    // Two sponsors of this test's own, published into Business (last there),
+    // and a third published into Education, the other tier a drag must not
+    // reach. Only their order relative to each other is checked: other specs
+    // add sponsors (at the end) meanwhile, and a move here is placed between
+    // the sponsors drawn either side of it, which nobody else moves.
+    const stamp = Date.now().toString(36);
+    const first = `E2E Order A ${stamp}`;
+    const second = `E2E Order B ${stamp}`;
+    const elsewhere = `E2E Order C ${stamp}`;
+    const { context, page } = await as(browser, 'coach');
+    const paths: string[] = [];
+    try {
+      for (const name of [first, second]) {
+        paths.push(await newSponsor(page, name));
+        await publish(page);
+      }
+      paths.push(await newSponsor(page, elsewhere));
+      await page.locator('#sponsor-tier').selectOption('Education');
+      await publish(page);
+      const idOf = (path: string) => path.split('/').pop()!;
+      const a = idOf(paths[0]);
+      const b = idOf(paths[1]);
+      const c = idOf(paths[2]);
+
+      await gotoSettled(page, '/admin/sponsors');
+      await scripted(page);
+      await expect(page.locator('#sponsors-order-note')).toHaveText(
+        'Sponsors appear on the site in this order within each tier.',
+      );
+      const table = page.locator('#sponsors-tier-business');
+      await expect(table.locator('caption')).toHaveText('Business');
+      // Each tier is headed by its name, reachable by heading.
+      await expect(page.locator('#sponsors-tier-business-heading')).toHaveText('Business');
+      await expect(page.getByRole('heading', { level: 2, name: 'Business', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Education', exact: true })).toBeVisible();
+      expect(await page.locator('main th').allTextContents()).not.toContain('Tier');
+      const listed = () =>
+        table.locator('tr[data-sponsor-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sponsor-id')));
+      const adjacent = (order: (string | null)[], x: string, y: string) => order.indexOf(y) - order.indexOf(x) === 1;
+      expect(adjacent(await listed(), a, b)).toBe(true);
+
+      const grip = (id: string) => page.locator(`#sponsors-grip-${id}`);
+      await expect(grip(b)).toHaveAccessibleName(`Move ${second}`);
+      await expect(page.locator(`#sponsors-up-${b}`)).toHaveAccessibleName(`Move ${second} up`);
+
+      // B dragged above A.
+      await grip(b).scrollIntoViewIfNeeded();
+      const from = (await grip(b).boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
+      const target = (await page.locator(`#sponsors-row-${a}`).boundingBox())!;
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.2, { steps: 12 });
+      await expect(page.locator('body > .sponsors-drop-bar')).toBeVisible();
+      await page.mouse.up();
+      await expectToastContaining(page, `Moved ${second} to position `);
+      await expect.poll(async () => adjacent(await listed(), b, a)).toBe(true);
+      await expect(grip(b)).toBeFocused();
+
+      // A visitor sees the list's order.
+      let seen = await visit(browser);
+      try {
+        const names = await cardsUnder(seen.page, 'Business').allTextContents();
+        const at = (name: string) => names.findIndex((n) => n.includes(name));
+        expect(at(first) - at(second)).toBe(1);
+      } finally {
+        await seen.context.close();
+      }
+
+      // From the keyboard: Space lifts, Down moves one place, Enter drops.
+      await page.keyboard.press('Space');
+      await expect(page.locator(`#sponsors-row-${b}.is-drag-origin`)).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('#drag-status')).toContainText('Business');
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => adjacent(await listed(), a, b)).toBe(true);
+      await expect(grip(b)).toBeFocused();
+
+      // Let go over another tier's table: nothing is offered, nothing moves.
+      const other = page.locator(`#sponsors-tier-education #sponsors-row-${c}`);
+      await expect(other).toBeVisible();
+      const educationOrder = () =>
+        page
+          .locator('#sponsors-tier-education tr[data-sponsor-id]')
+          .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sponsor-id')));
+      const educationBefore = await educationOrder();
+      await grip(b).scrollIntoViewIfNeeded();
+      const start = (await grip(b).boundingBox())!;
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 - 10, { steps: 3 });
+      await other.scrollIntoViewIfNeeded();
+      const over = (await other.boundingBox())!;
+      await page.mouse.move(over.x + over.width / 2, over.y + over.height * 0.2, { steps: 12 });
+      await expect(page.locator('body > .sponsors-drop-bar')).toBeHidden();
+      await page.mouse.up();
+      await waitForDomQuiet(page);
+      expect(adjacent(await listed(), a, b)).toBe(true);
+      expect(await educationOrder()).toEqual(educationBefore);
+      expect(await page.locator(`#sponsors-tier-business #sponsors-row-${b}`).count()).toBe(1);
+
+      // Without JavaScript: no grip, and Move up posts.
+      const plain = await as(browser, 'coach', false);
+      try {
+        await gotoSettled(plain.page, '/admin/sponsors');
+        await expect(plain.page.locator('[data-sponsors-grip]')).toHaveCount(0);
+        await submitForm(plain.page, [], `#sponsors-up-${b}`);
+        await expectToast(plain.page, `Moved ${second} up.`);
+        await expect
+          .poll(async () =>
+            adjacent(
+              await plain.page
+                .locator('#sponsors-tier-business tr[data-sponsor-id]')
+                .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sponsor-id'))),
+              b,
+              a,
+            ),
+          )
+          .toBe(true);
+      } finally {
+        await plain.context.close();
+      }
+
+      // History says what happened, with no Revert.
+      await gotoSettled(page, '/admin/history');
+      const row = page.locator('main tr', { hasText: 'Reordered the sponsors' }).first();
+      await expect(row).toContainText('The order is set on the Sponsors list.');
+    } finally {
+      try {
+        for (const path of paths) await deleteSponsorAt(page, path);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test("a drafter moves only a sponsor not on the site; a live one's move is refused", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const stamp = Date.now().toString(36);
+    const live = `E2E Order Live ${stamp}`;
+    const coachSide = await as(browser, 'coach');
+    const { context, page } = await as(browser, 'drafter');
+    const paths: string[] = [];
+    try {
+      paths.push(await newSponsor(coachSide.page, live));
+      await publish(coachSide.page);
+      // Not on site: made by the coach, never published.
+      await gotoSettled(coachSide.page, '/admin/sponsors');
+      await clickSettled(coachSide.page, '#new-sponsor');
+      await coachSide.page.waitForURL(/\/admin\/sponsors\/\d+$/);
+      paths.push(new URL(coachSide.page.url()).pathname);
+      const liveId = paths[0].split('/').pop()!;
+      const newId = paths[1].split('/').pop()!;
+
+      await gotoSettled(page, '/admin/sponsors');
+      await scripted(page);
+      await expect(page.locator(`#sponsors-grip-${liveId}`)).toHaveCount(0);
+      await expect(page.locator(`#sponsors-up-${liveId}`)).toHaveCount(0);
+      await expect(page.locator(`#sponsors-grip-${newId}`)).toBeVisible();
+
+      // Their sponsor one place up, from the keyboard.
+      await page.locator(`#sponsors-grip-${newId}`).focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await expectToastContaining(page, 'Moved Untitled sponsor to position ');
+
+      // A forged report moving the live sponsor: refused, said in place.
+      const build = (await page.locator('#sponsors-tier-business').getAttribute('data-sponsors-build'))!;
+      await page.evaluate(
+        ([id, b]) => (window as unknown as { ntrSponsorsDrop: (...a: unknown[]) => void }).ntrSponsorsDrop('Business', id, 0, b),
+        [liveId, build] as const,
+      );
+      await expect(page.locator('#sponsor-list-summary')).toContainText(
+        'That sponsor is on the site now; only a coach can move it.',
+      );
+    } finally {
+      try {
+        for (const path of paths) await deleteSponsorAt(coachSide.page, path);
+      } finally {
+        await coachSide.context.close();
         await context.close();
       }
     }

@@ -89,7 +89,9 @@ namespace admin
 			const item_draft_base<Entry> base{.live = *live};
 
 			draft_payload out;
-			out.snapshot_json = to_json(base.live);
+			// In a draft's form, so live and a draft compare field by field
+			// (a sponsor's order is the list's, in neither).
+			out.snapshot_json = to_draft_json(base.live);
 			out.placements    = with_live_words(ctx, {}, item_image_places(base.live));
 			if constexpr(!std::is_same_v<Entry, robot_entry>)
 			{

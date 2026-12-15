@@ -271,9 +271,13 @@ namespace admin
 		// and the section with no heading of its own (so the tiers are h2s),
 		// the sponsor drawn in its tier in place of its live row (or added
 		// there when it is Not on site).
-		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& entry, const sponsor_entry&,
+		void draw_item(Wt::WContainerWidget* view, const sponsor_entry& drawn, const sponsor_entry& live,
 		               const draft_payload* payload, const render_context& ctx)
 		{
+			// Where Publish puts it: its place in the list, or the end of a
+			// tier the draft changes (a draft holds no order).
+			auto entry       = drawn;
+			entry.sort_order = ctx.content.sponsor_order_for(live.id, entry.tier);
 			ui::add_heading(view, "h1", "Sponsors");
 			section_entry section;
 			section.type = "sponsors";

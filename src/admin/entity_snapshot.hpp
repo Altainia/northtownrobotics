@@ -57,6 +57,16 @@ namespace admin
 	std::string to_json(const robot_entry& e);
 	std::string to_json(const sponsor_entry& e);
 	std::string to_json(const event_entry& e);
+	// An item as a draft or a working copy holds it: a sponsor's is
+	// everything to_json writes but sort_order, which only the Sponsors list
+	// sets (sponsors drag design, Part 1); sponsor_from_json reads an old
+	// payload that still holds one, and nothing that writes a draft to the
+	// live row uses it (content_db::update_sponsor keeps the stored order). A
+	// robot's and an event's are their to_json, so draft_item_editor writes
+	// every kind one way.
+	std::string to_draft_json(const robot_entry& e);
+	std::string to_draft_json(const sponsor_entry& e);
+	std::string to_draft_json(const event_entry& e);
 
 	// nullopt for anything that does not parse. A corrupted snapshot must
 	// not restore as a default-constructed entity: that would blank a page

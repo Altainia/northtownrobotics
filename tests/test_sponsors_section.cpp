@@ -489,3 +489,35 @@ TEST_CASE("a sponsor draft that changes its logo with no placement does not draw
 	CHECK(html.str().find("img/new.png") == std::string::npos);
 	CHECK(html.str().find("Atlas Co") != std::string::npos);
 }
+
+TEST_CASE("a previewed sponsor tied on order and name keeps the database's place by id", "[sponsors_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+	const auto add_twin = [&db](const char* url) {
+		sponsor_entry s;
+		s.name       = "Twin Co";
+		s.tier       = "Business";
+		s.url        = url;
+		s.sort_order = 1;
+		s.id         = db.add_sponsor(s);
+		return s;
+	};
+	auto       first  = add_twin("https://first.example");
+	const auto second = add_twin("https://second.example");
+	REQUIRE(first.id < second.id);
+
+	// The database lists them sort_order, name, id: first, then second.
+	// The preview of the first, unchanged, must draw it in that place too.
+	live_images images{media};
+	const auto widget = make_sponsors_section(heading_section(), db, images, "https://northtownrobotics.com", first);
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+	std::vector<std::string> hrefs;
+	std::ranges::copy_if(got, std::back_inserter(hrefs),
+	                     [](const std::string& line) { return line.starts_with("href=https://"); });
+	CHECK(hrefs == std::vector<std::string>{"href=https://first.example", "href=https://second.example"});
+}

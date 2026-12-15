@@ -556,6 +556,17 @@ TEST_CASE("draft_changes: a snapshot key with no drawing of its own is a generic
 	CHECK_FALSE(changes.fields.front().markdown);
 }
 
+TEST_CASE("draft_changes: a sponsor's order is the list's, never a change, even in an old draft")
+{
+	const admin::draft_payload live{
+	  .snapshot_json = R"({"entity_kind":"sponsor","name":"Acme","tier":"Business","url":"https://acme.example",)"
+	                   R"("logo_asset_key":"","published":true})"};
+	const admin::draft_payload draft{
+	  .snapshot_json = R"({"entity_kind":"sponsor","name":"Acme","tier":"Business","url":"https://acme.example",)"
+	                   R"("logo_asset_key":"","sort_order":7,"published":true})"};
+	CHECK(compare_all(admin::entity_kind::sponsor, live, draft).fields.empty());
+}
+
 TEST_CASE("draft_changes: a robot with an empty live has every field it holds added")
 {
 	robot_entry r;

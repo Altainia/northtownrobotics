@@ -241,12 +241,14 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
   padding: 0 v.$space-md v.$space-md;
 }
 
-// A document dragged by its grip (resources/js/documents_drag.js) is drawn as a
-// section is, below: its row outlined where it was, a copy of its title under
+// A document dragged by its grip (resources/js/documents_drag.js), a page
+// (pages_drag.js) and a sponsor (sponsors_drag.js) are drawn as a section is,
+// below: its row outlined where it was, a copy of its title under
 // the pointer and the orange bar across the list; while it is lifted, a
 // heading with no document shows its line as a drop zone.
 #documents-admin-list tr.is-drag-origin,
-#pages-admin-list tr.is-drag-origin {
+#pages-admin-list tr.is-drag-origin,
+.sponsors-admin-list tr.is-drag-origin {
   outline: 2px dashed v.role(border);
   outline-offset: -2px;
 }
@@ -260,19 +262,22 @@ html.documents-drag-active [data-documents-zone] {
 // The grip: a hand to grab with, and a long press's own callout kept off it.
 // The grip's own narrow first column, so the row header reads the title once.
 .documents-admin-grip,
-.pages-admin-grip {
+.pages-admin-grip,
+.sponsors-admin-grip {
   width: 1%;
   white-space: nowrap;
 }
 
 .documents-grip-slot,
-.pages-grip-slot {
+.pages-grip-slot,
+.sponsors-grip-slot {
   display: inline-flex;
   vertical-align: middle;
 }
 
 .documents-grip-slot > button,
-.pages-grip-slot > button {
+.pages-grip-slot > button,
+.sponsors-grip-slot > button {
   cursor: grab;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -290,7 +295,8 @@ html.documents-drag-active [data-documents-zone] {
 
 .section-drag-copy,
 .documents-drag-copy,
-.pages-drag-copy {
+.pages-drag-copy,
+.sponsors-drag-copy {
   position: fixed;
   z-index: 1000;
   box-sizing: border-box;
@@ -312,14 +318,16 @@ html.documents-drag-active [data-documents-zone] {
 @media (prefers-reduced-motion: no-preference) {
   .section-drag-copy,
   .documents-drag-copy,
-  .pages-drag-copy {
+  .pages-drag-copy,
+  .sponsors-drag-copy {
     transform: rotate(-1deg);
   }
 }
 
 .section-drop-bar,
 .documents-drop-bar,
-.pages-drop-bar {
+.pages-drop-bar,
+.sponsors-drop-bar {
   position: fixed;
   z-index: 1001;
   height: 4px;
@@ -334,7 +342,9 @@ html.section-drag-active *,
 html.documents-drag-active,
 html.documents-drag-active *,
 html.pages-drag-active,
-html.pages-drag-active * {
+html.pages-drag-active *,
+html.sponsors-drag-active,
+html.sponsors-drag-active * {
   -webkit-user-select: none;
   user-select: none;
   cursor: grabbing;
@@ -1619,25 +1629,30 @@ div.media-image-picture {
   outline-color: transparent;
 }
 
-// The Pages list (page_editor.cpp's page_list_screen): Move up over Move down
-// stacked in the Order column, as a document's are. "Not in the menu" is a
+// The Pages list (page_editor.cpp's page_list_screen) and the Sponsors list
+// (sponsor_editor.cpp's sponsor_list_screen, a table per tier): Move up over
+// Move down stacked in the Order column, as a document's are. "Not in the menu" is a
 // state pill of its own (_editor_bar.scss).
-.pages-move-stack {
+.pages-move-stack,
+.sponsors-move-stack {
   display: inline-flex;
   flex-direction: column;
 }
 
-.pages-move-stack > button {
+.pages-move-stack > button,
+.sponsors-move-stack > button {
   min-width: 32px;
   min-height: 24px;
 }
 
-.pages-move-stack > button svg {
+.pages-move-stack > button svg,
+.sponsors-move-stack > button svg {
   width: 1rem;
   height: 1rem;
 }
 
-.pages-admin-order {
+.pages-admin-order,
+.sponsors-admin-order {
   width: 1%;
 }
 

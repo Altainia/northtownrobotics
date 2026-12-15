@@ -83,7 +83,7 @@ namespace admin
 	                                                    std::optional<std::vector<album_state>> album_states)
 	{
 		draft_payload payload;
-		payload.snapshot_json = to_json(state);
+		payload.snapshot_json = to_draft_json(state);
 		payload.placements    = std::move(placements);
 		payload.album_states  = album_states.has_value() ? std::move(*album_states) : m_album_states;
 		return payload;

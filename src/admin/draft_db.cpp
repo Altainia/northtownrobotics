@@ -1506,7 +1506,7 @@ namespace admin
 			if(auto robot = robot_from_json(payload.snapshot_json); robot.has_value() && robot->hero_asset_key == key)
 			{
 				robot->hero_asset_key.clear();
-				payload.snapshot_json = to_json(*robot);
+				payload.snapshot_json = to_draft_json(*robot);
 			}
 			break;
 		case entity_kind::sponsor:
@@ -1514,7 +1514,7 @@ namespace admin
 			   sponsor.has_value() && sponsor->logo_asset_key == key)
 			{
 				sponsor->logo_asset_key.clear();
-				payload.snapshot_json = to_json(*sponsor);
+				payload.snapshot_json = to_draft_json(*sponsor);
 			}
 			break;
 		case entity_kind::event:
