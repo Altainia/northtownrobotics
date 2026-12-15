@@ -426,6 +426,9 @@ test.describe('the quick look, as a coach', () => {
     await openTaskMenu(page);
     await clickSettled(page, '#archive-toggle');
     await expect(page.locator('#archive-dialog')).toBeVisible();
+    // Wt's setFocus lands on a 10 ms timer after the response: wait for it,
+    // or it takes the focus back from <body> after the blur below.
+    await expect(page.locator('#archive-reason')).toBeFocused();
 
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
