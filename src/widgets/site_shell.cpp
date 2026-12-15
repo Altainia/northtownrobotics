@@ -200,7 +200,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	app->require("/js/people_drag.js?v=" BUILD_VERSION);
 	// A page editor's sections: dragging one by its bar
 	// (section_list_bridge's ntrSectionDrop), every open and close reported
-	// (ntrSectionToggle) and the bar following its Heading field.
+	// (ntrSectionToggle; a documents heading's fold too, ntrHeadingToggle:
+	// the site's one toggle listener) and the bar following its Heading field.
 	app->require("/js/section_drag.js?v=" BUILD_VERSION);
 	// Dragging a team document by its grip, within its heading or to another,
 	// or lifting it with Space or Enter (documents_drop_bridge's
@@ -215,6 +216,11 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// (sponsors_drop_bridge's ntrSponsorsDrop). After documents_drag.js, whose
 	// geometry it shares.
 	app->require("/js/sponsors_drag.js?v=" BUILD_VERSION);
+	// Dragging a heading by its grip on the Documents tab, its documents with
+	// it, or lifting it with Space or Enter (documents_drop_bridge's
+	// ntrHeadingsDrop; its folds reported through section_drag.js's toggle
+	// listener). After documents_drag.js, whose geometry it shares.
+	app->require("/js/document_headings_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);

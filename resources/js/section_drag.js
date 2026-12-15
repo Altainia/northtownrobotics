@@ -32,7 +32,13 @@
 // the same sections open; only a change from what was last reported, or from
 // what the server drew (data-section-open), is reported. One listener for the
 // document, in the capture phase (toggle does not bubble): here, in a script
-// site_shell requires, so a page reload of a live session keeps it.
+// site_shell requires, so a page reload of a live session keeps it. It is the
+// site's one toggle listener, for every list whose folds the server keeps
+// (FOLDS, below): a heading on /admin/documents ([data-documents-fold],
+// drawn as data-documents-fold-open) goes to window.ntrHeadingToggle. A toggle
+// made before its function exists is held and sent by window.ntrToggleFlush
+// (window.ntrSectionFlush is the same), which each bridge calls once it has
+// defined its function.
 //
 // The bar's words. Typing in a section's Heading field (#<wrapper id>-heading)
 // puts its trimmed value in the summary, else the wrapper's
@@ -110,28 +116,47 @@
 
   // ── Open and closed ────────────────────────────────────────────────────
 
-  // Opens and closes made before window.ntrSectionToggle existed (a Used in
-  // landing, scroll_to_use.js, on the page's first, plain render), by wrapper
-  // id, the last state each reached. section_list_bridge calls
-  // window.ntrSectionFlush once it has defined ntrSectionToggle.
+  // The lists whose folds are reported: the wrapper (the <details>'s
+  // parent) carries `marker`, how the server drew it is `drawn` ("1" or
+  // "0"), and the report is window[report](wrapperId, open).
+  var FOLDS = [
+    { marker: 'data-section-index', drawn: 'data-section-open', report: 'ntrSectionToggle' },
+    { marker: 'data-documents-fold', drawn: 'data-documents-fold-open', report: 'ntrHeadingToggle' },
+  ];
+
+  function foldOf(wrapper) {
+    for (var i = 0; i < FOLDS.length; i += 1) {
+      if (wrapper.hasAttribute(FOLDS[i].marker)) return FOLDS[i];
+    }
+    return null;
+  }
+
+  // Opens and closes made before their function existed (a Used in landing,
+  // scroll_to_use.js, on the page's first, plain render), by function and
+  // wrapper id, the last state each reached. Each bridge calls
+  // window.ntrToggleFlush once it has defined its function.
   var pending = {};
 
-  function report(id, open) {
-    if (typeof window.ntrSectionToggle === 'function') {
-      window.ntrSectionToggle(id, open);
+  function report(fold, id, open) {
+    if (typeof window[fold.report] === 'function') {
+      window[fold.report](id, open);
     } else {
-      pending[id] = open;
+      pending[fold.report] = pending[fold.report] || {};
+      pending[fold.report][id] = open;
     }
   }
 
-  window.ntrSectionFlush = function () {
-    if (typeof window.ntrSectionToggle !== 'function') return;
-    var held = pending;
-    pending = {};
-    Object.keys(held).forEach(function (id) {
-      window.ntrSectionToggle(id, held[id]);
+  window.ntrToggleFlush = function () {
+    Object.keys(pending).forEach(function (name) {
+      if (typeof window[name] !== 'function') return;
+      var held = pending[name];
+      delete pending[name];
+      Object.keys(held).forEach(function (id) {
+        window[name](id, held[id]);
+      });
     });
   };
+  window.ntrSectionFlush = window.ntrToggleFlush;
 
   // By <details>, the state last reported for it. A <details open> arriving
   // in the server's HTML fires a toggle too: one the server drew that way
@@ -145,13 +170,14 @@
       var details = event.target;
       if (typeof HTMLDetailsElement === 'undefined' || !(details instanceof HTMLDetailsElement)) return;
       var wrapper = details.parentElement;
-      if (!wrapper || !wrapper.hasAttribute('data-section-index')) return;
+      var fold = wrapper && foldOf(wrapper);
+      if (!fold) return;
       var open = details.open ? 1 : 0;
       var last = known.get(details);
-      var drawnAttr = wrapper.getAttribute('data-section-open');
+      var drawnAttr = wrapper.getAttribute(fold.drawn);
       var drawn = drawnAttr === '1' ? 1 : drawnAttr === '0' ? 0 : null;
       known.set(details, open);
-      if (toggleIsNews(last, drawn, open)) report(wrapper.id, open);
+      if (toggleIsNews(last, drawn, open)) report(fold, wrapper.id, open);
     },
     true
   );

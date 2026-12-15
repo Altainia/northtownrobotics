@@ -1,7 +1,8 @@
 // The drag gesture shared by album_drag.js (an album photo), people_drag.js
-// (a person's card), section_drag.js (a page section's bar) and
-// documents_drag.js (a team document's row), each of which is a configuration
-// of it, registered with window.ntrDragGesture.register.
+// (a person's card), section_drag.js (a page section's bar),
+// documents_drag.js (a team document's row), pages_drag.js, sponsors_drag.js
+// and document_headings_drag.js (a documents heading), each of which is a
+// configuration of it, registered with window.ntrDragGesture.register.
 // board_drag.js keeps its own copy (it has a phone drop bar and columns).
 //
 // A primary-button press (mouse or pen) on something a kind may lift that then

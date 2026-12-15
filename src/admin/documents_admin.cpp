@@ -23,6 +23,7 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/list_order.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "auth/capability.hpp"
@@ -35,6 +36,7 @@
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
@@ -845,8 +847,11 @@ namespace admin
 
 	void documents_drop_bridge::define_drop_function()
 	{
-		Wt::WApplication::instance()->doJavaScript("window.ntrDocumentsDrop=function(d,h,i,b){" +
-		                                           m_drop.createCall({"d", "h", "i", "b"}) + "};");
+		Wt::WApplication::instance()->doJavaScript(
+		  "window.ntrDocumentsDrop=function(d,h,i,b){" + m_drop.createCall({"d", "h", "i", "b"}) +
+		  "};window.ntrHeadingsDrop=function(h,i,b){" + m_headings_drop.createCall({"h", "i", "b"}) +
+		  "};window.ntrHeadingToggle=function(f,o){" + m_toggle.createCall({"f", "o"}) +
+		  "};if(window.ntrToggleFlush){window.ntrToggleFlush();}");
 	}
 
 	void documents_drop_bridge::enableAjax()
@@ -896,20 +901,33 @@ namespace admin
 		  });
 		// Built once with the screen: a <dialog> is not a tag Wt can create
 		// in an Ajax update.
-		m_dialog          = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
-		m_confirm         = addNew<ui::confirm_popup>("documents-confirm");
-		m_document_dialog = addNew<ui::modal_dialog>("documents-dialog", "Add a document");
-		addNew<documents_drop_bridge>()->dropped().connect(
-		  this, [this](const std::string& doc, const std::string& heading, int index, const std::string& build) {
-			  drop_document(doc, heading, index, build);
-		  });
+		m_dialog           = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
+		m_confirm          = addNew<ui::confirm_popup>("documents-confirm");
+		m_document_dialog  = addNew<ui::modal_dialog>("documents-dialog", "Add a document");
+		auto* const bridge = addNew<documents_drop_bridge>();
+		bridge->dropped().connect(this,
+		                          [this](const std::string& doc, const std::string& heading, int index,
+		                                 const std::string& build) { drop_document(doc, heading, index, build); });
+		bridge->headings_dropped().connect(this,
+		                                   [this](const std::string& heading, int index, const std::string& build) {
+			                                   drop_heading(heading, index, build);
+		                                   });
+		bridge->heading_toggled().connect(this,
+		                                  [this](const std::string& fold, int open) { heading_toggled(fold, open); });
 
 		reload();
 	}
 
 	void documents_admin::reload()
 	{
-		m_list->clear();
+		// A new container written whole, never the old one cleared: Wt
+		// cannot create a heading's <details> in an Ajax update, but a
+		// container that is itself new writes everything inside it as HTML.
+		const auto at  = indexOf(m_list);
+		auto       old = removeWidget(m_list);
+		m_list         = insertNew<Wt::WContainerWidget>(at);
+		m_list->setId("documents-admin-list");
+		old.reset();
 		m_heading_order.clear();
 		m_document_order.clear();
 		m_rename_buttons.clear();
@@ -936,9 +954,16 @@ namespace admin
 			ui::add_paragraph(m_list, "Add a heading, then add documents under it.")->setId("documents-admin-empty");
 			return;
 		}
+		for(const auto& h: headings)
+		{
+			m_heading_order.push_back(h.id);
+		}
+		// The headings as drawn, which a heading's drop is checked against
+		// (document_headings_drag.js).
+		m_list->setAttributeValue("data-headings-list", "");
+		m_list->setAttributeValue("data-headings-build", list_stamp(m_heading_order));
 		for(std::size_t i = 0; i < headings.size(); ++i)
 		{
-			m_heading_order.push_back(headings[i].id);
 			add_heading_section(headings[i], under[headings[i].id], i, headings.size());
 		}
 	}
@@ -963,11 +988,26 @@ namespace admin
 		}
 		section->setAttributeValue("data-documents-build", documents::list_stamp(ids));
 
+		section->setAttributeValue("aria-labelledby", "documents-heading-name-" + key);
+		const bool scripted = Wt::WApplication::instance()->environment().ajax();
+		// Lifted by its grip (document_headings_drag.js) with scripts and a
+		// heading to pass.
+		section->setAttributeValue("data-drag", scripted && count > 1 ? "on" : "off");
+
+		// The bar: the grip and the controls, drawn beside the fold's summary
+		// (_documents.scss) and never inside it, where a button would toggle
+		// the heading in some browsers and be flattened by a screen reader.
 		auto* const bar = section->addNew<Wt::WContainerWidget>();
 		bar->setStyleClass("documents-admin-heading-bar");
-		auto* const title = ui::add_heading(bar, "h2", heading.title);
-		title->setId("documents-heading-name-" + key);
-		section->setAttributeValue("aria-labelledby", "documents-heading-name-" + key);
+		bar->addNew<ui::scripted_slot>(
+		  [key, name = heading.title](Wt::WContainerWidget* slot) {
+			  slot->setStyleClass("documents-heading-grip-slot");
+			  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+			  grip->setId("documents-heading-grip-" + key);
+			  grip->setAttributeValue("data-headings-grip", "true");
+			  grip->setAttributeValue("aria-describedby", "documents-grip-help");
+		  },
+		  [](Wt::WContainerWidget*) {});
 
 		auto* const actions = bar->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("documents-admin-heading-actions");
@@ -1007,10 +1047,28 @@ namespace admin
 		  ->clicked()
 		  .connect([this, id] { move_heading(id, documents::move::down); });
 
+		// The fold: open unless the browser last reported it folded. Its
+		// summary is the heading's h2 and how many documents it holds.
+		const bool  open  = !m_folded.contains(id);
+		const auto  held  = docs.empty()       ? std::string{", no documents"}
+		                    : docs.size() == 1 ? std::string{", 1 document"}
+		                                       : ", " + std::to_string(docs.size()) + " documents";
+		auto* const body  = ui::add_disclosure(section, "documents-heading-fold-" + key, "documents-heading-fold",
+		                                       heading.title, open, held);
+		auto* const title = ui::disclosure_summary(body);
+		title->setHtmlTagName("h2");
+		title->setInline(false);
+		title->setId("documents-heading-name-" + key);
+		body->setStyleClass("documents-heading-fold-body");
+		auto* const fold = body->parent();
+		// What section_drag.js's toggle listener reports, and how it was
+		// drawn, so its arrival open is not reported back.
+		fold->setAttributeValue("data-documents-fold", "");
+		fold->setAttributeValue("data-documents-fold-open", open ? "1" : "0");
+
 		if(docs.empty())
 		{
-			auto* const none =
-			  ui::add_paragraph(section, "No documents under this heading yet.", "documents-admin-none");
+			auto* const none = ui::add_paragraph(body, "No documents under this heading yet.", "documents-admin-none");
 			none->setId("documents-heading-empty-" + key);
 			// Where a drag drops into this heading (documents_drag.js).
 			none->setAttributeValue("data-documents-zone", "true");
@@ -1018,7 +1076,7 @@ namespace admin
 		else
 		{
 			Wt::WContainerWidget* header_row = nullptr;
-			auto* const rows = ui::add_scrolling_table(section, "Documents under " + heading.title, &header_row);
+			auto* const           rows = ui::add_scrolling_table(body, "Documents under " + heading.title, &header_row);
 			// The grips' column: named, but only for a screen reader.
 			ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
 			for(const auto* const label: {"Document", "Type and size", "Who can open it", "Actions"})
@@ -1032,7 +1090,7 @@ namespace admin
 		}
 
 		// With JavaScript a popup, and without, /admin/documents/new/<id>.
-		auto* const add_row = section->addNew<Wt::WContainerWidget>();
+		auto* const add_row = body->addNew<Wt::WContainerWidget>();
 		add_row->setStyleClass("documents-admin-add");
 		add_row->addNew<ui::scripted_slot>(
 		  [this, id, key, title = heading.title](Wt::WContainerWidget* slot) {
@@ -1179,6 +1237,7 @@ namespace admin
 			return;
 		}
 		const auto result = m_deps.db.move_heading(id, m);
+		m_folded.erase(id);
 		reload();
 		if(!result)
 		{
@@ -1199,6 +1258,10 @@ namespace admin
 			return;
 		}
 		const auto result = m_deps.db.move_document(id, m);
+		if(const auto moved = m_deps.db.find(id); moved.has_value())
+		{
+			m_folded.erase(moved->heading_id);
+		}
 		reload();
 		if(!result)
 		{
@@ -1236,6 +1299,10 @@ namespace admin
 		                                               : documents::list_stamps{.source = build.substr(0, bar),
 		                                                                        .target = build.substr(bar + 1)};
 		const auto result   = m_deps.db.move_document(*id, *heading_id, index, expected);
+		if(result)
+		{
+			m_folded.erase(*heading_id);
+		}
 		reload();
 		if(!result)
 		{
@@ -1267,6 +1334,70 @@ namespace admin
 		m_status.announce("Moved " + moved->title + " to position " + std::to_string(place) + " of " +
 		                  std::to_string(count) + " under " + (under.has_value() ? under->title : std::string{}) +
 		                  ".");
+	}
+
+	void documents_admin::drop_heading(const std::string& heading, int index, const std::string& build)
+	{
+		if(!may_act("moved"))
+		{
+			return;
+		}
+		const auto id = parse_id(heading);
+		if(!id.has_value() || index < 0)
+		{
+			// Not what document_headings_drag.js sends: redrawn, the outline
+			// gone, and the focus on the page's heading.
+			reload();
+			ui::focus_heading_in_place("main-content");
+			return;
+		}
+		// The fold is kept: a dragged heading stays as it was.
+		const auto result = m_deps.db.move_heading_to(*id, index, build);
+		reload();
+		if(!result)
+		{
+			m_status.report(documents::heading_sentence_for(result.error()));
+			return;
+		}
+		ui::focus_in_place({"documents-heading-grip-" + std::to_string(*id)});
+		if(!*result)
+		{
+			// Dropped back where it was: nothing written, nothing said.
+			return;
+		}
+		const auto place = std::ranges::find(m_heading_order, *id);
+		const auto moved = find_heading(m_deps.db, *id);
+		if(place == m_heading_order.end() || !moved.has_value())
+		{
+			return;
+		}
+		m_status.announce("Moved " + moved->title + " to position " +
+		                  std::to_string(place - m_heading_order.begin() + 1) + " of " +
+		                  std::to_string(m_heading_order.size()) + ".");
+	}
+
+	void documents_admin::heading_toggled(const std::string& fold_id, int open)
+	{
+		// Nothing is written, so nothing is re-checked: this only says how
+		// the next rebuild draws the heading.
+		constexpr std::string_view prefix = "documents-heading-fold-";
+		if(!fold_id.starts_with(prefix))
+		{
+			return;
+		}
+		const auto id = parse_id(std::string_view{fold_id}.substr(prefix.size()));
+		if(!id.has_value() || !std::ranges::contains(m_heading_order, *id))
+		{
+			return;
+		}
+		if(open != 0)
+		{
+			m_folded.erase(*id);
+		}
+		else
+		{
+			m_folded.insert(*id);
+		}
 	}
 
 	void documents_admin::open_heading_form(std::optional<long long> id)
@@ -1426,6 +1557,10 @@ namespace admin
 			return;
 		}
 		const auto result = m_deps.db.delete_heading(id);
+		if(result)
+		{
+			m_folded.erase(id);
+		}
 		reload();
 		if(!result)
 		{
@@ -1495,6 +1630,11 @@ namespace admin
 		      .summary_id = "documents-dialog-summary",
 		      .saved =
           [this, editing = id.has_value(), heading](const std::string& sentence, long long saved) {
+            // The heading it is now under is drawn open.
+            if(const auto d = m_deps.db.find(saved); d.has_value())
+            {
+              m_folded.erase(d->heading_id);
+            }
             reload();
             const auto* const edit = findById("documents-edit-" + std::to_string(saved));
             if(editing && edit != nullptr)

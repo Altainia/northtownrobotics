@@ -101,6 +101,19 @@ namespace ui
 		return holder->bindWidget("body", std::make_unique<Wt::WContainerWidget>());
 	}
 
+	// The summary's words of the disclosure whose content is `body`
+	// (add_disclosure's result), for a caller that draws them as more than
+	// text: a heading (setHtmlTagName("h2"), setInline(false)) with an id of
+	// its own, as /admin/documents' headings are. A heading is allowed in a
+	// <summary>; a control never is (it would toggle the disclosure in some
+	// browsers, and a screen reader flattens what a summary holds), so
+	// controls go beside the disclosure. nullptr when `body` is not one.
+	inline Wt::WText* disclosure_summary(Wt::WContainerWidget* body)
+	{
+		auto* const holder = body != nullptr ? dynamic_cast<Wt::WTemplate*>(body->parent()) : nullptr;
+		return holder != nullptr ? dynamic_cast<Wt::WText*>(holder->resolveWidget("summary")) : nullptr;
+	}
+
 	// Draws the disclosure whose content is `body` (add_disclosure's
 	// result) open or closed from now on: its markup set again, the summary
 	// and the content kept. For a page without JavaScript, whose next

@@ -8,6 +8,8 @@
 // (tr[data-document-id]), and a heading with no document takes a drop on its
 // "No documents under this heading yet." line ([data-documents-zone]), which
 // shows as a drop zone while a drag is under way (html.documents-drag-active).
+// A folded heading ([data-documents-fold]'s <details> closed) is no list: a
+// drag passes over it and the keyboard skips it.
 // The rows are one column, so the geometry is section_drag.js's: each box with
 // its axes swapped, "before or after" the top or bottom half of a row, and the
 // orange bar (body > .documents-drop-bar) lying across the list.
@@ -58,7 +60,15 @@
     return same ? source : source + '|' + target;
   }
 
-  window.ntrDocumentsDrag = { slotAt: slotAt, barAt: barAt, buildFor: buildFor };
+  // Whether a heading takes a drop: not while its fold is closed, when it
+  // shows only its bar (a document goes into it once it is opened, or by
+  // Move up / Move down, which open the heading it lands in).
+  function takesDrop(heading) {
+    var details = heading.querySelector(':scope > [data-documents-fold] > details');
+    return !details || details.open;
+  }
+
+  window.ntrDocumentsDrag = { slotAt: slotAt, barAt: barAt, buildFor: buildFor, takesDrop: takesDrop };
 
   // ── The configuration ──────────────────────────────────────────────────
 
@@ -82,7 +92,7 @@
       var all = list && list.parentElement;
       if (!all) return null;
       var lists = Array.prototype.slice.call(all.children).filter(function (el) {
-        return el.hasAttribute('data-documents-heading');
+        return el.hasAttribute('data-documents-heading') && takesDrop(el);
       });
       return { origin: row, list: list, lists: lists };
     },

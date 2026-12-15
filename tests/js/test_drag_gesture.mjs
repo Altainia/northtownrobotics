@@ -111,8 +111,10 @@ vm.runInNewContext(read('drag_gesture.js'), context);
 vm.runInNewContext(read('album_drag.js'), context);
 vm.runInNewContext(read('section_drag.js'), context);
 vm.runInNewContext(read('documents_drag.js'), context);
+vm.runInNewContext(read('document_headings_drag.js'), context);
 const g = window.ntrDragGesture;
 assert.ok(g, 'drag_gesture.js defines window.ntrDragGesture');
+assert.equal(window.ntrHeadingsDrag, true, 'document_headings_drag.js registers after documents_drag.js');
 
 // ── The pure half ───────────────────────────────────────────────────────
 
@@ -212,6 +214,11 @@ check(g.slotOfPlace(false, 1, 2), 2, 'another list: the slot');
   check(d.buildFor('5,6', '7', false), '5,6|7', 'a drop to another heading sends both lists');
   check(d.buildFor('5,6', '5,6', true), '5,6', 'a drop within its heading sends its one list');
   check(d.buildFor('5', '', false), '5|', 'an empty target heading\'s list is empty');
+  // A folded heading shows only its bar, so it takes no drop.
+  const heading = (open) => ({ querySelector: () => (open === null ? null : { open }) });
+  check(d.takesDrop(heading(true)), true, 'an open heading takes a drop');
+  check(d.takesDrop(heading(false)), false, 'a folded heading takes none');
+  check(d.takesDrop(heading(null)), true, 'a heading drawn with no fold takes one');
 }
 
 // releaseWatch: only the same pointer's release or cancel ends the wait.

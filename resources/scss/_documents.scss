@@ -43,20 +43,55 @@
   max-width: 35rem;
 }
 
+// A heading folds (ui::add_disclosure): its bar is the fold's summary, the
+// heading's h2, with the grip floated at its left and the controls at its
+// right. They are the summary's siblings, never inside it (a button there
+// toggles the heading in some browsers), so the summary is a box of its own
+// (overflow: hidden) laid beside the floats, and what the fold holds clears
+// them. The section contains its floats when folded.
 .documents-admin-heading {
+  display: flow-root;
   margin: v.$space-lg 0;
 }
 
-.documents-admin-heading-bar {
+.documents-heading-grip-slot {
+  float: left;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: v.$space-sm;
+  min-height: 44px;
+  margin-inline-end: v.$space-xs;
+}
+
+.documents-admin-heading-actions {
+  float: right;
+  min-height: 44px;
+  margin-inline-start: v.$space-sm;
+}
+
+.documents-heading-fold-summary {
+  overflow: hidden;
+  min-height: 44px;
+  padding: v.$space-xs 0;
+  list-style-position: inside;
+  cursor: pointer;
 
   h2 {
+    display: inline;
     margin: 0;
     overflow-wrap: anywhere;
+  }
+}
+
+.documents-heading-fold-body {
+  clear: both;
+}
+
+// On a phone the controls take their own line above the summary, beside the
+// grip, so the heading's words keep the width.
+@media (max-width: 47.99rem) {
+  .documents-admin-heading-actions {
+    float: none;
+    justify-content: flex-end;
   }
 }
 

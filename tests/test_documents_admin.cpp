@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "admin/documents_admin.hpp"
+#include "admin/list_order.hpp"
 #include "admin_test_fixture.hpp"
 #include "auth/role.hpp"
 #include "documents/document_db.hpp"
@@ -1135,4 +1136,239 @@ TEST_CASE("a drop re-checks the sign-in and administer_site", "[documents_admin]
 	drop(*screen, a, first, 1, build_for(*screen, first, first));
 	CHECK(f.fixture.signed_out);
 	CHECK(f.db.documents().front().id == a);
+}
+
+namespace
+{
+	// What document_headings_drag.js sends: the heading, the place it takes
+	// and the headings as drawn (#documents-admin-list's data-headings-build).
+	void drop_heading(Wt::WWidget& screen, long long heading, int index, const std::string& build)
+	{
+		auto* const bridge = find_by_id<admin::documents_drop_bridge>(screen, "documents-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->headings_dropped().emit(std::to_string(heading), index, build);
+	}
+
+	std::string headings_build(Wt::WWidget& screen)
+	{
+		auto* const list = find_by_id<Wt::WContainerWidget>(screen, "documents-admin-list");
+		REQUIRE(list != nullptr);
+		return list->attributeValue("data-headings-build").toUTF8();
+	}
+
+	// What section_drag.js's toggle listener reports for a heading's fold.
+	void toggle_heading(Wt::WWidget& screen, long long heading, bool open)
+	{
+		auto* const bridge = find_by_id<admin::documents_drop_bridge>(screen, "documents-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->heading_toggled().emit("documents-heading-fold-" + std::to_string(heading), open ? 1 : 0);
+	}
+
+	// The <details> of heading `id` as drawn: its opening tag.
+	std::string fold_tag(const std::string& html, long long id)
+	{
+		const auto holder = html.substr(at(html, "id=\"documents-heading-fold-" + std::to_string(id) + "\""));
+		const auto start  = holder.substr(at(holder, "<details"));
+		return start.substr(0, at(start, ">") + 1);
+	}
+
+	std::vector<long long> heading_ids(documents::document_db& db)
+	{
+		std::vector<long long> ids;
+		for(const auto& h: db.headings())
+		{
+			ids.push_back(h.id);
+		}
+		return ids;
+	}
+} // namespace
+
+TEST_CASE("each heading folds: a disclosure drawn open, its h2 the summary, its controls beside it",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips = f.heading("Field trips");
+	const auto forms = f.heading("Forms");
+	const auto empty = f.heading("Empty");
+	f.document(trips, "Permission slip");
+	f.document(trips, "Packing list");
+	f.document(forms, "Medical form");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	const auto t      = std::to_string(trips);
+
+	// The section keeps its id and its name; inside it the fold, open.
+	const auto section = html.substr(at(html, "id=\"documents-heading-" + t + "\""));
+	CHECK(fold_tag(html, trips) == R"(<details class="documents-heading-fold" open="open">)");
+	CHECK(fold_tag(html, empty) == R"(<details class="documents-heading-fold" open="open">)");
+	const auto summary_at = at(section, "<summary");
+	const auto summary    = section.substr(summary_at, at(section, "</summary>") - summary_at);
+	CHECK(has(summary, "<h2 id=\"documents-heading-name-" + t + "\""));
+	CHECK(has(summary, "Field trips</h2>"));
+	CHECK(has(summary, ", 2 documents"));
+	CHECK(has(html, ", 1 document<"));
+	CHECK(has(html, ", no documents<"));
+	// No control inside the summary: the grip, Rename…, Delete… and the moves
+	// come before the fold, in the bar.
+	CHECK_FALSE(has(summary, "<button"));
+	CHECK(at(section, "id=\"documents-heading-grip-" + t + "\"") < summary_at);
+	CHECK(at(section, "id=\"documents-heading-rename-" + t + "\"") < summary_at);
+	CHECK(at(section, "id=\"documents-heading-down-" + t + "\"") < summary_at);
+	CHECK(has(section.substr(0, summary_at), ">Move Field trips</span>"));
+	CHECK(has(section.substr(0, summary_at), "data-headings-grip"));
+	// Drawn open, so the browser's toggle on arrival is not reported back.
+	CHECK(has(section.substr(0, summary_at), "data-documents-fold-open=\"1\""));
+	// The headings as drawn, and each one draggable.
+	CHECK(headings_build(*screen) == admin::list_stamp({trips, forms, empty}));
+	auto* const node = find_by_id<Wt::WContainerWidget>(*screen, "documents-heading-" + t);
+	REQUIRE(node != nullptr);
+	CHECK(node->attributeValue("data-drag") == "on");
+}
+
+TEST_CASE("without scripts a heading still folds, with no grip", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto trips  = f.heading("Field trips");
+	const auto forms  = f.heading("Forms");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	CHECK(fold_tag(html, trips) == R"(<details class="documents-heading-fold" open="open">)");
+	CHECK_FALSE(has(html, "documents-heading-grip-"));
+	auto* const node = find_by_id<Wt::WContainerWidget>(*screen, "documents-heading-" + std::to_string(forms));
+	REQUIRE(node != nullptr);
+	CHECK(node->attributeValue("data-drag") == "off");
+}
+
+TEST_CASE("a heading folded in the browser stays folded across a rebuild, and opens when something lands in it",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto third  = f.heading("Third");
+	const auto a      = f.document(first, "Alpha");
+	const auto b      = f.document(first, "Beta");
+	auto       screen = f.open();
+
+	toggle_heading(*screen, second, false);
+	toggle_heading(*screen, third, false);
+	// A rebuild for a move elsewhere draws both folded, and says so.
+	click(*screen, "documents-down-" + std::to_string(a));
+	auto html = render(*screen);
+	CHECK(fold_tag(html, second) == R"(<details class="documents-heading-fold">)");
+	CHECK(fold_tag(html, third) == R"(<details class="documents-heading-fold">)");
+	CHECK(fold_tag(html, first) == R"(<details class="documents-heading-fold" open="open">)");
+	CHECK(has(html, "data-documents-fold-open=\"0\""));
+
+	// A document moved into Second by Move down opens it.
+	click(*screen, "documents-down-" + std::to_string(a));
+	html = render(*screen);
+	CHECK(f.db.find(a)->heading_id == second);
+	CHECK(fold_tag(html, second) == R"(<details class="documents-heading-fold" open="open">)");
+
+	// A heading moved by its button is drawn open.
+	click(*screen, "documents-heading-up-" + std::to_string(third));
+	CHECK(fold_tag(render(*screen), third) == R"(<details class="documents-heading-fold" open="open">)");
+
+	// Opened in the browser again: drawn open.
+	toggle_heading(*screen, second, false);
+	toggle_heading(*screen, second, true);
+	click(*screen, "documents-up-" + std::to_string(b));
+	CHECK(fold_tag(render(*screen), second) == R"(<details class="documents-heading-fold" open="open">)");
+
+	// A report naming nothing this screen drew changes nothing.
+	auto* const bridge = find_by_id<admin::documents_drop_bridge>(*screen, "documents-drop-bridge");
+	REQUIRE(bridge != nullptr);
+	bridge->heading_toggled().emit("section-1", 0);
+	bridge->heading_toggled().emit("documents-heading-fold-x", 0);
+	click(*screen, "documents-down-" + std::to_string(b));
+	CHECK(fold_tag(render(*screen), first) == R"(<details class="documents-heading-fold" open="open">)");
+}
+
+TEST_CASE("a heading's drop moves it among the headings, folded or not, and says where it went",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto third  = f.heading("Third");
+	const auto a      = f.document(first, "Alpha");
+	auto       screen = f.open();
+
+	toggle_heading(*screen, first, false);
+	drop_heading(*screen, first, 2, headings_build(*screen));
+	CHECK(heading_ids(f.db) == std::vector<long long>{second, third, first});
+	CHECK(f.db.find(a)->heading_id == first);
+	CHECK(toasts.shows("Moved First to position 3 of 3."));
+	// A dragged heading keeps its fold.
+	const auto html = render(*screen);
+	CHECK(fold_tag(html, first) == R"(<details class="documents-heading-fold">)");
+	CHECK(at(html, "id=\"documents-heading-" + std::to_string(second) + "\"") <
+	      at(html, "id=\"documents-heading-" + std::to_string(first) + "\""));
+	CHECK(headings_build(*screen) == admin::list_stamp({second, third, first}));
+
+	// Dropped back where it was: nothing said.
+	toasts.clear();
+	drop_heading(*screen, third, 1, headings_build(*screen));
+	CHECK(heading_ids(f.db) == std::vector<long long>{second, third, first});
+	CHECK(summary(*screen).empty());
+	CHECK_FALSE(toasts.shows("Moved Third to position 2 of 3."));
+}
+
+TEST_CASE("a heading's drop is refused when the place drawn is gone, and re-checks the sign-in",
+          "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto first  = f.heading("First");
+	const auto second = f.heading("Second");
+	const auto third  = f.heading("Third");
+	auto       screen = f.open();
+
+	// A heading added elsewhere since refuses nothing.
+	auto       shown  = headings_build(*screen);
+	const auto fourth = f.heading("Fourth");
+	drop_heading(*screen, third, 0, shown);
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, first, second, fourth});
+
+	// The heading drawn after the place deleted since: refused, nothing moved.
+	shown = headings_build(*screen);
+	REQUIRE(f.db.delete_heading(first).has_value());
+	drop_heading(*screen, fourth, 1, shown);
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+
+	// Forged: an id that does not read moves nothing.
+	drop_heading(*screen, fourth, 0, "garbage");
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+
+	f.fixture.demote(f.coach_id, auth::role::mentor);
+	drop_heading(*screen, fourth, 0, headings_build(*screen));
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+	CHECK(summary(*screen).find("you are no longer permitted to manage team documents") != std::string::npos);
+
+	f.fixture.remove_account(f.coach_id);
+	drop_heading(*screen, fourth, 0, headings_build(*screen));
+	CHECK(f.fixture.signed_out);
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
 }
