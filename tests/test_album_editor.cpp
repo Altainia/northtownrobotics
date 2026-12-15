@@ -90,7 +90,7 @@ namespace
 			    .rebuilt      = [this] { build(); },
 			    .report_stale = [this] { reports.push_back("stale"); },
 			    .report       = [this](const std::string& m) { reports.push_back(m); },
-			    .announce     = [this](const std::string& m) { announced.push_back(m); }});
+			    .announce     = [this](const std::string& m, const std::string&) { announced.push_back(m); }});
 			build();
 		}
 

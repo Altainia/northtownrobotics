@@ -768,8 +768,9 @@ is what makes a served SVG inert, cleaned or not. What else to know:
   `strip_metadata`; a file listed by editing `media/manifest.json` by hand has not.
 - **What a person would see is missing is reported, never silent.** An embedded `<image>`, a
   `<foreignObject>`, an animation, a font (`<font>`, `<font-face>`, CSS `@font-face`) and a link
-  (`<a>`, whose children stay) are dropped with a note, shown as "Removed from the SVG: …" in the
-  upload's or adoption's announcement. Every Illustrator export carries a `<foreignObject>` holding
+  (`<a>`, whose children stay) are dropped with a note, shown as "Removed from the SVG: …" beside
+  the upload's or adoption's confirmation, a note that stays once the toast has faded (on the
+  Photos tab, a line per file; on a task attachment, on its row). Every Illustrator export carries a `<foreignObject>` holding
   Illustrator's own editing data inside a `<switch>`, so it is reported as "embedded web content"
   although the browser never drew it.
 - **SVG elements the allow-list does not name are dropped silently with their contents**
