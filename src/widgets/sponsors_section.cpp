@@ -60,13 +60,14 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 		if(replacement.has_value())
 		{
 			// Out of whichever tier it was listed in, into the one it names,
-			// in load_sponsors_by_tier's order (sort_order, then name).
+			// in load_sponsors_by_tier's order (sort_order, name, then id).
 			std::erase_if(tier_sponsors,
 			              [&replacement](const sponsor_entry& sponsor) { return sponsor.id == replacement->id; });
 			if(replacement->tier == tier)
 			{
 				const auto at = std::ranges::find_if(tier_sponsors, [&replacement](const sponsor_entry& sponsor) {
-					return std::tie(sponsor.sort_order, sponsor.name) > std::tie(replacement->sort_order, replacement->name);
+					return std::tie(sponsor.sort_order, sponsor.name, sponsor.id) >
+					       std::tie(replacement->sort_order, replacement->name, replacement->id);
 				});
 				tier_sponsors.insert(at, *replacement);
 			}
