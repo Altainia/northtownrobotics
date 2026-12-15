@@ -191,3 +191,22 @@ TEST_CASE("md_runs: an image with no alt text names its address change")
 	CHECK(notes("x ![](a.png)", "y ![](b.png)") == notes_t{"image changed from a.png to b.png"});
 	CHECK(notes("a", "a ![](b.png)") == notes_t{"formatting changed"});
 }
+
+TEST_CASE("md_runs: adding or removing a paragraph or a list item is not formatting")
+{
+	CHECK(notes("a", "a\n\nb").empty());
+	CHECK(notes("a\n\nb", "a").empty());
+	CHECK(notes("- a", "- a\n- b").empty());
+	CHECK(notes("- a\n- b", "- a").empty());
+	CHECK(notes("# T\n\nx", "x").empty());
+	CHECK(notes("> a\n> \n> b", "> a").empty());
+	// A block that changed kind where nothing was added or removed still is.
+	CHECK(notes("Title", "# New title") == notes_t{"formatting changed"});
+	CHECK(notes("- a\n- b", "- a\n- # c") == notes_t{"formatting changed"});
+}
+
+TEST_CASE("md_runs: deeply nested blocks are compared without exhausting the stack")
+{
+	const std::string deep(100000, '>');
+	CHECK(notes(deep + " a", deep + " b").empty());
+}

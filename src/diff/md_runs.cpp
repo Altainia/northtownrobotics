@@ -180,15 +180,73 @@ namespace diff
 			bool tight{};
 		};
 
+		// A block as its kind (with a heading's level and a list's type) and the blocks inside it.
+		struct block_shape
+		{
+			std::string              kind;
+			std::vector<block_shape> children;
+		};
+
+		// Blocks nested deeper than this are not read: a field of a thousand ">" nests a thousand quotes, and
+		// this recursion must not be what a typed field can exhaust the stack with.
+		constexpr int max_block_depth = 32;
+
+		std::vector<block_shape> blocks_in(cmark_node* parent, int depth = 0)
+		{
+			std::vector<block_shape> out;
+			if(depth >= max_block_depth)
+			{
+				return out;
+			}
+			for(cmark_node* child = cmark_node_first_child(parent); child != nullptr; child = cmark_node_next(child))
+			{
+				const auto type = cmark_node_get_type(child);
+				if(type < CMARK_NODE_FIRST_BLOCK || type > CMARK_NODE_LAST_BLOCK)
+				{
+					continue;
+				}
+				block_shape b{.kind = std::to_string(static_cast<int>(type))};
+				if(type == CMARK_NODE_HEADING)
+				{
+					b.kind += "h" + std::to_string(cmark_node_get_heading_level(child));
+				}
+				else if(type == CMARK_NODE_LIST)
+				{
+					b.kind += cmark_node_get_list_type(child) == CMARK_ORDERED_LIST ? "o" : "b";
+				}
+				b.children = blocks_in(child, depth + 1);
+				out.push_back(std::move(b));
+			}
+			return out;
+		}
+
+		// A block that changed kind where nothing was added or removed: compared only between sibling lists of
+		// the same length, pairwise, and inside each pair. A block added or removed changes the length, which
+		// the words explain (a paragraph or an item added is its words added), so it is never a difference.
+		bool kinds_differ(const std::vector<block_shape>& was, const std::vector<block_shape>& now)
+		{
+			if(was.size() != now.size())
+			{
+				return false;
+			}
+			for(std::size_t k = 0; k < was.size(); ++k)
+			{
+				if(was[k].kind != now[k].kind || kinds_differ(was[k].children, now[k].children))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// What the word styles cannot carry. `unmodelled` is the blocks no note names (thematic breaks, HTML
 		// blocks) and the images with no alt text; `lists` each list's start and spacing, in order; `blocks`
-		// every block with its kind, level and list type; `bare_images` the addresses of the images with no
-		// alt text.
+		// the document's block tree, by kind; `bare_images` the addresses of the images with no alt text.
 		struct structure
 		{
 			std::string              unmodelled;
 			std::vector<list_shape>  lists;
-			std::string              blocks;
+			std::vector<block_shape> blocks;
 			std::vector<std::string> bare_images;
 		};
 
@@ -230,10 +288,6 @@ namespace diff
 				const auto        type = cmark_node_get_type(node);
 				if(event != CMARK_EVENT_ENTER)
 				{
-					if(type >= CMARK_NODE_FIRST_BLOCK && type <= CMARK_NODE_LAST_BLOCK && type != CMARK_NODE_DOCUMENT)
-					{
-						out.blocks += ')';
-					}
 					continue;
 				}
 				switch(type)
@@ -259,21 +313,9 @@ namespace diff
 				default:
 					break;
 				}
-				if(type >= CMARK_NODE_FIRST_BLOCK && type <= CMARK_NODE_LAST_BLOCK && type != CMARK_NODE_DOCUMENT)
-				{
-					out.blocks += std::to_string(static_cast<int>(type));
-					if(type == CMARK_NODE_HEADING)
-					{
-						out.blocks += "h" + std::to_string(cmark_node_get_heading_level(node));
-					}
-					else if(type == CMARK_NODE_LIST)
-					{
-						out.blocks += cmark_node_get_list_type(node) == CMARK_ORDERED_LIST ? "o" : "b";
-					}
-					out.blocks += '(';
-				}
 			}
 			cmark_iter_free(iter);
+			out.blocks = blocks_in(root);
 			cmark_node_free(root);
 			return out;
 		}
@@ -486,8 +528,9 @@ namespace diff
 
 		// Nothing may be silent. Markdown that differs with identical words and no note is still a change; so
 		// is a change no note can name (a thematic break, an HTML block, a list's start or spacing, an image
-		// with no alt text added or removed), whatever happened to the words; and a block made or unmade while
-		// its words changed too, when no note names anything.
+		// with no alt text added or removed), whatever happened to the words; and a block that changed kind
+		// where no block was added or removed beside it, while its words changed too, when no note names
+		// anything.
 		bool all_same = true;
 		for(const auto& r: out.runs)
 		{
@@ -496,7 +539,7 @@ namespace diff
 		const bool silent = out.format_notes.empty();
 		if((silent && all_same && before != after && !whitespace_only(before, after)) ||
 		   was_shape.unmodelled != now_shape.unmodelled || lists_differ(was_shape.lists, now_shape.lists) ||
-		   (silent && was_shape.blocks != now_shape.blocks))
+		   (silent && kinds_differ(was_shape.blocks, now_shape.blocks)))
 		{
 			out.format_notes.push_back("formatting changed");
 		}
