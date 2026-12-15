@@ -682,13 +682,22 @@ namespace admin
 			             .bind(entity_id)
 			             .resultValue();
 			const auto now = Wt::WDateTime::currentDateTime();
+			if(expected_version ? (!row || row->version != *expected_version) : static_cast<bool>(row))
+			{
+				return draft_save::stale;
+			}
+			// The draft's new version is the item's revision, raised by this
+			// save: it never repeats for the item, across a discard and a new
+			// draft too (a discard raises it as well), so a tab still holding a
+			// discarded draft's version cannot pass the check against a later
+			// draft. Never below the old rule's, for a draft older than the
+			// revision.
+			raise_item_revision_locked(dbo(), kind, entity_id);
+			const int version = static_cast<int>(
+			  std::max<long long>(revision_of(dbo(), kind, entity_id), expected_version ? *expected_version + 1 : 1));
 
 			if(!expected_version)
 			{
-				if(row)
-				{
-					return draft_save::stale;
-				}
 				auto fresh                = std::make_unique<draft_record>();
 				fresh->entity_kind_name   = kind_name;
 				fresh->entity_id          = entity_id;
@@ -700,16 +709,12 @@ namespace admin
 				fresh->created_at         = now;
 				fresh->saved_by           = actor;
 				fresh->saved_at           = now;
-				fresh->version            = 1;
+				fresh->version            = version;
 				dbo().add(std::move(fresh));
 				dbo().flush();
 			}
 			else
 			{
-				if(!row || row->version != *expected_version)
-				{
-					return draft_save::stale;
-				}
 				auto m                = row.modify();
 				m->snapshot_json      = payload.snapshot_json;
 				m->placements_json    = placements_to_json(payload.placements);
@@ -717,7 +722,7 @@ namespace admin
 				m->based_on_revision  = based_on_revision;
 				m->saved_by           = actor;
 				m->saved_at           = now;
-				m->version            = *expected_version + 1;
+				m->version            = version;
 				dbo().flush();
 			}
 			// A Submit's record, in the save's own transaction: kept, and the
@@ -727,7 +732,6 @@ namespace admin
 				insert_submission(dbo(), kind, entity_id, payload, *record, now);
 				clear_sent_back(dbo(), kind, entity_id);
 			}
-			raise_item_revision_locked(dbo(), kind, entity_id);
 			guard->commit();
 			return draft_save::saved;
 		}

@@ -272,6 +272,10 @@ namespace admin
 		// it loaded no draft. Nullopt inserts, and is stale when a row now
 		// exists; a value updates only a row still at that version (two
 		// Submit presses racing). Checked and written under BEGIN IMMEDIATE.
+		// The version written is the item's revision, which this save raises
+		// (item_revision): it never repeats for the item, a discard and a
+		// new draft included, so an old tab's version never matches a later
+		// draft.
 		// A working copy's own staleness is its item revision
 		// (stale_copy_refusal), asked before this.
 		//

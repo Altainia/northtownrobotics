@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <latch>
+#include <set>
 #include <thread>
 
 namespace
@@ -101,7 +102,34 @@ TEST_CASE("discard removes it", "[draft_db]")
 	CHECK_FALSE(db.find(admin::entity_kind::page, 3).has_value());
 	CHECK_FALSE(db.discard(admin::entity_kind::page, 3));
 	CHECK(db.save(admin::entity_kind::page, 3, payload("again"), std::nullopt, 7, 4) == admin::draft_save::saved);
-	CHECK(db.find(admin::entity_kind::page, 3)->version == 1);
+	CHECK(db.find(admin::entity_kind::page, 3)->version > 1);
+}
+
+// A draft's version never repeats for its item, across a discard and a new draft: a tab still holding the
+// discarded draft's version must not pass the check against the new one (ABA).
+TEST_CASE("a draft started after a discard never takes a version the discarded one had", "[draft_db]")
+{
+	auto db = make_db();
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("one"), std::nullopt, 7, 4) == admin::draft_save::saved);
+	const int held = db.find(admin::entity_kind::page, 3)->version;
+	REQUIRE(db.discard(admin::entity_kind::page, 3));
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("other"), std::nullopt, 8, 4) == admin::draft_save::saved);
+	CHECK(db.find(admin::entity_kind::page, 3)->version != held);
+	CHECK(db.save(admin::entity_kind::page, 3, payload("from the old tab"), held, 7, 4) == admin::draft_save::stale);
+	CHECK(db.find(admin::entity_kind::page, 3)->payload.snapshot_json == "other");
+
+	// Saved twice, discarded, saved twice again: no version seen before comes back.
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("a"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	std::set<int> seen{db.find(admin::entity_kind::robot, 1)->version};
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("b"), *seen.begin(), 7, 0) == admin::draft_save::saved);
+	seen.insert(db.find(admin::entity_kind::robot, 1)->version);
+	REQUIRE(db.discard(admin::entity_kind::robot, 1));
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("c"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	const int third = db.find(admin::entity_kind::robot, 1)->version;
+	CHECK_FALSE(seen.contains(third));
+	seen.insert(third);
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("d"), third, 7, 0) == admin::draft_save::saved);
+	CHECK_FALSE(seen.contains(db.find(admin::entity_kind::robot, 1)->version));
 }
 
 TEST_CASE("all lists newest saved first", "[draft_db]")
