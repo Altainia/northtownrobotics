@@ -1360,9 +1360,24 @@ TEST_CASE("a heading's drop is refused when the place drawn is gone, and re-chec
 	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
 	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
 
-	// Forged: an id that does not read moves nothing.
+	// Forged: a build that does not read moves nothing, refused as stale.
 	drop_heading(*screen, fourth, 0, "garbage");
 	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+	CHECK(summary(*screen) == "This list changed since it was shown. Nothing was moved.");
+
+	// Forged: a heading id that does not read. Redrawn (the outline gone, the
+	// focus sent to the page's h1 by ui::focus_heading_in_place, in the
+	// browser), nothing moved and nothing said.
+	auto* const bridge = find_by_id<admin::documents_drop_bridge>(*screen, "documents-drop-bridge");
+	REQUIRE(bridge != nullptr);
+	auto* const drawn = find_by_id<Wt::WContainerWidget>(*screen, "documents-admin-list");
+	bridge->headings_dropped().emit("x", 0, headings_build(*screen));
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+	CHECK(find_by_id<Wt::WContainerWidget>(*screen, "documents-admin-list") != drawn);
+	CHECK(find_by_id<Wt::WText>(*screen, "documents-admin-summary")->isHidden());
+	bridge->headings_dropped().emit(std::to_string(fourth), -1, headings_build(*screen));
+	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
+	CHECK(find_by_id<Wt::WText>(*screen, "documents-admin-summary")->isHidden());
 
 	f.fixture.demote(f.coach_id, auth::role::mentor);
 	drop_heading(*screen, fourth, 0, headings_build(*screen));
