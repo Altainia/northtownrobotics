@@ -861,7 +861,8 @@ draws the section (`needs_input_anchor_for(draft, viewer_copy)`), never another 
 
 Draft changes and review (spec `2026-12-14-draft-changes-review-design.md`) is complete. **What a draft changes** is
 `/admin/<pages/<slug>|robots/<id>|sponsors/<id>|events/<id>>/changes` (the viewer's own working copy, else the draft),
-`/changes/draft` and `/changes/submission/<n>` (anything else under `/changes` the 404; Preview's access): a box per
+`/changes/draft` and `/changes/submission/<n>` (anything else under `/changes` the 404; Preview's access), a `.form-page`
+whose column is `--form-column: 48rem` (a form page's column is `var(--form-column, 35rem)`, never a `<dialog>`): a box per
 changed section, removed words `<s>` on a red tint and added `<u>` on a green one, each with a hidden "removed:" /
 "added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`, "Hide" while open), photos as cards (Replaced
 side by side at every width, `This image was deleted`, a drafter's withheld key the stand-in on both sides) with the
@@ -1559,7 +1560,9 @@ the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CS
 on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
 moving focus (inside a popup, Escape closes the popup instead; `docs/known-issues.md`, Popups). With scripts,
 every icon button's and icon link's tooltip is placed `position: fixed` inside the viewport by `tooltip.js`'s `place()`
-(as the help bubble is), so a scrolling region never clips it; without scripts the stylesheet's placement stands. A
+(as the help bubble is), so a scrolling region never clips it; `place()` sets only `left` and `top` (and `right` and
+`bottom` to `auto`), so a stylesheet rule for such a tooltip never relies on `right` or `width: auto` to size it (the
+bell's once spanned the viewport); without scripts the stylesheet's placement stands. A
 label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
 container, so `set_plain_text` has nothing to attach to.
 **Help for a field is `ui::add_help_button(parent, field_id, field_name, help)`**, or
@@ -2194,7 +2197,10 @@ checks**: Submit and Publish ask them (`album_states_refusal`), so an album chan
 **`src/diff/word_diff.hpp` and `src/diff/md_runs.hpp` — what changed in a field's words.** `diff::word_diff(before,
 after)` is runs of `same` / `removed` / `added` over `tokens` (words and the spaces between), the common head and tail
 trimmed first and the comparison capped at 4,000,000 cells, past which the rest is one removed run and one added run
-(a coarse answer, never a slow page); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
+(a coarse answer, never a slow page). A shared stretch between two changes is folded into them (removals before
+additions, repeated until stable, never at either end) when it is only whitespace or ASCII punctuation, or when twice
+its length in code points is at most the longer side of the change on each side of it, so a sentence rewritten around a
+few common words is one removal and one addition while a one- or two-word edit stays precise; `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
 cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
 target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
 did, and always when a thematic break, an HTML block, a list's start or spacing, or an image with no alt text differs
