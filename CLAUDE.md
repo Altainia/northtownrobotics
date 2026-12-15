@@ -1484,7 +1484,10 @@ toast** (`ui::toast`, below) and keeps `note`, when given, in place: a polite re
 (`<summary id>-note`, `note()`), empty and undrawn until used, holding what the reader must act on or
 remember after the toast fades (a History revert's "N images on this page now need a description…", a
 people Save or Delete that kept a photo, a publish that left a robot's gallery behind or found a newer
-draft), until the screen next speaks. **A consequence or an instruction is a note, never only a toast.**
+draft), until the screen next speaks. With JavaScript a note's words are not left to Wt's update: `set_note` has `toast.js` (`ntrToast.note`) empty it
+at once, kept drawn through `.is-note-pending`, and write the same words again once the response has settled and no open
+modal popup holds the page around it (at most 3 s), because the update may run while a popup it also closes still makes
+the page inert, or into a region that is itself new; words written since are never overwritten. **A consequence or an instruction is a note, never only a toast.**
 A no-JavaScript admin page carries both across its redirect (`render_context::carry_notice` takes an
 `admin::carried_notice` with its `note`; `carried_note`), and `publish_result::note` is a publish's.
 **The two clear each other**, and that is the whole point: `add_live_region` never hides its
