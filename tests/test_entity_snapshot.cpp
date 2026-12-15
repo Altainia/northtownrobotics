@@ -100,6 +100,31 @@ TEST_CASE("text with quotes, newlines and markup survives a round trip")
 	CHECK(parsed->sections[0].body == "Line one\nLine two\n\n- item \"quoted\"\n- back\\slash");
 }
 
+TEST_CASE("a sponsor's draft holds no order, and an old one's is read")
+{
+	sponsor_entry s;
+	s.name                = "Acme";
+	s.tier                = "Business";
+	s.sort_order          = 4;
+	const auto draft_json = admin::to_draft_json(s);
+	CHECK(draft_json.find("sort_order") == std::string::npos);
+	const auto read = admin::sponsor_from_json(draft_json);
+	REQUIRE(read.has_value());
+	CHECK(read->name == "Acme");
+	CHECK(read->sort_order == 0);
+	// History and the export still write it.
+	CHECK(admin::sponsor_from_json(admin::to_json(s))->sort_order == 4);
+
+	// A robot's and an event's draft are their whole snapshot.
+	robot_entry r;
+	r.name = "Tim";
+	r.slug = "tim";
+	CHECK(admin::to_draft_json(r) == admin::to_json(r));
+	event_entry e;
+	e.title = "Kickoff";
+	CHECK(admin::to_draft_json(e) == admin::to_json(e));
+}
+
 TEST_CASE("robots, sponsors and events round-trip")
 {
 	robot_entry r;

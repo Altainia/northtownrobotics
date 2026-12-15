@@ -306,6 +306,9 @@ namespace admin
 			const auto after  = parse_object(draft.snapshot_json);
 			auto       skip   = item_skip;
 			skip.insert("logo_asset_key");
+			// Set on the Sponsors list, never in a draft; an old draft's is
+			// ignored by Publish too.
+			skip.insert("sort_order");
 			compare_fields(before, after, {{"name", "Name"}, {"tier", "Tier"}, {"url", "Website"}}, skip, out.fields);
 			out.image = image_change(live, draft, "sponsor-logo", text_at(before, "logo_asset_key"),
 			                         text_at(after, "logo_asset_key"), std::string{sponsor_logo_anchor});

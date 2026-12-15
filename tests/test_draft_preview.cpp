@@ -869,6 +869,42 @@ TEST_CASE("a sponsor's preview draws the sponsors section with the draft in its 
 	CHECK(html.find("alt=\"The drafted logo\"") != std::string::npos);
 }
 
+TEST_CASE("a sponsor's preview draws it where Publish puts it: its place, or last in a new tier",
+          "[draft_preview][items]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	item_fixture fixture;
+	fixture.session.capabilities = auth::to_set(auth::capability::administer_site);
+	auto          live           = *fixture.content.find_sponsor_by_id(fixture.sponsor_id);
+	sponsor_entry other;
+	other.name        = "Zenith Corp";
+	other.tier        = live.tier;
+	other.published   = true;
+	const auto zenith = fixture.content.add_sponsor(other);
+	other.name        = "Aardvark Inc";
+	other.tier        = "Education";
+	fixture.content.add_sponsor(other);
+	// The list puts the sponsor after Zenith.
+	REQUIRE(fixture.content.reorder_sponsors(live.tier, {zenith, fixture.sponsor_id}));
+
+	// A draft (holding no order) renames it: still after Zenith.
+	auto drafted = live;
+	drafted.name = "Drafted sponsor";
+	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_draft_json(drafted));
+	auto html = render(*admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()));
+	CHECK(html.find("Zenith Corp") < html.find("Drafted sponsor"));
+
+	// Into Education: after Aardvark, the last there.
+	drafted.tier = "Education";
+	fixture.drafts.discard(admin::entity_kind::sponsor, fixture.sponsor_id);
+	fixture.save(admin::entity_kind::sponsor, fixture.sponsor_id, admin::to_draft_json(drafted));
+	html = render(*admin::make_sponsor_preview(fixture.sponsor_id, fixture.context()));
+	REQUIRE(html.find("Drafted sponsor") != std::string::npos);
+	CHECK(html.find("Aardvark Inc") < html.find("Drafted sponsor"));
+}
+
 TEST_CASE("an event's preview draws the schedule, and Upcoming Events while the event is upcoming",
           "[draft_preview][items]")
 {

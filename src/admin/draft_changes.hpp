@@ -16,11 +16,12 @@
 // payloads are all it reads.
 //
 // Every field that differs appears. A field with no drawing of its own is a
-// field_change named by its JSON key in sentence case ("sort_order" is "Sort
-// order") with its old and new values, never left out. What is never
+// field_change named by its JSON key in sentence case ("ribbon_color" is
+// "Ribbon color") with its old and new values, never left out. What is never
 // compared: the item's identity and state (`entity_kind`, `id`, `page_id`,
-// `published`) and a page's `nav_order` (set on the Pages list, never in a
-// draft), and a section's `ordinal` (its place is its position in the list).
+// `published`), a page's `nav_order` and a sponsor's `sort_order` (set on the
+// Pages and Sponsors lists, never in a draft), and a section's `ordinal` (its
+// place is its position in the list).
 //
 // Ids (`section_changes::id`, `photo_change::id`) are stable within one
 // comparison and spelled on editor_anchors.hpp:

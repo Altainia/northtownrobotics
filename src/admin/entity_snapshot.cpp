@@ -244,7 +244,8 @@ namespace admin
 		return Wt::Json::serialize(obj);
 	}
 
-	std::string to_json(const sponsor_entry& e)
+	// A sponsor's snapshot, its order written or not (to_draft_json).
+	static std::string sponsor_json(const sponsor_entry& e, bool with_order)
 	{
 		Wt::Json::Object obj;
 		obj["entity_kind"]    = put_string(std::string(to_string(entity_kind::sponsor)));
@@ -252,9 +253,27 @@ namespace admin
 		obj["tier"]           = put_string(e.tier);
 		obj["url"]            = put_string(e.url);
 		obj["logo_asset_key"] = put_string(e.logo_asset_key);
-		obj["sort_order"]     = e.sort_order;
-		obj["published"]      = e.published;
+		if(with_order)
+		{
+			obj["sort_order"] = e.sort_order;
+		}
+		obj["published"] = e.published;
 		return Wt::Json::serialize(obj);
+	}
+
+	std::string to_json(const sponsor_entry& e)
+	{
+		return sponsor_json(e, true);
+	}
+
+	std::string to_draft_json(const sponsor_entry& e)
+	{
+		return sponsor_json(e, false);
+	}
+
+	std::string to_draft_json(const robot_entry& e)
+	{
+		return to_json(e);
 	}
 
 	std::string to_json(const event_entry& e)
@@ -273,6 +292,11 @@ namespace admin
 		obj["has_end_time"] = e.has_end_time;
 		obj["has_end_date"] = e.has_end_date;
 		return Wt::Json::serialize(obj);
+	}
+
+	std::string to_draft_json(const event_entry& e)
+	{
+		return to_json(e);
 	}
 
 	std::optional<page_snapshot> page_from_json(const std::string& text)

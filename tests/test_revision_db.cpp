@@ -1431,6 +1431,48 @@ TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on
 	CHECK_FALSE(content.find_event_by_id(e.id)->published);
 }
 
+TEST_CASE("a sponsor's revert keeps its place in the list, and a tier it restores puts it last there")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	sponsor_entry s;
+	s.name       = "Acme";
+	s.tier       = "Business";
+	s.sort_order = 1;
+	s.published  = true;
+	s.id         = content.add_sponsor(s);
+	sponsor_entry other;
+	other.name        = "Beacon";
+	other.tier        = "Business";
+	other.sort_order  = 2;
+	const auto beacon = content.add_sponsor(other);
+	other.name        = "NASA";
+	other.tier        = "Foundations";
+	other.sort_order  = 3;
+	content.add_sponsor(other);
+
+	const auto rev = revisions.record(admin::entity_kind::sponsor, s.id,
+	                                  admin::to_json(*content.find_sponsor_by_id(s.id)), 7, "Before");
+	// The list then puts Acme second, and its name changes.
+	REQUIRE(content.reorder_sponsors("Business", {beacon, s.id}));
+	auto renamed = *content.find_sponsor_by_id(s.id);
+	renamed.name = "Acme Tooling";
+	REQUIRE(content.update_sponsor(renamed));
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	CHECK(content.find_sponsor_by_id(s.id)->name == "Acme");
+	CHECK(content.find_sponsor_by_id(s.id)->sort_order == 2);
+
+	// A revert that puts back another tier: last in it.
+	const auto foundations = revisions.record(admin::entity_kind::sponsor, beacon,
+	                                          R"({"entity_kind":"sponsor","name":"Beacon","tier":"Foundations",)"
+	                                          R"("url":"","logo_asset_key":"","sort_order":1,"published":true})",
+	                                          7, "Was a foundation");
+	REQUIRE(admin::revert_to(foundations, content, revisions, 7));
+	CHECK(content.find_sponsor_by_id(beacon)->tier == "Foundations");
+	CHECK(content.find_sponsor_by_id(beacon)->sort_order == 4);
+}
+
 TEST_CASE("restoring a deleted robot, sponsor or event brings it back Not on site")
 {
 	// No current value to keep: it comes back as a new item starts, and the
