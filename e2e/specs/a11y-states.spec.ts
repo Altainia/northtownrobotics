@@ -6791,11 +6791,14 @@ const states: PageState[] = [
   },
   {
     // A heading folded by its summary: only its bar shows, the grip and the
-    // controls beside the summary, its documents hidden.
+    // controls beside the summary, its documents hidden (two seeded headings,
+    // so the grip is drawn).
     name: 'documents admin, a heading folded',
     session: 'coach',
     reach: async (page, scheme) => {
       const a = seedAdminDocument('folded', scheme);
+      // A second heading: a heading alone has no grip.
+      seedAdminDocument('folded-other', scheme);
       await gotoSettled(page, '/admin/documents');
       const details = page.locator(`#documents-heading-fold-${a.headingId} > details`);
       await details.locator(':scope > summary').click();
@@ -6806,7 +6809,10 @@ const states: PageState[] = [
       '[data-headings-grip]',
       '[id^="documents-heading-rename-"]',
     ],
-    cleanup: (scheme) => removeAdminDocument('folded', scheme),
+    cleanup: (scheme) => {
+      removeAdminDocument('folded', scheme);
+      removeAdminDocument('folded-other', scheme);
+    },
   },
   {
     // A page lifted by its grip on the Pages list from the keyboard
