@@ -199,12 +199,19 @@ test.describe('accounts', () => {
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       const scrollY = () => page.evaluate(() => window.scrollY);
-      const placeChipsNearTop = async () => {
-        const y = await page.evaluate(() => {
-          const chips = document.querySelector('.accounts-chips')!;
-          window.scrollTo(0, window.scrollY + chips.getBoundingClientRect().top - 24);
+      // The chips (and, for the search, the search field) 24px below the top
+      // of the window. Both, because whether the field sits beside the chips
+      // or on a row above them depends on how many role chips there are, that
+      // is on which roles other specs have made accounts in: a field above the
+      // window is scrolled into view when it takes the focus, which is the
+      // browser keeping the focus visible, not the page losing its place.
+      const placeChipsNearTop = async (alsoSearch = false) => {
+        const y = await page.evaluate((withSearch) => {
+          const tops = [document.querySelector('.accounts-chips')!.getBoundingClientRect().top];
+          if (withSearch) tops.push(document.querySelector('#accounts-search')!.getBoundingClientRect().top);
+          window.scrollTo(0, window.scrollY + Math.min(...tops) - 24);
           return window.scrollY;
-        });
+        }, alsoSearch);
         expect(y, 'the page does not scroll far enough to test keeping its place').toBeGreaterThan(20);
         // As a reader would: Wt writes the scroll position into the history
         // entry 100 ms after scrolling stops, and a press inside that window
@@ -244,7 +251,7 @@ test.describe('accounts', () => {
 
       // Typing in the search filters in place, and Enter writes the address,
       // without moving the page.
-      const y = await placeChipsNearTop();
+      const y = await placeChipsNearTop(true);
       await watchScroll();
       await page.locator('#accounts-search').pressSequentially(`${PREFIX}chip`);
       await expect(accountRow(page, `${PREFIX}chipb`)).toBeVisible();
