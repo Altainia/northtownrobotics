@@ -295,7 +295,10 @@ namespace tasks
 		// for anyone who may not manage the board.
 		if(const auto task_id = archive_task_id_from_path(path); task_id != 0)
 		{
-			if(!perms.archive_tasks || !ctx.tasks_store.find_task(task_id))
+			// A review task is archived only with its draft: its page is as
+			// unreachable as the board's menu makes it.
+			const auto task = ctx.tasks_store.find_task(task_id);
+			if(!perms.archive_tasks || !task.has_value() || task->review.has_value())
 			{
 				return nullptr;
 			}
@@ -350,7 +353,8 @@ namespace tasks
 		if(const auto comment = task_comment_route_from(path); comment.has_value())
 		{
 			const auto task = ctx.tasks_store.find_task(comment->task_id);
-			if(!task.has_value() || !task->review.has_value() || !prefill)
+			// A closed review (archived with its draft) is not commented on.
+			if(!task.has_value() || !task->review.has_value() || task->is_archived || !prefill)
 			{
 				return nullptr;
 			}

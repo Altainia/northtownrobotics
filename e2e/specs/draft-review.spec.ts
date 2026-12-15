@@ -314,6 +314,8 @@ test.describe('Review on the task board', () => {
 
       // Posted, its link opens the change in the submission's view.
       await clickSettled(page, '#comment-post');
+      // Posted: the address is the task's own, so a reload quotes nothing.
+      await expect(page).toHaveURL(new RegExp(`${taskPath}$`));
       const posted = page.locator('main a', { hasText: 'See this change' }).last();
       await expect(posted).toBeVisible();
       const link = (await posted.getAttribute('href')) ?? '';

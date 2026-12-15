@@ -9,6 +9,7 @@
 #include "admin/draft_changes_view.hpp"
 #include "admin/live_payload.hpp"
 #include "admin/review_comment.hpp"
+#include "tasks/mentions.hpp"
 #include "admin_test_fixture.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
@@ -1007,4 +1008,28 @@ TEST_CASE("review comment: the view links each change to the review task's comme
 	CHECK(render(*admin::make_page_changes("frc", fx.context(), draft_view())).find("Comment on this change") ==
 	      std::string::npos);
 	CHECK(render(*admin::make_page_changes("frc", fx.context(), sub_view)).find(href) != std::string::npos);
+}
+
+TEST_CASE("review comment: a name in quoted words reads as typed but mentions nobody when posted",
+          "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	save_page_draft(fx, fx.page_id, [](admin::page_snapshot& snap) {
+		snap.sections[1].body = "We placed fourth at the regional, thanks to @Coach Rivera and @Sam.";
+	});
+	submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	const auto body    = "section-" + std::to_string(fx.content.load_sections(fx.page_id)[1].id) + "-body";
+	const auto prefill = admin::review_comment_prefill(fx.context(), page_review(fx), 1, segment_of(body));
+	REQUIRE(prefill.has_value());
+	INFO(*prefill);
+	// "@" then U+2060 WORD JOINER: drawn as "@Sam", matched by no name.
+	CHECK(prefill->find("@\u2060Coach Rivera") != std::string::npos);
+	CHECK(prefill->find("@\u2060Sam") != std::string::npos);
+	const std::vector<tasks::roster_entry> roster{{.id = fx.user_id, .display_name = "Coach Rivera"},
+	                                              {.id = 77, .display_name = "Sam"}};
+	CHECK(tasks::parse_mentions(*prefill, roster, 999).empty());
+	// The same words typed would have mentioned both.
+	CHECK(tasks::parse_mentions("@Coach Rivera and @Sam", roster, 999).size() == 2);
 }

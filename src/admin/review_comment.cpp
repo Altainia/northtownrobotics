@@ -44,6 +44,14 @@ namespace admin
 					out += '\\';
 				}
 				out += c;
+				// "@" then U+2060 WORD JOINER: it still reads "@Sam", but
+				// tasks::parse_mentions matches a name right after the "@",
+				// and no display name starts with a character that draws
+				// nothing (display_name_refusal), so a quote mentions nobody.
+				if(c == '@')
+				{
+					out += "\u2060";
+				}
 			}
 			return out;
 		}

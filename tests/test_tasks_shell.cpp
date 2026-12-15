@@ -821,4 +821,35 @@ TEST_CASE("a review task's comment path draws the page with the quote in the box
 		CHECK(tasks::render_tasks_screen("/tasks/987654/comment/1/known", fx.context(), prefill) == nullptr);
 		CHECK(tasks::render_tasks_screen(base + "1/known", fx.context()) == nullptr);
 	}
+	SECTION("a closed (archived) review is the 404, never asked")
+	{
+		REQUIRE(fx.tasks_store.close_review(review, "Published", 2).has_value());
+		CHECK(tasks::render_tasks_screen(base + "1/known", fx.context(), prefill) == nullptr);
+		CHECK(asked.empty());
+	}
+	SECTION("once the quote is posted, the address is the task's own, so a reload does not quote again")
+	{
+		app.setInternalPath(base + "1/known");
+		const auto widget = tasks::render_tasks_screen(base + "1/known", fx.context(), prefill);
+		REQUIRE(widget != nullptr);
+		auto* const post = dynamic_cast<Wt::WPushButton*>(widget->findById("comment-post"));
+		REQUIRE(post != nullptr);
+		post->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(fx.tasks_store.comments_for(made->id).size() == 1);
+		CHECK(app.internalPath() == "/tasks/" + std::to_string(made->id));
+	}
+}
+
+TEST_CASE("a review task's archive page is the 404: it is archived only with its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-review-page"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto made =
+	  fx.tasks_store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	CHECK(tasks::render_tasks_screen("/tasks/" + std::to_string(made->id) + "/archive", fx.context()) == nullptr);
 }

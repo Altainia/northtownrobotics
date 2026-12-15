@@ -31,6 +31,7 @@
 #include "widgets/focus.hpp"
 #include "widgets/md_editor.hpp"
 #include "tasks/review_link.hpp"
+#include "tasks/tasks_routes.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -163,6 +164,7 @@ namespace tasks
 		// Written before the page is first drawn, so it is the box's value
 		// as it arrives: no typing, and the box is data-dirty-ignore anyway.
 		m_body_input->setText(Wt::WString::fromUTF8(text));
+		m_prefilled = true;
 		// A page load, never a rebuild under the focus: Wt's own focus is
 		// the right one here (ui::focus_in_place is for a rebuilt control).
 		m_body_input->setFocus(true);
@@ -1188,6 +1190,14 @@ namespace tasks
 		// untouched. Focus goes to the new comment, so what is read next is
 		// what was just posted.
 		rebuild_focusing("comment-" + std::to_string(posted_id));
+		if(m_prefilled)
+		{
+			// /tasks/<id>/comment/<n>/<change> has done its work: the task's
+			// own address, in place (no navigation, no scroll), so a reload
+			// shows the task rather than the quote again.
+			m_prefilled = false;
+			Wt::WApplication::instance()->setInternalPath(task_path(m_task_id), false);
+		}
 		m_settled.emit();
 	}
 

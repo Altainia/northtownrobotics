@@ -165,6 +165,9 @@ namespace tasks
 		// A review task (task_entry::review): its comment box says the board
 		// is team-wide. Read with m_archived, fresh on every rebuild.
 		bool m_review{false};
+		// The box was filled by prefill(): once that comment is posted, the
+		// address becomes the task's own, so a reload does not quote again.
+		bool m_prefilled{false};
 
 		Wt::Signal<> m_settled;
 		bool         m_file_chosen{false};
