@@ -374,7 +374,12 @@ skips it, so a document goes into it once it is opened, or by Move up / Move dow
 refused ("This list changed since it was shown. Nothing was moved.") only when the headings drawn either
 side of where it was dropped were deleted or reordered since; headings added since refuse nothing.
 Without JavaScript the folds still open and close (a native `<details>`), but nothing is reported, so a
-post draws every heading open again.
+post draws every heading open again. Two things a screen reader meets: the heading's controls (its grip,
+Rename…, Delete…, Move up and Move down) come **before** its `h2` in reading and Tab order, because they
+float beside the summary and a control may not sit inside it (each one's name carries the heading's title,
+"Rename… Forms", so it is not anonymous out of context); and the `h2` sits inside the `<summary>`, which
+some screen readers (VoiceOver, JAWS) expose as a button and may not list in their headings list, though
+the section is still a region named by it. Both are in the screen-reader hand checks.
 
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
@@ -698,6 +703,11 @@ What no automated test can show, checked by a person before a release.
   a 450 ms hold on a heading's grip on `/admin/documents` lifts it, documents and all, with no callout,
   and a tap on the heading's bar still folds and opens it. `documents-admin.spec.ts` drags it with a
   mouse and the keyboard in Chromium only.
+- **A documents heading's bar is read sensibly.** With NVDA (Firefox or Chrome) and VoiceOver (Safari) on
+  `/admin/documents`: each heading's grip, Rename…, Delete… and moves are read before its name and are
+  understandable there (their names carry the title); the heading is announced as expandable with its
+  state and ", N documents"; and whether VoiceOver and JAWS list the `h2` inside the `<summary>` in their
+  headings list (if not, the section's region still carries the name). No automated check reaches this.
 - **A toast is heard, over a popup too.** With NVDA (Firefox or Chrome) and VoiceOver (Safari): a
   save's toast is read once; one raised while a popup is open (Manage's switches) is read and the popup
   stays open; its X returns the focus; and a note kept in place (a History revert that leaves images

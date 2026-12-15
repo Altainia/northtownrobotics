@@ -12,6 +12,7 @@ import { mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { openSection, sectionIds } from '../sections';
 import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
+import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -228,6 +229,8 @@ async function unlabelledScrollers(page: Page) {
 
 test.describe.serial('no page scrolls sideways', () => {
   let studentId = '';
+  // The long-titled documents headings the fixture seeds, removed by cleanup.
+  let longHeadings: SeededDocument[] = [];
   let taskId = '';
   let key = '';
   let robotId = '';
@@ -244,6 +247,23 @@ test.describe.serial('no page scrolls sideways', () => {
 
   test('fixture: an admin, a student with door entries, a terminal and a dated task', async ({ page }) => {
     test.setTimeout(150_000);
+    // A documents heading with a long title, one word of it unbroken, beside
+    // its grip, Rename…, Delete… and the moves on /admin/documents (a second
+    // heading, so the grip is drawn).
+    longHeadings = [
+      seedDocument({
+        heading: `E2E overflow heading with a long title ${'Unbrokenwordthatrunsonandonwithoutanyspace'.repeat(2)} ${randomUUID().slice(0, 8)}`,
+        title: 'E2E overflow document',
+        roles: ['coach'],
+        bytes: pdfBytes('overflow heading'),
+      }),
+      seedDocument({
+        heading: `E2E overflow second heading ${randomUUID().slice(0, 8)}`,
+        title: 'E2E overflow second document',
+        roles: ['coach'],
+        bytes: pdfBytes('overflow second'),
+      }),
+    ];
     const claim = readFileSync(overflowAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0];
     expect(claim).toBeTruthy();
     await claimAccount(page, claim!, overflowAdminCredentials.password, { spentAfterPendingIsClaimed: true });
@@ -691,6 +711,8 @@ test.describe.serial('no page scrolls sideways', () => {
   });
 
   test('cleanup: the student, the type and the terminal go', async ({ page }) => {
+    for (const seeded of longHeadings) removeSeededDocument(seeded);
+    longHeadings = [];
     await signIn(page);
     await deleteAccountIfPresent(page, STUDENT);
     await deleteAccountIfPresent(page, NOTIFIER);
