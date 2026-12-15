@@ -513,9 +513,12 @@ test.describe.serial('no page scrolls sideways', () => {
           await expect(page.locator('#board-dialog')).toBeHidden();
         }
         if (route === '/admin/media') {
-          // An image's popup: its picture beside its facts, or under them.
+          // An image's popup: its picture beside its facts, or under them. A
+          // seeded logo no spec deletes, never the newest tile: that is
+          // another worker's upload, which its own test may delete before
+          // the press ("That image is no longer in the image list").
           await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-          await clickSettled(page, page.locator('#media-grid > li button').first());
+          await clickSettled(page, page.locator('#media-grid > li').getByRole('button', { name: 'sponsor.nasa', exact: true }));
           await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
           await check('/admin/media, an image popup open');
           await page.keyboard.press('Escape');
