@@ -870,7 +870,9 @@ who get `review_submitted`, "submitted this task for review"); a coach's own Sub
 only with its draft** (`task_error::review_locked`, "This review moves with its draft.": no drag, "⋯", Status, edit,
 assignees or Archive, and `/tasks/<id>/archive` is the 404). A coach's **Send back…** (`#send-back`, `send-back-confirm`,
 the note `#send-back-note`) assigns the task to the author with the note as a comment, and the author's banner says
-"Sent back by <name> — see the review task" (`#sent-back-note`); a new Submit moves it back to Review; Publish, Discard
+"Sent back by <name> — see the review task" (`#sent-back-note`); a draft submitted again since the coach opened it is
+refused, under the task's write lock, with "The draft changed since you opened it. Nothing was sent back.", and an author
+who can no longer draft is said instead of the button (`#send-back-unavailable`); a new Submit moves it back to Review; Publish, Discard
 draft and Delete archive it. **"Comment on this change"** on the changes view links to `/tasks/<id>/comment/<n>/<change
 id>` (for `draft_content` or `administer_site` holders on the board; a closed review, an unknown number or id the 404),
 the task page with the comment box holding the quote and a link to the change; a review task's comment box says
@@ -2175,7 +2177,7 @@ the note as the coach, and `close` archives the task with `Published`, `Draft di
 draft again after its task write and closes the task when it has gone, so a review never outlives its draft. Only
 `send_back` re-checks the sign-in; the callers re-check before the others. `review_comment` is "Comment on this
 change": `comment_targets` (the ids the view hooks, each with its quote), `comment_path` and `review_comment_prefill`,
-a quote that names a photo only by position and writes every `@` followed by U+2060, so a quoted name mentions nobody.
+a quote that names a photo only by position and writes every `@` followed by U+2060, so a quoted name mentions nobody. `admin::site_link` makes the comment's and the review description's links absolute (relative with no site address).
 
 **`src/admin/album_state.hpp` — an album as a draft holds it.** `album_state` (`album`, `base`, `photos`, each
 `album_photo` a key, caption and words), its JSON (`{"albums": …}`) and the old array form
