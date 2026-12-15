@@ -114,6 +114,13 @@
   color: v.role(text-muted);
 }
 
+// The fold's last word follows its state: "Show" while closed, "Hide"
+// while open. display: none, so a screen reader hears only the word shown.
+.changes-unchanged[open] > .changes-unchanged-summary .changes-fold-show,
+.changes-unchanged:not([open]) > .changes-unchanged-summary .changes-fold-hide {
+  display: none;
+}
+
 .changes-unchanged-section {
   margin-top: v.$space-md;
 

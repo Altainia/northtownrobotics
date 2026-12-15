@@ -183,10 +183,12 @@ test.describe('The changes view', () => {
 
       // The untouched section, folded before it, opens to show it as it is.
       const folded = page.locator('#changes-unchanged-1 details');
-      await expect(folded.locator('summary')).toHaveText('1 section unchanged — Show');
+      await expect(folded.locator('summary')).toHaveText('1 section unchanged — Show', { useInnerText: true });
       await expect(folded).toHaveJSProperty('open', false);
       await folded.locator('summary').click();
       await expect(folded).toHaveJSProperty('open', true);
+      // Open, its last word says what pressing it again does.
+      await expect(folded.locator('summary')).toHaveText('1 section unchanged — Hide', { useInnerText: true });
       await expect(folded.locator('.changes-unchanged-section')).toContainText('These words stay as they are.');
 
       // A tail under /changes the view does not answer is the ordinary 404,
