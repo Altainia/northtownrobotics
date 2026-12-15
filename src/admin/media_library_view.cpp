@@ -663,7 +663,7 @@ namespace admin
 					refuse_add(error);
 					return;
 				}
-				const auto key     = text::trim_copy(form.key.control->valueText().toUTF8());
+				const auto key = text::trim_copy(form.key.control->valueText().toUTF8());
 				// What an SVG's cleaner removed is a note that stays; the
 				// confirmation is a toast that fades.
 				const auto removed = notes_sentence(notes);
