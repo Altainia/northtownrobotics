@@ -11,7 +11,7 @@ import { claimAccount } from '../claim-flow';
 import { removeSeededDocument, seedDocument, pdfBytes, type SeededDocument } from '../document-fixtures';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
-import { expectToast, expectToastContaining } from '../toasts';
+import { expectToast, expectToastContaining, toast } from '../toasts';
 
 // The Site admin Documents tab (spec 2026-12-07-team-documents-design.md, "The
 // Site admin tab"): a coach adds headings, reorders them, renames one and
@@ -895,7 +895,11 @@ test('with scripts, headings fold, keep their fold across a document move, and d
         return now.indexOf(String(three.headingId)) === now.indexOf(String(one.headingId)) + 1;
       })
       .toBe(true);
-    await expectToast(page, movedTo);
+    // The drag's toast may still show with the same shape: the newest is this one.
+    await expect(toast(page, movedTo).last()).toBeVisible();
+    await expect
+      .poll(async () => ((await page.locator('#toasts-live').textContent()) ?? '').trim())
+      .toMatch(movedTo);
     await expect(headingGrip(three)).toBeFocused();
 
     // A grip's Space and Escape fold nothing.
