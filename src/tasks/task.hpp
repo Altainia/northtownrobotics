@@ -698,9 +698,12 @@ namespace tasks
 		long long   task_id{0};
 		std::string task_title;
 		long long   actor_id{0};
-		// "commented" | "mentioned" | "comment_edited" | "comment_deleted" | the task_event type ("edited",
-		// "moved", "assignee_purged", "blocked", "unblocked",
-		// "blocker_added", "blocker_removed", …)
+		// One of: "commented", "mentioned", "comment_edited", "comment_deleted" (a comment's);
+		// "assigned", "unassigned" (to the person added or removed); "review_submitted" (a review
+		// task's first Submit, to its watchers); or a task_event type told to the watchers:
+		// "edited", "moved", "archived", "unarchived", "assignee_purged", "blocked", "unblocked",
+		// "blocker_added", "blocker_removed", "attachment_removed". Never "created", which
+		// notifies nobody. notifications_view.cpp's verb_phrase words each one.
 		std::string   kind;
 		Wt::WDateTime occurred_at;
 		// The task_notification row's id (what Mark read and Mark unread
