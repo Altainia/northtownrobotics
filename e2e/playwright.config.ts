@@ -624,9 +624,17 @@ export default defineConfig({
   // then `webkit-iphone`, then `main`.
   // `serial-after-all` holds states that are global to the shared server (the
   // empty Inbox), which no spec can reach while other workers are filing
-  // messages; it depends on `main`, so it runs only after every main test has
-  // finished, alone. Playwright skips it if a main test failed — a dependency
+  // messages; it depends on `long` and `main` (not `webkit-iphone`, which may
+  // still be running beside it), so it runs only after every test of those two
+  // has finished. Playwright skips it if one of them failed — a dependency
   // failing is what that skip means.
+  //
+  // One file: name it with no --project (`npx playwright test
+  // specs/members.spec.ts`); `--project=main` does not find a LONG_SPECS file.
+  // A dependency project runs in full whatever was named, so a targeted run
+  // runs all of `setup` first; add --no-deps for any file but
+  // a11y-states.spec.ts and admin.spec.ts, the two that need it. A
+  // serial-after-all file cannot be run alone (README, "Running one file").
   // With NORTHTOWN_E2E_ENGINES set, only that engine's project (see above).
   projects: dialogEngine() ? dialogEngineProjects() : [
     { name: 'setup', testDir: './specs', grep: SETUP_TAG },
@@ -642,6 +650,7 @@ export default defineConfig({
       name: 'webkit-iphone',
       testDir: './specs',
       testMatch: /(board|album|people|section)-drag\.spec\.ts$/,
+      grepInvert: SETUP_TAG,
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
       // Not for any account `setup` makes: only so that it runs beside `main`
       // rather than in `setup`'s phase, which would hold `main` back until

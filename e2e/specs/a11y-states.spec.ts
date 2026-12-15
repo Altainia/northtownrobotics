@@ -7594,13 +7594,13 @@ async function readyToComment(page: Page) {
 // ── The sweep ────────────────────────────────────────────────────────────
 
 test.describe('accessibility, by page state', () => {
-  // retries: 0, and deliberately NOT serial. A retry restarts the worker,
-  // which re-runs the fixture group above against the same already-seeded
-  // server — a second claim of a spent link, and a second board card with the
-  // fixture title. Serial mode is the other half of that trade and is refused
-  // here: one flake would report every remaining scan as "did not run", and a
-  // run that silently skipped the accessibility gate looks almost exactly like
-  // a green one.
+  // retries: 0, and deliberately NOT serial. A scan that fails is a finding,
+  // not a flake to be retried away: it is reported, and the lane carries on.
+  // (The fixture group above runs in the `setup` project, so a retry here no
+  // longer re-runs it; it once did, claiming a spent link a second time.)
+  // Serial mode is refused: one flake would report every remaining scan in its
+  // lane as "did not run", and a run that silently skipped the accessibility
+  // gate looks almost exactly like a green one.
   //
   // Parallel, by lane (see Lane above): each lane is a 'default' group, its
   // states one after another in one worker (a failure restarts the worker and

@@ -1987,9 +1987,9 @@ itself on the next attempt as `spent`, because *our own* submission consumed the
 
 `e2e/specs/a11y-states.spec.ts`'s fixture is the suite's worst exposure to it — two single-use
 claims, two browser contexts and a dozen Wt round trips, against one server shared with every
-other worker. It now runs in the `setup` project (tagged `@setup`), before `main`, because the
+other worker. It now runs in the `setup` project (tagged `@setup`), before `long` and `main`, because the
 sweep's lanes run in other workers at once and all need its accounts; so when it loses, **the run
-stops there**: `main`, `webkit-iphone` and `serial-after-all` report as not run, within the first
+stops there**: `long`, `main`, `webkit-iphone` and `serial-after-all` report as not run, within the first
 minute. Before that it was **every state in that file failing with it**. Neither is a silently
 vanishing gate (`retries: 0` there is deliberate), but the second used
 to be an hour of investigation each time, because the six failures surfaced as an `ENOENT` raised

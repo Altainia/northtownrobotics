@@ -297,7 +297,7 @@ const REPLACEMENT_PNG = Buffer.from(
 // to it, both made by this file's own accessibility group.
 //
 // The title is distinct from anything tasks.spec.ts creates on purpose. The
-// suite runs three workers against ONE server and ONE database, so this file
+// suite runs eight workers against ONE server and ONE database, so this file
 // putting a card on the shared board is visible to that spec too — its own
 // assertions are all scoped by title (`.board-card`, { hasText: ... }) or
 // are `not.toHaveCount(0)`, neither of which an extra card can break, and
@@ -396,7 +396,7 @@ function removePlanted(relativePaths: string[]) {
 // are saved into its draft.
 //
 // Every test here works on a page it made itself rather than on one of the
-// seeded fixtures. The suite runs three workers against ONE server and ONE
+// seeded fixtures. The suite runs eight workers against ONE server and ONE
 // database, so a spec that changed a seeded page would affect what another
 // worker sees, intermittently and confusingly.
 //
@@ -1109,7 +1109,7 @@ test.describe('the header rebuilt under the focus', () => {
 
 // Five tests that were serial for no reason anyone could point at. Each one
 // creates the page it works on (e2e-cms-* slugs, never a seeded page — the
-// suite runs three workers against ONE server and ONE database), so none of
+// suite runs eight workers against ONE server and ONE database), so none of
 // them needs any state from the others. Serial mode was giving them nothing
 // and was costing every test after the first failure.
 //
@@ -5112,7 +5112,7 @@ test.describe('the editing cycle', () => {
   }) => {
     // Fixture Mentor, not Fixture Coach: routes.spec.ts asserts Fixture
     // Coach is visible on /frc as its own proof that the tier-2 fixtures
-    // actually rendered, and this suite runs three workers against ONE
+    // actually rendered, and this suite runs eight workers against ONE
     // shared server — permanently deleting the person that assertion
     // depends on would make routes.spec.ts fail or pass depending on
     // scheduling luck. Fixture Mentor is the same shape of fixture and

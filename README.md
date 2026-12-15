@@ -1004,13 +1004,28 @@ them (`workers` in `playwright.config.ts`). Playwright runs the projects in thre
 which provision accounts that other workers of the same file need at once), then `long` and
 `main` (every spec, in parallel; `long` is the files named in `LONG_SPECS`, listed first so that
 their queues are handed out first) beside `webkit-iphone` (listed before `main` for the same
-reason), then `serial-after-all`. A failed `setup` test skips
+reason), then `serial-after-all`, which waits for `long` and `main` (not for
+`webkit-iphone`). A failed `setup` test skips
 everything after it, so such a run fails in its first minute. A spec file's tests run one after
 another in one worker unless the file says otherwise, so a long file is the run's floor: the state
 sweep is split into lanes (`a11y-states.spec.ts`, `Lane`), and two parts of `admin.spec.ts`'s
 editing cycle run apart from the rest of that file, each its own worker's queue. The server is not
 what limits the run: with eight workers it averages about 6 to 16% of one core and the machine stays
 over 90% idle, and a request takes as long with eight workers as with three.
+
+**Running one file.** Name it and give no `--project`: `npx playwright test specs/members.spec.ts`
+runs it in whichever project holds it. `--project=main` no longer finds the eight files in
+`LONG_SPECS` (`a11y-states`, `admin`, `tasks`, `google-sign-in`, `no-sideways-scroll`,
+`page-drafts`, `sign-out-elsewhere`, `accounts`), which are in `long`; a drag spec named without a
+project also runs a second time in `webkit-iphone`. A dependency project always runs in full, whatever
+file or `-g` was named, so any targeted run runs all of `setup` first (both fixtures, about a
+minute). Only `a11y-states.spec.ts` and `admin.spec.ts` need it, for the accounts and saved
+sessions their fixtures make; any other file in `specs/` can skip it with `--no-deps`:
+`npx playwright test specs/members.spec.ts --no-deps`. A file in `serial-after-all/` cannot be run
+on its own: naming it runs `setup`, `long` and `main` in full first (its empty-inbox and
+empty-documents scans sign in through the state sweep fixture's saved sessions, and are meant to
+run after everything else), and with `--no-deps` those two fail at once on the missing session
+file. Run them with `npm test`.
 
 `npm test` first type-checks every e2e file (`npm run typecheck`, `tsc --noEmit`) and stops in
 seconds on a type error. Playwright itself strips the types without checking them, so a bare
