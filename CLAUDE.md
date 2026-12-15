@@ -849,10 +849,10 @@ on the site appear in the main navigation in this order.", a page on the site th
 state pill (a page Not on site shows only its Not on site pill), and there is no Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
 ignored), so a reorder never makes a copy "changed since"; Publish and a History revert leave it, and the Publish
 question names the place ("It will appear in the menu after <label>" / "It will appear first in the menu"). A move
-records History ("Reordered the pages", `admin::reorder_summary`) before writing the order, and withdraws that row when
+records History ("Reordered the pages", `admin::page_reorder_summary`) before writing the order, and withdraws that row when
 the order is then not written (`revision_db::withdraw_reorder`, which removes only a reorder's row); such a row offers no Revert
 ("The order is set on the Pages list.") and `latest_revision_id` skips it. **A drafter moves only pages Not on site**,
-placed among the others without changing their relative order (`admin::place_page`, which refuses a move whose
+placed among the others without changing their relative order (`admin::place_page` over `place_in_list`, which refuses a move whose
 neighbours drawn either side of the drop are gone or swapped); a forged move of a live page is refused. A drop back in
 its own place writes and says nothing. **A Needs input Edit link for a draft** lands where the viewer's own working copy
 draws the section (`needs_input_anchor_for(draft, viewer_copy)`), never another person's copy.
@@ -880,6 +880,22 @@ id>` (for `draft_content` or `administer_site` holders on the board; a closed re
 the task page with the comment box holding the quote and a link to the change; a review task's comment box says
 "The task board is seen by the whole team. Keep students' names and photo descriptions out of comments." **Parents no
 longer draft** (above).
+
+Sponsors by dragging (spec `2026-12-15-sponsors-drag-document-headings-design.md`, Part 1) is complete. `/admin/sponsors`
+is a table per tier, each under an `h2` with the tier's name (`#sponsors-tier-<slug>-heading`; the table keeps a visually
+hidden caption), the public tiers first, then any other by name (`admin::sponsor_tables`, `src/admin/sponsor_order.hpp`;
+`#sponsors-tier-business` / `-foundations` / `-education`, `#sponsors-tier-other-<n>`), only tiers holding a sponsor, under
+"Sponsors appear on the site in this order within each tier." A sponsor is dragged within its own tier
+(`resources/js/sponsors_drag.js`, `window.ntrSponsorsDrop(tier, sponsorId, index, build)`, `sponsors_drop_bridge`, the
+tier read again under the write lock) or moved with the stacked Move up / Move down, live at once
+(`content_db::reorder_sponsors`, which refuses any list that is not exactly the tier's sponsors), recording "Reordered the
+sponsors" with no Revert ("The order is set on the Sponsors list."); a drop is refused as stale only when the sponsors
+drawn either side of it are gone or swapped, or the sponsor changed tier (the Pages list's rule). A drafter moves only
+sponsors Not on site. **`sort_order` is not in drafts or working copies** (`to_draft_json`; an old payload's is read and
+ignored, and the changes view skips it): `content_db::update_sponsor` ignores the order it is handed and keeps the stored
+one, or puts the sponsor last in a new tier (`sponsor_order_for`, which the preview uses), so Publish, Unpublish, a
+History revert and a re-point never move a sponsor; a new sponsor goes last in its own tier, and one restored after
+deletion keeps its snapshot's order (ties by name, then id). Reads order a tier by `sort_order, name, id`.
 
 ## Project-specific hazards
 
@@ -1353,7 +1369,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Sixty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Sixty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1403,7 +1419,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. The sixty-sixth and sixty-seventh, `list_order` and `list_move`, came with the Sponsors list, so that every list ordered live outside drafts stamps, places, records and withdraws one way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -2196,9 +2212,9 @@ preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…�
 gesture (a mouse or pen lift after 6 px, a touch long press after 450 ms, the copy, auto-scroll, the drop bar from
 `slotAt` / `barBetween`, Escape, blur and `pointercancel` cancelling, the click that ends a lift swallowed, a lift
 cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js`,
-`section_drag.js`, `documents_drag.js` and `pages_drag.js` are configurations of it (what lifts, the list, the
-geometry, the report), required after it by `site_shell` (`pages_drag.js` after `documents_drag.js`, whose drop
-geometry it reuses). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
+`section_drag.js`, `documents_drag.js`, `pages_drag.js` and `sponsors_drag.js` are configurations of it (what lifts, the
+list, the geometry, the report), required after it by `site_shell` (`pages_drag.js` and then `sponsors_drag.js` after
+`documents_drag.js`, whose drop geometry they reuse). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
 reports `{list, index}`; an empty list shows a drop zone while a drag is under way) and **`keyboard: true`** (Space or
 Enter on the handle lifts, Up / Down move the bar, across lists too, Enter drops, Escape cancels, each step announced
 politely). Another list that drags is another configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
@@ -2223,10 +2239,17 @@ question asks exactly these, and its confirm deletes no other.
 the end of a year), `alumni_insert_at` and the Position sentences; pure, no Wt. The people screen, its drop and the
 public sections use it.
 
-**`src/admin/page_order.hpp` — the pages' menu order.** `reorder_summary` ("Reordered the pages", which History and
-`latest_revision_id` recognise), `page_list_stamp` / `parse_page_stamp` and `place_page` (where a moved page goes among
-the current pages, given the list as drawn; nullopt when the neighbours drawn either side of the drop are gone or
-swapped); pure, no Wt. The Pages list, its drop and its Move buttons use it.
+**`src/admin/list_order.hpp` and `src/admin/list_move.hpp` — a list ordered live, outside drafts.** `list_stamp` /
+`parse_list_stamp`, `place_in_list` (where a moved item goes among the current items, given the list as drawn; nullopt
+when the neighbours drawn either side of the drop are gone or swapped), the stale and not-saved sentences, and History's
+reorder summaries, **one array, `admin::reorder_summaries`** ("Reordered the pages", "Reordered the sponsors"):
+`is_reorder_summary` and `latest_revision_id`'s filter both read it, such a row offers no Revert, and it is the only row
+`revision_db::withdraw_reorder` removes, so a new list's summary is added there alone. `run_list_move` is the one
+sequence: plan, record History, plan again and write under the lock, withdraw the row when the order is not written.
+Pure but `run_list_move`. `page_order.hpp` (`page_list_stamp`, `parse_page_stamp`, `place_page`, the live-page sentence)
+and `sponsor_order.hpp` (`sponsor_tables` and the Sponsors list's words) are each list's own forwards and words; the
+Pages and Sponsors lists, their drops and their Move buttons use them. A third such list is another configuration, never
+a copy.
 
 **`src/admin/draft_subject.hpp` — what a draft is a draft of.** `admin::subject_of(draft, content)`
 names any kind's draft: its title (the name the draft holds, else the live row's, else "Untitled
