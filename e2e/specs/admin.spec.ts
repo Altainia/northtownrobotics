@@ -3523,6 +3523,11 @@ test.describe('the editing cycle', () => {
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
         await expectToast(actor.page, 'Removed. Their details are gone from the site and from every backup.');
+        if (scripted) {
+          // The popup closed with its person gone: the focus is on the
+          // section's heading, never the summary the success hid.
+          await expect(actor.page.locator('#people-staff-heading')).toBeFocused();
+        }
 
         await gotoSettled(visitor, '/frc');
         await expect(visitor.getByRole('heading', { name })).toHaveCount(0);

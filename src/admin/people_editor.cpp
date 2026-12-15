@@ -471,9 +471,12 @@ namespace admin
 			// A card's press: the person popup, filled for the person at
 			// `index` as the grid was drawn.
 			void open_person(person_kind kind, std::size_t index);
-			// The popup's content afresh for m_open: title, summary and
-			// live region, the person.
-			void fill_person_popup();
+			// The popup's contents for m_open: title, summary and its note,
+			// the person. `refill` (after a write in the open popup) redraws
+			// only the person, below the summary and its note, which stay: a
+			// live region that arrives holding its words is often not read, so
+			// what the write said is said in the region that was already there.
+			void fill_person_popup(bool refill = false);
 			// The cards: one per person, named and pictured.
 			person_card card_for(person_kind kind, std::size_t index, const std::string& accessible_name) const;
 			// While the person popup is open on the list, what a press
@@ -923,6 +926,11 @@ namespace admin
 			std::unique_ptr<Wt::WWidget> m_retired_question;
 			// The closed person popup's contents, released at the next fill.
 			std::unique_ptr<Wt::WWidget> m_retired_person;
+			// The open popup's person, below its summary and note: redrawn by a
+			// refill, the one it replaced kept until the next fill (the press
+			// that refilled it came from inside it).
+			Wt::WContainerWidget*        m_person_body{nullptr};
+			std::unique_ptr<Wt::WWidget> m_retired_body;
 			// The two section headings, rebuilt with m_host: where focus goes
 			// once a deleted person's row has gone with its opener.
 			Wt::WWidget* m_staff_heading{nullptr};
@@ -1130,6 +1138,7 @@ namespace admin
 				}
 				m_open.reset();
 				m_position_holder = nullptr;
+				m_person_body     = nullptr;
 				if(auto* const content = m_person_dialog->content(); content->count() > 0)
 				{
 					m_retired_person = content->removeWidget(content->widget(0));
@@ -2776,23 +2785,21 @@ namespace admin
 				}
 				else
 				{
-					// What the write said in the summary (a caveat after a save
-					// whose rescan was incomplete) survives the refill.
-					auto* const summary = m_person_status.summary();
-					const auto  said = summary != nullptr && !summary->isHidden() ? summary->text().toUTF8() : std::string{};
-					m_saved_form     = std::string{kind_text(m_open->kind)} + "-form-" + std::to_string(m_open->index);
-					fill_person_popup();
+					m_saved_form = std::string{kind_text(m_open->kind)} + "-form-" + std::to_string(m_open->index);
+					fill_person_popup(true);
 					m_saved_form.clear();
-					// Refilled: the popup's live region is new, so the
-					// notice is said in it again.
-					if(!said.empty())
+					// The summary and its note were kept, holding what the
+					// write said (a caveat after a save whose rescan was
+					// incomplete, or what it kept), and the toast is raised:
+					// nothing is said twice. A caveat keeps the focus.
+					if(auto* const summary = m_person_status.summary(); summary != nullptr && !summary->isHidden())
 					{
-						m_person_status.report(said);
+						ui::focus_in_place({summary->id()});
 						return;
 					}
-					if(!notice.empty())
+					if(!notice.empty() && notice != m_last_announced)
 					{
-						m_person_status.announce(notice, notice == m_last_announced ? m_last_note : std::string{});
+						m_person_status.announce(notice);
 					}
 				}
 				refocus(focus);
@@ -3059,21 +3066,34 @@ namespace admin
 			}
 		}
 
-		void people_editor_screen::fill_person_popup()
+		void people_editor_screen::fill_person_popup(const bool refill)
 		{
 			m_person_dialog->set_title(m_open->name);
-			auto* const content = m_person_dialog->content();
-			content->clear();
-			m_retired_person.reset();
-			// One new div, so everything below it is written as HTML.
-			auto* const holder = content->addNew<Wt::WContainerWidget>();
-			m_person_status.attach(holder, "person-summary");
+			m_retired_body.reset();
+			if(refill && m_person_body != nullptr)
+			{
+				// The summary and note stay; the person is drawn in one new
+				// div, so everything below it is written as HTML.
+				auto* const holder = dynamic_cast<Wt::WContainerWidget*>(m_person_body->parent());
+				m_retired_body     = holder->removeWidget(m_person_body);
+				m_person_body      = holder->addNew<Wt::WContainerWidget>();
+			}
+			else
+			{
+				auto* const content = m_person_dialog->content();
+				content->clear();
+				m_retired_person.reset();
+				// One new div, so everything below it is written as HTML.
+				auto* const holder = content->addNew<Wt::WContainerWidget>();
+				m_person_status.attach(holder, "person-summary");
+				m_person_body = holder->addNew<Wt::WContainerWidget>();
+			}
 			// The screen's built references, for the photo choice.
 			if(m_built_refs.empty())
 			{
 				m_built_refs = collect_image_references(m_ctx, m_document);
 			}
-			draw_person(holder);
+			draw_person(m_person_body);
 		}
 
 		void people_editor_screen::remember_key(const std::string& key)
@@ -3429,12 +3449,22 @@ namespace admin
 					           {
 						           // Removed: what the takedown said in the popup
 						           // is said on the screen, where the person was.
+						           // The page was inert behind the popup when the
+						           // words arrived, so the focus goes to what holds
+						           // them: a failure's summary, a kept photo's note
+						           // (read as it takes the focus), else the
+						           // section's heading. Never the summary a success
+						           // hides, which takes no focus.
 						           const auto said  = m_said;
 						           const auto note  = m_said_note;
 						           const auto alert = m_said_alert;
-						           if(auto* const summary = findById("people-editor-summary"); summary != nullptr)
+						           const auto focus_id =
+						             alert && !said.empty() ? std::string{"people-editor-summary"}
+						             : !note.empty()        ? std::string{"people-editor-summary-note"}
+						                             : std::string{staff ? "people-staff-heading" : "people-alumni-heading"};
+						           if(auto* const target = findById(focus_id); target != nullptr)
 						           {
-							           m_person_dialog->return_focus_to(*summary);
+							           m_person_dialog->return_focus_to(*target);
 						           }
 						           m_person_dialog->close();
 						           if(!said.empty())

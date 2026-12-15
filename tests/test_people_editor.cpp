@@ -5855,3 +5855,104 @@ TEST_CASE("an On the site flip for a person no longer listed closes the popup an
 	// The popup ended: the screen's summary takes the focus.
 	CHECK(summary_script(*widget, "people-editor-summary").find("focus") != std::string::npos);
 }
+
+TEST_CASE("a Delete in the popup that keeps the photo leaves the focus on its note",
+          "[people_editor][person_photo]")
+{
+	// The note is said on the screen once the popup has closed, where the
+	// page was inert while it was open: the focus going to it is what reads
+	// it to someone in a screen reader, and a hidden summary takes no focus.
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-photo-late-use-focus"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	click(*widget, "staff-delete-0");
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = staff_row.key;
+	fixture.content.add_robot(robot);
+	click(*widget, "staff-delete-confirm-0-action");
+
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "person-dialog")->is_open());
+	CHECK(text_of(*widget, "people-editor-summary-note") ==
+	      "Their photo is now also used elsewhere, so it was kept.");
+	// The screen's whole script: the popup's close is written with the update.
+	const auto script = script_of(*widget);
+	INFO(script);
+	CHECK(script.find("ntrDialog.close('person-dialog','people-editor-summary-note')") != std::string::npos);
+}
+
+TEST_CASE("a Delete in the popup with nothing to note leaves the focus on the section heading",
+          "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-delete-focus"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	click(*widget, "staff-delete-0");
+	click(*widget, "staff-delete-confirm-0-action");
+
+	CHECK(test_support::toast_said() == "Removed A Coach and their photo.");
+	CHECK(text_of(*widget, "people-editor-summary-note").empty());
+	const auto script = script_of(*widget);
+	INFO(script);
+	// Never the summary, which the success hides.
+	CHECK(script.find("ntrDialog.close('person-dialog','people-staff-heading')") != std::string::npos);
+}
+
+TEST_CASE("a Save in the popup notes a kept photo in a live region already on the page",
+          "[people_editor][person_photo]")
+{
+	// The popup is refilled after a Save; a live region that arrives holding
+	// its words is often not read, so the note's region stays where it was.
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-photo-change-note-region"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	open_card(*widget, "staff-card-0");
+	auto* const before = find_by_id<Wt::WText>(*widget, "person-summary-note");
+	REQUIRE(before != nullptr);
+	before->setAttributeValue("data-test-mark", "before");
+	type_into(*widget, "staff-asset-0", "spare.photo");
+	type_into(*widget, "staff-photo-0-alt", "Words for the newer photograph");
+	click(*widget, "staff-save-0");
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = staff_row.key;
+	fixture.content.add_robot(robot);
+	click(*widget, "person-save-photo-action");
+
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "person-dialog");
+	REQUIRE(dialog->is_open());
+	auto* const note = find_by_id<Wt::WText>(*dialog, "person-summary-note");
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "Their previous photo is now also used elsewhere, so it was kept.");
+	CHECK(note->attributeValue("data-test-mark") == "before");
+}
