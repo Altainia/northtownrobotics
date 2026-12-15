@@ -329,10 +329,11 @@ namespace admin
 			// holds. So, as a revert does: the move is planned, History is
 			// recorded, then the order is planned again and written under one
 			// lock. History that cannot be written moves nothing; an order
-			// that cannot be written (or a list changed in between) leaves a
-			// "Reordered the pages" row holding the page as it still is, a
-			// truthful entry with no Revert (history_view.cpp).
-			auto result = outcome::failed;
+			// that is then not written (it failed, or the list changed in
+			// between) has its "Reordered the pages" row withdrawn, so History
+			// never shows a reorder that did not happen.
+			auto                     result = outcome::failed;
+			std::optional<long long> recorded;
 			try
 			{
 				{
@@ -344,8 +345,9 @@ namespace admin
 					result = outcome::failed;
 					if(const auto now = m_content.find_page_by_id(id); now.has_value())
 					{
-						m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
-						                   m_session.user_id, std::string{reorder_summary});
+						recorded =
+						  m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
+						                     m_session.user_id, std::string{reorder_summary});
 						content_db::transaction_scope scope{m_content};
 						auto [again, order] = plan(m_content.load_pages(false));
 						result              = again;
@@ -364,6 +366,12 @@ namespace admin
 			{
 				std::cerr << "admin: the pages' new order was not saved: " << e.what() << "\n";
 				result = outcome::failed;
+			}
+			if(recorded.has_value() && result != outcome::moved)
+			{
+				// Logged by withdraw_reorder when it cannot; the row then holds
+				// the page as it still is, with no Revert (history_view.cpp).
+				m_revisions.withdraw_reorder(*recorded);
 			}
 
 			if(result == outcome::moved && m_on_nav_changed)

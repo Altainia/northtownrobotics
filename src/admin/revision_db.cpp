@@ -110,6 +110,37 @@ namespace admin
 		return id;
 	}
 
+	bool revision_db::withdraw_reorder(long long revision_id)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			throw std::logic_error{
+			  "revision_db::withdraw_reorder called from inside an existing transaction on this connection"};
+		}
+		try
+		{
+			auto row = dbo().find<revision_record>().where("id = ?").bind(revision_id).resultValue();
+			// Only a move's row: the summary is what keeps content History
+			// append-only.
+			if(!row || row->summary != reorder_summary)
+			{
+				guard->rollback();
+				return false;
+			}
+			row.remove();
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			guard->rollback();
+			std::cerr << "revision_db: the History row " << revision_id
+			          << " of a reorder that was not saved could not be removed: " << e.what() << "\n";
+			return false;
+		}
+	}
+
 	std::vector<revision_entry> revision_db::history_for(entity_kind kind, long long entity_id)
 	{
 		Wt::Dbo::Transaction t{dbo()};
