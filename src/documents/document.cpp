@@ -3,7 +3,7 @@
 #include <string_view>
 #include <vector>
 
-#include "admin/list_order.hpp"
+#include "list_placement.hpp"
 #include "auth/capability.hpp"
 #include "media/file_types.hpp"
 #include "text.hpp"
@@ -86,14 +86,14 @@ namespace documents
 		case document_error::file_failed:
 			return "The document could not be saved just now, so nothing was added. Try again in a moment.";
 		case document_error::list_changed:
-			return std::string{admin::stale_list_sentence};
+			return std::string{list_order::stale_list_sentence};
 		}
 		return {};
 	}
 
 	std::string list_stamp(const std::vector<long long>& ids)
 	{
-		return admin::list_stamp(ids);
+		return list_order::list_stamp(ids);
 	}
 
 	std::string heading_sentence_for(document_error e)

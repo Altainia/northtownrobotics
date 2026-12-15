@@ -109,7 +109,7 @@ namespace documents
 		// its documents with it: to 0-based place `index` of the headings as
 		// drawn (`drawn`, a list_stamp of their ids in order), counted with it
 		// taken out, landing just after the heading drawn before that place
-		// (admin::place_in_list). Under the write lock, refused as
+		// (list_order::place_in_list, list_placement.hpp). Under the write lock, refused as
 		// list_changed only when that place is gone (the headings drawn
 		// either side of it deleted or swapped since, or a stamp the screen
 		// never writes); a heading added or moved elsewhere refuses nothing.

@@ -13,7 +13,7 @@
 #include <tuple>
 #include <vector>
 
-#include "admin/list_order.hpp"
+#include "list_placement.hpp"
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/lock_fault.hpp"
@@ -246,10 +246,10 @@ namespace documents
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
-			const auto as_drawn = admin::parse_list_stamp(drawn);
+			const auto as_drawn = list_order::parse_list_stamp(drawn);
 			const auto order    = index < 0 || !as_drawn.has_value()
 			                        ? std::nullopt
-			                        : admin::place_in_list(current, *as_drawn, id, static_cast<std::size_t>(index));
+			                        : list_order::place_in_list(current, *as_drawn, id, static_cast<std::size_t>(index));
 			if(!order.has_value())
 			{
 				return std::unexpected{document_error::list_changed};
