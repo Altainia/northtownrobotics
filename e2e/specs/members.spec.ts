@@ -949,7 +949,9 @@ test.describe('member accounts', () => {
   test("the bell's and the mail icon's tooltips, hovered, are their own size and on screen at 1280 and 390", async ({
     browser,
   }) => {
-    expect(existsSync(membersAdminStateFile), 'the admin storage state was never saved').toBe(true);
+    if (!existsSync(membersAdminStateFile)) {
+      throw new Error("run the whole file: needs the sign-in saved by 'signing in shows My account'");
+    }
     const context = await browser.newContext({ storageState: membersAdminStateFile });
     try {
       const page = await context.newPage();
