@@ -648,7 +648,12 @@ test.describe('the admin surface as a stranger sees it', () => {
 // So the blast radius is now one test. Everything below is in its own group,
 // depends only on this fixture and on the seeded content, and fails on its own
 // terms. Nothing below is serial, and nothing below inherits a skip.
-test.describe('fixture accounts', () => {
+//
+// Tagged @setup: playwright.config.ts runs it in the `setup` project, before
+// `main` starts, because two parts of the editing cycle run in other workers at
+// the same time as the rest of this file, and all of them need the coach this
+// saves. `main` leaves it out.
+test.describe('fixture accounts', { tag: '@setup' }, () => {
   test.describe.configure({ mode: 'serial', retries: 0 });
 
   test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
@@ -1107,1210 +1112,1228 @@ test.describe('the header rebuilt under the focus', () => {
 // suite runs three workers against ONE server and ONE database), so none of
 // them needs any state from the others. Serial mode was giving them nothing
 // and was costing every test after the first failure.
-test.describe('the editing cycle', () => {
-  test.describe.configure({ mode: 'default', retries: 0 });
+//
+// In three parts, two of them in workers of their own: this file is the
+// suite's longest after the accessibility state sweep, and run end to end in
+// one worker it was most of the suite's wall time. The first part (pages,
+// sections, the menu order, the admin tabs and the overview, then the inbox)
+// makes its own pages and its own messages and touches no image, robot,
+// sponsor or person; so does the albums part further down. The rest of the
+// cycle and everything after it in this file share the coach's working copies
+// of the seeded robot and sponsor, the image list and the people, so they stay
+// one queue, in order, as they were.
+test.describe('the editing cycle, in a worker of its own', () => {
+  test.describe.configure({ mode: 'parallel' });
 
-  test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    const live = await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title' });
-    let published = false;
-    try {
-      // Not on the site, with a draft: the list says so in words, never a colour.
-      await gotoSettled(page, '/admin/pages');
-      const row = page.locator('tr', { has: page.locator(`a[aria-label="Edit ${live}"]`) });
-      await expect(row.locator('.page-row-state')).toContainText('Not on site');
-      await expect(row.locator('.page-row-state')).toContainText('Draft');
+  test.describe('the editing cycle: pages, the admin tabs and the inbox', () => {
+    test.describe.configure({ mode: 'default', retries: 0 });
 
-      // Retitle and publish in one press, which is the ordinary way this
-      // happens: Publish's label says it saves first.
-      await openPageEditor(page, live, 'E2E Draft Title');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await setForm(page, [
-        ['#page-title', 'E2E Published Title'],
-        ['#page-nav-label', 'E2E Published'],
-      ]);
-      await clickSettled(page, '#publish-page');
-      await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
-      await expect(page.locator('#publish-summary')).toHaveText("Published the new page 'e2e-cms-cycle'");
-      await clickSettled(page, '#publish-confirm');
-      published = true;
-      await expectToastContaining(page, 'Published.');
-      // The address follows the page to its published slug.
-      await expect(page).toHaveURL(/\/admin\/pages\/e2e-cms-cycle$/);
-      // This tab's own nav has the page, without a reload.
-      await expect(page.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]')).toHaveCount(1);
-
-      await gotoSettled(page, '/admin/pages');
-      const liveRow = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
-      await expect(liveRow.locator('.page-row-state')).toHaveText('Live');
-
-      // The public route, anonymously: a real 200 with the NEW title as its h1.
-      const anonymous = await browser.newContext();
-      const visitor = await anonymous.newPage();
-      const response = await gotoSettled(visitor, '/e2e-cms-cycle');
-      expect(response?.status()).toBe(200);
-      await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
-
-      // And in the navigation, which is built from the published pages — the half
-      // of "published" that a status code alone does not cover.
-      await expect(
-        visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
-      ).toHaveCount(1);
-      await anonymous.close();
-    } finally {
+    test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      const live = await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title' });
+      let published = false;
       try {
-        await deletePage(page, published ? 'e2e-cms-cycle' : live, published ? 'E2E Published Title' : 'E2E Draft Title');
+        // Not on the site, with a draft: the list says so in words, never a colour.
+        await gotoSettled(page, '/admin/pages');
+        const row = page.locator('tr', { has: page.locator(`a[aria-label="Edit ${live}"]`) });
+        await expect(row.locator('.page-row-state')).toContainText('Not on site');
+        await expect(row.locator('.page-row-state')).toContainText('Draft');
+
+        // Retitle and publish in one press, which is the ordinary way this
+        // happens: Publish's label says it saves first.
+        await openPageEditor(page, live, 'E2E Draft Title');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await setForm(page, [
+          ['#page-title', 'E2E Published Title'],
+          ['#page-nav-label', 'E2E Published'],
+        ]);
+        await clickSettled(page, '#publish-page');
+        await expect(page.locator('dialog#editor-dialog[open]')).toBeVisible();
+        await expect(page.locator('#publish-summary')).toHaveText("Published the new page 'e2e-cms-cycle'");
+        await clickSettled(page, '#publish-confirm');
+        published = true;
+        await expectToastContaining(page, 'Published.');
+        // The address follows the page to its published slug.
+        await expect(page).toHaveURL(/\/admin\/pages\/e2e-cms-cycle$/);
+        // This tab's own nav has the page, without a reload.
+        await expect(page.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]')).toHaveCount(1);
+
+        await gotoSettled(page, '/admin/pages');
+        const liveRow = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
+        await expect(liveRow.locator('.page-row-state')).toHaveText('Live');
+
+        // The public route, anonymously: a real 200 with the NEW title as its h1.
+        const anonymous = await browser.newContext();
+        const visitor = await anonymous.newPage();
+        const response = await gotoSettled(visitor, '/e2e-cms-cycle');
+        expect(response?.status()).toBe(200);
+        await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
+
+        // And in the navigation, which is built from the published pages — the half
+        // of "published" that a status code alone does not cover.
+        await expect(
+          visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
+        ).toHaveCount(1);
+        await anonymous.close();
       } finally {
-        await coach.close();
+        try {
+          await deletePage(page, published ? 'e2e-cms-cycle' : live, published ? 'E2E Published Title' : 'E2E Draft Title');
+        } finally {
+          await coach.close();
+        }
       }
-    }
-  });
+    });
 
-  test('an unpublished page 404s anonymously and previews with its banner for a coach', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    // Not on the site, under its generated slug; its draft holds the title.
-    const live = await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview' });
+    test('an unpublished page 404s anonymously and previews with its banner for a coach', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      // Not on the site, under its generated slug; its draft holds the title.
+      const live = await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview' });
 
-    // Both halves in one test on purpose. Asserted apart, either half can regress
-    // into the other — a preview that leaks to everyone, or a gate that also
-    // locks out the person who has to look before publishing — and the surviving
-    // test keeps passing.
-    const anonymous = await browser.newContext();
-    const visitor = await anonymous.newPage();
-    const refused = await gotoSettled(visitor, `/${live}`);
-    expect(refused?.status(), 'an unpublished page must 404 for a stranger').toBe(404);
-    await expect(visitor.locator('main h1')).toContainText('Page not found');
-    await expect(visitor.locator('main')).not.toContainText('E2E Draft Preview');
-    await expect(visitor.locator('main')).not.toContainText('Untitled page');
-    await expect(
-      visitor.locator(`nav[aria-label="Main"] a[href$="/${live}"]`),
-    ).toHaveCount(0);
-    // Nor is the draft's slug a page.
-    expect((await anonymous.request.get('/e2e-cms-draft')).status()).toBe(404);
-    await anonymous.close();
-
-    // The live (Not on site) page, previewed at its address: the draft's
-    // title is not on it, because the draft is not live.
-    const preview = await gotoSettled(page, `/${live}`);
-    expect(preview?.status(), 'a coach previewing a draft must get a real page').toBe(200);
-    await expect(page.locator('main h1')).toHaveText('Untitled page');
-    const banner = page.locator('p.draft-banner');
-    await expect(banner).toBeVisible();
-    await expect(banner).toContainText('Not published');
-    await coach.close();
-  });
-
-  test('reverting restores the earlier text and makes the history longer, not shorter', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-
-    await createPage(page, { slug: 'e2e-cms-revert', title: 'E2E Revert One', published: true });
-
-    await openPageEditor(page, 'e2e-cms-revert', 'E2E Revert One');
-    await saveForm(page, [['#page-title', 'E2E Revert Two']], '#save-draft');
-    await publishDraft(page, 'e2e-cms-revert');
-
-    const anonymous = await browser.newContext();
-    const visitor = await anonymous.newPage();
-    await gotoSettled(visitor, '/e2e-cms-revert');
-    await expect(visitor.locator('main h1')).toHaveText('E2E Revert Two');
-
-    await gotoSettled(page, '/admin/history');
-    const rows = page.locator('table.admin-table tbody tr');
-    const before = await rows.count();
-
-    // The revision recorded by the second publish holds the state BEFORE it,
-    // i.e. the title "E2E Revert One" — a revision records what a page used to
-    // be, which is what makes reverting to it a restore.
-    //
-    // Selected by its SUMMARY rather than by being the newest row. Only the
-    // second publish moved the title alone, so "Changed title" identifies exactly
-    // one revision, whereas "newest for this entity" silently picks a different
-    // one the moment anything else records a revision against this page — which
-    // an extra "Saved with no changes" would do, and whose snapshot is the state
-    // this test is trying to revert AWAY from.
-    const mine = rows
-      .filter({ has: page.locator('.revision-entity', { hasText: 'e2e-cms-revert' }) })
-      .filter({ has: page.locator('.revision-summary', { hasText: 'Changed title' }) });
-    await expect(mine).toHaveCount(1);
-    await clickSettled(page, mine.locator('button'));
-
-    await expectToastContaining(page, 'restored to revision');
-
-    // The public page really moved back.
-    await gotoSettled(visitor, '/e2e-cms-revert');
-    await expect(visitor.locator('main h1')).toHaveText('E2E Revert One');
-    await anonymous.close();
-
-    // And the history got LONGER. A revert that deleted the revision it restored
-    // would leave the site with no record that the revert happened and no way to
-    // put the change back — and it would still pass every assertion above.
-    await gotoSettled(page, '/admin/history');
-    await expect(page.locator('table.admin-table tbody tr')).toHaveCount(before + 1);
-    await coach.close();
-  });
-
-  test('sections reorder through the move buttons with JavaScript disabled', async ({ browser }) => {
-    // The move buttons ARE the reorder mechanism; drag-to-reorder is an
-    // enhancement layered on top. So the plain form post is the path that has to
-    // keep working, and the only way to prove it is to take the script away —
-    // the same argument routes.spec.ts makes about the contact form.
-    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-
-    // A draft, reordered and read back through its Preview: the live page
-    // only changes at Publish (Task 9).
-    const live = await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order' }, { scripted: false });
-
-    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(1);
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(2);
-    await openPageEditor(page, live, 'E2E Order');
-
-    // Ids are keyed on the stable row id, never the ordinal, so they have to be
-    // read off the DOM rather than guessed — which is exactly the property that
-    // keeps them pointing at the same section after a reorder. Each section
-    // gets a body: a heading with nothing under it is not rendered publicly.
-    const sectionTypeIds = await sectionTypes.evaluateAll((nodes) => nodes.map((n) => n.id));
-    expect(sectionTypeIds).toHaveLength(2);
-    const [first, second] = sectionTypeIds.map((id) => id.replace(/-type$/, ''));
-
-    await saveForm(
-      page,
-      [
-        [`#${first}-heading`, 'Alpha Section'],
-        [`#${first}-body`, 'Alpha words.'],
-        [`#${second}-heading`, 'Beta Section'],
-        [`#${second}-body`, 'Beta words.'],
-      ],
-      '#save-draft',
-    );
-
-    // The sections' own headings, below the preview's note (an h2 too).
-    const headings = page.locator('.content-page section h2');
-    await gotoSettled(page, `/admin/pages/${live}/preview`);
-    await expect(headings).toHaveText(['Alpha Section', 'Beta Section']);
-
-    // Move the first one later, then submit. Nothing is dragged, nothing is
-    // scripted: the <details> opens in the browser alone.
-    await openPageEditor(page, live, 'E2E Order');
-    await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
-    await expect(page.locator(`#${first}-first`)).toBeDisabled();
-    await expect(page.locator(`#${first}-earlier`)).toBeDisabled();
-    await clickSettled(page, `#${first}-later`);
-    await expectToast(page, 'Moved Alpha Section to position 2 of 2.');
-    // The order is the list's: the moved section second, and drawn open, as
-    // a press inside it keeps it.
-    expect(await sectionIds(page)).toEqual([second, first]);
-    await expect(page.locator(`#${first} > details`)).toHaveJSProperty('open', true);
-    await clickSettled(page, '#save-draft');
-    await expectSaved(page);
-
-    await gotoSettled(page, `/admin/pages/${live}/preview`);
-    await expect(headings).toHaveText(['Beta Section', 'Alpha Section']);
-
-    await context.close();
-  });
-
-  test('the Pages list sets the menu order: a drag, the keyboard, and Move up without JavaScript', async ({
-    browser,
-  }) => {
-    // Two pages of this test's own, published, so they are in the menu. Only
-    // their order relative to each other is checked: other specs add pages
-    // (at the end) and move their own meanwhile, and a move here is placed
-    // between the pages drawn either side of it, which nobody else moves.
-    const stamp = Date.now().toString(36);
-    const first = { slug: `e2e-order-a-${stamp}`, title: `E2E Order A ${stamp}` };
-    const second = { slug: `e2e-order-b-${stamp}`, title: `E2E Order B ${stamp}` };
-    const { context, page } = await coachBrowser(browser);
-    const made: (typeof first)[] = [];
-    try {
-      await createPage(page, { ...first, published: true });
-      made.push(first);
-      await createPage(page, { ...second, published: true });
-      made.push(second);
-
-      await gotoSettled(page, '/admin/pages');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await expect(page.locator('#pages-order-note')).toHaveText(
-        'Pages on the site appear in the main navigation in this order.',
-      );
-      expect(await page.locator('#pages-admin-list th').allTextContents()).not.toContain('Navigation order');
-      const rowOf = (slug: string) => page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${slug}"]`) });
-      const idOf = async (slug: string) => (await rowOf(slug).getAttribute('data-page-id'))!;
-      const a = await idOf(first.slug);
-      const b = await idOf(second.slug);
-      const listed = async () =>
-        page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id')));
-      const navSlugs = async (where: Page) =>
-        where
-          .locator('nav[aria-label="Main"] a')
-          .evaluateAll((links) => links.map((l) => new URL((l as HTMLAnchorElement).href).pathname.slice(1)));
-      const adjacent = (order: (string | null)[], x: string, y: string) => order.indexOf(y) - order.indexOf(x) === 1;
-
-      const grip = (id: string) => page.locator(`#pages-grip-${id}`);
-      await expect(grip(b)).toHaveAccessibleName(`Move ${second.title}`);
-      await expect(page.locator(`#pages-up-${b}`)).toHaveAccessibleName(`Move ${second.title} up`);
-
-      // B dragged above A.
-      await grip(b).scrollIntoViewIfNeeded();
-      const from = (await grip(b).boundingBox())!;
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
-      const target = (await rowOf(first.slug).boundingBox())!;
-      await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.2, { steps: 12 });
-      await expect(page.locator('body > .pages-drop-bar')).toBeVisible();
-      await page.mouse.up();
-      await expectToastContaining(page, `Moved ${second.title} to position `);
-      expect(adjacent(await listed(), b, a)).toBe(true);
-      await expect(grip(b)).toBeFocused();
-      // This tab's menu follows at once.
-      await expect.poll(async () => adjacent(await navSlugs(page), second.slug, first.slug)).toBe(true);
-
-      // From the keyboard: Space lifts, Down moves one place, Enter drops.
-      await page.keyboard.press('Space');
-      await expect(page.locator(`#pages-row-${b}.is-drag-origin`)).toBeVisible();
-      await page.keyboard.press('ArrowDown');
-      await expect(page.locator('#drag-status')).toContainText('in the menu order.');
-      await page.keyboard.press('Enter');
-      // The drag's toast may still be showing with the same opening words, so
-      // the order itself is what is waited for.
-      await expect.poll(async () => adjacent(await listed(), a, b)).toBe(true);
-      await expect(grip(b)).toBeFocused();
-
-      // A visitor's menu is the list's order.
+      // Both halves in one test on purpose. Asserted apart, either half can regress
+      // into the other — a preview that leaks to everyone, or a gate that also
+      // locks out the person who has to look before publishing — and the surviving
+      // test keeps passing.
       const anonymous = await browser.newContext();
       const visitor = await anonymous.newPage();
-      await gotoSettled(visitor, '/');
-      expect(adjacent(await navSlugs(visitor), first.slug, second.slug)).toBe(true);
+      const refused = await gotoSettled(visitor, `/${live}`);
+      expect(refused?.status(), 'an unpublished page must 404 for a stranger').toBe(404);
+      await expect(visitor.locator('main h1')).toContainText('Page not found');
+      await expect(visitor.locator('main')).not.toContainText('E2E Draft Preview');
+      await expect(visitor.locator('main')).not.toContainText('Untitled page');
+      await expect(
+        visitor.locator(`nav[aria-label="Main"] a[href$="/${live}"]`),
+      ).toHaveCount(0);
+      // Nor is the draft's slug a page.
+      expect((await anonymous.request.get('/e2e-cms-draft')).status()).toBe(404);
       await anonymous.close();
 
-      // Without JavaScript: no grip, and Move up posts.
-      const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+      // The live (Not on site) page, previewed at its address: the draft's
+      // title is not on it, because the draft is not live.
+      const preview = await gotoSettled(page, `/${live}`);
+      expect(preview?.status(), 'a coach previewing a draft must get a real page').toBe(200);
+      await expect(page.locator('main h1')).toHaveText('Untitled page');
+      const banner = page.locator('p.draft-banner');
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText('Not published');
+      await coach.close();
+    });
+
+    test('reverting restores the earlier text and makes the history longer, not shorter', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+
+      await createPage(page, { slug: 'e2e-cms-revert', title: 'E2E Revert One', published: true });
+
+      await openPageEditor(page, 'e2e-cms-revert', 'E2E Revert One');
+      await saveForm(page, [['#page-title', 'E2E Revert Two']], '#save-draft');
+      await publishDraft(page, 'e2e-cms-revert');
+
+      const anonymous = await browser.newContext();
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/e2e-cms-revert');
+      await expect(visitor.locator('main h1')).toHaveText('E2E Revert Two');
+
+      await gotoSettled(page, '/admin/history');
+      const rows = page.locator('table.admin-table tbody tr');
+      const before = await rows.count();
+
+      // The revision recorded by the second publish holds the state BEFORE it,
+      // i.e. the title "E2E Revert One" — a revision records what a page used to
+      // be, which is what makes reverting to it a restore.
+      //
+      // Selected by its SUMMARY rather than by being the newest row. Only the
+      // second publish moved the title alone, so "Changed title" identifies exactly
+      // one revision, whereas "newest for this entity" silently picks a different
+      // one the moment anything else records a revision against this page — which
+      // an extra "Saved with no changes" would do, and whose snapshot is the state
+      // this test is trying to revert AWAY from.
+      const mine = rows
+        .filter({ has: page.locator('.revision-entity', { hasText: 'e2e-cms-revert' }) })
+        .filter({ has: page.locator('.revision-summary', { hasText: 'Changed title' }) });
+      await expect(mine).toHaveCount(1);
+      await clickSettled(page, mine.locator('button'));
+
+      await expectToastContaining(page, 'restored to revision');
+
+      // The public page really moved back.
+      await gotoSettled(visitor, '/e2e-cms-revert');
+      await expect(visitor.locator('main h1')).toHaveText('E2E Revert One');
+      await anonymous.close();
+
+      // And the history got LONGER. A revert that deleted the revision it restored
+      // would leave the site with no record that the revert happened and no way to
+      // put the change back — and it would still pass every assertion above.
+      await gotoSettled(page, '/admin/history');
+      await expect(page.locator('table.admin-table tbody tr')).toHaveCount(before + 1);
+      await coach.close();
+    });
+
+    test('sections reorder through the move buttons with JavaScript disabled', async ({ browser }) => {
+      // The move buttons ARE the reorder mechanism; drag-to-reorder is an
+      // enhancement layered on top. So the plain form post is the path that has to
+      // keep working, and the only way to prove it is to take the script away —
+      // the same argument routes.spec.ts makes about the contact form.
+      const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+
+      // A draft, reordered and read back through its Preview: the live page
+      // only changes at Publish (Task 9).
+      const live = await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order' }, { scripted: false });
+
+      const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(1);
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(2);
+      await openPageEditor(page, live, 'E2E Order');
+
+      // Ids are keyed on the stable row id, never the ordinal, so they have to be
+      // read off the DOM rather than guessed — which is exactly the property that
+      // keeps them pointing at the same section after a reorder. Each section
+      // gets a body: a heading with nothing under it is not rendered publicly.
+      const sectionTypeIds = await sectionTypes.evaluateAll((nodes) => nodes.map((n) => n.id));
+      expect(sectionTypeIds).toHaveLength(2);
+      const [first, second] = sectionTypeIds.map((id) => id.replace(/-type$/, ''));
+
+      await saveForm(
+        page,
+        [
+          [`#${first}-heading`, 'Alpha Section'],
+          [`#${first}-body`, 'Alpha words.'],
+          [`#${second}-heading`, 'Beta Section'],
+          [`#${second}-body`, 'Beta words.'],
+        ],
+        '#save-draft',
+      );
+
+      // The sections' own headings, below the preview's note (an h2 too).
+      const headings = page.locator('.content-page section h2');
+      await gotoSettled(page, `/admin/pages/${live}/preview`);
+      await expect(headings).toHaveText(['Alpha Section', 'Beta Section']);
+
+      // Move the first one later, then submit. Nothing is dragged, nothing is
+      // scripted: the <details> opens in the browser alone.
+      await openPageEditor(page, live, 'E2E Order');
+      await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
+      await expect(page.locator(`#${first}-first`)).toBeDisabled();
+      await expect(page.locator(`#${first}-earlier`)).toBeDisabled();
+      await clickSettled(page, `#${first}-later`);
+      await expectToast(page, 'Moved Alpha Section to position 2 of 2.');
+      // The order is the list's: the moved section second, and drawn open, as
+      // a press inside it keeps it.
+      expect(await sectionIds(page)).toEqual([second, first]);
+      await expect(page.locator(`#${first} > details`)).toHaveJSProperty('open', true);
+      await clickSettled(page, '#save-draft');
+      await expectSaved(page);
+
+      await gotoSettled(page, `/admin/pages/${live}/preview`);
+      await expect(headings).toHaveText(['Beta Section', 'Alpha Section']);
+
+      await context.close();
+    });
+
+    test('the Pages list sets the menu order: a drag, the keyboard, and Move up without JavaScript', async ({
+      browser,
+    }) => {
+      // Two pages of this test's own, published, so they are in the menu. Only
+      // their order relative to each other is checked: other specs add pages
+      // (at the end) and move their own meanwhile, and a move here is placed
+      // between the pages drawn either side of it, which nobody else moves.
+      const stamp = Date.now().toString(36);
+      const first = { slug: `e2e-order-a-${stamp}`, title: `E2E Order A ${stamp}` };
+      const second = { slug: `e2e-order-b-${stamp}`, title: `E2E Order B ${stamp}` };
+      const { context, page } = await coachBrowser(browser);
+      const made: (typeof first)[] = [];
       try {
-        await gotoSettled(plain.page, '/admin/pages');
-        await expect(plain.page.locator('[data-pages-grip]')).toHaveCount(0);
-        await submitForm(plain.page, [], `#pages-up-${b}`);
+        await createPage(page, { ...first, published: true });
+        made.push(first);
+        await createPage(page, { ...second, published: true });
+        made.push(second);
+
+        await gotoSettled(page, '/admin/pages');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await expect(page.locator('#pages-order-note')).toHaveText(
+          'Pages on the site appear in the main navigation in this order.',
+        );
+        expect(await page.locator('#pages-admin-list th').allTextContents()).not.toContain('Navigation order');
+        const rowOf = (slug: string) => page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${slug}"]`) });
+        const idOf = async (slug: string) => (await rowOf(slug).getAttribute('data-page-id'))!;
+        const a = await idOf(first.slug);
+        const b = await idOf(second.slug);
+        const listed = async () =>
+          page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id')));
+        const navSlugs = async (where: Page) =>
+          where
+            .locator('nav[aria-label="Main"] a')
+            .evaluateAll((links) => links.map((l) => new URL((l as HTMLAnchorElement).href).pathname.slice(1)));
+        const adjacent = (order: (string | null)[], x: string, y: string) => order.indexOf(y) - order.indexOf(x) === 1;
+
+        const grip = (id: string) => page.locator(`#pages-grip-${id}`);
+        await expect(grip(b)).toHaveAccessibleName(`Move ${second.title}`);
+        await expect(page.locator(`#pages-up-${b}`)).toHaveAccessibleName(`Move ${second.title} up`);
+
+        // B dragged above A.
+        await grip(b).scrollIntoViewIfNeeded();
+        const from = (await grip(b).boundingBox())!;
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
+        const target = (await rowOf(first.slug).boundingBox())!;
+        await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.2, { steps: 12 });
+        await expect(page.locator('body > .pages-drop-bar')).toBeVisible();
+        await page.mouse.up();
+        await expectToastContaining(page, `Moved ${second.title} to position `);
+        expect(adjacent(await listed(), b, a)).toBe(true);
+        await expect(grip(b)).toBeFocused();
+        // This tab's menu follows at once.
+        await expect.poll(async () => adjacent(await navSlugs(page), second.slug, first.slug)).toBe(true);
+
+        // From the keyboard: Space lifts, Down moves one place, Enter drops.
+        await page.keyboard.press('Space');
+        await expect(page.locator(`#pages-row-${b}.is-drag-origin`)).toBeVisible();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('#drag-status')).toContainText('in the menu order.');
+        await page.keyboard.press('Enter');
+        // The drag's toast may still be showing with the same opening words, so
+        // the order itself is what is waited for.
+        await expect.poll(async () => adjacent(await listed(), a, b)).toBe(true);
+        await expect(grip(b)).toBeFocused();
+
+        // A visitor's menu is the list's order.
+        const anonymous = await browser.newContext();
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, '/');
+        expect(adjacent(await navSlugs(visitor), first.slug, second.slug)).toBe(true);
+        await anonymous.close();
+
+        // Without JavaScript: no grip, and Move up posts.
+        const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+        try {
+          await gotoSettled(plain.page, '/admin/pages');
+          await expect(plain.page.locator('[data-pages-grip]')).toHaveCount(0);
+          await submitForm(plain.page, [], `#pages-up-${b}`);
+          await expect
+            .poll(async () =>
+              adjacent(
+                await plain.page
+                  .locator('#pages-admin-list tr[data-page-id]')
+                  .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id'))),
+                b,
+                a,
+              ),
+            )
+            .toBe(true);
+        } finally {
+          await plain.context.close();
+        }
+      } finally {
+        for (const made_ of made) await deletePage(page, made_.slug, made_.title);
+        await context.close();
+      }
+    });
+
+    test('a drag that scrolls the Pages list drops where its bar was at the release', async ({ browser }) => {
+      const { context, page } = await coachBrowser(browser);
+      // A short window, so the list is taller than it and the drag must scroll.
+      await page.setViewportSize({ width: 1280, height: 500 });
+      const live = await createPage(page, { slug: `e2e-cms-scroll-drag-${Date.now().toString(36)}`, title: 'E2E Scroll Drag' });
+      try {
+        await gotoSettled(page, '/admin/pages');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        const ids = () => page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((r) => r.map((x) => x.getAttribute('data-page-id')!));
+        const mine = (await page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${live}"]`) }).getAttribute('data-page-id'))!;
+        // A new page is drawn last.
+        expect((await ids()).at(-1)).toBe(mine);
+        const grip = page.locator(`#pages-grip-${mine}`);
+        await grip.scrollIntoViewIfNeeded();
+        const startScroll = await page.evaluate(() => scrollY);
+        expect(startScroll).toBeGreaterThan(0);
+        // The gap the bar is drawn in, read in the release's own event, before
+        // the gesture sees it.
+        await page.evaluate(() => {
+          window.addEventListener(
+            'pointerup',
+            () => {
+              const bar = document.querySelector('body > .pages-drop-bar') as HTMLElement | null;
+              if (!bar || bar.hidden) return;
+              const middle = bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2;
+              const next = Array.from(document.querySelectorAll('#pages-admin-list tr[data-page-id]')).find(
+                (r) => r.getBoundingClientRect().top + 4 >= middle,
+              );
+              (window as unknown as { barBefore?: string }).barBefore = next?.getAttribute('data-page-id') ?? 'end';
+            },
+            { capture: true, once: true },
+          );
+        });
+        const from = (await grip.boundingBox())!;
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
+        // Held in the top edge band: the page scrolls under the pointer, and it
+        // is let go while still scrolling, over a row of the list.
+        await page.mouse.move(from.x + from.width / 2, 20, { steps: 8 });
         await expect
-          .poll(async () =>
-            adjacent(
-              await plain.page
-                .locator('#pages-admin-list tr[data-page-id]')
-                .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-page-id'))),
-              b,
-              a,
+          .poll(() =>
+            page.evaluate(
+              ([x, start]) => {
+                const over = document.elementFromPoint(x, 20)?.closest('#pages-admin-list tr[data-page-id]');
+                return !!over && scrollY < start - 100;
+              },
+              [from.x + from.width / 2, startScroll] as const,
             ),
           )
           .toBe(true);
+        await page.mouse.up();
+        const before = await page.evaluate(() => (window as unknown as { barBefore?: string }).barBefore);
+        expect(before, 'the bar was shown at the release').toBeTruthy();
+        await expectToastContaining(page, 'to position ');
+        await expect.poll(async () => {
+          const now = await ids();
+          return now[now.indexOf(mine) + 1];
+        }).toBe(before);
       } finally {
-        await plain.context.close();
+        await deletePage(page, live, 'E2E Scroll Drag');
+        await context.close();
       }
-    } finally {
-      for (const made_ of made) await deletePage(page, made_.slug, made_.title);
-      await context.close();
-    }
-  });
-
-  test('a drag that scrolls the Pages list drops where its bar was at the release', async ({ browser }) => {
-    const { context, page } = await coachBrowser(browser);
-    // A short window, so the list is taller than it and the drag must scroll.
-    await page.setViewportSize({ width: 1280, height: 500 });
-    const live = await createPage(page, { slug: `e2e-cms-scroll-drag-${Date.now().toString(36)}`, title: 'E2E Scroll Drag' });
-    try {
-      await gotoSettled(page, '/admin/pages');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      const ids = () => page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((r) => r.map((x) => x.getAttribute('data-page-id')!));
-      const mine = (await page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${live}"]`) }).getAttribute('data-page-id'))!;
-      // A new page is drawn last.
-      expect((await ids()).at(-1)).toBe(mine);
-      const grip = page.locator(`#pages-grip-${mine}`);
-      await grip.scrollIntoViewIfNeeded();
-      const startScroll = await page.evaluate(() => scrollY);
-      expect(startScroll).toBeGreaterThan(0);
-      // The gap the bar is drawn in, read in the release's own event, before
-      // the gesture sees it.
-      await page.evaluate(() => {
-        window.addEventListener(
-          'pointerup',
-          () => {
-            const bar = document.querySelector('body > .pages-drop-bar') as HTMLElement | null;
-            if (!bar || bar.hidden) return;
-            const middle = bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2;
-            const next = Array.from(document.querySelectorAll('#pages-admin-list tr[data-page-id]')).find(
-              (r) => r.getBoundingClientRect().top + 4 >= middle,
-            );
-            (window as unknown as { barBefore?: string }).barBefore = next?.getAttribute('data-page-id') ?? 'end';
-          },
-          { capture: true, once: true },
-        );
-      });
-      const from = (await grip.boundingBox())!;
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 - 10, { steps: 3 });
-      // Held in the top edge band: the page scrolls under the pointer, and it
-      // is let go while still scrolling, over a row of the list.
-      await page.mouse.move(from.x + from.width / 2, 20, { steps: 8 });
-      await expect
-        .poll(() =>
-          page.evaluate(
-            ([x, start]) => {
-              const over = document.elementFromPoint(x, 20)?.closest('#pages-admin-list tr[data-page-id]');
-              return !!over && scrollY < start - 100;
-            },
-            [from.x + from.width / 2, startScroll] as const,
-          ),
-        )
-        .toBe(true);
-      await page.mouse.up();
-      const before = await page.evaluate(() => (window as unknown as { barBefore?: string }).barBefore);
-      expect(before, 'the bar was shown at the release').toBeTruthy();
-      await expectToastContaining(page, 'to position ');
-      await expect.poll(async () => {
-        const now = await ids();
-        return now[now.indexOf(mine) + 1];
-      }).toBe(before);
-    } finally {
-      await deletePage(page, live, 'E2E Scroll Drag');
-      await context.close();
-    }
-  });
-
-  test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
-    const { context, page } = await coachBrowser(browser);
-    const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });
-    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(1);
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(2);
-    // A fresh load: both sections drawn closed.
-    await gotoSettled(page, `/admin/pages/${live}`);
-    await expect(page.locator('#page-title')).toHaveValue('E2E Accordion');
-    const [first, second] = await sectionIds(page);
-    const details = (id: string) => page.locator(`#${id} > details`);
-    await expect(details(first)).toHaveJSProperty('open', false);
-    await expect(details(second)).toHaveJSProperty('open', false);
-
-    // Opened by its summary, as a person does; the second left closed.
-    await details(first).locator(':scope > summary').click();
-    await expect(details(first)).toHaveJSProperty('open', true);
-
-    // Add section redraws every section: the one opened stays open, and
-    // nothing here opens it again.
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(3);
-    await waitForDomQuiet(page);
-    await expect(details(first)).toHaveJSProperty('open', true);
-    await expect(details(second)).toHaveJSProperty('open', false);
-
-    // Closed by its summary, it stays closed through the next redraw.
-    await details(first).locator(':scope > summary').click();
-    await expect(details(first)).toHaveJSProperty('open', false);
-    // The second opened by its summary, then moved down by the third's
-    // Move earlier: moved and redrawn, it stays open.
-    await details(second).locator(':scope > summary').click();
-    await expect(details(second)).toHaveJSProperty('open', true);
-    // The section Add made is drawn open.
-    const [, , third] = await sectionIds(page);
-    await expect(details(third)).toHaveJSProperty('open', true);
-    await clickSettled(page, `#${third}-earlier`);
-    await expectToast(page, /^Moved .* to position 2 of 3\.$/);
-    await waitForDomQuiet(page);
-    expect(await sectionIds(page)).toEqual([first, third, second]);
-    await expect(details(first)).toHaveJSProperty('open', false);
-    await expect(details(third)).toHaveJSProperty('open', true);
-    await expect(details(second)).toHaveJSProperty('open', true);
-
-    await context.close();
-  });
-
-  test("a section's bar says its new type as soon as the Type changes", async ({ browser }) => {
-    const { context, page } = await coachBrowser(browser);
-    const live = await createPage(page, { slug: 'e2e-cms-bar-type', title: 'E2E Bar Type' });
-    const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(1);
-    await gotoSettled(page, `/admin/pages/${live}`);
-    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-    const [id] = await sectionIds(page);
-    await openSection(page, id);
-    const summary = page.locator(`#${id} > details > summary`);
-    // A new section is a Hero, its heading blank.
-    await expect(page.locator(`#${id}-heading`)).toHaveValue('');
-    await expect(summary).toHaveText('Hero (no heading), Hero, section 1 of 1');
-
-    // Chosen, not saved and not redrawn: the bar follows in the browser.
-    await page.locator(`#${id}-type`).selectOption({ label: 'Gallery' });
-    await expect(summary).toHaveText('Gallery (no heading), Gallery, section 1 of 1');
-    await expect(summary.locator('.visually-hidden')).toHaveText(', Gallery, section 1 of 1');
-    await expect(page.locator(`#${id}`)).toHaveAttribute('data-section-untitled', 'Gallery (no heading)');
-    // A heading typed is still the bar's words; the type stays in the suffix.
-    await page.locator(`#${id}-heading`).fill('Our photos');
-    await expect(summary).toHaveText('Our photos, Gallery, section 1 of 1');
-    await page.locator(`#${id}-type`).selectOption({ label: 'Text' });
-    await expect(summary).toHaveText('Our photos, Text, section 1 of 1');
-
-    // And the server draws the same once the list is redrawn.
-    await page.locator(`#${id}-heading`).fill('');
-    await clickSettled(page, '#add-section');
-    await expect(sectionTypes).toHaveCount(2);
-    await waitForDomQuiet(page);
-    await expect(summary).toHaveText('Text (no heading), Text, section 1 of 2');
-
-    await context.close();
-  });
-
-  test('an event can be created, so the events screen has rows to scan', async ({ browser }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-
-    await createEvent(page, 'E2E Past Build Session');
-
-    await gotoSettled(page, '/admin/events');
-    await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
-    await coach.close();
-  });
-
-  test('the admin tab bar: six top tabs, a Content row inside Content, each screen marking its own tab, and rows that scroll at 390px', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      const top = page.locator('#admin-nav-top .admin-tab-label');
-      const content = page.locator('#admin-nav-content .admin-tab-label');
-      const contentTab = page.locator('#admin-tab-content');
-      // A coach is not offered Terminals, which is an admin's alone by role.
-      const expectedTop = ['Overview', 'Content', 'Accounts', 'History', 'Inbox'];
-      const expectedContent = ['Pages', 'Robots', 'Sponsors', 'Events', 'Photos', 'Media', 'People', 'Documents'];
-      for (const [path, current, inContent] of [
-        ['/admin', 'Overview', false],
-        ['/admin/worklists/needs-input', 'Overview', false],
-        ['/admin/pages/frc', 'Pages', true],
-        ['/admin/media', 'Media', true],
-        ['/admin/media/people', 'People', true],
-        ['/admin/documents', 'Documents', true],
-        ['/admin/accounts', 'Accounts', false],
-        ['/admin/accounts/new', 'Accounts', false],
-        ['/admin/history', 'History', false],
-        ['/admin/inbox', 'Inbox', false],
-      ] as const) {
-        await gotoSettled(page, path);
-        await expect(top, path).toHaveText(expectedTop);
-        // The second row only inside Content, with Content the current section.
-        if (inContent) {
-          await expect(content, path).toHaveText(expectedContent);
-          await expect(contentTab, path).toHaveAttribute('aria-current', 'true');
-        } else {
-          await expect(page.locator('#admin-nav-content'), path).toHaveCount(0);
-          await expect(contentTab, path).not.toHaveAttribute('aria-current', /.*/);
-        }
-        const marked = page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]');
-        await expect(marked, path).toHaveCount(1);
-        await expect(marked.locator('.admin-tab-label'), path).toHaveText(current);
-      }
-      // Pressing Content goes to Pages.
-      await expect(contentTab).toHaveAttribute('href', /\/admin\/pages$/);
-      // Each tab is a page link: no session id rides along into a new tab.
-      for (const href of await page.locator('nav[aria-label="Admin sections"] a').evaluateAll((as) =>
-        as.map((a) => a.getAttribute('href') ?? ''),
-      )) {
-        expect(href).not.toContain('wtd=');
-      }
-
-      // At 1280px neither row scrolls sideways.
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await gotoSettled(page, '/admin/media/people');
-      for (const row of ['#admin-nav-top', '#admin-nav-content']) {
-        expect(await page.locator(row).evaluate((el) => el.scrollWidth > el.clientWidth), row).toBe(false);
-      }
-
-      // At 390px each row is one line that scrolls sideways inside its own
-      // named region; the page does not.
-      await page.setViewportSize({ width: 390, height: 800 });
-      await gotoSettled(page, '/admin/media/people');
-      for (const [row, name] of [
-        ['#admin-nav-top', 'Site admin'],
-        ['#admin-nav-content', 'Content'],
-      ] as const) {
-        const region = page.locator(row);
-        await expect(region).toHaveAttribute('role', 'region');
-        await expect(region).toHaveAttribute('tabindex', '0');
-        await expect(page.getByRole('region', { name, exact: true })).toHaveCount(1);
-        const lines = await region
-          .locator('li')
-          .evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
-        expect(lines, row).toBe(1);
-      }
-      // Seven content tabs are wider than a phone: that row scrolls.
-      expect(await page.locator('#admin-nav-content').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-      // The last tab of each row can be scrolled to, and the page still does not move.
-      for (const last of ['.admin-nav-inbox a', '#admin-tab-people']) {
-        await page.locator(last).scrollIntoViewIfNeeded();
-        await expect(page.locator(last)).toBeInViewport();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-      }
-    } finally {
-      await coach.close();
-    }
-  });
-
-  test('an admin tab changes the screen in place: the page keeps its place, focus stays on the tab', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      // As the partner reached it: the member area's Admin link, then the
-      // bar, from a scrolled page.
-      await page.setViewportSize({ width: 1024, height: 360 });
-      await gotoSettled(page, '/');
-      await clickSettled(page, 'nav.member-area a[href="/admin"]');
-      await expect(page.locator('#admin-tab-overview')).toHaveAttribute('aria-current', 'page');
-      // Content, then a tab in its row, then back out to the top row.
-      for (const [tab, url, current] of [
-        ['#admin-tab-content', /\/admin\/pages$/, 'true'],
-        ['#admin-tab-robots', /\/admin\/robots$/, 'page'],
-        ['#admin-tab-history', /\/admin\/history$/, 'page'],
-        ['#admin-tab-overview', /\/admin$/, 'page'],
-      ] as const) {
-        await expectTabKeepsPlace(page, tab, url, current);
-      }
-
-      // A Ctrl-click is the browser's: a new tab at the tab's address, no
-      // session id in it, and this tab as it was.
-      await expectTabKeepsPlace(page, '#admin-tab-content', /\/admin\/pages$/, 'true');
-      const here = page.url();
-      const [opened] = await Promise.all([
-        coach.waitForEvent('page'),
-        page.locator('#admin-tab-media').click({ modifiers: ['Control'] }),
-      ]);
-      await expectTabAt(opened, /\/admin\/media$/);
-      await opened.close();
-      await page.waitForTimeout(500);
-      expect(page.url()).toBe(here);
-    } finally {
-      await coach.close();
-    }
-  });
-
-  test('without JavaScript the admin tabs are page links that work', async ({ browser }) => {
-    const { context: plain, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-    try {
-      await gotoSettled(page, '/admin');
-      await page.locator('#admin-tab-content').click();
-      await expect(page).toHaveURL(/\/admin\/pages$/);
-      await expect(page.locator('#admin-tab-pages')).toHaveAttribute('aria-current', 'page');
-      await expect(page.locator('#admin-tab-content')).toHaveAttribute('aria-current', 'true');
-      await page.locator('#admin-tab-robots').click();
-      await expect(page).toHaveURL(/\/admin\/robots$/);
-      await expect(page.locator('#admin-tab-robots')).toHaveAttribute('aria-current', 'page');
-    } finally {
-      await plain.close();
-    }
-  });
-
-  test('the overview: Recent changes with names and All history, and no Export for a coach', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin');
-      const recent = page.locator('#dashboard-recent');
-      await expect(recent.getByRole('heading', { level: 2, name: 'Recent changes' })).toBeVisible();
-      // This file's own groups have edited by now; whichever ran, at most five.
-      const items = recent.locator('li');
-      expect(await items.count()).toBeLessThanOrEqual(5);
-      if ((await items.count()) > 0) {
-        // A name, never a stored id, and a time in the reader's format,
-        // never the database's yyyy-MM-dd.
-        await expect(items.first().locator('strong.revision-actor')).not.toHaveText(/^\d+$/);
-        await expect(items.first().locator('.revision-when')).not.toContainText(/\d{4}-\d{2}-\d{2}/);
-      }
-      const all = recent.getByRole('link', { name: 'All history' });
-      await expect(all).toHaveAttribute('href', /\/admin\/history$/);
-
-      // Export is the Admin role's: a coach's overview has no such section.
-      await expect(page.locator('#dashboard-export')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Export the text' })).toHaveCount(0);
-      // The terminals section has moved to its own tab, which a coach is not
-      // offered.
-      await expect(page.getByRole('link', { name: 'Manage attendance terminals' })).toHaveCount(0);
-    } finally {
-      await coach.close();
-    }
-  });
-
-  test('the overview offers Export the site\'s text to an Admin, with no server path', async ({ browser }) => {
-    const context = await browser.newContext();
-    try {
-      const page = await context.newPage();
-      await signIn(page, cmsAdminCredentials);
-      await gotoSettled(page, '/admin');
-      const exportCard = page.locator('#dashboard-export');
-      await expect(exportCard.getByRole('heading', { level: 2, name: "Export the site's text" })).toBeVisible();
-      await expect(exportCard.locator('p')).not.toContainText('/');
-      await expect(exportCard.getByRole('button', { name: 'Export the text' })).toBeVisible();
-    } finally {
-      await context.close();
-    }
-  });
-
-  test('hovering any admin tab leaves every other tab\'s bounding box unchanged', async ({ browser }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin/pages');
-      await expectTabsKeepTheirBoxesOnHover(page, '.admin-nav');
-      // The Inbox tab stands apart, at the far end of the bar.
-      const inbox = await page.locator('.admin-nav-inbox').boundingBox();
-      const history = await page.locator('.admin-nav li', { hasText: 'History' }).boundingBox();
-      const accounts = await page.locator('.admin-nav li', { hasText: 'Accounts' }).boundingBox();
-      expect(inbox && history && accounts).toBeTruthy();
-      // Accounts, History, Inbox: the tab before the Inbox sits at the
-      // ordinary distance from its neighbour, the Inbox well beyond it.
-      const ordinaryGap = history!.x - (accounts!.x + accounts!.width);
-      const inboxGap = inbox!.x - (history!.x + history!.width);
-      expect(inboxGap).toBeGreaterThan(ordinaryGap * 2);
-    } finally {
-      await coach.close();
-    }
-  });
-
-  // ── Inbox, media and people (Part B) ─────────────────────────────────────
-
-  test('the inbox renders a submission and marks it handled, confirmed from a fresh load', async ({
-    browser,
-  }) => {
-    const name = 'E2E Inbox Fixture';
-
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, {
-      name,
-      email: 'inbox-fixture@example.invalid',
-      body: 'Please confirm this reaches the inbox and can be marked handled.',
     });
-    await visitorContext.close();
 
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin/inbox');
-      // .first(): submitContactMessage can file this message twice — see its
-      // own comment — so a locator on this exact name has to tolerate a
-      // duplicate row rather than throw a strict-mode violation on one.
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+    test('a section opened by its summary stays open when the form is redrawn', async ({ browser }) => {
+      const { context, page } = await coachBrowser(browser);
+      const live = await createPage(page, { slug: 'e2e-cms-accordion', title: 'E2E Accordion' });
+      const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(1);
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(2);
+      // A fresh load: both sections drawn closed.
+      await gotoSettled(page, `/admin/pages/${live}`);
+      await expect(page.locator('#page-title')).toHaveValue('E2E Accordion');
+      const [first, second] = await sectionIds(page);
+      const details = (id: string) => page.locator(`#${id} > details`);
+      await expect(details(first)).toHaveJSProperty('open', false);
+      await expect(details(second)).toHaveJSProperty('open', false);
 
-      await clickSettled(page, '#inbox-mark-handled');
-      // The button's own label flipping is the rebuild landing, not the proof
-      // this test exists to make — see the fresh reload below for that.
-      await expect(page.locator('#inbox-mark-handled')).toHaveText('Mark as unhandled');
+      // Opened by its summary, as a person does; the second left closed.
+      await details(first).locator(':scope > summary').click();
+      await expect(details(first)).toHaveJSProperty('open', true);
 
-      // Read back from a FRESH load, never the screen this click just
-      // rebuilt — the identical discipline saveForm's own comment explains
-      // for the page editor: a rebuilt form still on screen is not proof the
-      // server actually stored anything, only that the client thinks it did.
-      // /admin/inbox/all: the default view lists unhandled messages only, so a
-      // handled one is read back from the full list.
-      await gotoSettled(page, '/admin/inbox/all');
-      // .first(): if this message WAS filed twice, only the row this test
-      // opened and marked handled is guaranteed to say so.
-      const row = page
-        .locator('tr')
-        .filter({
-          has: page.getByRole('link', { name: messageLinkName(name) }),
-        })
-        .first();
-      // Received, From, Subject, Status — see inbox_view.cpp's
-      // add_table call for the column order this indexes into.
-      await expect(row.locator('td').nth(3)).toHaveText('Handled');
-    } finally {
-      await deleteContactMessages(page, name);
+      // Add section redraws every section: the one opened stays open, and
+      // nothing here opens it again.
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(3);
+      await waitForDomQuiet(page);
+      await expect(details(first)).toHaveJSProperty('open', true);
+      await expect(details(second)).toHaveJSProperty('open', false);
+
+      // Closed by its summary, it stays closed through the next redraw.
+      await details(first).locator(':scope > summary').click();
+      await expect(details(first)).toHaveJSProperty('open', false);
+      // The second opened by its summary, then moved down by the third's
+      // Move earlier: moved and redrawn, it stays open.
+      await details(second).locator(':scope > summary').click();
+      await expect(details(second)).toHaveJSProperty('open', true);
+      // The section Add made is drawn open.
+      const [, , third] = await sectionIds(page);
+      await expect(details(third)).toHaveJSProperty('open', true);
+      await clickSettled(page, `#${third}-earlier`);
+      await expectToast(page, /^Moved .* to position 2 of 3\.$/);
+      await waitForDomQuiet(page);
+      expect(await sectionIds(page)).toEqual([first, third, second]);
+      await expect(details(first)).toHaveJSProperty('open', false);
+      await expect(details(third)).toHaveJSProperty('open', true);
+      await expect(details(second)).toHaveJSProperty('open', true);
+
+      await context.close();
+    });
+
+    test("a section's bar says its new type as soon as the Type changes", async ({ browser }) => {
+      const { context, page } = await coachBrowser(browser);
+      const live = await createPage(page, { slug: 'e2e-cms-bar-type', title: 'E2E Bar Type' });
+      const sectionTypes = page.locator('select[id^="section-"][id$="-type"]');
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(1);
+      await gotoSettled(page, `/admin/pages/${live}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const [id] = await sectionIds(page);
+      await openSection(page, id);
+      const summary = page.locator(`#${id} > details > summary`);
+      // A new section is a Hero, its heading blank.
+      await expect(page.locator(`#${id}-heading`)).toHaveValue('');
+      await expect(summary).toHaveText('Hero (no heading), Hero, section 1 of 1');
+
+      // Chosen, not saved and not redrawn: the bar follows in the browser.
+      await page.locator(`#${id}-type`).selectOption({ label: 'Gallery' });
+      await expect(summary).toHaveText('Gallery (no heading), Gallery, section 1 of 1');
+      await expect(summary.locator('.visually-hidden')).toHaveText(', Gallery, section 1 of 1');
+      await expect(page.locator(`#${id}`)).toHaveAttribute('data-section-untitled', 'Gallery (no heading)');
+      // A heading typed is still the bar's words; the type stays in the suffix.
+      await page.locator(`#${id}-heading`).fill('Our photos');
+      await expect(summary).toHaveText('Our photos, Gallery, section 1 of 1');
+      await page.locator(`#${id}-type`).selectOption({ label: 'Text' });
+      await expect(summary).toHaveText('Our photos, Text, section 1 of 1');
+
+      // And the server draws the same once the list is redrawn.
+      await page.locator(`#${id}-heading`).fill('');
+      await clickSettled(page, '#add-section');
+      await expect(sectionTypes).toHaveCount(2);
+      await waitForDomQuiet(page);
+      await expect(summary).toHaveText('Text (no heading), Text, section 1 of 2');
+
+      await context.close();
+    });
+
+    test('an event can be created, so the events screen has rows to scan', async ({ browser }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+
+      await createEvent(page, 'E2E Past Build Session');
+
+      await gotoSettled(page, '/admin/events');
+      await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
       await coach.close();
-    }
-  });
+    });
 
-  // "Delete this message permanently…" asks first (the controller's ruling
-  // after the partner's gallery one: an action that erases content asks): in
-  // the screen's popup with Cancel focused, or in place without JavaScript.
-  for (const scripted of [true, false]) {
-    test(`deleting a message asks first, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
+    test('the admin tab bar: six top tabs, a Content row inside Content, each screen marking its own tab, and rows that scroll at 390px', async ({
       browser,
     }) => {
-      const name = scripted ? 'E2E Inbox Delete Asks' : 'E2E Inbox Delete Asks Plain';
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        const top = page.locator('#admin-nav-top .admin-tab-label');
+        const content = page.locator('#admin-nav-content .admin-tab-label');
+        const contentTab = page.locator('#admin-tab-content');
+        // A coach is not offered Terminals, which is an admin's alone by role.
+        const expectedTop = ['Overview', 'Content', 'Accounts', 'History', 'Inbox'];
+        const expectedContent = ['Pages', 'Robots', 'Sponsors', 'Events', 'Photos', 'Media', 'People', 'Documents'];
+        for (const [path, current, inContent] of [
+          ['/admin', 'Overview', false],
+          ['/admin/worklists/needs-input', 'Overview', false],
+          ['/admin/pages/frc', 'Pages', true],
+          ['/admin/media', 'Media', true],
+          ['/admin/media/people', 'People', true],
+          ['/admin/documents', 'Documents', true],
+          ['/admin/accounts', 'Accounts', false],
+          ['/admin/accounts/new', 'Accounts', false],
+          ['/admin/history', 'History', false],
+          ['/admin/inbox', 'Inbox', false],
+        ] as const) {
+          await gotoSettled(page, path);
+          await expect(top, path).toHaveText(expectedTop);
+          // The second row only inside Content, with Content the current section.
+          if (inContent) {
+            await expect(content, path).toHaveText(expectedContent);
+            await expect(contentTab, path).toHaveAttribute('aria-current', 'true');
+          } else {
+            await expect(page.locator('#admin-nav-content'), path).toHaveCount(0);
+            await expect(contentTab, path).not.toHaveAttribute('aria-current', /.*/);
+          }
+          const marked = page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]');
+          await expect(marked, path).toHaveCount(1);
+          await expect(marked.locator('.admin-tab-label'), path).toHaveText(current);
+        }
+        // Pressing Content goes to Pages.
+        await expect(contentTab).toHaveAttribute('href', /\/admin\/pages$/);
+        // Each tab is a page link: no session id rides along into a new tab.
+        for (const href of await page.locator('nav[aria-label="Admin sections"] a').evaluateAll((as) =>
+          as.map((a) => a.getAttribute('href') ?? ''),
+        )) {
+          expect(href).not.toContain('wtd=');
+        }
+
+        // At 1280px neither row scrolls sideways.
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await gotoSettled(page, '/admin/media/people');
+        for (const row of ['#admin-nav-top', '#admin-nav-content']) {
+          expect(await page.locator(row).evaluate((el) => el.scrollWidth > el.clientWidth), row).toBe(false);
+        }
+
+        // At 390px each row is one line that scrolls sideways inside its own
+        // named region; the page does not.
+        await page.setViewportSize({ width: 390, height: 800 });
+        await gotoSettled(page, '/admin/media/people');
+        for (const [row, name] of [
+          ['#admin-nav-top', 'Site admin'],
+          ['#admin-nav-content', 'Content'],
+        ] as const) {
+          const region = page.locator(row);
+          await expect(region).toHaveAttribute('role', 'region');
+          await expect(region).toHaveAttribute('tabindex', '0');
+          await expect(page.getByRole('region', { name, exact: true })).toHaveCount(1);
+          const lines = await region
+            .locator('li')
+            .evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
+          expect(lines, row).toBe(1);
+        }
+        // Seven content tabs are wider than a phone: that row scrolls.
+        expect(await page.locator('#admin-nav-content').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        // The last tab of each row can be scrolled to, and the page still does not move.
+        for (const last of ['.admin-nav-inbox a', '#admin-tab-people']) {
+          await page.locator(last).scrollIntoViewIfNeeded();
+          await expect(page.locator(last)).toBeInViewport();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        }
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('an admin tab changes the screen in place: the page keeps its place, focus stays on the tab', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        // As the partner reached it: the member area's Admin link, then the
+        // bar, from a scrolled page.
+        await page.setViewportSize({ width: 1024, height: 360 });
+        await gotoSettled(page, '/');
+        await clickSettled(page, 'nav.member-area a[href="/admin"]');
+        await expect(page.locator('#admin-tab-overview')).toHaveAttribute('aria-current', 'page');
+        // Content, then a tab in its row, then back out to the top row.
+        for (const [tab, url, current] of [
+          ['#admin-tab-content', /\/admin\/pages$/, 'true'],
+          ['#admin-tab-robots', /\/admin\/robots$/, 'page'],
+          ['#admin-tab-history', /\/admin\/history$/, 'page'],
+          ['#admin-tab-overview', /\/admin$/, 'page'],
+        ] as const) {
+          await expectTabKeepsPlace(page, tab, url, current);
+        }
+
+        // A Ctrl-click is the browser's: a new tab at the tab's address, no
+        // session id in it, and this tab as it was.
+        await expectTabKeepsPlace(page, '#admin-tab-content', /\/admin\/pages$/, 'true');
+        const here = page.url();
+        const [opened] = await Promise.all([
+          coach.waitForEvent('page'),
+          page.locator('#admin-tab-media').click({ modifiers: ['Control'] }),
+        ]);
+        await expectTabAt(opened, /\/admin\/media$/);
+        await opened.close();
+        await page.waitForTimeout(500);
+        expect(page.url()).toBe(here);
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('without JavaScript the admin tabs are page links that work', async ({ browser }) => {
+      const { context: plain, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+      try {
+        await gotoSettled(page, '/admin');
+        await page.locator('#admin-tab-content').click();
+        await expect(page).toHaveURL(/\/admin\/pages$/);
+        await expect(page.locator('#admin-tab-pages')).toHaveAttribute('aria-current', 'page');
+        await expect(page.locator('#admin-tab-content')).toHaveAttribute('aria-current', 'true');
+        await page.locator('#admin-tab-robots').click();
+        await expect(page).toHaveURL(/\/admin\/robots$/);
+        await expect(page.locator('#admin-tab-robots')).toHaveAttribute('aria-current', 'page');
+      } finally {
+        await plain.close();
+      }
+    });
+
+    test('the overview: Recent changes with names and All history, and no Export for a coach', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        await gotoSettled(page, '/admin');
+        const recent = page.locator('#dashboard-recent');
+        await expect(recent.getByRole('heading', { level: 2, name: 'Recent changes' })).toBeVisible();
+        // This file's own groups have edited by now; whichever ran, at most five.
+        const items = recent.locator('li');
+        expect(await items.count()).toBeLessThanOrEqual(5);
+        if ((await items.count()) > 0) {
+          // A name, never a stored id, and a time in the reader's format,
+          // never the database's yyyy-MM-dd.
+          await expect(items.first().locator('strong.revision-actor')).not.toHaveText(/^\d+$/);
+          await expect(items.first().locator('.revision-when')).not.toContainText(/\d{4}-\d{2}-\d{2}/);
+        }
+        const all = recent.getByRole('link', { name: 'All history' });
+        await expect(all).toHaveAttribute('href', /\/admin\/history$/);
+
+        // Export is the Admin role's: a coach's overview has no such section.
+        await expect(page.locator('#dashboard-export')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Export the text' })).toHaveCount(0);
+        // The terminals section has moved to its own tab, which a coach is not
+        // offered.
+        await expect(page.getByRole('link', { name: 'Manage attendance terminals' })).toHaveCount(0);
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('the overview offers Export the site\'s text to an Admin, with no server path', async ({ browser }) => {
+      const context = await browser.newContext();
+      try {
+        const page = await context.newPage();
+        await signIn(page, cmsAdminCredentials);
+        await gotoSettled(page, '/admin');
+        const exportCard = page.locator('#dashboard-export');
+        await expect(exportCard.getByRole('heading', { level: 2, name: "Export the site's text" })).toBeVisible();
+        await expect(exportCard.locator('p')).not.toContainText('/');
+        await expect(exportCard.getByRole('button', { name: 'Export the text' })).toBeVisible();
+      } finally {
+        await context.close();
+      }
+    });
+
+    test('hovering any admin tab leaves every other tab\'s bounding box unchanged', async ({ browser }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        await gotoSettled(page, '/admin/pages');
+        await expectTabsKeepTheirBoxesOnHover(page, '.admin-nav');
+        // The Inbox tab stands apart, at the far end of the bar.
+        const inbox = await page.locator('.admin-nav-inbox').boundingBox();
+        const history = await page.locator('.admin-nav li', { hasText: 'History' }).boundingBox();
+        const accounts = await page.locator('.admin-nav li', { hasText: 'Accounts' }).boundingBox();
+        expect(inbox && history && accounts).toBeTruthy();
+        // Accounts, History, Inbox: the tab before the Inbox sits at the
+        // ordinary distance from its neighbour, the Inbox well beyond it.
+        const ordinaryGap = history!.x - (accounts!.x + accounts!.width);
+        const inboxGap = inbox!.x - (history!.x + history!.width);
+        expect(inboxGap).toBeGreaterThan(ordinaryGap * 2);
+      } finally {
+        await coach.close();
+      }
+    });
+
+    // ── Inbox, media and people (Part B) ─────────────────────────────────────
+
+    test('the inbox renders a submission and marks it handled, confirmed from a fresh load', async ({
+      browser,
+    }) => {
+      const name = 'E2E Inbox Fixture';
+
       const visitorContext = await browser.newContext();
       const visitor = await visitorContext.newPage();
       await submitContactMessage(visitor, {
         name,
-        email: 'inbox-delete-asks@example.invalid',
-        subject: 'Disposable',
+        email: 'inbox-fixture@example.invalid',
+        body: 'Please confirm this reaches the inbox and can be marked handled.',
+      });
+      await visitorContext.close();
+
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        await gotoSettled(page, '/admin/inbox');
+        // .first(): submitContactMessage can file this message twice — see its
+        // own comment — so a locator on this exact name has to tolerate a
+        // duplicate row rather than throw a strict-mode violation on one.
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+        await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+
+        await clickSettled(page, '#inbox-mark-handled');
+        // The button's own label flipping is the rebuild landing, not the proof
+        // this test exists to make — see the fresh reload below for that.
+        await expect(page.locator('#inbox-mark-handled')).toHaveText('Mark as unhandled');
+
+        // Read back from a FRESH load, never the screen this click just
+        // rebuilt — the identical discipline saveForm's own comment explains
+        // for the page editor: a rebuilt form still on screen is not proof the
+        // server actually stored anything, only that the client thinks it did.
+        // /admin/inbox/all: the default view lists unhandled messages only, so a
+        // handled one is read back from the full list.
+        await gotoSettled(page, '/admin/inbox/all');
+        // .first(): if this message WAS filed twice, only the row this test
+        // opened and marked handled is guaranteed to say so.
+        const row = page
+          .locator('tr')
+          .filter({
+            has: page.getByRole('link', { name: messageLinkName(name) }),
+          })
+          .first();
+        // Received, From, Subject, Status — see inbox_view.cpp's
+        // add_table call for the column order this indexes into.
+        await expect(row.locator('td').nth(3)).toHaveText('Handled');
+      } finally {
+        await deleteContactMessages(page, name);
+        await coach.close();
+      }
+    });
+
+    // "Delete this message permanently…" asks first (the controller's ruling
+    // after the partner's gallery one: an action that erases content asks): in
+    // the screen's popup with Cancel focused, or in place without JavaScript.
+    for (const scripted of [true, false]) {
+      test(`deleting a message asks first, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
+        browser,
+      }) => {
+        const name = scripted ? 'E2E Inbox Delete Asks' : 'E2E Inbox Delete Asks Plain';
+        const visitorContext = await browser.newContext();
+        const visitor = await visitorContext.newPage();
+        await submitContactMessage(visitor, {
+          name,
+          email: 'inbox-delete-asks@example.invalid',
+          subject: 'Disposable',
+          body: 'Filed to be deleted by the suite.',
+        });
+        await visitorContext.close();
+
+        const { context: coach, page: coachPage } = await coachBrowser(browser);
+        const actor = scripted ? { context: coach, page: coachPage } : await coachBrowser(browser, { javaScriptEnabled: false });
+        const page = actor.page;
+        try {
+          await gotoSettled(page, '/admin/inbox/all');
+          await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+          if (scripted) {
+            await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          }
+          await expect(page.locator('#inbox-delete')).toHaveText('Delete this message permanently…');
+          await clickSettled(page, '#inbox-delete');
+          const question = scripted ? page.locator('#inbox-confirm-title') : page.locator('#inbox-delete-confirm-question');
+          await expect(question).toHaveText(`Delete the message from ${name}, "Disposable"?`);
+          await expect(page.locator('#inbox-delete-confirm-action')).toHaveText('Delete permanently');
+          if (scripted) {
+            await expect(page.locator('dialog[open]')).toHaveCount(1);
+            await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
+            // Escape is Cancel: the popup closes and focus goes back.
+            await page.keyboard.press('Escape');
+            await expect(page.locator('dialog[open]')).toHaveCount(0);
+            await expect(page.locator('#inbox-delete')).toBeFocused();
+            await clickSettled(page, '#inbox-delete');
+            await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
+          } else {
+            await expect(page.locator('#inbox-delete')).toHaveCount(0);
+          }
+          await clickSettled(page, '#inbox-delete-confirm-safe');
+          if (scripted) {
+            await expect(page.locator('dialog[open]')).toHaveCount(0);
+            await expect(page.locator('#inbox-delete')).toBeFocused();
+          } else {
+            await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
+          }
+          // Still there after Escape and Cancel, from a fresh load.
+          await reloadSettled(page);
+          await expect(page.locator('#inbox-name')).toHaveText(name);
+
+          await clickSettled(page, '#inbox-delete');
+          await clickSettled(page, '#inbox-delete-confirm-action');
+          await expect(page.locator('#inbox-deleted')).toBeVisible();
+          if (scripted) {
+            await expect(page.locator('dialog[open]')).toHaveCount(0);
+            await expect(page.locator('#inbox-deleted')).toBeFocused();
+          }
+          await gotoSettled(page, '/admin/inbox/all');
+          await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
+        } finally {
+          await deleteContactMessages(coachPage, name);
+          if (!scripted) {
+            await actor.context.close();
+          }
+          await coach.close();
+        }
+      });
+    }
+
+    // A message someone else deleted while this question was asked: the press
+    // is refused, and the screen is left in one state either way. The question
+    // is gone and the refusal is reported (the popup closes, as every refused
+    // confirmation's does; in place, the Delete button is back), and with
+    // scripts the focus goes to the refusal (focus_after's summary branch).
+    for (const scripted of [true, false]) {
+      test(`a message deleted elsewhere is refused and the question goes, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
+        browser,
+      }) => {
+        const name = scripted ? 'E2E Inbox Gone Refused' : 'E2E Inbox Gone Refused Plain';
+        const visitorContext = await browser.newContext();
+        const visitor = await visitorContext.newPage();
+        await submitContactMessage(visitor, {
+          name,
+          email: 'inbox-gone@example.invalid',
+          subject: 'Deleted twice',
+          body: 'Filed to be deleted by the suite, twice.',
+        });
+        await visitorContext.close();
+
+        const { context: other, page: otherPage } = await coachBrowser(browser);
+        const actor = await coachBrowser(browser, { javaScriptEnabled: scripted ? undefined : false });
+        const page = actor.page;
+        try {
+          await gotoSettled(page, '/admin/inbox/all');
+          await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+          if (scripted) {
+            await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+          }
+          await clickSettled(page, '#inbox-delete');
+          await expect(page.locator('#inbox-delete-confirm-action')).toBeVisible();
+
+          // Someone else deletes it while the question is asked.
+          await deleteContactMessages(otherPage, name);
+
+          await clickSettled(page, '#inbox-delete-confirm-action');
+          const summary = page.locator('#inbox-summary');
+          await expect(summary).toContainText('This message is no longer in the inbox — someone else deleted it.');
+          await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
+          await expect(page.locator('#inbox-delete-confirm-action')).toHaveCount(0);
+          await expect(page.locator('#inbox-delete')).toBeVisible();
+          if (scripted) {
+            await expect(page.locator('dialog[open]')).toHaveCount(0);
+            await expect(summary).toBeFocused();
+          }
+        } finally {
+          await deleteContactMessages(otherPage, name);
+          await actor.context.close();
+          await other.close();
+        }
+      });
+    }
+
+    // A press that began before the question opened never answers it. A
+    // finger's: the opener is clicked, and a touch goes down where the action
+    // will be before the popup opens (one round trip later, held back here so
+    // it surely is later) and lifts once it is open. The tap's click lands on
+    // the action, hit-tested when the finger lifts (a mouse's would go to the
+    // common ancestor of where it went down and came up, never the action), and
+    // it is a single tap, not a double click, so only the "pressed before it
+    // opened" half of confirm.js's guard stands between it and the delete.
+    test('a press begun before the question opened does not answer it', async ({ browser }) => {
+      const name = 'E2E Inbox Early Press';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, {
+        name,
+        email: 'inbox-early-press@example.invalid',
+        subject: 'Pressed early',
         body: 'Filed to be deleted by the suite.',
       });
       await visitorContext.close();
 
-      const { context: coach, page: coachPage } = await coachBrowser(browser);
-      const actor = scripted ? { context: coach, page: coachPage } : await coachBrowser(browser, { javaScriptEnabled: false });
-      const page = actor.page;
+      const { context: coach, page } = await coachBrowser(browser, { hasTouch: true });
       try {
         await gotoSettled(page, '/admin/inbox/all');
         await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-        if (scripted) {
-          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-        }
-        await expect(page.locator('#inbox-delete')).toHaveText('Delete this message permanently…');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+        // Where the action is drawn, learned from one asking and cancelled.
         await clickSettled(page, '#inbox-delete');
-        const question = scripted ? page.locator('#inbox-confirm-title') : page.locator('#inbox-delete-confirm-question');
-        await expect(question).toHaveText(`Delete the message from ${name}, "Disposable"?`);
-        await expect(page.locator('#inbox-delete-confirm-action')).toHaveText('Delete permanently');
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(1);
-          await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
-          // Escape is Cancel: the popup closes and focus goes back.
-          await page.keyboard.press('Escape');
-          await expect(page.locator('dialog[open]')).toHaveCount(0);
-          await expect(page.locator('#inbox-delete')).toBeFocused();
-          await clickSettled(page, '#inbox-delete');
-          await expect(page.locator('#inbox-delete-confirm-safe')).toBeFocused();
-        } else {
-          await expect(page.locator('#inbox-delete')).toHaveCount(0);
-        }
+        const action = page.locator('#inbox-delete-confirm-action');
+        await expect(action).toBeVisible();
+        const box = await action.boundingBox();
+        expect(box).not.toBeNull();
         await clickSettled(page, '#inbox-delete-confirm-safe');
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(0);
-          await expect(page.locator('#inbox-delete')).toBeFocused();
-        } else {
-          await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
-        }
-        // Still there after Escape and Cancel, from a fresh load.
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+        // Every click the page sees, recorded before any document listener
+        // (confirm.js's guard among them) can stop it: proof the late press's
+        // click really reached the action, so a pass is not a click that went
+        // somewhere else.
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks = seen;
+          window.addEventListener(
+            'click',
+            (event) => {
+              const target = event.target as Element | null;
+              seen.push(target && target.id ? target.id : (target?.tagName ?? ''));
+            },
+            true,
+          );
+        });
+
+        const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route('**/*', async (route) => {
+          if (route.request().method() === 'POST') {
+            await held;
+          }
+          await route.continue();
+        });
+        const finger = await page.context().newCDPSession(page);
+        await page.locator('#inbox-delete').click();
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        release();
+        await expect(page.locator('dialog[open]')).toHaveCount(1);
+        await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.unroute('**/*');
+
+        const seen = await page.evaluate(() => (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks);
+        expect(seen).toContain('inbox-delete-confirm-action');
+        // Any answer the tap sent has had time to come back.
+        await waitForDomQuiet(page);
+        // Still asked, and the message is still there.
+        await expect(page.locator('dialog[open]')).toHaveCount(1);
+        await expect(page.locator('#inbox-deleted')).toHaveCount(0);
+        await clickSettled(page, '#inbox-delete-confirm-safe');
         await reloadSettled(page);
         await expect(page.locator('#inbox-name')).toHaveText(name);
-
-        await clickSettled(page, '#inbox-delete');
-        await clickSettled(page, '#inbox-delete-confirm-action');
-        await expect(page.locator('#inbox-deleted')).toBeVisible();
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(0);
-          await expect(page.locator('#inbox-deleted')).toBeFocused();
-        }
-        await gotoSettled(page, '/admin/inbox/all');
-        await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
       } finally {
-        await deleteContactMessages(coachPage, name);
-        if (!scripted) {
-          await actor.context.close();
-        }
+        await deleteContactMessages(page, name);
         await coach.close();
       }
     });
-  }
 
-  // A message someone else deleted while this question was asked: the press
-  // is refused, and the screen is left in one state either way. The question
-  // is gone and the refusal is reported (the popup closes, as every refused
-  // confirmation's does; in place, the Delete button is back), and with
-  // scripts the focus goes to the refusal (focus_after's summary branch).
-  for (const scripted of [true, false]) {
-    test(`a message deleted elsewhere is refused and the question goes, ${scripted ? 'in a popup' : 'in place without JavaScript'}`, async ({
-      browser,
-    }) => {
-      const name = scripted ? 'E2E Inbox Gone Refused' : 'E2E Inbox Gone Refused Plain';
+    test('reply by email link', async ({ browser }) => {
+      const name = 'E2E Reply Fixture';
+
       const visitorContext = await browser.newContext();
       const visitor = await visitorContext.newPage();
       await submitContactMessage(visitor, {
         name,
-        email: 'inbox-gone@example.invalid',
-        subject: 'Deleted twice',
-        body: 'Filed to be deleted by the suite, twice.',
+        email: 'reply-fixture@example.invalid',
+        subject: 'About the build',
+        body: 'Could we visit your shop?\nWe are a new team.',
       });
       await visitorContext.close();
 
-      const { context: other, page: otherPage } = await coachBrowser(browser);
-      const actor = await coachBrowser(browser, { javaScriptEnabled: scripted ? undefined : false });
-      const page = actor.page;
+      const { context: coach, page } = await coachBrowser(browser);
       try {
-        await gotoSettled(page, '/admin/inbox/all');
+        await gotoSettled(page, '/admin/inbox');
         await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-        if (scripted) {
-          await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-        }
-        await clickSettled(page, '#inbox-delete');
-        await expect(page.locator('#inbox-delete-confirm-action')).toBeVisible();
+        const reply = page.getByRole('link', { name: 'Reply by email' });
+        await expect(reply).toBeVisible();
+        await expect(reply).toHaveAttribute('id', 'inbox-reply');
+        const href = (await reply.getAttribute('href')) ?? '';
+        expect(href.startsWith('mailto:reply-fixture@example.invalid?')).toBe(true);
+        expect(href).toContain('subject=Re%3A%20About%20the%20build');
+        expect(href).toContain('%0D%0A%3E%20Could%20we%20visit%20your%20shop%3F%0D%0A%3E%20We%20are');
+        // Beside the toggle, before it; not an external link.
+        expect(await page.locator('#inbox-reply + #inbox-mark-handled').count()).toBe(1);
+        expect(await reply.getAttribute('target')).toBeNull();
 
-        // Someone else deletes it while the question is asked.
-        await deleteContactMessages(otherPage, name);
-
-        await clickSettled(page, '#inbox-delete-confirm-action');
-        const summary = page.locator('#inbox-summary');
-        await expect(summary).toContainText('This message is no longer in the inbox — someone else deleted it.');
-        await expect(page.locator('#inbox-delete-confirm-question')).toHaveCount(0);
-        await expect(page.locator('#inbox-delete-confirm-action')).toHaveCount(0);
-        await expect(page.locator('#inbox-delete')).toBeVisible();
-        if (scripted) {
-          await expect(page.locator('dialog[open]')).toHaveCount(0);
-          await expect(summary).toBeFocused();
-        }
+        // A mail app is not opened in the test; the point is that the link
+        // changes nothing on the site.
+        await page.reload();
+        await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+        // The absent-link case for a stored empty address needs a row the
+        // contact form cannot produce and nothing in this suite writes the
+        // database directly; test_reply_mailto's "blank email" covers it.
       } finally {
-        await deleteContactMessages(otherPage, name);
-        await actor.context.close();
-        await other.close();
+        await deleteContactMessages(page, name);
+        await coach.close();
       }
     });
-  }
 
-  // A press that began before the question opened never answers it. A
-  // finger's: the opener is clicked, and a touch goes down where the action
-  // will be before the popup opens (one round trip later, held back here so
-  // it surely is later) and lifts once it is open. The tap's click lands on
-  // the action, hit-tested when the finger lifts (a mouse's would go to the
-  // common ancestor of where it went down and came up, never the action), and
-  // it is a single tap, not a double click, so only the "pressed before it
-  // opened" half of confirm.js's guard stands between it and the delete.
-  test('a press begun before the question opened does not answer it', async ({ browser }) => {
-    const name = 'E2E Inbox Early Press';
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, {
-      name,
-      email: 'inbox-early-press@example.invalid',
-      subject: 'Pressed early',
-      body: 'Filed to be deleted by the suite.',
-    });
-    await visitorContext.close();
+    test('the Inbox tab counts unhandled messages, and the handled view round-trips', async ({ browser }) => {
+      const name = 'E2E Inbox Round Trip';
 
-    const { context: coach, page } = await coachBrowser(browser, { hasTouch: true });
-    try {
-      await gotoSettled(page, '/admin/inbox/all');
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-
-      // Where the action is drawn, learned from one asking and cancelled.
-      await clickSettled(page, '#inbox-delete');
-      const action = page.locator('#inbox-delete-confirm-action');
-      await expect(action).toBeVisible();
-      const box = await action.boundingBox();
-      expect(box).not.toBeNull();
-      await clickSettled(page, '#inbox-delete-confirm-safe');
-      await expect(page.locator('dialog[open]')).toHaveCount(0);
-
-      // Every click the page sees, recorded before any document listener
-      // (confirm.js's guard among them) can stop it: proof the late press's
-      // click really reached the action, so a pass is not a click that went
-      // somewhere else.
-      await page.evaluate(() => {
-        const seen: string[] = [];
-        (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks = seen;
-        window.addEventListener(
-          'click',
-          (event) => {
-            const target = event.target as Element | null;
-            seen.push(target && target.id ? target.id : (target?.tagName ?? ''));
-          },
-          true,
-        );
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, {
+        name,
+        email: 'inbox-round-trip@example.invalid',
+        body: 'For the tab count and the all/unhandled round trip.',
       });
+      await visitorContext.close();
 
-      const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-      let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await page.route('**/*', async (route) => {
-        if (route.request().method() === 'POST') {
-          await held;
-        }
-        await route.continue();
-      });
-      const finger = await page.context().newCDPSession(page);
-      await page.locator('#inbox-delete').click();
-      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-      release();
-      await expect(page.locator('dialog[open]')).toHaveCount(1);
-      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.unroute('**/*');
-
-      const seen = await page.evaluate(() => (window as unknown as { ntrSeenClicks: string[] }).ntrSeenClicks);
-      expect(seen).toContain('inbox-delete-confirm-action');
-      // Any answer the tap sent has had time to come back.
-      await waitForDomQuiet(page);
-      // Still asked, and the message is still there.
-      await expect(page.locator('dialog[open]')).toHaveCount(1);
-      await expect(page.locator('#inbox-deleted')).toHaveCount(0);
-      await clickSettled(page, '#inbox-delete-confirm-safe');
-      await reloadSettled(page);
-      await expect(page.locator('#inbox-name')).toHaveText(name);
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
-  });
-
-  test('reply by email link', async ({ browser }) => {
-    const name = 'E2E Reply Fixture';
-
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, {
-      name,
-      email: 'reply-fixture@example.invalid',
-      subject: 'About the build',
-      body: 'Could we visit your shop?\nWe are a new team.',
-    });
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-      const reply = page.getByRole('link', { name: 'Reply by email' });
-      await expect(reply).toBeVisible();
-      await expect(reply).toHaveAttribute('id', 'inbox-reply');
-      const href = (await reply.getAttribute('href')) ?? '';
-      expect(href.startsWith('mailto:reply-fixture@example.invalid?')).toBe(true);
-      expect(href).toContain('subject=Re%3A%20About%20the%20build');
-      expect(href).toContain('%0D%0A%3E%20Could%20we%20visit%20your%20shop%3F%0D%0A%3E%20We%20are');
-      // Beside the toggle, before it; not an external link.
-      expect(await page.locator('#inbox-reply + #inbox-mark-handled').count()).toBe(1);
-      expect(await reply.getAttribute('target')).toBeNull();
-
-      // A mail app is not opened in the test; the point is that the link
-      // changes nothing on the site.
-      await page.reload();
-      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
-      // The absent-link case for a stored empty address needs a row the
-      // contact form cannot produce and nothing in this suite writes the
-      // database directly; test_reply_mailto's "blank email" covers it.
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
-  });
-
-  test('the Inbox tab counts unhandled messages, and the handled view round-trips', async ({ browser }) => {
-    const name = 'E2E Inbox Round Trip';
-
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, {
-      name,
-      email: 'inbox-round-trip@example.invalid',
-      body: 'For the tab count and the all/unhandled round trip.',
-    });
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    const tab = page.locator('.admin-nav-inbox a');
-    const rowFor = page
-      .locator('table.admin-table tbody tr')
-      .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
-      .first();
-    try {
-      await gotoSettled(page, '/admin/inbox');
-      // The label and the rows come from the same request, so they agree even
-      // while other workers file and delete messages of their own; an absolute
-      // number would not.
-      const rows = await page.locator('table.admin-table tbody tr').count();
-      expect(rows).toBeGreaterThan(0);
-      // "Inbox" and the count in a badge, named "Inbox N unhandled": the
-      // word saying what the number counts is for a screen reader only.
-      await expect(tab).toHaveText(`Inbox ${rows} unhandled`);
-      await expect(tab.locator('.admin-nav-count')).toHaveText(String(rows));
-      await expect(tab.locator('.admin-nav-count')).toBeVisible();
-      await expect(tab.locator('.visually-hidden', { hasText: 'unhandled' })).toHaveCount(1);
-      await expect(tab).toHaveAccessibleName(`Inbox ${rows} unhandled`);
-      await expect(tab.locator('.admin-tab-label')).toHaveAttribute('data-label', 'Inbox');
-      // On every admin screen, not only the inbox's own.
-      await gotoSettled(page, '/admin/pages');
-      await expect(tab).toHaveText(/^Inbox \d+ unhandled$/);
-
-      // Unopened by this coach, so it is New.
-      await gotoSettled(page, '/admin/inbox');
-      await expect(rowFor.locator('.inbox-new')).toHaveText('New');
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
-      // Opened, so it is no longer New for this coach — still listed.
-      await gotoSettled(page, '/admin/inbox');
-      await expect(rowFor).toBeVisible();
-      await expect(rowFor.locator('.inbox-new')).toHaveCount(0);
-
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-      await clickSettled(page, '#inbox-mark-handled');
-      await expect(page.locator('#inbox-status')).toHaveText('Handled');
-
-      // Handled: gone from the default view...
-      await gotoSettled(page, '/admin/inbox');
-      await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
-      // ...and back through "Show handled messages too".
-      await clickSettled(page, page.getByRole('link', { name: 'Show handled messages too' }));
-      await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
-      await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
-      // Still the Inbox tab, marked current.
-      await expect(tab).toHaveAttribute('aria-current', 'page');
-      await clickSettled(page, page.getByRole('link', { name: 'Show only unhandled messages' }));
-      await expect(page).toHaveURL(/\/admin\/inbox$/);
-      await expect(page.getByRole('link', { name: 'Show handled messages too' })).toBeVisible();
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
-  });
-
-  test('handled rows are marked and muted', async ({ browser }) => {
-    const handledName = 'E2E Inbox Marked Handled';
-    const openName = 'E2E Inbox Marked Open';
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    for (const [name, email] of [
-      [handledName, 'inbox-marked-handled@example.invalid'],
-      [openName, 'inbox-marked-open@example.invalid'],
-    ]) {
-      await submitContactMessage(visitor, { name, email, body: 'For the handled-row styling.' });
-    }
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    const rowFor = (name: string) =>
-      page
+      const { context: coach, page } = await coachBrowser(browser);
+      const tab = page.locator('.admin-nav-inbox a');
+      const rowFor = page
         .locator('table.admin-table tbody tr')
         .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
         .first();
-    try {
-      await gotoSettled(page, '/admin/inbox');
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(handledName) }).first());
-      await clickSettled(page, '#inbox-mark-handled');
-      await expect(page.locator('#inbox-status')).toHaveText('Handled');
-
-      await gotoSettled(page, '/admin/inbox/all');
-      const handled = rowFor(handledName);
-      await expect(handled).toHaveClass(/inbox-row-handled/);
-      await expect(handled.locator('.inbox-status-handled')).toHaveText('Handled');
-      const open = rowFor(openName);
-      await expect(open).not.toHaveClass(/inbox-row-handled/);
-      await expect(open.locator('.inbox-status-unhandled')).toHaveText('Unhandled');
-    } finally {
-      await deleteContactMessages(page, handledName);
-      await deleteContactMessages(page, openName);
-      await coach.close();
-    }
-  });
-
-  test('a new message is tinted with New in its Status cell, and muted once someone else handles it', async ({ browser }) => {
-    const name = 'E2E Inbox New Handled';
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, { name, email: 'inbox-new-handled@example.invalid', body: 'Handled by someone else.' });
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    const rowFor = page
-      .locator('table.admin-table tbody tr')
-      .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
-      .first();
-    try {
-      // Unopened by this coach: tinted, the subject bold, and New a tag in the
-      // Status cell before Unhandled, never in the Subject cell.
-      await gotoSettled(page, '/admin/inbox');
-      await expect(rowFor).toHaveClass(/inbox-row-new/);
-      await expect(rowFor.locator('td').nth(0).locator('.inbox-new')).toHaveCount(0);
-      await expect(rowFor.locator('td').nth(3)).toHaveText('New Unhandled');
-      await expect(rowFor.locator('td').nth(0)).toHaveCSS('font-weight', '700');
-      expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-
-      // Handled by another account, which reads it for that account only.
-      const adminContext = await browser.newContext();
-      const admin = await adminContext.newPage();
       try {
-        await signIn(admin, cmsAdminCredentials);
-        await gotoSettled(admin, '/admin/inbox');
-        await clickSettled(admin, admin.getByRole('link', { name: messageLinkName(name) }).first());
-        await clickSettled(admin, '#inbox-mark-handled');
-        await expect(admin.locator('#inbox-status')).toHaveText('Handled');
+        await gotoSettled(page, '/admin/inbox');
+        // The label and the rows come from the same request, so they agree even
+        // while other workers file and delete messages of their own; an absolute
+        // number would not.
+        const rows = await page.locator('table.admin-table tbody tr').count();
+        expect(rows).toBeGreaterThan(0);
+        // "Inbox" and the count in a badge, named "Inbox N unhandled": the
+        // word saying what the number counts is for a screen reader only.
+        await expect(tab).toHaveText(`Inbox ${rows} unhandled`);
+        await expect(tab.locator('.admin-nav-count')).toHaveText(String(rows));
+        await expect(tab.locator('.admin-nav-count')).toBeVisible();
+        await expect(tab.locator('.visually-hidden', { hasText: 'unhandled' })).toHaveCount(1);
+        await expect(tab).toHaveAccessibleName(`Inbox ${rows} unhandled`);
+        await expect(tab.locator('.admin-tab-label')).toHaveAttribute('data-label', 'Inbox');
+        // On every admin screen, not only the inbox's own.
+        await gotoSettled(page, '/admin/pages');
+        await expect(tab).toHaveText(/^Inbox \d+ unhandled$/);
+
+        // Unopened by this coach, so it is New.
+        await gotoSettled(page, '/admin/inbox');
+        await expect(rowFor.locator('.inbox-new')).toHaveText('New');
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+        await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+        // Opened, so it is no longer New for this coach — still listed.
+        await gotoSettled(page, '/admin/inbox');
+        await expect(rowFor).toBeVisible();
+        await expect(rowFor.locator('.inbox-new')).toHaveCount(0);
+
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+        await clickSettled(page, '#inbox-mark-handled');
+        await expect(page.locator('#inbox-status')).toHaveText('Handled');
+
+        // Handled: gone from the default view...
+        await gotoSettled(page, '/admin/inbox');
+        await expect(page.getByRole('link', { name: messageLinkName(name) })).toHaveCount(0);
+        // ...and back through "Show handled messages too".
+        await clickSettled(page, page.getByRole('link', { name: 'Show handled messages too' }));
+        await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
+        await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
+        // Still the Inbox tab, marked current.
+        await expect(tab).toHaveAttribute('aria-current', 'page');
+        await clickSettled(page, page.getByRole('link', { name: 'Show only unhandled messages' }));
+        await expect(page).toHaveURL(/\/admin\/inbox$/);
+        await expect(page.getByRole('link', { name: 'Show handled messages too' })).toBeVisible();
       } finally {
-        await adminContext.close();
+        await deleteContactMessages(page, name);
+        await coach.close();
       }
+    });
 
-      // Handled is new to nobody: though this coach never opened it, the row
-      // is muted, never tinted, and tagged Handled alone.
-      await gotoSettled(page, '/admin/inbox/all');
-      await expect(rowFor).toHaveClass(/inbox-row-handled/);
-      await expect(rowFor).not.toHaveClass(/inbox-row-new/);
-      await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
-      expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
+    test('handled rows are marked and muted', async ({ browser }) => {
+      const handledName = 'E2E Inbox Marked Handled';
+      const openName = 'E2E Inbox Marked Open';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      for (const [name, email] of [
+        [handledName, 'inbox-marked-handled@example.invalid'],
+        [openName, 'inbox-marked-open@example.invalid'],
+      ]) {
+        await submitContactMessage(visitor, { name, email, body: 'For the handled-row styling.' });
+      }
+      await visitorContext.close();
+
+      const { context: coach, page } = await coachBrowser(browser);
+      const rowFor = (name: string) =>
+        page
+          .locator('table.admin-table tbody tr')
+          .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
+          .first();
+      try {
+        await gotoSettled(page, '/admin/inbox');
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(handledName) }).first());
+        await clickSettled(page, '#inbox-mark-handled');
+        await expect(page.locator('#inbox-status')).toHaveText('Handled');
+
+        await gotoSettled(page, '/admin/inbox/all');
+        const handled = rowFor(handledName);
+        await expect(handled).toHaveClass(/inbox-row-handled/);
+        await expect(handled.locator('.inbox-status-handled')).toHaveText('Handled');
+        const open = rowFor(openName);
+        await expect(open).not.toHaveClass(/inbox-row-handled/);
+        await expect(open.locator('.inbox-status-unhandled')).toHaveText('Unhandled');
+      } finally {
+        await deleteContactMessages(page, handledName);
+        await deleteContactMessages(page, openName);
+        await coach.close();
+      }
+    });
+
+    test('a new message is tinted with New in its Status cell, and muted once someone else handles it', async ({ browser }) => {
+      const name = 'E2E Inbox New Handled';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, { name, email: 'inbox-new-handled@example.invalid', body: 'Handled by someone else.' });
+      await visitorContext.close();
+
+      const { context: coach, page } = await coachBrowser(browser);
+      const rowFor = page
+        .locator('table.admin-table tbody tr')
+        .filter({ has: page.getByRole('link', { name: messageLinkName(name) }) })
+        .first();
+      try {
+        // Unopened by this coach: tinted, the subject bold, and New a tag in the
+        // Status cell before Unhandled, never in the Subject cell.
+        await gotoSettled(page, '/admin/inbox');
+        await expect(rowFor).toHaveClass(/inbox-row-new/);
+        await expect(rowFor.locator('td').nth(0).locator('.inbox-new')).toHaveCount(0);
+        await expect(rowFor.locator('td').nth(3)).toHaveText('New Unhandled');
+        await expect(rowFor.locator('td').nth(0)).toHaveCSS('font-weight', '700');
+        expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+
+        // Handled by another account, which reads it for that account only.
+        const adminContext = await browser.newContext();
+        const admin = await adminContext.newPage();
+        try {
+          await signIn(admin, cmsAdminCredentials);
+          await gotoSettled(admin, '/admin/inbox');
+          await clickSettled(admin, admin.getByRole('link', { name: messageLinkName(name) }).first());
+          await clickSettled(admin, '#inbox-mark-handled');
+          await expect(admin.locator('#inbox-status')).toHaveText('Handled');
+        } finally {
+          await adminContext.close();
+        }
+
+        // Handled is new to nobody: though this coach never opened it, the row
+        // is muted, never tinted, and tagged Handled alone.
+        await gotoSettled(page, '/admin/inbox/all');
+        await expect(rowFor).toHaveClass(/inbox-row-handled/);
+        await expect(rowFor).not.toHaveClass(/inbox-row-new/);
+        await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
+        expect(await rowFor.evaluate((row) => getComputedStyle(row).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+      } finally {
+        await deleteContactMessages(page, name);
+        await coach.close();
+      }
+    });
+
+    test('the inbox view toggle keeps the scroll', async ({ browser }) => {
+      const name = 'E2E Inbox Toggle Scroll';
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, { name, email: 'inbox-toggle@example.invalid', body: 'For the toggle.' });
+      await visitorContext.close();
+
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        await page.setViewportSize({ width: 1000, height: 300 });
+        await gotoSettled(page, '/admin/inbox');
+        const toggle = page.locator('#inbox-view-toggle');
+        await toggle.scrollIntoViewIfNeeded();
+        await page.evaluate(() => window.scrollBy(0, 60));
+        await letScrollSettle(page);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        await watchScroll(page);
+        await clickSettled(page, toggle);
+        await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
+        await expect(page.locator('#inbox-view-toggle')).toHaveText('Show only unhandled messages');
+        await letScrollSettle(page);
+        expect(await furthestScroll(page)).toBeLessThan(20);
+
+        await page.locator('#inbox-view-toggle').scrollIntoViewIfNeeded();
+        await letScrollSettle(page);
+        await watchScroll(page);
+        await clickSettled(page, '#inbox-view-toggle');
+        await expect(page).toHaveURL(/\/admin\/inbox$/);
+        await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
+        await letScrollSettle(page);
+        expect(await furthestScroll(page)).toBeLessThan(20);
+      } finally {
+        await deleteContactMessages(page, name);
+        await coach.close();
+      }
+    });
+
+    test('the inbox escapes a hostile submission rather than executing it', async ({ browser }) => {
+      const name = 'E2E Hostile Sender';
+      const hostileBody = "<script>window.__pwned = true</script>";
+
+      const visitorContext = await browser.newContext();
+      const visitor = await visitorContext.newPage();
+      await submitContactMessage(visitor, { name, email: 'hostile@example.invalid', body: hostileBody });
+      await visitorContext.close();
+
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        await gotoSettled(page, '/admin/inbox');
+        // .first(): see submitContactMessage's own comment — a slow-to-confirm
+        // submission can be filed twice.
+        await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
+
+        // Rendered as literal text, never executed: inbox_view.cpp routes every
+        // field of a submission through set_plain_text, which is
+        // Wt::TextFormat::Plain — this is the assertion that fails if that ever
+        // regresses to XHTML. Visible verbatim AND inert, both asserted, because
+        // either alone would pass on the wrong fix (escaped-but-hidden, or
+        // visible-but-somehow-still-executed).
+        await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
+        expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+      } finally {
+        await deleteContactMessages(page, name);
+        await coach.close();
+      }
+    });
   });
+});
 
-  test('the inbox view toggle keeps the scroll', async ({ browser }) => {
-    const name = 'E2E Inbox Toggle Scroll';
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, { name, email: 'inbox-toggle@example.invalid', body: 'For the toggle.' });
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await page.setViewportSize({ width: 1000, height: 300 });
-      await gotoSettled(page, '/admin/inbox');
-      const toggle = page.locator('#inbox-view-toggle');
-      await toggle.scrollIntoViewIfNeeded();
-      await page.evaluate(() => window.scrollBy(0, 60));
-      await letScrollSettle(page);
-      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      await watchScroll(page);
-      await clickSettled(page, toggle);
-      await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
-      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show only unhandled messages');
-      await letScrollSettle(page);
-      expect(await furthestScroll(page)).toBeLessThan(20);
-
-      await page.locator('#inbox-view-toggle').scrollIntoViewIfNeeded();
-      await letScrollSettle(page);
-      await watchScroll(page);
-      await clickSettled(page, '#inbox-view-toggle');
-      await expect(page).toHaveURL(/\/admin\/inbox$/);
-      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
-      await letScrollSettle(page);
-      expect(await furthestScroll(page)).toBeLessThan(20);
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
-  });
-
-  test('the inbox escapes a hostile submission rather than executing it', async ({ browser }) => {
-    const name = 'E2E Hostile Sender';
-    const hostileBody = "<script>window.__pwned = true</script>";
-
-    const visitorContext = await browser.newContext();
-    const visitor = await visitorContext.newPage();
-    await submitContactMessage(visitor, { name, email: 'hostile@example.invalid', body: hostileBody });
-    await visitorContext.close();
-
-    const { context: coach, page } = await coachBrowser(browser);
-    try {
-      await gotoSettled(page, '/admin/inbox');
-      // .first(): see submitContactMessage's own comment — a slow-to-confirm
-      // submission can be filed twice.
-      await clickSettled(page, page.getByRole('link', { name: messageLinkName(name) }).first());
-
-      // Rendered as literal text, never executed: inbox_view.cpp routes every
-      // field of a submission through set_plain_text, which is
-      // Wt::TextFormat::Plain — this is the assertion that fails if that ever
-      // regresses to XHTML. Visible verbatim AND inert, both asserted, because
-      // either alone would pass on the wrong fix (escaped-but-hidden, or
-      // visible-but-somehow-still-executed).
-      await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
-      expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
-    } finally {
-      await deleteContactMessages(page, name);
-      await coach.close();
-    }
-  });
+test.describe('the editing cycle', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
 
   // The dashboard's image problems are three real lists (one <li> per row,
   // never the comma-joined paragraphs they replaced), and a gallery section's
@@ -4197,188 +4220,366 @@ test.describe('the editing cycle', () => {
     }
   });
 
-  // ── A gallery section's album (drafts spec §5) ───────────────────────
-  //
-  // Add image to this album records the add in the page's draft: the public
-  // gallery shows it only once the page is published.
-  test('a photo added to a gallery section\'s album reaches the public gallery only at Publish; a second add is refused', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    const slug = 'e2e-album-add';
-    const album = 'E2E album add';
-    const caption = 'An e2e caption for the album';
-    const albumWords = 'The team logo at an e2e album add';
-    // An image the seeded home page already uses, so adding it here and
-    // removing it again never moves the dashboard's Unused count, which
-    // another test in this file reads while this one runs.
-    const key = 'logo.site';
-    let added = false;
-    let pageMade = false;
-    try {
-      const live = await createPage(page, { slug, title: 'E2E Album Add' });
-      await clickSettled(page, '#add-section');
-      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
-      await expect(sectionType).toHaveCount(1);
-      await openPageEditor(page, live, 'E2E Album Add');
-      const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+});
 
-      // Saved as a gallery naming the album: the controls are built from the
-      // saved type, so they appear only after this Save.
-      await expect(page.locator(`#${draftPrefix}-album-add`)).toHaveCount(0);
-      await saveForm(
-        page,
-        [
-          [`#${draftPrefix}-type`, { option: 'Gallery' }],
-          [`#${draftPrefix}-asset-key`, album],
-        ],
-        '#save-draft',
-      );
-      await publishDraft(page, live);
-      pageMade = true;
-      await openPageEditor(page, slug, 'E2E Album Add');
-      // The section has its row now, and its prefix with it.
-      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
-      const photos = page.locator(`#${prefix}-album-photos`);
-      await expect(photos).toHaveText('No photos in this album yet.');
-      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveCount(0);
+// The editing cycle's album half, in a worker of its own for the reason the
+// pages-and-inbox half is: each of these tests makes its own page, album and
+// images (publishedAlbumPage) or adds an image the seeded home page already
+// uses, and none touches the seeded robot or sponsor, the people, or another
+// test's images, so they run beside the rest of this file as one queue.
+test.describe('the editing cycle, albums in a worker of their own', () => {
+  test.describe.configure({ mode: 'parallel' });
 
-      const addToAlbum = async () => {
-        await clickSettled(page, `#${prefix}-album-add`);
-        const dialog = page.locator('dialog#picker-dialog[open]');
-        await expect(dialog).toBeVisible();
-        await expect(page.getByRole('dialog', { name: `Add an image to ${album}` })).toBeVisible();
-        await page.locator('#picker-search').fill(key);
-        await waitForDomQuiet(page);
-        const tile = dialog.locator('.picker-grid > li > button').filter({
-          has: page.locator('.picker-tile-key', { hasText: /^logo\.site$/ }),
-        });
-        await clickSettled(page, tile);
-        await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
-        await expect(page.locator('#placement-picture')).toBeVisible();
-        await expect(page.locator('#placement-caption')).toBeVisible();
-        return dialog;
-      };
+  test.describe('the editing cycle: albums and the library', () => {
+    test.describe.configure({ mode: 'default', retries: 0 });
 
-      const visitorSees = async (shown: boolean) => {
+    // ── A gallery section's album (drafts spec §5) ───────────────────────
+    //
+    // Add image to this album records the add in the page's draft: the public
+    // gallery shows it only once the page is published.
+    test('a photo added to a gallery section\'s album reaches the public gallery only at Publish; a second add is refused', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      const slug = 'e2e-album-add';
+      const album = 'E2E album add';
+      const caption = 'An e2e caption for the album';
+      const albumWords = 'The team logo at an e2e album add';
+      // An image the seeded home page already uses, so adding it here and
+      // removing it again never moves the dashboard's Unused count, which
+      // another test in this file reads while this one runs.
+      const key = 'logo.site';
+      let added = false;
+      let pageMade = false;
+      try {
+        const live = await createPage(page, { slug, title: 'E2E Album Add' });
+        await clickSettled(page, '#add-section');
+        const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+        await expect(sectionType).toHaveCount(1);
+        await openPageEditor(page, live, 'E2E Album Add');
+        const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+
+        // Saved as a gallery naming the album: the controls are built from the
+        // saved type, so they appear only after this Save.
+        await expect(page.locator(`#${draftPrefix}-album-add`)).toHaveCount(0);
+        await saveForm(
+          page,
+          [
+            [`#${draftPrefix}-type`, { option: 'Gallery' }],
+            [`#${draftPrefix}-asset-key`, album],
+          ],
+          '#save-draft',
+        );
+        await publishDraft(page, live);
+        pageMade = true;
+        await openPageEditor(page, slug, 'E2E Album Add');
+        // The section has its row now, and its prefix with it.
+        const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+        const photos = page.locator(`#${prefix}-album-photos`);
+        await expect(photos).toHaveText('No photos in this album yet.');
+        await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveCount(0);
+
+        const addToAlbum = async () => {
+          await clickSettled(page, `#${prefix}-album-add`);
+          const dialog = page.locator('dialog#picker-dialog[open]');
+          await expect(dialog).toBeVisible();
+          await expect(page.getByRole('dialog', { name: `Add an image to ${album}` })).toBeVisible();
+          await page.locator('#picker-search').fill(key);
+          await waitForDomQuiet(page);
+          const tile = dialog.locator('.picker-grid > li > button').filter({
+            has: page.locator('.picker-tile-key', { hasText: /^logo\.site$/ }),
+          });
+          await clickSettled(page, tile);
+          await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
+          await expect(page.locator('#placement-picture')).toBeVisible();
+          await expect(page.locator('#placement-caption')).toBeVisible();
+          return dialog;
+        };
+
+        const visitorSees = async (shown: boolean) => {
+          const anonymous = await browser.newContext();
+          try {
+            const visitor = await anonymous.newPage();
+            await gotoSettled(visitor, `/${slug}`);
+            await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(
+              shown ? 1 : 0,
+            );
+          } finally {
+            await anonymous.close();
+          }
+        };
+
+        const dialog = await addToAlbum();
+        // Described in this album: the image brought no words of its own.
+        await expect(page.locator('#placement-alt')).toHaveValue('');
+        await page.locator('#placement-alt').fill(albumWords);
+        await page.locator('#placement-caption').fill(caption);
+        await clickSettled(page, '#placement-done');
+        await expect(dialog).toHaveCount(0);
+        await expectToast(page, 'Added to your changes. It goes on the site when the page is published.');
+        await expect(photos.locator('img[alt]')).toHaveCount(1);
+        // A tile is named by its caption; the key is its data, and the popup's.
+        await expect(photos.locator(`button[data-album-key="${key}"]`)).toHaveCount(1);
+        await expect(photos).toContainText(caption);
+        await expect(photos).toContainText('Added, not on the site yet');
+
+        // Not on the site yet.
+        await visitorSees(false);
+
+        // Publish names nothing else: no other page shows this album.
+        await clickSettled(page, '#publish-page');
+        await expect(page.locator('#publish-confirm')).toBeVisible();
+        await expect(page.locator('#publish-other-pages')).toHaveCount(0);
+        await clickSettled(page, '#publish-confirm');
+        // Before anything can fail: the entry is written now.
+        added = true;
+        await expectToastContaining(page, 'Published.');
+        await expect(photos).not.toContainText('Added, not on the site yet');
+        await visitorSees(true);
+
+        // The same image again: refused inside the popup, which stays open.
+        const again = await addToAlbum();
+        await page.locator('#placement-alt').fill(albumWords);
+        await clickSettled(page, '#placement-done');
+        await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
+        await expect(again).toBeVisible();
+
+        // On /admin/media the image's popup lists this album among its uses,
+        // with the words written for it there, linking to the page that shows it.
+        await gotoSettled(page, `/admin/media/find/${key}`);
+        await clickSettled(page, `#media-tile-${assetIdPart(key)}`);
+        await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+        const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
+        await expect(use).toHaveCount(1);
+        await expect(use).toContainText(`Alt: ${albumWords}`);
+        // It lands on the gallery section showing the album (scroll_to_use.js).
+        await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}#section-\\d+$`));
+
+        // The words are changed where the album is edited: the photo's popup in
+        // the page editor, then Publish.
+        await openPageEditor(page, slug, 'E2E Album Add');
+        await clickSettled(page, photos.locator(`button[data-album-key="${key}"]`));
+        await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+        await page.locator('#album-photo-alt').fill('The team logo, in the album');
+        await clickSettled(page, '#album-photo-done');
+        await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+        await clickSettled(page, '#publish-page');
+        await clickSettled(page, '#publish-confirm');
+        await expectToastContaining(page, 'Published.');
         const anonymous = await browser.newContext();
         try {
           const visitor = await anonymous.newPage();
           await gotoSettled(visitor, `/${slug}`);
-          await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toHaveCount(
-            shown ? 1 : 0,
-          );
+          await expect(visitor.locator('.section-gallery img[alt="The team logo, in the album"]')).toHaveCount(1);
         } finally {
           await anonymous.close();
         }
-      };
-
-      const dialog = await addToAlbum();
-      // Described in this album: the image brought no words of its own.
-      await expect(page.locator('#placement-alt')).toHaveValue('');
-      await page.locator('#placement-alt').fill(albumWords);
-      await page.locator('#placement-caption').fill(caption);
-      await clickSettled(page, '#placement-done');
-      await expect(dialog).toHaveCount(0);
-      await expectToast(page, 'Added to your changes. It goes on the site when the page is published.');
-      await expect(photos.locator('img[alt]')).toHaveCount(1);
-      // A tile is named by its caption; the key is its data, and the popup's.
-      await expect(photos.locator(`button[data-album-key="${key}"]`)).toHaveCount(1);
-      await expect(photos).toContainText(caption);
-      await expect(photos).toContainText('Added, not on the site yet');
-
-      // Not on the site yet.
-      await visitorSees(false);
-
-      // Publish names nothing else: no other page shows this album.
-      await clickSettled(page, '#publish-page');
-      await expect(page.locator('#publish-confirm')).toBeVisible();
-      await expect(page.locator('#publish-other-pages')).toHaveCount(0);
-      await clickSettled(page, '#publish-confirm');
-      // Before anything can fail: the entry is written now.
-      added = true;
-      await expectToastContaining(page, 'Published.');
-      await expect(photos).not.toContainText('Added, not on the site yet');
-      await visitorSees(true);
-
-      // The same image again: refused inside the popup, which stays open.
-      const again = await addToAlbum();
-      await page.locator('#placement-alt').fill(albumWords);
-      await clickSettled(page, '#placement-done');
-      await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
-      await expect(again).toBeVisible();
-
-      // On /admin/media the image's popup lists this album among its uses,
-      // with the words written for it there, linking to the page that shows it.
-      await gotoSettled(page, `/admin/media/find/${key}`);
-      await clickSettled(page, `#media-tile-${assetIdPart(key)}`);
-      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
-      const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
-      await expect(use).toHaveCount(1);
-      await expect(use).toContainText(`Alt: ${albumWords}`);
-      // It lands on the gallery section showing the album (scroll_to_use.js).
-      await expect(use.getByRole('link')).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}#section-\\d+$`));
-
-      // The words are changed where the album is edited: the photo's popup in
-      // the page editor, then Publish.
-      await openPageEditor(page, slug, 'E2E Album Add');
-      await clickSettled(page, photos.locator(`button[data-album-key="${key}"]`));
-      await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
-      await page.locator('#album-photo-alt').fill('The team logo, in the album');
-      await clickSettled(page, '#album-photo-done');
-      await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
-      await clickSettled(page, '#publish-page');
-      await clickSettled(page, '#publish-confirm');
-      await expectToastContaining(page, 'Published.');
-      const anonymous = await browser.newContext();
-      try {
-        const visitor = await anonymous.newPage();
-        await gotoSettled(visitor, `/${slug}`);
-        await expect(visitor.locator('.section-gallery img[alt="The team logo, in the album"]')).toHaveCount(1);
       } finally {
-        await anonymous.close();
+        // Leave nothing behind, through the app: the gallery entry, then the page.
+        try {
+          if (added) {
+            // The album's entry, through its editor: Remove from album, then
+            // Publish (logo.site itself is the home page's and stays).
+            await openPageEditor(page, slug, 'E2E Album Add');
+            const tile = page.locator(`button[data-album-key="${key}"]`);
+            if ((await tile.count()) > 0) {
+              await clickSettled(page, tile);
+              await clickSettled(page, '#album-photo-remove');
+              await clickSettled(page, '#album-remove-action');
+              await expect(tile).toHaveCount(0);
+              await clickSettled(page, '#publish-page');
+              await clickSettled(page, '#publish-confirm');
+              await expectToastContaining(page, 'Published.');
+            }
+          }
+          if (pageMade) {
+            await deletePage(page, slug, 'E2E Album Add');
+          }
+        } finally {
+          await coach.close();
+        }
       }
-    } finally {
-      // Leave nothing behind, through the app: the gallery entry, then the page.
+    });
+
+    // The partner's report of 2026-12-10: a photo added to an album, then the
+    // editor left and reopened (Preview, or Edit captions and order and Back),
+    // was dropped by the next add. The editor's own load() overrode Wt's, so Wt
+    // re-read the saved state after the form was built and the next add started
+    // from no album changes.
+    test('photos uploaded from Add image to this album reach the public gallery at Publish', async ({ browser }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      const stamp = Date.now().toString(36);
+      const slug = `e2e-album-upload-${stamp}`;
+      const title = `E2E Album Upload ${stamp}`;
+      const album = `E2E album upload ${stamp}`;
+      const keys = [`e2e-album-upload-${stamp}-a`, `e2e-album-upload-${stamp}-b`];
+      let pageMade = false;
       try {
-        if (added) {
-          // The album's entry, through its editor: Remove from album, then
-          // Publish (logo.site itself is the home page's and stays).
-          await openPageEditor(page, slug, 'E2E Album Add');
-          const tile = page.locator(`button[data-album-key="${key}"]`);
-          if ((await tile.count()) > 0) {
-            await clickSettled(page, tile);
-            await clickSettled(page, '#album-photo-remove');
-            await clickSettled(page, '#album-remove-action');
-            await expect(tile).toHaveCount(0);
-            await clickSettled(page, '#publish-page');
-            await clickSettled(page, '#publish-confirm');
-            await expectToastContaining(page, 'Published.');
+        const live = await createPage(page, { slug, title });
+        await clickSettled(page, '#add-section');
+        const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+        await expect(sectionType).toHaveCount(1);
+        await openPageEditor(page, live, title);
+        const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+        await saveForm(
+          page,
+          [
+            [`#${draftPrefix}-type`, { option: 'Gallery' }],
+            [`#${draftPrefix}-asset-key`, album],
+          ],
+          '#save-draft',
+        );
+        await publishDraft(page, live);
+        pageMade = true;
+        await openPageEditor(page, slug, title);
+        const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+        const photos = page.locator(`#${prefix}-album-photos`);
+
+        for (const [i, key] of keys.entries()) {
+          await clickSettled(page, `#${prefix}-album-add`);
+          const dialog = page.locator('dialog#picker-dialog[open]');
+          await expect(dialog).toBeVisible();
+          await clickSettled(page, '#picker-tab-add');
+          await page.locator('#picker-upload-key').fill(key);
+          await dialog.locator('input[type="file"]').setInputFiles({
+            name: `album-${i}.png`,
+            mimeType: 'image/png',
+            buffer: UPLOAD_FIXTURE_PNG,
+          });
+          await clickSettled(page, '#picker-upload-submit');
+          await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
+          await page.locator('#placement-alt').fill(`Album upload photo ${i}`);
+          await clickSettled(page, '#placement-done');
+          await expect(dialog).toHaveCount(0);
+          await expect(photos).toContainText(key);
+          if (i === 0) {
+            // Away and back in this session: the reopened editor must still
+            // hold the first add, so the second does not replace it.
+            await clickSettled(page, '#preview-draft');
+            await clickSettled(page, '#preview-back');
+            await expect(photos).toContainText(key);
+            // A new editor, its sections drawn closed: opened again.
+            await openSection(page, prefix);
           }
         }
-        if (pageMade) {
-          await deletePage(page, slug, 'E2E Album Add');
+        await expect(photos.getByText('Added, not on the site yet')).toHaveCount(2);
+
+        await clickSettled(page, '#publish-page');
+        await expect(page.locator('#publish-confirm')).toBeVisible();
+        await clickSettled(page, '#publish-confirm');
+        await expectToastContaining(page, 'Published.');
+        await expect(photos.getByText('Added, not on the site yet')).toHaveCount(0);
+        for (const key of keys) {
+          await expect(photos).toContainText(key);
+        }
+
+        const anonymous = await browser.newContext();
+        try {
+          const visitor = await anonymous.newPage();
+          await gotoSettled(visitor, `/${slug}`);
+          for (const i of [0, 1]) {
+            await expect(visitor.locator(`.section-gallery img[alt="Album upload photo ${i}"]`)).toHaveCount(1);
+          }
+        } finally {
+          await anonymous.close();
         }
       } finally {
-        await coach.close();
+        try {
+          if (pageMade) {
+            await deletePage(page, slug, title);
+          }
+        } finally {
+          await coach.close();
+        }
       }
-    }
-  });
+    });
 
-  // The partner's report of 2026-12-10: a photo added to an album, then the
-  // editor left and reopened (Preview, or Edit captions and order and Back),
-  // was dropped by the next add. The editor's own load() overrode Wt's, so Wt
-  // re-read the saved state after the form was built and the next add started
-  // from no album changes.
-  test('photos uploaded from Add image to this album reach the public gallery at Publish', async ({ browser }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    const stamp = Date.now().toString(36);
-    const slug = `e2e-album-upload-${stamp}`;
-    const title = `E2E Album Upload ${stamp}`;
-    const album = `E2E album upload ${stamp}`;
-    const keys = [`e2e-album-upload-${stamp}-a`, `e2e-album-upload-${stamp}-b`];
-    let pageMade = false;
-    try {
+    // The partner's findings of 2026-12-10, in one gallery section.
+    test('a gallery with no album name says so on its field; the picker checks the key and survives a cancelled chooser', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      const stamp = Date.now().toString(36);
+      const slug = `e2e-album-name-${stamp}`;
+      const title = `E2E Album Name ${stamp}`;
+      let live = '';
+      try {
+        live = await createPage(page, { slug, title });
+        await clickSettled(page, '#add-section');
+        const sectionType = page.locator('select[id^="section-"][id$="-type"]');
+        await expect(sectionType).toHaveCount(1);
+        await openPageEditor(page, live, title);
+        const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
+        await openSection(page, prefix);
+        await page.locator(`#${prefix}-type`).selectOption({ label: 'Gallery' });
+        await clickSettled(page, '#save-draft');
+        // The save redraws the form, the section still open.
+        await expect(page.locator(`#${prefix}-album-add`)).toBeVisible();
+
+        // No album name: said on the Album field, which takes the focus.
+        await clickSettled(page, `#${prefix}-album-add`);
+        const album = page.locator(`#${prefix}-asset-key`);
+        await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('Name the album first, then add images to it.');
+        await expect(album).toHaveAttribute('aria-invalid', 'true');
+        await expect(album).toBeFocused();
+        await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+
+        await album.fill(`E2E album name ${stamp}`);
+        await album.blur();
+        await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('');
+        await clickSettled(page, `#${prefix}-album-add`);
+        const dialog = page.locator('dialog#picker-dialog[open]');
+        await expect(dialog).toBeVisible();
+        await clickSettled(page, '#picker-tab-add');
+
+        // Upload with no key: refused on the Key field before anything is sent.
+        await dialog.locator('input[type="file"]').setInputFiles({
+          name: 'unsent.png',
+          mimeType: 'image/png',
+          buffer: UPLOAD_FIXTURE_PNG,
+        });
+        await clickSettled(page, '#picker-upload-submit');
+        await expect(page.locator('#picker-upload-key-error')).toHaveText(
+          'Give the image a key — a short name like robot.tim.hero that the page content refers to.',
+        );
+        await expect(page.locator('#picker-upload-progress-status')).toHaveText('');
+        await expect(page.locator('#placement-alt')).toHaveCount(0);
+
+        // A file chooser dismissed fires a bubbling cancel at its input: no
+        // close request, so neither the popup nor its question answers it.
+        await page.locator('#picker-upload-key').fill('typed.but.unsent');
+        await dialog
+          .locator('input[type="file"]')
+          .evaluate((input) => input.dispatchEvent(new Event('cancel', { bubbles: true })));
+        await expect(dialog).toBeVisible();
+        await expect(page.locator('dialog#picker-dialog-confirm[open]')).toHaveCount(0);
+      } finally {
+        try {
+          if (live) {
+            await deletePage(page, live, title);
+          }
+        } finally {
+          await coach.close();
+        }
+      }
+    });
+
+    // ── The album editor (spec 2026-12-11-media-library-album-editor) ──
+    //
+    // Each test makes its own published page whose one gallery section names
+    // its own album, filled through the picker's Add tab with photos uploaded
+    // under its own keys, so nothing another worker reads moves. The photos
+    // leave with their images (deleteListedImage), then the page goes.
+    async function publishedAlbumPage(
+      page: Page,
+      stamp: string,
+      count: number,
+    ): Promise<{ slug: string; title: string; album: string; prefix: string; keys: string[]; names: string[] }> {
+      const slug = `e2e-album-ed-${stamp}`;
+      const title = `E2E Album Editor ${stamp}`;
+      const album = `E2E album editor ${stamp}`;
+      const keys = Array.from({ length: count }, (_, i) => `e2e-album-ed-${stamp}-${i + 1}`);
+      const names = Array.from({ length: count }, (_, i) => `Album editor photo ${i + 1} ${stamp}`);
       const live = await createPage(page, { slug, title });
       await clickSettled(page, '#add-section');
       const sectionType = page.locator('select[id^="section-"][id$="-type"]');
@@ -4394,11 +4595,8 @@ test.describe('the editing cycle', () => {
         '#save-draft',
       );
       await publishDraft(page, live);
-      pageMade = true;
       await openPageEditor(page, slug, title);
       const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
-      const photos = page.locator(`#${prefix}-album-photos`);
-
       for (const [i, key] of keys.entries()) {
         await clickSettled(page, `#${prefix}-album-add`);
         const dialog = page.locator('dialog#picker-dialog[open]');
@@ -4406,544 +4604,387 @@ test.describe('the editing cycle', () => {
         await clickSettled(page, '#picker-tab-add');
         await page.locator('#picker-upload-key').fill(key);
         await dialog.locator('input[type="file"]').setInputFiles({
-          name: `album-${i}.png`,
+          name: `album-editor-${i}.png`,
           mimeType: 'image/png',
           buffer: UPLOAD_FIXTURE_PNG,
         });
         await clickSettled(page, '#picker-upload-submit');
         await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
-        await page.locator('#placement-alt').fill(`Album upload photo ${i}`);
+        await page.locator('#placement-alt').fill(`Words for ${names[i]}`);
+        await page.locator('#placement-caption').fill(names[i]);
         await clickSettled(page, '#placement-done');
         await expect(dialog).toHaveCount(0);
-        await expect(photos).toContainText(key);
-        if (i === 0) {
-          // Away and back in this session: the reopened editor must still
-          // hold the first add, so the second does not replace it.
-          await clickSettled(page, '#preview-draft');
-          await clickSettled(page, '#preview-back');
-          await expect(photos).toContainText(key);
-          // A new editor, its sections drawn closed: opened again.
-          await openSection(page, prefix);
-        }
+        await expect(page.locator(`#${prefix}-album-photos button[data-album-key="${key}"]`)).toHaveCount(1);
       }
-      await expect(photos.getByText('Added, not on the site yet')).toHaveCount(2);
-
       await clickSettled(page, '#publish-page');
       await expect(page.locator('#publish-confirm')).toBeVisible();
       await clickSettled(page, '#publish-confirm');
       await expectToastContaining(page, 'Published.');
-      await expect(photos.getByText('Added, not on the site yet')).toHaveCount(0);
-      for (const key of keys) {
-        await expect(photos).toContainText(key);
-      }
+      return { slug, title, album, prefix, keys, names };
+    }
 
+    async function removeAlbumPage(page: Page, made: { slug: string; title: string; keys: string[] } | undefined) {
+      if (made === undefined) return;
+      // The page first: its deletion ends every working copy of it, which a
+      // test stopped before Publish leaves holding these images, and an image
+      // a copy uses cannot be deleted.
+      await deletePage(page, made.slug, made.title);
+      for (const key of made.keys) {
+        await deleteListedImage(page, key);
+      }
+    }
+
+    // The public gallery's photos, in order: each its alt text.
+    async function publicGallery(browser: Browser, slug: string): Promise<string[]> {
       const anonymous = await browser.newContext();
       try {
         const visitor = await anonymous.newPage();
         await gotoSettled(visitor, `/${slug}`);
-        for (const i of [0, 1]) {
-          await expect(visitor.locator(`.section-gallery img[alt="Album upload photo ${i}"]`)).toHaveCount(1);
-        }
+        return await visitor
+          .locator('.section-gallery img')
+          .evaluateAll((imgs) => imgs.map((img) => img.getAttribute('alt') ?? '(none)'));
       } finally {
         await anonymous.close();
       }
-    } finally {
+    }
+
+    test('the album editor: moves in the popup, words and caption, Remove and Undo, and Publish', async ({ browser }) => {
+      test.setTimeout(180_000);
+      const { context: coach, page } = await coachBrowser(browser);
+      const stamp = Date.now().toString(36);
+      let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
       try {
-        if (pageMade) {
-          await deletePage(page, slug, title);
+        made = await publishedAlbumPage(page, stamp, 4);
+        const { slug, title, prefix, keys, names } = made;
+        expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+        await openPageEditor(page, slug, title);
+        const grid = page.locator(`#${prefix}-album-photos`);
+        const tiles = grid.locator('ul.album-grid > li > button[data-album-key]');
+        const order = () => tiles.evaluateAll((all) => all.map((t) => t.getAttribute('data-album-key')));
+        await expect.poll(order).toEqual(keys);
+
+        // Move later twice: the sentence and the outlined square follow, and
+        // the focus stays on Move later.
+        await openSection(page, prefix);
+        await clickSettled(page, tiles.nth(0));
+        const popup = page.locator('dialog#album-photo-dialog[open]');
+        await expect(popup).toBeVisible();
+        await expect(page.locator('#album-photo-position')).toHaveText(`Position 1 of 4 — first, before “${names[1]}”`);
+        await expect(page.locator('#album-photo-first')).toBeDisabled();
+        await page.locator('#album-photo-later').click();
+        await expect(page.locator('#album-photo-position')).toHaveText(
+          `Position 2 of 4 — after “${names[1]}”, before “${names[2]}”`,
+        );
+        await expect(page.locator('#album-photo-later')).toBeFocused();
+        await page.locator('#album-photo-later').click();
+        await expect(page.locator('#album-photo-position')).toHaveText(
+          `Position 3 of 4 — after “${names[2]}”, before “${names[3]}”`,
+        );
+        await expect(page.locator('#album-photo-later')).toBeFocused();
+        const cells = page.locator('#album-photo-strip > *');
+        await expect(cells).toHaveCount(4);
+        await expect(cells.nth(2)).toHaveClass(/is-current/);
+        await expect(page.locator('#album-photo-strip .is-current')).toHaveCount(1);
+
+        // Its caption and words, stored as typed; Done only closes.
+        await page.locator('#album-photo-caption').fill(`Renamed ${stamp}`);
+        await page.locator('#album-photo-alt').fill(`New words ${stamp}`);
+        await clickSettled(page, '#album-photo-done');
+        await expect(popup).toHaveCount(0);
+        await expect.poll(order).toEqual([keys[1], keys[2], keys[0], keys[3]]);
+        await expect(tiles.nth(2)).toHaveAccessibleName(`Renamed ${stamp}, photo 3 of 4`);
+
+        // Preview is the public renderer over the copy.
+        await clickSettled(page, '#preview-draft');
+        await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
+        await expect(page.locator('.section-gallery figcaption', { hasText: `Renamed ${stamp}` })).toHaveCount(1);
+        await expect(page.locator(`.section-gallery img[alt="New words ${stamp}"]`)).toHaveCount(1);
+        // Not on the site yet.
+        expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
+
+        // Remove from album asks, the photo leaves the grid, and Undo puts it back.
+        await openPageEditor(page, slug, title);
+        await openSection(page, prefix);
+        await clickSettled(page, tiles.nth(3));
+        await expect(popup).toBeVisible();
+        await clickSettled(page, '#album-photo-remove');
+        await expect(page.locator('#album-remove-explanation')).toBeVisible();
+        await expect(page.locator('#album-remove-safe')).toBeFocused();
+        await clickSettled(page, '#album-remove-action');
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        await expect(tiles).toHaveCount(3);
+        const removed = page.locator(`#${prefix}-album-removed`);
+        await expect(removed).toContainText('1 photo removed, still on the site until published');
+        await removed.locator('summary').click();
+        await expect(removed.locator('.album-removed-name')).toHaveText(names[3]);
+        await clickSettled(page, `#${prefix}-album-undo-1`);
+        await expect(tiles).toHaveCount(4);
+        await expect(page.locator(`#${prefix}-album-removed`)).toHaveCount(0);
+
+        // A photo's words cleared, Decorative unticked: Publish refuses it, naming it.
+        await clickSettled(page, tiles.nth(0));
+        await expect(popup).toBeVisible();
+        await page.locator('#album-photo-alt').fill('');
+        await clickSettled(page, '#album-photo-done');
+        await expect(popup).toHaveCount(0);
+        await expectAllSaved(page);
+        await clickSettled(page, '#publish-page');
+        await expect(page.getByText(`“${names[1]}” has no description. Describe this photo, or tick Decorative.`).first()).toBeVisible();
+        await expect(page.locator('#publish-confirm')).toHaveCount(0);
+        // Described again, it publishes, in the new order with the new words.
+        await openPageEditor(page, slug, title);
+        await clickSettled(page, tiles.nth(0));
+        await page.locator('#album-photo-alt').fill(`Words for ${names[1]}`);
+        await clickSettled(page, '#album-photo-done');
+        await expectAllSaved(page);
+        await clickSettled(page, '#publish-page');
+        await expect(page.locator('#publish-confirm')).toBeVisible();
+        await clickSettled(page, '#publish-confirm');
+        await expectToastContaining(page, 'Published.');
+        expect(await publicGallery(browser, slug)).toEqual([
+          `Words for ${names[1]}`,
+          `Words for ${names[2]}`,
+          `New words ${stamp}`,
+          `Words for ${names[3]}`,
+        ]);
+      } finally {
+        try {
+          await removeAlbumPage(page, made);
+        } finally {
+          await coach.close();
+        }
+      }
+    });
+
+    test("without JavaScript the album photo's page moves it, saves its caption and Decorative, and removes it", async ({
+      browser,
+    }) => {
+      test.setTimeout(180_000);
+      const { context: coach, page } = await coachBrowser(browser);
+      const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+      const stamp = Date.now().toString(36);
+      let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
+      try {
+        made = await publishedAlbumPage(page, stamp, 3);
+        const { slug, title, prefix, keys, names } = made;
+        const section = prefix.replace(/^section-/, '');
+        const p = plain.page;
+
+        // A tile is a link to its photo's page.
+        await openPageEditor(p, slug, title);
+        const second = p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`).nth(1);
+        await expect(second).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/album/${section}/2$`));
+        await gotoSettled(p, `/admin/pages/${slug}/album/${section}/2`);
+        await expect(p.locator('#album-photo-key')).toHaveText(keys[1]);
+
+        // Move earlier lands on the photo's new page.
+        await clickSettled(p, '#album-photo-earlier');
+        await expect(p).toHaveURL(new RegExp(`/album/${section}/1$`));
+        await expect(p.locator('#album-photo-position')).toHaveText(`Position 1 of 3 — first, before “${names[0]}”`);
+
+        // Its caption, and Decorative with its alt text cleared, saved together.
+        await setForm(p, [
+          ['#album-photo-caption', `Plain caption ${stamp}`],
+          ['#album-photo-decorative', { checked: true }],
+          ['#album-photo-alt', ''],
+        ]);
+        await clickSettled(p, '#album-photo-save');
+        await expect(p.getByText('Saved.').first()).toBeAttached();
+        await gotoSettled(p, `/admin/pages/${slug}/album/${section}/1`);
+        await expect(p.locator('#album-photo-caption')).toHaveValue(`Plain caption ${stamp}`);
+        await expect(p.locator('#album-photo-decorative')).toBeChecked();
+
+        // Remove the last photo, asked in place.
+        await gotoSettled(p, `/admin/pages/${slug}/album/${section}/3`);
+        await expect(p.locator('#album-photo-key')).toHaveText(keys[2]);
+        await clickSettled(p, '#album-photo-remove');
+        await expect(p.locator('#album-remove-safe')).toBeVisible();
+        await clickSettled(p, '#album-remove-action');
+        // Back to the editor with the gallery's section drawn open, at its album.
+        await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}/open/${section}#${prefix}-album$`));
+        await expect(p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`)).toHaveCount(2);
+
+        await publishDraft(p, slug);
+        const anonymous = await browser.newContext();
+        try {
+          const visitor = await anonymous.newPage();
+          await gotoSettled(visitor, `/${slug}`);
+          const imgs = visitor.locator('.section-gallery img');
+          await expect(imgs).toHaveCount(2);
+          // Decorative: an empty alt, its caption still shown.
+          await expect(imgs.nth(0)).toHaveAttribute('alt', '');
+          await expect(visitor.locator('.section-gallery figcaption').first()).toHaveText(`Plain caption ${stamp}`);
+          await expect(imgs.nth(1)).toHaveAttribute('alt', `Words for ${names[0]}`);
+        } finally {
+          await anonymous.close();
         }
       } finally {
-        await coach.close();
-      }
-    }
-  });
-
-  // The partner's findings of 2026-12-10, in one gallery section.
-  test('a gallery with no album name says so on its field; the picker checks the key and survives a cancelled chooser', async ({
-    browser,
-  }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    const stamp = Date.now().toString(36);
-    const slug = `e2e-album-name-${stamp}`;
-    const title = `E2E Album Name ${stamp}`;
-    let live = '';
-    try {
-      live = await createPage(page, { slug, title });
-      await clickSettled(page, '#add-section');
-      const sectionType = page.locator('select[id^="section-"][id$="-type"]');
-      await expect(sectionType).toHaveCount(1);
-      await openPageEditor(page, live, title);
-      const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
-      await openSection(page, prefix);
-      await page.locator(`#${prefix}-type`).selectOption({ label: 'Gallery' });
-      await clickSettled(page, '#save-draft');
-      // The save redraws the form, the section still open.
-      await expect(page.locator(`#${prefix}-album-add`)).toBeVisible();
-
-      // No album name: said on the Album field, which takes the focus.
-      await clickSettled(page, `#${prefix}-album-add`);
-      const album = page.locator(`#${prefix}-asset-key`);
-      await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('Name the album first, then add images to it.');
-      await expect(album).toHaveAttribute('aria-invalid', 'true');
-      await expect(album).toBeFocused();
-      await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
-
-      await album.fill(`E2E album name ${stamp}`);
-      await album.blur();
-      await expect(page.locator(`#${prefix}-asset-key-error`)).toHaveText('');
-      await clickSettled(page, `#${prefix}-album-add`);
-      const dialog = page.locator('dialog#picker-dialog[open]');
-      await expect(dialog).toBeVisible();
-      await clickSettled(page, '#picker-tab-add');
-
-      // Upload with no key: refused on the Key field before anything is sent.
-      await dialog.locator('input[type="file"]').setInputFiles({
-        name: 'unsent.png',
-        mimeType: 'image/png',
-        buffer: UPLOAD_FIXTURE_PNG,
-      });
-      await clickSettled(page, '#picker-upload-submit');
-      await expect(page.locator('#picker-upload-key-error')).toHaveText(
-        'Give the image a key — a short name like robot.tim.hero that the page content refers to.',
-      );
-      await expect(page.locator('#picker-upload-progress-status')).toHaveText('');
-      await expect(page.locator('#placement-alt')).toHaveCount(0);
-
-      // A file chooser dismissed fires a bubbling cancel at its input: no
-      // close request, so neither the popup nor its question answers it.
-      await page.locator('#picker-upload-key').fill('typed.but.unsent');
-      await dialog
-        .locator('input[type="file"]')
-        .evaluate((input) => input.dispatchEvent(new Event('cancel', { bubbles: true })));
-      await expect(dialog).toBeVisible();
-      await expect(page.locator('dialog#picker-dialog-confirm[open]')).toHaveCount(0);
-    } finally {
-      try {
-        if (live) {
-          await deletePage(page, live, title);
+        try {
+          await removeAlbumPage(page, made);
+        } finally {
+          await plain.context.close();
+          await coach.close();
         }
-      } finally {
-        await coach.close();
       }
-    }
-  });
+    });
 
-  // ── The album editor (spec 2026-12-11-media-library-album-editor) ──
-  //
-  // Each test makes its own published page whose one gallery section names
-  // its own album, filled through the picker's Add tab with photos uploaded
-  // under its own keys, so nothing another worker reads moves. The photos
-  // leave with their images (deleteListedImage), then the page goes.
-  async function publishedAlbumPage(
-    page: Page,
-    stamp: string,
-    count: number,
-  ): Promise<{ slug: string; title: string; album: string; prefix: string; keys: string[]; names: string[] }> {
-    const slug = `e2e-album-ed-${stamp}`;
-    const title = `E2E Album Editor ${stamp}`;
-    const album = `E2E album editor ${stamp}`;
-    const keys = Array.from({ length: count }, (_, i) => `e2e-album-ed-${stamp}-${i + 1}`);
-    const names = Array.from({ length: count }, (_, i) => `Album editor photo ${i + 1} ${stamp}`);
-    const live = await createPage(page, { slug, title });
-    await clickSettled(page, '#add-section');
-    const sectionType = page.locator('select[id^="section-"][id$="-type"]');
-    await expect(sectionType).toHaveCount(1);
-    await openPageEditor(page, live, title);
-    const draftPrefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
-    await saveForm(
-      page,
-      [
-        [`#${draftPrefix}-type`, { option: 'Gallery' }],
-        [`#${draftPrefix}-asset-key`, album],
-      ],
-      '#save-draft',
-    );
-    await publishDraft(page, live);
-    await openPageEditor(page, slug, title);
-    const prefix = (await sectionType.getAttribute('id'))!.replace(/-type$/, '');
-    for (const [i, key] of keys.entries()) {
-      await clickSettled(page, `#${prefix}-album-add`);
-      const dialog = page.locator('dialog#picker-dialog[open]');
-      await expect(dialog).toBeVisible();
-      await clickSettled(page, '#picker-tab-add');
-      await page.locator('#picker-upload-key').fill(key);
-      await dialog.locator('input[type="file"]').setInputFiles({
-        name: `album-editor-${i}.png`,
-        mimeType: 'image/png',
-        buffer: UPLOAD_FIXTURE_PNG,
-      });
-      await clickSettled(page, '#picker-upload-submit');
-      await expect(page.locator('#placement-alt')).toBeVisible({ timeout: 20_000 });
-      await page.locator('#placement-alt').fill(`Words for ${names[i]}`);
-      await page.locator('#placement-caption').fill(names[i]);
-      await clickSettled(page, '#placement-done');
-      await expect(dialog).toHaveCount(0);
-      await expect(page.locator(`#${prefix}-album-photos button[data-album-key="${key}"]`)).toHaveCount(1);
-    }
-    await clickSettled(page, '#publish-page');
-    await expect(page.locator('#publish-confirm')).toBeVisible();
-    await clickSettled(page, '#publish-confirm');
-    await expectToastContaining(page, 'Published.');
-    return { slug, title, album, prefix, keys, names };
-  }
-
-  async function removeAlbumPage(page: Page, made: { slug: string; title: string; keys: string[] } | undefined) {
-    if (made === undefined) return;
-    // The page first: its deletion ends every working copy of it, which a
-    // test stopped before Publish leaves holding these images, and an image
-    // a copy uses cannot be deleted.
-    await deletePage(page, made.slug, made.title);
-    for (const key of made.keys) {
-      await deleteListedImage(page, key);
-    }
-  }
-
-  // The public gallery's photos, in order: each its alt text.
-  async function publicGallery(browser: Browser, slug: string): Promise<string[]> {
-    const anonymous = await browser.newContext();
-    try {
-      const visitor = await anonymous.newPage();
-      await gotoSettled(visitor, `/${slug}`);
-      return await visitor
-        .locator('.section-gallery img')
-        .evaluateAll((imgs) => imgs.map((img) => img.getAttribute('alt') ?? '(none)'));
-    } finally {
-      await anonymous.close();
-    }
-  }
-
-  test('the album editor: moves in the popup, words and caption, Remove and Undo, and Publish', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const { context: coach, page } = await coachBrowser(browser);
-    const stamp = Date.now().toString(36);
-    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
-    try {
-      made = await publishedAlbumPage(page, stamp, 4);
-      const { slug, title, prefix, keys, names } = made;
-      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
-
-      await openPageEditor(page, slug, title);
-      const grid = page.locator(`#${prefix}-album-photos`);
-      const tiles = grid.locator('ul.album-grid > li > button[data-album-key]');
-      const order = () => tiles.evaluateAll((all) => all.map((t) => t.getAttribute('data-album-key')));
-      await expect.poll(order).toEqual(keys);
-
-      // Move later twice: the sentence and the outlined square follow, and
-      // the focus stays on Move later.
-      await openSection(page, prefix);
-      await clickSettled(page, tiles.nth(0));
-      const popup = page.locator('dialog#album-photo-dialog[open]');
-      await expect(popup).toBeVisible();
-      await expect(page.locator('#album-photo-position')).toHaveText(`Position 1 of 4 — first, before “${names[1]}”`);
-      await expect(page.locator('#album-photo-first')).toBeDisabled();
-      await page.locator('#album-photo-later').click();
-      await expect(page.locator('#album-photo-position')).toHaveText(
-        `Position 2 of 4 — after “${names[1]}”, before “${names[2]}”`,
-      );
-      await expect(page.locator('#album-photo-later')).toBeFocused();
-      await page.locator('#album-photo-later').click();
-      await expect(page.locator('#album-photo-position')).toHaveText(
-        `Position 3 of 4 — after “${names[2]}”, before “${names[3]}”`,
-      );
-      await expect(page.locator('#album-photo-later')).toBeFocused();
-      const cells = page.locator('#album-photo-strip > *');
-      await expect(cells).toHaveCount(4);
-      await expect(cells.nth(2)).toHaveClass(/is-current/);
-      await expect(page.locator('#album-photo-strip .is-current')).toHaveCount(1);
-
-      // Its caption and words, stored as typed; Done only closes.
-      await page.locator('#album-photo-caption').fill(`Renamed ${stamp}`);
-      await page.locator('#album-photo-alt').fill(`New words ${stamp}`);
-      await clickSettled(page, '#album-photo-done');
-      await expect(popup).toHaveCount(0);
-      await expect.poll(order).toEqual([keys[1], keys[2], keys[0], keys[3]]);
-      await expect(tiles.nth(2)).toHaveAccessibleName(`Renamed ${stamp}, photo 3 of 4`);
-
-      // Preview is the public renderer over the copy.
-      await clickSettled(page, '#preview-draft');
-      await page.waitForURL(new RegExp(`/admin/pages/${slug}/preview$`));
-      await expect(page.locator('.section-gallery figcaption', { hasText: `Renamed ${stamp}` })).toHaveCount(1);
-      await expect(page.locator(`.section-gallery img[alt="New words ${stamp}"]`)).toHaveCount(1);
-      // Not on the site yet.
-      expect(await publicGallery(browser, slug)).toEqual(names.map((n) => `Words for ${n}`));
-
-      // Remove from album asks, the photo leaves the grid, and Undo puts it back.
-      await openPageEditor(page, slug, title);
-      await openSection(page, prefix);
-      await clickSettled(page, tiles.nth(3));
-      await expect(popup).toBeVisible();
-      await clickSettled(page, '#album-photo-remove');
-      await expect(page.locator('#album-remove-explanation')).toBeVisible();
-      await expect(page.locator('#album-remove-safe')).toBeFocused();
-      await clickSettled(page, '#album-remove-action');
-      await expect(page.locator('dialog[open]')).toHaveCount(0);
-      await expect(tiles).toHaveCount(3);
-      const removed = page.locator(`#${prefix}-album-removed`);
-      await expect(removed).toContainText('1 photo removed, still on the site until published');
-      await removed.locator('summary').click();
-      await expect(removed.locator('.album-removed-name')).toHaveText(names[3]);
-      await clickSettled(page, `#${prefix}-album-undo-1`);
-      await expect(tiles).toHaveCount(4);
-      await expect(page.locator(`#${prefix}-album-removed`)).toHaveCount(0);
-
-      // A photo's words cleared, Decorative unticked: Publish refuses it, naming it.
-      await clickSettled(page, tiles.nth(0));
-      await expect(popup).toBeVisible();
-      await page.locator('#album-photo-alt').fill('');
-      await clickSettled(page, '#album-photo-done');
-      await expect(popup).toHaveCount(0);
-      await expectAllSaved(page);
-      await clickSettled(page, '#publish-page');
-      await expect(page.getByText(`“${names[1]}” has no description. Describe this photo, or tick Decorative.`).first()).toBeVisible();
-      await expect(page.locator('#publish-confirm')).toHaveCount(0);
-      // Described again, it publishes, in the new order with the new words.
-      await openPageEditor(page, slug, title);
-      await clickSettled(page, tiles.nth(0));
-      await page.locator('#album-photo-alt').fill(`Words for ${names[1]}`);
-      await clickSettled(page, '#album-photo-done');
-      await expectAllSaved(page);
-      await clickSettled(page, '#publish-page');
-      await expect(page.locator('#publish-confirm')).toBeVisible();
-      await clickSettled(page, '#publish-confirm');
-      await expectToastContaining(page, 'Published.');
-      expect(await publicGallery(browser, slug)).toEqual([
-        `Words for ${names[1]}`,
-        `Words for ${names[2]}`,
-        `New words ${stamp}`,
-        `Words for ${names[3]}`,
-      ]);
-    } finally {
+    test("a draft in the old form opens as the album with its change, and publishes it", async ({ browser }) => {
+      test.setTimeout(180_000);
+      const { context: coach, page } = await coachBrowser(browser);
+      const stamp = Date.now().toString(36);
+      let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
       try {
-        await removeAlbumPage(page, made);
+        made = await publishedAlbumPage(page, stamp, 3);
+        const { slug, title, album, prefix, keys, names } = made;
+        // A draft of the page, then its album changes written as a build
+        // before this one wrote them: a list of changes, removing photo 2.
+        await openPageEditor(page, slug, title);
+        await setForm(page, [['#page-meta-description', `Old form ${stamp}`]]);
+        await clickSettled(page, '#save-draft');
+        await expect(page.locator('#draft-banner-preview')).toBeAttached();
+        expect(plantLegacyAlbumDraft(slug, JSON.stringify([{ album, key: keys[1], add: false }]))).toBe(1);
+
+        await openPageEditor(page, slug, title);
+        const tiles = page.locator(`#${prefix}-album-photos ul.album-grid > li > button[data-album-key]`);
+        await expect(tiles).toHaveCount(2);
+        await expect(page.locator(`#${prefix}-album-removed`)).toContainText('1 photo removed');
+        await clickSettled(page, '#publish-page');
+        await expect(page.locator('#publish-confirm')).toBeVisible();
+        await clickSettled(page, '#publish-confirm');
+        await expectToastContaining(page, 'Published.');
+        expect(await publicGallery(browser, slug)).toEqual([`Words for ${names[0]}`, `Words for ${names[2]}`]);
       } finally {
-        await coach.close();
+        try {
+          await removeAlbumPage(page, made);
+        } finally {
+          await coach.close();
+        }
       }
-    }
-  });
+    });
 
-  test("without JavaScript the album photo's page moves it, saves its caption and Decorative, and removes it", async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const { context: coach, page } = await coachBrowser(browser);
-    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
-    const stamp = Date.now().toString(36);
-    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
-    try {
-      made = await publishedAlbumPage(page, stamp, 3);
-      const { slug, title, prefix, keys, names } = made;
-      const section = prefix.replace(/^section-/, '');
-      const p = plain.page;
-
-      // A tile is a link to its photo's page.
-      await openPageEditor(p, slug, title);
-      const second = p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`).nth(1);
-      await expect(second).toHaveAttribute('href', new RegExp(`/admin/pages/${slug}/album/${section}/2$`));
-      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/2`);
-      await expect(p.locator('#album-photo-key')).toHaveText(keys[1]);
-
-      // Move earlier lands on the photo's new page.
-      await clickSettled(p, '#album-photo-earlier');
-      await expect(p).toHaveURL(new RegExp(`/album/${section}/1$`));
-      await expect(p.locator('#album-photo-position')).toHaveText(`Position 1 of 3 — first, before “${names[0]}”`);
-
-      // Its caption, and Decorative with its alt text cleared, saved together.
-      await setForm(p, [
-        ['#album-photo-caption', `Plain caption ${stamp}`],
-        ['#album-photo-decorative', { checked: true }],
-        ['#album-photo-alt', ''],
-      ]);
-      await clickSettled(p, '#album-photo-save');
-      await expect(p.getByText('Saved.').first()).toBeAttached();
-      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/1`);
-      await expect(p.locator('#album-photo-caption')).toHaveValue(`Plain caption ${stamp}`);
-      await expect(p.locator('#album-photo-decorative')).toBeChecked();
-
-      // Remove the last photo, asked in place.
-      await gotoSettled(p, `/admin/pages/${slug}/album/${section}/3`);
-      await expect(p.locator('#album-photo-key')).toHaveText(keys[2]);
-      await clickSettled(p, '#album-photo-remove');
-      await expect(p.locator('#album-remove-safe')).toBeVisible();
-      await clickSettled(p, '#album-remove-action');
-      // Back to the editor with the gallery's section drawn open, at its album.
-      await expect(p).toHaveURL(new RegExp(`/admin/pages/${slug}/open/${section}#${prefix}-album$`));
-      await expect(p.locator(`#${prefix}-album-photos ul.album-grid > li > a.album-tile`)).toHaveCount(2);
-
-      await publishDraft(p, slug);
-      const anonymous = await browser.newContext();
+    // ── The library (/admin/media) ──
+    test('the library: a search by words, each chip, Used in, Replace file, and Delete naming the places', async ({
+      browser,
+    }) => {
+      test.setTimeout(180_000);
+      const { context: coach, page } = await coachBrowser(browser);
+      const stamp = Date.now().toString(36);
+      const unused = `e2e-library-${stamp}`;
+      let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
       try {
-        const visitor = await anonymous.newPage();
-        await gotoSettled(visitor, `/${slug}`);
-        const imgs = visitor.locator('.section-gallery img');
-        await expect(imgs).toHaveCount(2);
-        // Decorative: an empty alt, its caption still shown.
-        await expect(imgs.nth(0)).toHaveAttribute('alt', '');
-        await expect(visitor.locator('.section-gallery figcaption').first()).toHaveText(`Plain caption ${stamp}`);
-        await expect(imgs.nth(1)).toHaveAttribute('alt', `Words for ${names[0]}`);
-      } finally {
-        await anonymous.close();
-      }
-    } finally {
-      try {
-        await removeAlbumPage(page, made);
-      } finally {
-        await plain.context.close();
-        await coach.close();
-      }
-    }
-  });
+        made = await publishedAlbumPage(page, stamp, 1);
+        const { slug, album, keys, names } = made;
+        const inAlbum = keys[0];
+        await uploadImage(page, unused);
+        const tile = (key: string) => page.locator(`#media-tile-${assetIdPart(key)}`);
 
-  test("a draft in the old form opens as the album with its change, and publishes it", async ({ browser }) => {
-    test.setTimeout(180_000);
-    const { context: coach, page } = await coachBrowser(browser);
-    const stamp = Date.now().toString(36);
-    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
-    try {
-      made = await publishedAlbumPage(page, stamp, 3);
-      const { slug, title, album, prefix, keys, names } = made;
-      // A draft of the page, then its album changes written as a build
-      // before this one wrote them: a list of changes, removing photo 2.
-      await openPageEditor(page, slug, title);
-      await setForm(page, [['#page-meta-description', `Old form ${stamp}`]]);
-      await clickSettled(page, '#save-draft');
-      await expect(page.locator('#draft-banner-preview')).toBeAttached();
-      expect(plantLegacyAlbumDraft(slug, JSON.stringify([{ album, key: keys[1], add: false }]))).toBe(1);
+        // The toolbar: the search and the sort each labelled above, their
+        // controls' bottoms level on a wide screen, and the chips below both.
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await gotoSettled(page, '/admin/media');
+          await expect(page.locator('label[for="media-search"]')).toBeVisible();
+          const search = (await page.locator('#media-search').boundingBox())!;
+          const sort = (await page.locator('#media-sort').boundingBox())!;
+          const chips = (await page.locator('.media-chips-group').boundingBox())!;
+          if (width === 1280) {
+            expect(Math.abs(search.y + search.height - (sort.y + sort.height))).toBeLessThanOrEqual(2);
+          }
+          expect(chips.y).toBeGreaterThanOrEqual(Math.max(search.y + search.height, sort.y + sort.height));
+          await page.locator('.media-toolbar').screenshot({ path: test.info().outputPath(`media-toolbar-${width}.png`) });
+          await page.screenshot({ path: test.info().outputPath(`media-library-${width}.png`) });
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
 
-      await openPageEditor(page, slug, title);
-      const tiles = page.locator(`#${prefix}-album-photos ul.album-grid > li > button[data-album-key]`);
-      await expect(tiles).toHaveCount(2);
-      await expect(page.locator(`#${prefix}-album-removed`)).toContainText('1 photo removed');
-      await clickSettled(page, '#publish-page');
-      await expect(page.locator('#publish-confirm')).toBeVisible();
-      await clickSettled(page, '#publish-confirm');
-      await expectToastContaining(page, 'Published.');
-      expect(await publicGallery(browser, slug)).toEqual([`Words for ${names[0]}`, `Words for ${names[2]}`]);
-    } finally {
-      try {
-        await removeAlbumPage(page, made);
-      } finally {
-        await coach.close();
-      }
-    }
-  });
-
-  // ── The library (/admin/media) ──
-  test('the library: a search by words, each chip, Used in, Replace file, and Delete naming the places', async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const { context: coach, page } = await coachBrowser(browser);
-    const stamp = Date.now().toString(36);
-    const unused = `e2e-library-${stamp}`;
-    let made: Awaited<ReturnType<typeof publishedAlbumPage>> | undefined;
-    try {
-      made = await publishedAlbumPage(page, stamp, 1);
-      const { slug, album, keys, names } = made;
-      const inAlbum = keys[0];
-      await uploadImage(page, unused);
-      const tile = (key: string) => page.locator(`#media-tile-${assetIdPart(key)}`);
-
-      // The toolbar: the search and the sort each labelled above, their
-      // controls' bottoms level on a wide screen, and the chips below both.
-      for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 900 });
+        // A search by the words one place wrote for the image finds it alone.
         await gotoSettled(page, '/admin/media');
-        await expect(page.locator('label[for="media-search"]')).toBeVisible();
-        const search = (await page.locator('#media-search').boundingBox())!;
-        const sort = (await page.locator('#media-sort').boundingBox())!;
-        const chips = (await page.locator('.media-chips-group').boundingBox())!;
-        if (width === 1280) {
-          expect(Math.abs(search.y + search.height - (sort.y + sort.height))).toBeLessThanOrEqual(2);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await page.locator('#media-search').fill(`words for ${names[0].toLowerCase()}`);
+        await expect(tile(inAlbum)).toBeVisible();
+        await expect(page.locator('#media-grid > li')).toHaveCount(1);
+        await page.locator('#media-search').press('Enter');
+        await expect(page).toHaveURL(/\/admin\/media\/find\//);
+
+        // Each chip shows its own images: an album photo, a page section's
+        // image (the seeded home page's logo), a robot's hero, and one nothing uses.
+        const chips: [string, string[], string[]][] = [
+          // (A seeded image may be in more than one, so only this test's own
+          // two are ever expected missing.)
+          ['/admin/media/in/albums', [inAlbum], [unused]],
+          ['/admin/media/in/pages', ['logo.site'], [unused, inAlbum]],
+          ['/admin/media/in/items', ['robot.guido-2015.hero'], [unused, inAlbum]],
+          ['/admin/media/in/unused', [unused], [inAlbum, 'logo.site']],
+        ];
+        for (const [path, shown, hidden] of chips) {
+          // Each key searched for under the chip, so no page of other
+          // workers' images hides a tile.
+          for (const key of shown) {
+            await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+            await expect(tile(key), `${path} shows ${key}`).toHaveCount(1);
+          }
+          for (const key of hidden) {
+            await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
+            await expect(page.locator('#media-chip-all')).toBeVisible();
+            await expect(tile(key), `${path} hides ${key}`).toHaveCount(0);
+          }
         }
-        expect(chips.y).toBeGreaterThanOrEqual(Math.max(search.y + search.height, sort.y + sort.height));
-        await page.locator('.media-toolbar').screenshot({ path: test.info().outputPath(`media-toolbar-${width}.png`) });
-        await page.screenshot({ path: test.info().outputPath(`media-library-${width}.png`) });
-      }
-      await page.setViewportSize({ width: 1280, height: 720 });
 
-      // A search by the words one place wrote for the image finds it alone.
-      await gotoSettled(page, '/admin/media');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await page.locator('#media-search').fill(`words for ${names[0].toLowerCase()}`);
-      await expect(tile(inAlbum)).toBeVisible();
-      await expect(page.locator('#media-grid > li')).toHaveCount(1);
-      await page.locator('#media-search').press('Enter');
-      await expect(page).toHaveURL(/\/admin\/media\/find\//);
+        // The popup's Used in links to the page editor, in a new tab.
+        await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+        await clickSettled(page, tile(inAlbum));
+        await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
+        const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
+        await expect(use).toContainText(`Alt: Words for ${names[0]}`);
+        const [editorTab] = await Promise.all([page.context().waitForEvent('page'), use.getByRole('link').click()]);
+        await editorTab.waitForLoadState();
+        expect(new URL(editorTab.url()).pathname).toBe(`/admin/pages/${slug}`);
+        await editorTab.close();
 
-      // Each chip shows its own images: an album photo, a page section's
-      // image (the seeded home page's logo), a robot's hero, and one nothing uses.
-      const chips: [string, string[], string[]][] = [
-        // (A seeded image may be in more than one, so only this test's own
-        // two are ever expected missing.)
-        ['/admin/media/in/albums', [inAlbum], [unused]],
-        ['/admin/media/in/pages', ['logo.site'], [unused, inAlbum]],
-        ['/admin/media/in/items', ['robot.guido-2015.hero'], [unused, inAlbum]],
-        ['/admin/media/in/unused', [unused], [inAlbum, 'logo.site']],
-      ];
-      for (const [path, shown, hidden] of chips) {
-        // Each key searched for under the chip, so no page of other
-        // workers' images hides a tile.
-        for (const key of shown) {
-          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
-          await expect(tile(key), `${path} shows ${key}`).toHaveCount(1);
-        }
-        for (const key of hidden) {
-          await gotoSettled(page, `${path}/find/${encodeURIComponent(key)}`);
-          await expect(page.locator('#media-chip-all')).toBeVisible();
-          await expect(tile(key), `${path} hides ${key}`).toHaveCount(0);
-        }
-      }
+        // Replace file: the same key serves the new file's bytes.
+        const address = `/asset/img/${unused}.png`;
+        const before = await (await page.request.get(address)).body();
+        await gotoSettled(page, `/admin/media/find/${unused}`);
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await clickSettled(page, tile(unused));
+        await clickSettled(page, '#media-replace-open');
+        await expect(page.locator('#replace-key')).toHaveValue(unused);
+        await page.locator('#media-replace input[type="file"]').setInputFiles({
+          name: 'replacement.png',
+          mimeType: 'image/png',
+          buffer: REPLACEMENT_PNG,
+        });
+        await clickSettled(page, '#replace-submit');
+        await expect(page.getByText(`Replaced the file for ${unused}.`).first()).toBeAttached({ timeout: 20_000 });
+        const servedAfter = (await page.request.get(address));
+        expect(servedAfter.status()).toBe(200);
+        expect((await servedAfter.body()).equals(before)).toBe(false);
 
-      // The popup's Used in links to the page editor, in a new tab.
-      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
-      await clickSettled(page, tile(inAlbum));
-      await expect(page.locator('dialog#media-image-dialog[open]')).toBeVisible();
-      const use = page.locator('#media-image-uses > li').filter({ hasText: `Album ${album}` });
-      await expect(use).toContainText(`Alt: Words for ${names[0]}`);
-      const [editorTab] = await Promise.all([page.context().waitForEvent('page'), use.getByRole('link').click()]);
-      await editorTab.waitForLoadState();
-      expect(new URL(editorTab.url()).pathname).toBe(`/admin/pages/${slug}`);
-      await editorTab.close();
-
-      // Replace file: the same key serves the new file's bytes.
-      const address = `/asset/img/${unused}.png`;
-      const before = await (await page.request.get(address)).body();
-      await gotoSettled(page, `/admin/media/find/${unused}`);
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, tile(unused));
-      await clickSettled(page, '#media-replace-open');
-      await expect(page.locator('#replace-key')).toHaveValue(unused);
-      await page.locator('#media-replace input[type="file"]').setInputFiles({
-        name: 'replacement.png',
-        mimeType: 'image/png',
-        buffer: REPLACEMENT_PNG,
-      });
-      await clickSettled(page, '#replace-submit');
-      await expect(page.getByText(`Replaced the file for ${unused}.`).first()).toBeAttached({ timeout: 20_000 });
-      const servedAfter = (await page.request.get(address));
-      expect(servedAfter.status()).toBe(200);
-      expect((await servedAfter.body()).equals(before)).toBe(false);
-
-      // Delete… names the places that stop showing it, then the tile goes.
-      await page.keyboard.press('Escape');
-      await gotoSettled(page, `/admin/media/find/${inAlbum}`);
-      await clickSettled(page, tile(inAlbum));
-      await clickSettled(page, `#asset-delete-${assetIdPart(inAlbum)}`);
-      const question = page.locator('dialog#media-confirm[open]');
-      await expect(question).toContainText('Every place below stops showing it.');
-      await expect(question.locator('.media-delete-places > li')).toHaveText([new RegExp(`Album ${album}`)]);
-      await clickSettled(page, `#asset-delete-confirm-${assetIdPart(inAlbum)}-action`);
-      await expect(tile(inAlbum)).toHaveCount(0);
-      expect(await publicGallery(browser, slug)).toEqual([]);
-    } finally {
-      try {
-        await removeAlbumPage(page, made);
-        await deleteListedImage(page, unused);
+        // Delete… names the places that stop showing it, then the tile goes.
+        await page.keyboard.press('Escape');
+        await gotoSettled(page, `/admin/media/find/${inAlbum}`);
+        await clickSettled(page, tile(inAlbum));
+        await clickSettled(page, `#asset-delete-${assetIdPart(inAlbum)}`);
+        const question = page.locator('dialog#media-confirm[open]');
+        await expect(question).toContainText('Every place below stops showing it.');
+        await expect(question.locator('.media-delete-places > li')).toHaveText([new RegExp(`Album ${album}`)]);
+        await clickSettled(page, `#asset-delete-confirm-${assetIdPart(inAlbum)}-action`);
+        await expect(tile(inAlbum)).toHaveCount(0);
+        expect(await publicGallery(browser, slug)).toEqual([]);
       } finally {
-        await coach.close();
+        try {
+          await removeAlbumPage(page, made);
+          await deleteListedImage(page, unused);
+        } finally {
+          await coach.close();
+        }
       }
-    }
+    });
   });
+});
+
+test.describe('the editing cycle', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
 
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });

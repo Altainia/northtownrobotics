@@ -998,6 +998,18 @@ and the account table and its Manage popup (`e2e/specs/accounts.spec.ts`), and r
 accessibility scans — with no rule-tag filter — across the whole site, signed-in states
 included.
 
+**How a run is ordered.** One server (port 9120) and one database serve every worker, eight of
+them (`workers` in `playwright.config.ts`). Playwright runs the projects in three phases: `setup`
+(the fixture groups tagged `@setup`, today the accessibility state sweep's and `admin.spec.ts`'s,
+which provision accounts that other workers of the same file need at once), then `main` (every
+spec, in parallel) beside `webkit-iphone`, then `serial-after-all`. A failed `setup` test skips
+everything after it, so such a run fails in its first minute. A spec file's tests run one after
+another in one worker unless the file says otherwise, so a long file is the run's floor: the state
+sweep is split into lanes (`a11y-states.spec.ts`, `Lane`), and two parts of `admin.spec.ts`'s
+editing cycle run apart from the rest of that file, each its own worker's queue. The server is not
+what limits the run: with eight workers it averages about 6% of one core and the machine stays
+over 90% idle, and a request takes as long with eight workers as with three.
+
 `npm test` first type-checks every e2e file (`npm run typecheck`, `tsc --noEmit`) and stops in
 seconds on a type error. Playwright itself strips the types without checking them, so a bare
 `npx playwright test` skips that step.
