@@ -31,13 +31,6 @@ attachment` and `media::private_file_headers()`. Task attachments share the rule
 Asked for on 2026-12-14, to be built once the draft changes and review work (spec
 `2026-12-14-draft-changes-review-design.md`) has shipped.
 
-**Sponsors reordered by dragging, as Documents are.** The Sponsors list gets a grip in its own first cell
-and stacked Move up / Move down icon buttons, a configuration of `resources/js/drag_gesture.js` with
-`lists` (a sponsor may be dragged to another tier) and `keyboard`, and a stale-list refusal checked inside
-the write lock as `document_db::move_document` does. Sponsors are drafted items, so decide in the design
-whether an order change is live at once (as the Pages list's menu order is, kept out of drafts) or part of
-a sponsor's draft.
-
 **Document headings collapsible and draggable.** On `/admin/documents`, each heading's section collapses
 and opens as a page's sections do in the page editor (`ui::add_disclosure`, its state kept across a
 rebuild), and headings are reordered by dragging their bar (another `drag_gesture.js` configuration) as

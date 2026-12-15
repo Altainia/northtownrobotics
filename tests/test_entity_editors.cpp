@@ -14,6 +14,7 @@
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "admin/list_order.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "md_toolbar_check.hpp"
@@ -2281,7 +2282,7 @@ namespace
 } // namespace
 
 TEST_CASE(
-  "a drafter's sponsor editor saves tier and order in a draft, with Preview but no Publish, Unpublish or Delete")
+  "a drafter's sponsor editor saves the tier in a draft, and no order, with Preview but no Publish, Unpublish or Delete")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
@@ -2302,22 +2303,24 @@ TEST_CASE(
 	click(*ed, "preview-draft");
 	CHECK(app.internalPath() == "/admin/sponsors/" + std::to_string(sponsor) + "/preview");
 
+	// The order is set on the Sponsors list, never here.
+	CHECK(find_by_id<Wt::WWidget>(*ed, "sponsor-sort-order") == nullptr);
+	CHECK(render(*ed).find("Order within tier") == std::string::npos);
 	type_into(*ed, "sponsor-tier", "Education");
-	type_into(*ed, "sponsor-sort-order", "7");
 	click(*ed, "save-draft");
 	const auto draft = fx.drafts.find(admin::entity_kind::sponsor, sponsor);
 	REQUIRE(draft.has_value());
+	CHECK(draft->payload.snapshot_json.find("sort_order") == std::string::npos);
 	const auto drafted = admin::sponsor_from_json(draft->payload.snapshot_json);
 	REQUIRE(drafted.has_value());
 	CHECK(drafted->tier == "Education");
-	CHECK(drafted->sort_order == 7);
 	// The live sponsor is untouched until a coach publishes.
 	CHECK(fx.content.find_sponsor_by_id(sponsor)->tier == "Business");
 	CHECK(fx.content.find_sponsor_by_id(sponsor)->sort_order == 1);
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sponsor).empty());
 	// Reopened, the form is the draft's.
 	auto reopened = admin::make_sponsor_editor(sponsor, ctx);
-	CHECK(value_of(*reopened, "sponsor-sort-order") == "7");
+	CHECK(value_of(*reopened, "sponsor-tier") == "Education");
 }
 
 TEST_CASE("a drafter may create a sponsor from the list, and it starts Not on site with no draft")
@@ -3854,4 +3857,247 @@ TEST_CASE("the robot's hero, gallery and the sponsor's logo each have the block 
 	auto* const logo = find_by_id<Wt::WContainerWidget>(*sponsor, "sponsor-logo-image");
 	REQUIRE(logo != nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*logo, "sponsor-logo-asset-key") != nullptr);
+}
+
+// ── The Sponsors list sets the order (sponsors drag design, Part 1) ───────────
+
+namespace
+{
+	std::string sponsors_attribute(Wt::WWidget& root, const std::string& id, const std::string& name)
+	{
+		auto* const widget = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		return widget->attributeValue(name).toUTF8();
+	}
+
+	// A tier's table as drawn: its data-sponsors-build.
+	std::string tier_stamp(Wt::WWidget& list, const std::string& table)
+	{
+		return sponsors_attribute(list, table, "data-sponsors-build");
+	}
+
+	// What sponsors_drag.js sends for a drop.
+	void drop_sponsor(Wt::WWidget& list, const std::string& tier, long long sponsor, int index,
+	                  const std::string& build)
+	{
+		auto* const bridge = find_by_id<admin::sponsors_drop_bridge>(list, "sponsors-drop-bridge");
+		REQUIRE(bridge != nullptr);
+		bridge->dropped().emit(tier, std::to_string(sponsor), index, build);
+	}
+
+	long long add_tiered(editor_fixture& fx, const std::string& name, const std::string& tier, int order,
+	                     bool published = true)
+	{
+		sponsor_entry s;
+		s.name       = name;
+		s.tier       = tier;
+		s.sort_order = order;
+		s.published  = published;
+		return fx.content.add_sponsor(s);
+	}
+
+	std::vector<long long> tier_order(editor_fixture& fx, const std::string& tier)
+	{
+		std::vector<long long> ids;
+		for(const auto& s: fx.content.load_sponsors_by_tier(tier, false))
+		{
+			ids.push_back(s.id);
+		}
+		return ids;
+	}
+} // namespace
+
+TEST_CASE("the sponsors list is a table per tier, with the order note and no Order field or Tier column",
+          "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto atlas  = add_tiered(fx, "Atlas", "Business", 1);
+	const auto beacon = add_tiered(fx, "Beacon", "Business", 2);
+	const auto nasa   = add_tiered(fx, "NASA", "Foundations", 1);
+	const auto typo   = add_tiered(fx, "Typo Inc", "Busines", 1);
+
+	auto       ctx  = fx.context();
+	auto       list = admin::make_sponsor_list(ctx);
+	const auto html = render(*list);
+	CHECK(text_of(*list, "sponsors-order-note") == "Sponsors appear on the site in this order within each tier.");
+	CHECK(tier_stamp(*list, "sponsors-tier-business") == admin::list_stamp({atlas, beacon}));
+	CHECK(tier_stamp(*list, "sponsors-tier-foundations") == admin::list_stamp({nasa}));
+	CHECK(tier_stamp(*list, "sponsors-tier-other-1") == admin::list_stamp({typo}));
+	CHECK(sponsors_attribute(*list, "sponsors-tier-other-1", "data-sponsors-tier") == "Busines");
+	CHECK(find_by_id<Wt::WWidget>(*list, "sponsors-tier-education") == nullptr);
+	// The public tiers first, in the page's order, then the one it cannot show.
+	CHECK(html.find("sponsors-tier-business") < html.find("sponsors-tier-foundations"));
+	CHECK(html.find("sponsors-tier-foundations") < html.find("sponsors-tier-other-1"));
+	CHECK(html.find("sponsor-row-order") == std::string::npos);
+	CHECK(html.find("sponsor-row-tier") == std::string::npos);
+	CHECK(html.find(">Move Atlas up</span>") != std::string::npos);
+
+	for(const auto id: {atlas, beacon, nasa, typo})
+	{
+		const auto key = std::to_string(id);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-grip-" + key) != nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-up-" + key) != nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-down-" + key) != nullptr);
+	}
+	// The ends of each tier are disabled: a sponsor alone in its tier moves nowhere.
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "sponsors-up-" + std::to_string(atlas))->isEnabled());
+	CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-down-" + std::to_string(atlas))->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "sponsors-down-" + std::to_string(beacon))->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "sponsors-up-" + std::to_string(nasa))->isEnabled());
+	CHECK_FALSE(find_by_id<Wt::WPushButton>(*list, "sponsors-down-" + std::to_string(nasa))->isEnabled());
+}
+
+TEST_CASE("a coach's drop renumbers the tier live and records History, raising no item revision",
+          "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto atlas  = add_tiered(fx, "Atlas", "Business", 1);
+	const auto beacon = add_tiered(fx, "Beacon", "Business", 2);
+	const auto cobalt = add_tiered(fx, "Cobalt", "Business", 3);
+	const auto nasa   = add_tiered(fx, "NASA", "Foundations", 7);
+	const auto before = fx.drafts.item_revision(admin::entity_kind::sponsor, cobalt);
+
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	drop_sponsor(*list, "Business", cobalt, 0, tier_stamp(*list, "sponsors-tier-business"));
+
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{cobalt, atlas, beacon});
+	CHECK(fx.content.find_sponsor_by_id(cobalt)->sort_order == 1);
+	CHECK(fx.content.find_sponsor_by_id(beacon)->sort_order == 3);
+	CHECK(fx.content.find_sponsor_by_id(nasa)->sort_order == 7);
+	CHECK(test_support::toast_said() == "Moved Cobalt to position 1 of 3 in Business.");
+	CHECK(tier_stamp(*list, "sponsors-tier-business") == admin::list_stamp({cobalt, atlas, beacon}));
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::sponsor, cobalt);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary == "Reordered the sponsors");
+	CHECK(history.front().actor_id == fx.session.user_id);
+	CHECK(fx.drafts.item_revision(admin::entity_kind::sponsor, cobalt) == before);
+	CHECK_FALSE(fx.revisions.latest_revision_id(admin::entity_kind::sponsor, cobalt).has_value());
+
+	click(*list, "sponsors-down-" + std::to_string(cobalt));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{atlas, cobalt, beacon});
+	CHECK(test_support::toast_said() == "Moved Cobalt down.");
+	click(*list, "sponsors-up-" + std::to_string(cobalt));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{cobalt, atlas, beacon});
+	CHECK(test_support::toast_said() == "Moved Cobalt up.");
+
+	// Dropped back in its own place: nothing written, nothing said.
+	toasts.clear();
+	drop_sponsor(*list, "Business", cobalt, 0, tier_stamp(*list, "sponsors-tier-business"));
+	CHECK(toasts.shown().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, cobalt).size() == 3);
+}
+
+TEST_CASE("a sponsor drop on a tier changed since is refused, and one added since refuses nothing",
+          "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto atlas  = add_tiered(fx, "Atlas", "Business", 1);
+	const auto beacon = add_tiered(fx, "Beacon", "Business", 2);
+	const auto cobalt = add_tiered(fx, "Cobalt", "Business", 3);
+
+	auto ctx   = fx.context();
+	auto list  = admin::make_sponsor_list(ctx);
+	auto build = tier_stamp(*list, "sponsors-tier-business");
+
+	// Another tab swapped the sponsors either side of the place.
+	REQUIRE(fx.content.reorder_sponsors("Business", {beacon, atlas, cobalt}));
+	toasts.clear();
+	drop_sponsor(*list, "Business", cobalt, 1, build);
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{beacon, atlas, cobalt});
+	CHECK(render(*list).find("This list changed since it was shown. Nothing was moved.") != std::string::npos);
+	CHECK(toasts.shown().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, cobalt).empty());
+
+	// Drawn again; someone adds a sponsor at the end: the move stands.
+	build           = tier_stamp(*list, "sponsors-tier-business");
+	const auto zeta = add_tiered(fx, "Zeta", "Business", 9, false);
+	drop_sponsor(*list, "Business", cobalt, 0, build);
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{cobalt, beacon, atlas, zeta});
+
+	// A drop naming another tier than the sponsor's (its tier changed since,
+	// or a forged report): stale, nothing moved.
+	drop_sponsor(*list, "Foundations", cobalt, 0, admin::list_stamp({cobalt}));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{cobalt, beacon, atlas, zeta});
+	CHECK(render(*list).find("This list changed since it was shown.") != std::string::npos);
+
+	// Ids that do not read: redrawn, nothing moved.
+	drop_sponsor(*list, "Business", cobalt, 1, "garbage");
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{cobalt, beacon, atlas, zeta});
+}
+
+TEST_CASE("a sponsor move whose order cannot be written moves nothing and leaves no History row",
+          "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto atlas  = add_tiered(fx, "Atlas", "Business", 1);
+	const auto beacon = add_tiered(fx, "Beacon", "Business", 2);
+	{
+		Wt::Dbo::Transaction t{fx.content.session_for_test()};
+		fx.content.session_for_test().execute("CREATE TRIGGER no_order BEFORE UPDATE OF sort_order ON sponsor BEGIN "
+		                                      "SELECT RAISE(ABORT, 'no order'); END");
+	}
+
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	toasts.clear();
+	drop_sponsor(*list, "Business", beacon, 0, tier_stamp(*list, "sponsors-tier-business"));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{atlas, beacon});
+	CHECK(render(*list).find("The new order could not be saved. Nothing was moved.") != std::string::npos);
+	CHECK(toasts.shown().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, beacon).empty());
+}
+
+TEST_CASE("a drafter moves only sponsors not on the site, and the others keep their order", "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	const auto     atlas  = add_tiered(fx, "Atlas", "Business", 1);
+	const auto     beacon = add_tiered(fx, "Beacon", "Business", 2);
+	const auto     draft  = add_tiered(fx, "Newcomer", "Business", 3, false);
+	sign_in_drafter(fx);
+
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	for(const auto id: {atlas, beacon})
+	{
+		const auto key = std::to_string(id);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-grip-" + key) == nullptr);
+		CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-up-" + key) == nullptr);
+	}
+	CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-grip-" + std::to_string(draft)) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*list, "sponsors-up-" + std::to_string(draft)) != nullptr);
+
+	drop_sponsor(*list, "Business", draft, 1, tier_stamp(*list, "sponsors-tier-business"));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{atlas, draft, beacon});
+
+	// A forged move of a live sponsor: refused, nothing moved.
+	drop_sponsor(*list, "Business", beacon, 0, tier_stamp(*list, "sponsors-tier-business"));
+	CHECK(tier_order(fx, "Business") == std::vector<long long>{atlas, draft, beacon});
+	CHECK(render(*list).find("That sponsor is on the site now; only a coach can move it.") != std::string::npos);
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, beacon).empty());
 }

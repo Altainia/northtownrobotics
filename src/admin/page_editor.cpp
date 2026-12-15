@@ -37,6 +37,7 @@
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
+#include "admin/list_move.hpp"
 #include "admin/page_order.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revision_db.hpp"
@@ -280,21 +281,15 @@ namespace admin
 				return;
 			}
 
-			enum class outcome
-			{
-				moved,
-				stale,
-				live,
-				unchanged,
-				failed
-			};
+			using outcome = list_move_outcome;
 			std::optional<page_entry> moved;
 			std::size_t               position = 0;
 			std::size_t               count    = 0;
 			// Where the move puts the page in the order as it is now: the
 			// outcome, and the order to write when it is a move. Read under
-			// the write lock (the scope's BEGIN IMMEDIATE).
-			const auto plan = [&](const std::vector<page_entry>& pages) -> std::pair<outcome, std::vector<long long>> {
+			// the write lock (run_list_move's scope).
+			const auto plan = [&]() -> list_move_plan {
+				const auto             pages = m_content.load_pages(false);
 				std::vector<long long> current;
 				for(const auto& page: pages)
 				{
@@ -322,57 +317,23 @@ namespace admin
 				}
 				return {outcome::moved, *placed};
 			};
-
-			// History is another connection to the file (revision_db), so it
-			// cannot share the order's transaction, and recording it from
-			// inside the content scope would wait on the lock this thread
-			// holds. So, as a revert does: the move is planned, History is
-			// recorded, then the order is planned again and written under one
-			// lock. History that cannot be written moves nothing; an order
-			// that is then not written (it failed, or the list changed in
-			// between) has its "Reordered the pages" row withdrawn, so History
-			// never shows a reorder that did not happen.
-			auto                     result = outcome::failed;
-			std::optional<long long> recorded;
-			try
-			{
-				{
-					content_db::transaction_scope scope{m_content};
-					result = plan(m_content.load_pages(false)).first;
-				}
-				if(result == outcome::moved)
-				{
-					result = outcome::failed;
-					if(const auto now = m_content.find_page_by_id(id); now.has_value())
-					{
-						recorded =
-						  m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
-						                     m_session.user_id, std::string{page_reorder_summary});
-						content_db::transaction_scope scope{m_content};
-						auto [again, order] = plan(m_content.load_pages(false));
-						result              = again;
-						if(again == outcome::moved)
-						{
-							result = m_content.reorder_pages(order) ? outcome::moved : outcome::stale;
-							if(result == outcome::moved)
-							{
-								scope.commit();
-							}
-						}
-					}
-				}
-			}
-			catch(const std::exception& e)
-			{
-				std::cerr << "admin: the pages' new order was not saved: " << e.what() << "\n";
-				result = outcome::failed;
-			}
-			if(recorded.has_value() && result != outcome::moved)
-			{
-				// Logged by withdraw_reorder when it cannot; the row then holds
-				// the page as it still is, with no Revert (history_view.cpp).
-				m_revisions.withdraw_reorder(*recorded);
-			}
+			const auto result = run_list_move(
+			  m_content, m_revisions,
+			  {.kind     = entity_kind::page,
+			   .id       = id,
+			   .actor    = m_session.user_id,
+			   .summary  = page_reorder_summary,
+			   .what     = "the pages",
+			   .plan     = plan,
+			   .snapshot = [&]() -> std::optional<std::string> {
+				   const auto now = m_content.find_page_by_id(id);
+				   if(!now.has_value())
+				   {
+					   return std::nullopt;
+				   }
+				   return to_json(page_snapshot{*now, m_content.load_sections(id)});
+			   },
+			   .write = [&](const std::vector<long long>& order) { return m_content.reorder_pages(order); }});
 
 			if(result == outcome::moved && m_on_nav_changed)
 			{

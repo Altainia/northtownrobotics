@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Wt/WContainerWidget.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WWidget.h>
 
 #include <memory>
@@ -11,8 +13,35 @@
 
 namespace admin
 {
-	// The sponsors screen: every sponsor, including the ones whose tier the
-	// public site cannot render. load_sponsors_all() rather than the per-tier
+	// Where a sponsor's drag on the Sponsors list reaches the server
+	// (resources/js/sponsors_drag.js): built once in the screen's constructor,
+	// outside the tables it redraws. The browser calls
+	// window.ntrSponsorsDrop(tier, sponsorId, index, build), which this defines
+	// in its constructor (a session already running scripts) and again in
+	// enableAjax() (a page load's upgrade), never through a JSlot; `dropped`
+	// carries the tier's table, the sponsor's id, the 0-based place it takes
+	// in that tier as drawn and the tier's stamp (list_order.hpp).
+	class sponsors_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		sponsors_drop_bridge();
+
+		Wt::JSignal<std::string, std::string, int, std::string>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, std::string, int, std::string> m_drop{this, "sponsorsDrop"};
+	};
+
+	// The sponsors screen: every sponsor, one table per tier (the public
+	// page's tiers first, then any it cannot render), each sponsor's order in
+	// its tier set by dragging or Move up / Move down, live at once. A
+	// drafter moves only sponsors not on the site. Every sponsor, including
+	// the ones whose tier the public site cannot render. load_sponsors_all() rather than the per-tier
 	// query for exactly that reason — a sponsor omitted from this list is one
 	// nobody can fix.
 	std::unique_ptr<Wt::WWidget> make_sponsor_list(const render_context& ctx);

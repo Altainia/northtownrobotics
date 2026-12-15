@@ -210,6 +210,11 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// order, or lifting it with Space or Enter (pages_drop_bridge's
 	// ntrPagesDrop). After documents_drag.js, whose geometry it shares.
 	app->require("/js/pages_drag.js?v=" BUILD_VERSION);
+	// Dragging a sponsor by its grip on the Sponsors list, which sets its
+	// order within its tier, or lifting it with Space or Enter
+	// (sponsors_drop_bridge's ntrSponsorsDrop). After documents_drag.js, whose
+	// geometry it shares.
+	app->require("/js/sponsors_drag.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);

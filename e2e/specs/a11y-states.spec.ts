@@ -6780,6 +6780,34 @@ const states: PageState[] = [
     },
   },
   {
+    // A sponsor lifted by its grip on the Sponsors list from the keyboard
+    // (sponsors_drag.js): Space lifts the first Business sponsor and Down
+    // moves the orange bar one place. Escape puts it back, so the order on
+    // the sponsors page never changes.
+    name: 'sponsors drag bar shown',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/sponsors');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const grip = page.locator('#sponsors-tier-business [data-sponsors-grip]').first();
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator('#sponsors-tier-business tr.is-drag-origin')).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .sponsors-drop-bar')).toBeVisible();
+    },
+    present: [
+      'body > .sponsors-drop-bar',
+      '#sponsors-tier-business tr.is-drag-origin',
+      '[data-sponsors-grip]',
+      '#sponsors-order-note',
+    ],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .sponsors-drop-bar')).toHaveCount(0);
+    },
+  },
+  {
     // The toast area (src/widgets/toast.hpp) holding as many as it shows.
     // Raised in the browser (ntrToast.show), the same element the server draws.
     name: 'three toasts shown',

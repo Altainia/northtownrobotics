@@ -8,6 +8,7 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <functional>
 #include <memory>
@@ -22,21 +23,27 @@
 #include "admin/draft_item_editor.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/image_picker.hpp"
+#include "admin/list_move.hpp"
 #include "admin/editor_anchors.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
+#include "admin/sponsor_order.hpp"
 #include "content/section_types.hpp"
 #include "links.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/focus.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -99,6 +106,11 @@ namespace admin
 		}
 
 		// ── The sponsors list ─────────────────────────────────────────────────
+		//
+		// One table per tier, each its own list (sponsors drag design, Part
+		// 1): a coach drags a sponsor by its grip or presses Move up / Move
+		// down within its tier, and the order is live at once, never in a
+		// draft. A drafter moves only sponsors not on the site.
 
 		class sponsor_list_screen: public admin_shell
 		{
@@ -109,11 +121,30 @@ namespace admin
 			void build();
 			void create_sponsor();
 
+			// Whether this session may move `sponsor`: a coach any sponsor, a
+			// drafter only one not on the site (as the Pages list).
+			bool may_move(const sponsor_entry& sponsor) const;
+			// The one move, for a drop and the Move buttons alike: sponsor
+			// `id` to 0-based place `index` of `drawn` (tier `tier`'s list as
+			// drawn, counted with the sponsor taken out), checked against what
+			// is stored now (list_order.hpp's place_in_list) under the content
+			// write lock, the tier renumbered 1..N and History recorded
+			// (run_list_move). `said` is the move's sentence, `focus` the
+			// controls to focus after it, the first still drawn.
+			void move_sponsor(const std::string& tier, long long id, std::size_t index,
+			                  const std::vector<long long>&                                                     drawn,
+			                  const std::function<std::string(const sponsor_entry&, std::size_t, std::size_t)>& said,
+			                  const std::array<std::string, 3>&                                                 focus);
+			void drop_sponsor(const std::string& tier, const std::string& sponsor, int index, const std::string& stamp);
+			void add_move_buttons(Wt::WContainerWidget* cell, const sponsor_entry& sponsor,
+			                      const std::vector<long long>& drawn, std::size_t at);
+
 			// A reference to the store, never to the render_context: that struct
 			// is a stack temporary that dies with the render, while these
 			// handlers fire long afterwards.
-			content_db& m_content;
-			draft_db&   m_drafts;
+			content_db&  m_content;
+			draft_db&    m_drafts;
+			revision_db& m_revisions;
 			// For the sign-in re-check Create runs first (revocation.hpp).
 			auth::user_db&        m_users;
 			auth::session_data&   m_session;
@@ -125,13 +156,198 @@ namespace admin
 		  admin_shell{screen::sponsors, "Sponsors", access_of(ctx.session)},
 		  m_content{ctx.content},
 		  m_drafts{ctx.drafts},
+		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},
 		  m_session{ctx.session},
 		  m_on_signed_out{ctx.on_signed_out}
 		{
 			attach_status("sponsor-list-summary", /*with_live_region=*/false);
+			// What a grip does, named by each grip's aria-describedby: with
+			// scripts only, as the grips are.
+			body()->addNew<ui::scripted_slot>(
+			  [](Wt::WContainerWidget* slot) {
+				  ui::add_paragraph(slot, "Drag to move it within its tier, or press Space or Enter, then the arrow keys.",
+				                    "visually-hidden")
+				    ->setId("sponsors-grip-help");
+			  },
+			  [](Wt::WContainerWidget*) {});
 			m_body = body()->addNew<Wt::WContainerWidget>();
+			// Outside m_body, which build() clears: built once with the screen.
+			body()->addNew<sponsors_drop_bridge>()->dropped().connect(
+			  this, [this](const std::string& tier, const std::string& sponsor, int index, const std::string& stamp) {
+				  drop_sponsor(tier, sponsor, index, stamp);
+			  });
 			build();
+		}
+
+		bool sponsor_list_screen::may_move(const sponsor_entry& sponsor) const
+		{
+			if(content_write_refusal(m_session, {}).empty())
+			{
+				return true;
+			}
+			return draft_write_refusal(m_session, {}).empty() && !sponsor.published;
+		}
+
+		void sponsor_list_screen::move_sponsor(
+		  const std::string& tier, long long id, std::size_t index, const std::vector<long long>& drawn,
+		  const std::function<std::string(const sponsor_entry&, std::size_t, std::size_t)>& said,
+		  const std::array<std::string, 3>&                                                 focus)
+		{
+			// The sign-in first, as every admin write: signed out, the tab is
+			// already on /members and nothing below may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			status().clear();
+			if(const auto refusal = draft_write_refusal(m_session, "moved"); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
+			using outcome = list_move_outcome;
+			std::optional<sponsor_entry> moved;
+			std::size_t                  position = 0;
+			std::size_t                  count    = 0;
+			// Where the move puts the sponsor in its tier as stored now. A
+			// sponsor whose tier changed since the list was drawn is in
+			// another list now: stale.
+			const auto plan = [&]() -> list_move_plan {
+				const auto             all     = m_content.load_sponsors_all();
+				const auto             sponsor = std::ranges::find(all, id, &sponsor_entry::id);
+				std::vector<long long> current;
+				for(const auto& other: all)
+				{
+					if(other.tier == tier)
+					{
+						current.push_back(other.id);
+					}
+				}
+				if(sponsor != all.end() && !may_move(*sponsor))
+				{
+					return {outcome::live, {}};
+				}
+				const auto placed =
+				  sponsor == all.end() || sponsor->tier != tier ? std::nullopt : place_in_list(current, drawn, id, index);
+				if(!placed.has_value())
+				{
+					return {outcome::stale, {}};
+				}
+				moved    = *sponsor;
+				count    = placed->size();
+				position = static_cast<std::size_t>(std::ranges::find(*placed, id) - placed->begin()) + 1;
+				if(*placed == current)
+				{
+					return {outcome::unchanged, {}};
+				}
+				return {outcome::moved, *placed};
+			};
+			const auto result = run_list_move(
+			  m_content, m_revisions,
+			  {.kind     = entity_kind::sponsor,
+			   .id       = id,
+			   .actor    = m_session.user_id,
+			   .summary  = sponsor_reorder_summary,
+			   .what     = "the sponsors",
+			   .plan     = plan,
+			   .snapshot = [&]() -> std::optional<std::string> {
+				   const auto now = m_content.find_sponsor_by_id(id);
+				   if(!now.has_value())
+				   {
+					   return std::nullopt;
+				   }
+				   return to_json(*now);
+			   },
+			   .write = [&](const std::vector<long long>& order) { return m_content.reorder_sponsors(tier, order); }});
+
+			build();
+			switch(result)
+			{
+			case outcome::stale:
+				report(stale_list_sentence);
+				return;
+			case outcome::live:
+				report(live_sponsor_move_sentence);
+				return;
+			case outcome::failed:
+				report(order_not_saved_sentence);
+				return;
+			case outcome::unchanged:
+				// Dropped back where it was: nothing written and nothing said,
+				// the focus kept on what moved it.
+				ui::focus_in_place({focus[0], focus[1], focus[2]});
+				return;
+			case outcome::moved:
+				ui::focus_in_place({focus[0], focus[1], focus[2]});
+				announce(said(*moved, position, count));
+				return;
+			}
+		}
+
+		void sponsor_list_screen::drop_sponsor(const std::string& tier, const std::string& sponsor, int index,
+		                                       const std::string& stamp)
+		{
+			const auto id    = parse_list_stamp(sponsor);
+			const auto drawn = parse_list_stamp(stamp);
+			if(!id.has_value() || id->size() != 1 || !drawn.has_value() || index < 0)
+			{
+				// Not what sponsors_drag.js sends: redrawn, the outline gone,
+				// and the focus on the page's heading rather than wherever Wt
+				// puts it.
+				if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+				{
+					return;
+				}
+				build();
+				ui::focus_heading_in_place("main-content");
+				return;
+			}
+			const auto key = std::to_string(id->front());
+			move_sponsor(tier, id->front(), static_cast<std::size_t>(index), *drawn,
+			             [tier](const sponsor_entry& moved, std::size_t position, std::size_t count) {
+				             return sponsor_moved_sentence(moved.name, position, count, tier);
+			             },
+			             {"sponsors-grip-" + key, "sponsors-link-" + key, ""});
+		}
+
+		void sponsor_list_screen::add_move_buttons(Wt::WContainerWidget* cell, const sponsor_entry& sponsor,
+		                                           const std::vector<long long>& drawn, std::size_t at)
+		{
+			const auto  key   = std::to_string(sponsor.id);
+			auto* const stack = cell->addNew<Wt::WContainerWidget>();
+			stack->setStyleClass("sponsors-move-stack");
+			for(const bool up: {true, false})
+			{
+				auto* const button =
+				  ui::add_icon_button(stack, up ? ui::icon::chevron_up : ui::icon::chevron_down,
+				                      "Move " + sponsor.name + (up ? " up" : " down"), up ? "Move up" : "Move down");
+				button->setId((up ? "sponsors-up-" : "sponsors-down-") + key);
+				// add_icon_button's type="button" posts nothing in a page
+				// without JavaScript, where these post.
+				button->setAttributeValue("type", "submit");
+				const bool at_end = up ? at == 0 : at + 1 == drawn.size();
+				button->setDisabled(at_end);
+				if(at_end)
+				{
+					continue;
+				}
+				// One step in the tier as drawn: before the sponsor drawn
+				// above it, or after the one drawn below.
+				const auto to = up ? at - 1 : at + 1;
+				button->clicked().connect([this, tier = sponsor.tier, id = sponsor.id, to, drawn, up, key] {
+					const auto same  = std::string{up ? "sponsors-up-" : "sponsors-down-"} + key;
+					const auto other = std::string{up ? "sponsors-down-" : "sponsors-up-"} + key;
+					move_sponsor(tier, id, to, drawn,
+					             [up](const sponsor_entry& moved, std::size_t, std::size_t) {
+						             return sponsor_stepped_sentence(moved.name, up);
+					             },
+					             // The same button, or at an end the other one.
+					             {to == 0 || to + 1 == drawn.size() ? other : same, same, "sponsors-link-" + key});
+				});
+			}
 		}
 
 		void sponsor_list_screen::create_sponsor()
@@ -162,7 +378,8 @@ namespace admin
 			// The first registry entry, not a hardcoded "Business": that array is
 			// the only list of tiers that exists, and a default naming a tier
 			// removed from it would create a sponsor that renders nowhere.
-			created.tier       = std::string{content::sponsor_tiers.front()};
+			created.tier = std::string{content::sponsor_tiers.front()};
+			// After every sponsor: last in its tier.
 			created.sort_order = highest_order + 1;
 			// Not on site until it is published (robot_editor.cpp's create).
 			created.published = false;
@@ -190,41 +407,113 @@ namespace admin
 			auto* const create = ui::add_button(m_body, "New sponsor", ui::button_kind::primary, "new-sponsor");
 			create->clicked().connect([this] { create_sponsor(); });
 
-			auto* const rows = ui::add_scrolling_table(m_body, "All sponsors", {"Name", "Tier", "Order", "On the site"});
+			ui::add_paragraph(m_body, std::string{sponsor_order_note}, "sponsors-order-note")
+			  ->setId("sponsors-order-note");
 
-			for(const auto& sponsor: m_content.load_sponsors_all())
+			const auto               sponsors = m_content.load_sponsors_all();
+			std::vector<std::string> tiers;
+			for(const auto& sponsor: sponsors)
 			{
-				auto* const row = rows->addNew<Wt::WContainerWidget>();
-				row->setHtmlTagName("tr");
+				tiers.push_back(sponsor.tier);
+			}
 
-				auto* const name_cell = row->addNew<Wt::WContainerWidget>();
-				name_cell->setHtmlTagName("td");
+			for(const auto& table: sponsor_tables(tiers))
+			{
+				std::vector<const sponsor_entry*> in_tier;
+				std::vector<long long>            drawn;
+				for(const auto& sponsor: sponsors)
+				{
+					if(sponsor.tier == table.tier)
+					{
+						in_tier.push_back(&sponsor);
+						drawn.push_back(sponsor.id);
+					}
+				}
 
-				auto* const link = name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(sponsor.id)));
-				// Format before text: a sponsor name is person-typed.
-				set_plain_text(link, sponsor.name);
-				// The visible text stays inside the accessible name, as WCAG
-				// 2.5.3 requires; without the rest of the sentence every row's
-				// link says nothing about what following it does.
-				link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + sponsor.name));
+				// The list sponsors_drag.js drops into: its tier and the order
+				// it was drawn in, which a move is checked against.
+				auto* const list = m_body->addNew<Wt::WContainerWidget>();
+				list->setId(table.id);
+				list->setStyleClass("sponsors-admin-list");
+				list->setAttributeValue("data-sponsors-list", "true");
+				list->setAttributeValue("data-sponsors-tier", Wt::WString::fromUTF8(table.tier));
+				list->setAttributeValue("data-sponsors-build", list_stamp(drawn));
 
-				add_cell(row, sponsor.tier, "sponsor-row-tier");
-				add_cell(row, std::to_string(sponsor.sort_order), "sponsor-row-order");
-				// The column exists because a mistyped tier is otherwise
-				// invisible from every screen at once: the sponsor is absent from
-				// the public page and indistinguishable on this one. The style
-				// class beside the word is decoration only.
-				add_cell(row,
-				         shown_word(sponsor) +
-				           (m_drafts.find(entity_kind::sponsor, sponsor.id).has_value() ? ", with a draft" : ""),
-				         is_shown(sponsor) ? "state state-published" : "state state-draft");
+				Wt::WContainerWidget* header_row = nullptr;
+				// Named by the tier, as the public page heads it (a blank
+				// tier still needs a name to be found by).
+				auto* const rows = ui::add_scrolling_table(
+				  list, table.tier.empty() ? std::string{"(blank tier)"} : table.tier, &header_row);
+				// The grips' column: named, but only for a screen reader.
+				ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
+				for(const auto* const label: {"Name", "On the site", "Order"})
+				{
+					ui::add_header_cell(header_row, label);
+				}
+
+				for(std::size_t at = 0; at < in_tier.size(); ++at)
+				{
+					const auto& sponsor = *in_tier[at];
+					const auto  key     = std::to_string(sponsor.id);
+					const bool  movable = may_move(sponsor);
+					auto* const row     = rows->addNew<Wt::WContainerWidget>();
+					row->setHtmlTagName("tr");
+					row->setId("sponsors-row-" + key);
+					row->setAttributeValue("data-sponsor-id", key);
+
+					// The grip, in a cell of its own: with scripts only,
+					// sponsors_drag.js lifting the row by it (a pointer, or
+					// Space or Enter); without scripts the cell is empty and
+					// the moves post.
+					auto* const grip_cell = ui::add_data_cell(row, "sponsors-admin-grip");
+					if(movable)
+					{
+						grip_cell->addNew<ui::scripted_slot>(
+						  [key, name = sponsor.name](Wt::WContainerWidget* slot) {
+							  slot->setStyleClass("sponsors-grip-slot");
+							  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+							  grip->setId("sponsors-grip-" + key);
+							  grip->setAttributeValue("data-sponsors-grip", "true");
+							  grip->setAttributeValue("aria-describedby", "sponsors-grip-help");
+						  },
+						  [](Wt::WContainerWidget*) {});
+					}
+
+					auto* const name_cell = row->addNew<Wt::WContainerWidget>();
+					name_cell->setHtmlTagName("td");
+					name_cell->setStyleClass("sponsor-row-name");
+
+					auto* const link = name_cell->addNew<Wt::WAnchor>(ui::page_link(editor_path(sponsor.id)));
+					// Format before text: a sponsor name is person-typed.
+					set_plain_text(link, sponsor.name);
+					link->setId("sponsors-link-" + key);
+					// The visible text stays inside the accessible name, as WCAG
+					// 2.5.3 requires; without the rest of the sentence every row's
+					// link says nothing about what following it does.
+					link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + sponsor.name));
+
+					// The column exists because a mistyped tier is otherwise
+					// invisible from every screen at once: the sponsor is absent
+					// from the public page and indistinguishable on this one. The
+					// style class beside the word is decoration only.
+					add_cell(row,
+					         shown_word(sponsor) +
+					           (m_drafts.find(entity_kind::sponsor, sponsor.id).has_value() ? ", with a draft" : ""),
+					         is_shown(sponsor) ? "state state-published" : "state state-draft");
+
+					auto* const order = ui::add_data_cell(row, "sponsors-admin-order");
+					if(movable)
+					{
+						add_move_buttons(order, sponsor, drawn, at);
+					}
+				}
 			}
 		}
 
 		// ── One sponsor's editor ──────────────────────────────────────────────
 
 		// A sponsor on drafts: draft_item_editor's lifecycle, with the
-		// sponsor's fields (tier and order among them) and its logo placed
+		// sponsor's fields (its tier among them, never its order) and its logo placed
 		// through placed_image_field.
 		class sponsor_editor_screen final: public draft_item_editor<sponsor_entry>
 		{
@@ -252,7 +541,6 @@ namespace admin
 			form_field         m_tier;
 			form_field         m_url;
 			form_field         m_logo_asset_key;
-			form_field         m_sort_order;
 			placed_image_field m_logo;
 		};
 
@@ -266,7 +554,7 @@ namespace admin
 
 		void sponsor_editor_screen::reset_fields()
 		{
-			m_name = m_tier = m_url = m_logo_asset_key = m_sort_order = {};
+			m_name = m_tier = m_url = m_logo_asset_key = {};
 			m_logo.reset();
 		}
 
@@ -349,13 +637,8 @@ namespace admin
 			  logo, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
 			  [this](const std::string& message, const std::string& note) { announce(message, note); },
 			  [this] { m_frame->recheck_dirty(); }, [this] { m_frame->mark_dirty(); });
-
-			m_sort_order =
-			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);
-			// A native input attribute, so the field still constrains input with
-			// JavaScript off.
-			m_sort_order.control->setAttributeValue("type", "number");
-			m_sort_order.control->setValueText(std::to_string(sponsor.sort_order));
+			// No order field: the order within a tier is set on the Sponsors
+			// list, live at once, and never in a draft (to_draft_json).
 		}
 
 		sponsor_entry sponsor_editor_screen::form_state() const
@@ -368,7 +651,6 @@ namespace admin
 			state.name           = trim(m_name.control->valueText().toUTF8());
 			state.url            = trim(m_url.control->valueText().toUTF8());
 			state.logo_asset_key = trim(m_logo_asset_key.control->valueText().toUTF8());
-			state.sort_order     = parse_int(m_sort_order.control->valueText().toUTF8(), m_base.sort_order);
 
 			// An unrepresentable tier's picker carries its own "keep it" entry
 			// at index 0, so a real tier's index here is one lower. Leaving the
@@ -465,10 +747,30 @@ namespace admin
 		}
 		note_if_changed(changed, before.url, after.url, "website");
 		note_if_changed(changed, before.logo_asset_key, after.logo_asset_key, "logo");
-		note_if_changed(changed, before.sort_order, after.sort_order, "order");
 
 		changed.insert(changed.end(), also.begin(), also.end());
 		return describe_changes(changed);
+	}
+
+	sponsors_drop_bridge::sponsors_drop_bridge()
+	{
+		setId("sponsors-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void sponsors_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrSponsorsDrop=function(t,s,i,b){" +
+		                                           m_drop.createCall({"t", "s", "i", "b"}) + "};");
+	}
+
+	void sponsors_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
 	}
 
 	std::unique_ptr<Wt::WWidget> make_sponsor_list(const render_context& ctx)

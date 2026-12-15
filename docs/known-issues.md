@@ -351,6 +351,18 @@ revert restores the content but keeps the item's current Live / Not on site, so 
 item back on the site; an item restored after deletion comes back Not on site. See "Drafts for
 robots, sponsors and events" at the end of this file.
 
+**A sponsor's order is the Sponsors list's, live and outside drafts** (spec
+`2026-12-15-sponsors-drag-document-headings-design.md`, Part 1), as a page's place in the menu is the
+Pages list's. A drag or Move up / Move down rewrites the tier's `sort_order` at once and records
+"Reordered the sponsors" in History with no Revert; Publish and a History revert keep the stored order
+(`content_db::update_sponsor` ignores the order it is handed), and a sponsor whose published or
+reverted tier changes goes to the end of its new tier. A sponsor moves only within its tier: moving it
+to another tier is still an editor change through review. An old draft or working copy that still holds
+a `sort_order` has it ignored, so the order a sponsor showed before this change is kept, but a draft
+saved before it and published after it no longer changes the order it named. A sponsor restored after
+deletion comes back with the order its snapshot held, which may tie with another's (the name, then the
+id, breaks the tie) until the list next moves a sponsor in that tier.
+
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
 pruning is deliberately all-or-nothing: a single error anywhere (one asset whose file is
