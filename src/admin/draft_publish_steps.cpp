@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/review_flow.hpp"
 #include "admin/album_state.hpp"
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
@@ -743,6 +744,10 @@ namespace admin
 			        .note    = kept,
 			        .summary = history.summary};
 		}
+		// The draft is published and gone: its review is over (a draft with
+		// no review task, or none at all, closes nothing). Never blocks the
+		// publish: a failure is logged.
+		admin::close(ctx, kind, id, review_reason_published);
 		return {.outcome = publish_outcome::published,
 		        .message = with_note(ops.words.published),
 		        .note    = note,

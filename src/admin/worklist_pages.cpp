@@ -173,6 +173,12 @@ namespace admin
 			auto* const state = ui::add_data_cell(tr);
 			add_text(state, row.live ? "Live" : "Not on site",
 			         row.live ? "state-pill state-pill-live" : "state-pill state-pill-off");
+			// Sent back to its author: a state of the draft, in words.
+			if(row.sent_back)
+			{
+				add_text(state, " ");
+				add_text(state, "Sent back", "state-pill state-pill-draft")->setId("draft-sent-back-" + id);
+			}
 
 			ui::add_cell(tr, row.saved_by);
 			ui::add_cell(tr, ui::short_when(row.saved_at, formats, zone));

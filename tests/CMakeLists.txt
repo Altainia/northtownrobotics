@@ -198,6 +198,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/review_flow.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/section_list.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
@@ -2773,6 +2774,15 @@ add_executable(test_live_payload test_live_payload.cpp
 target_include_directories(test_live_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_live_payload PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_live_payload)
+
+# test_review_flow — the review workflow in the editors (src/admin/review_flow.cpp):
+# Submit for review's submission and review task, Send back, and the task
+# archived by Publish, Discard draft and Delete.
+add_executable(test_review_flow test_review_flow.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_review_flow PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_review_flow PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_review_flow)
 
 # test_draft_changes_view — /admin/<item>/changes (src/admin/draft_changes_view.cpp):
 # the changes view's text, its folding, its routes and its 404s.

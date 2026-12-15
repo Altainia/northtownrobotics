@@ -1044,6 +1044,13 @@ namespace tasks
 			refresh_meta();
 		}
 
+		if(result.error() == task_error::review_locked)
+		{
+			// A review task's fields change only with its draft.
+			m_status.report(review_locked_sentence);
+			return;
+		}
+
 		if(result.error() == task_error::archived)
 		{
 			// Archived out from under this form by someone else. The controls

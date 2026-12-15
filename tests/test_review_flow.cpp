@@ -1,0 +1,384 @@
+// test_review_flow — the review workflow in the editors (draft changes and
+// review spec, "Review on the task board"): a student's Submit for review
+// records a submission and makes a review task in Review; a coach's makes the
+// submission and no task; Send back marks the draft, moves the task to In
+// progress for the author and posts the note; Submit again moves it back;
+// Publish, Discard draft and Delete archive it with their reasons.
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "admin_test_fixture.hpp"
+#include "admin/draft_db.hpp"
+#include "admin/draft_publish.hpp"
+#include "admin/draft_worklists.hpp"
+#include "admin/worklist_pages.hpp"
+#include "admin/page_editor.hpp"
+#include "admin/review_flow.hpp"
+#include "auth/capability.hpp"
+#include "tasks/review_link.hpp"
+#include "toast_capture.hpp"
+#include "widgets/modal_dialog.hpp"
+
+namespace
+{
+	const auto page_kind = admin::entity_kind::page;
+
+	struct people
+	{
+		long long coach{0};
+		long long student{0};
+	};
+
+	// A coach (who grants drafting) and a student drafter; nobody signed in.
+	people make_people(editor_fixture& fx)
+	{
+		const auto coach = fx.users.create_user("rivera", "Coach Rivera", auth::role::coach, auth::actor::system());
+		REQUIRE(coach.has_value());
+		const auto student = fx.users.create_user("ava", "Ava Quill", auth::role::student, auth::actor::system());
+		REQUIRE(student.has_value());
+		REQUIRE(fx.users.set_content_drafter(auth::actor::user(coach->user_id), student->user_id, true));
+		return {.coach = coach->user_id, .student = student->user_id};
+	}
+
+	void sign_in(editor_fixture& fx, long long user_id)
+	{
+		REQUIRE(sign_in_for_test(fx.users, user_id, fx.session));
+	}
+
+	tasks::review_of review_of_page(long long id)
+	{
+		return tasks::review_of{"page", id};
+	}
+
+	// What the signed-in person's editor does at Submit for review: a typed
+	// title, then the press.
+	void submit_title(editor_fixture& fx, const std::string& title)
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		REQUIRE(ed != nullptr);
+		type_into(*ed, "page-title", title);
+		click(*ed, "save-draft");
+		REQUIRE(fx.drafts.find(page_kind, fx.content.find_page("frc")->id).has_value());
+	}
+
+	bool has_comment(tasks::task_db& db, long long task_id, long long author, const std::string& body)
+	{
+		return std::ranges::any_of(db.comments_for(task_id), [&](const tasks::comment_entry& c) {
+			return c.author_id == author && c.body == body && !c.is_deleted;
+		});
+	}
+} // namespace
+
+TEST_CASE("a student's Submit for review records submission 1 and makes one review task in Review")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-student-submit"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+
+	const auto subs = fx.drafts.submissions(page_kind, page);
+	REQUIRE(subs.size() == 1);
+	CHECK(subs.front().number == 1);
+	CHECK(subs.front().submitted_by == who.student);
+
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+	CHECK(task->task_status == tasks::status::review);
+	CHECK(task->title == "Review: Draft of the FRC Team 5098 page");
+	CHECK(task->description.find("/admin/pages/frc/changes/submission/1") != std::string::npos);
+	CHECK(task->description.find(std::string{admin::review_access_note}) != std::string::npos);
+	CHECK(task->type_id == fx.tasks_store.review_type_id().value_or(-1));
+	// The author and every coach watch it.
+	CHECK(fx.tasks_store.watch_for(who.student, task->id).watching());
+	CHECK(fx.tasks_store.watch_for(who.coach, task->id).watching());
+	CHECK(fx.tasks_store.list_tasks(false).size() == 1);
+}
+
+TEST_CASE("a coach's Submit for review records the submission and makes no task")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-coach-submit"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.coach);
+	submit_title(fx, "FRC, by the coach");
+
+	const auto subs = fx.drafts.submissions(page_kind, page);
+	REQUIRE(subs.size() == 1);
+	CHECK(subs.front().submitted_by == who.coach);
+	CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(page)).has_value());
+	CHECK(fx.tasks_store.list_tasks(true).empty());
+}
+
+TEST_CASE("Send back marks the draft, moves the task to the author and posts the note; Submit moves it back")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	{
+		auto       ctx     = fx.context();
+		const auto refusal = admin::send_back(ctx, page_kind, page, "Please spell out the team number.");
+		CHECK_FALSE(refusal.has_value());
+	}
+	const auto sent = fx.drafts.sent_back_of(page_kind, page);
+	REQUIRE(sent.has_value());
+	CHECK(sent->by == who.coach);
+	const auto moved = fx.tasks_store.find_task(task->id);
+	REQUIRE(moved.has_value());
+	CHECK(moved->task_status == tasks::status::in_progress);
+	CHECK(moved->assignee_ids == std::vector<long long>{who.student});
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "Please spell out the team number."));
+
+	// Drafts waiting for review says so.
+	{
+		auto       ctx  = fx.context();
+		const auto rows = admin::collect_draft_rows(ctx);
+		REQUIRE(rows.size() == 1);
+		CHECK(rows.front().sent_back);
+		Wt::WContainerWidget list;
+		admin::add_drafts_list(&list, rows, fx.formats);
+		CHECK(text_of(list, "draft-sent-back-page-" + std::to_string(page)) == "Sent back");
+	}
+
+	// The editor's banner says who sent it back and links the task.
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		REQUIRE(ed != nullptr);
+		const auto html = render(*ed);
+		CHECK(html.find("Sent back by Coach Rivera — ") != std::string::npos);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "sent-back-note") != nullptr);
+		CHECK(find_by_id<Wt::WAnchor>(*ed, "sent-back-task") != nullptr);
+	}
+
+	// The student submits again: back to Review, no longer sent back.
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098, spelled out");
+	CHECK(fx.tasks_store.find_task(task->id)->task_status == tasks::status::review);
+	CHECK_FALSE(fx.drafts.sent_back_of(page_kind, page).has_value());
+	CHECK(fx.drafts.submissions(page_kind, page).size() == 2);
+	CHECK(fx.tasks_store.find_task(task->id)->description.find("/changes/submission/2") != std::string::npos);
+}
+
+TEST_CASE("the editor's Send back… asks with a note and sends it back, in its popup and without JavaScript")
+{
+	const bool                 scripted = GENERATE(true, false);
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(scripted);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back-editor"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "send-back");
+	CHECK(render(*ed).find("Send this draft back to Ava Quill?") != std::string::npos);
+	// In the popup with scripts; in place at the top of the form without.
+	auto* const host = find_by_id<Wt::WContainerWidget>(*ed, "editor-confirm-host");
+	REQUIRE(host != nullptr);
+	CHECK((find_by_id<Wt::WWidget>(*host, "send-back-note") != nullptr) == !scripted);
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed, "send-back-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open() == scripted);
+	REQUIRE(find_by_id<Wt::WWidget>(*ed, "send-back-confirm-safe") != nullptr);
+	type_into(*ed, "send-back-note", "One more look, please.");
+	click(*ed, "send-back-confirm-action");
+
+	CHECK(fx.drafts.sent_back_of(page_kind, page).has_value());
+	CHECK(fx.tasks_store.find_task(task->id)->task_status == tasks::status::in_progress);
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "One more look, please."));
+	CHECK(test_support::toast_said() == "Sent back to Ava Quill.");
+	CHECK(find_by_id<Wt::WWidget>(*ed, "sent-back-note") != nullptr);
+}
+
+TEST_CASE("Send back… is offered to a coach only for a draft a student submitted")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back-offered"};
+	const auto                  who = make_people(fx);
+	fx.add_page("frc", true);
+
+	sign_in(fx, who.coach);
+	submit_title(fx, "FRC, by the coach");
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "send-back") == nullptr);
+	}
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC, by the student");
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		// Never to the drafter.
+		CHECK(find_by_id<Wt::WWidget>(*ed, "send-back") == nullptr);
+	}
+	sign_in(fx, who.coach);
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		CHECK(find_by_id<Wt::WWidget>(*ed, "send-back") != nullptr);
+	}
+}
+
+TEST_CASE("Publish archives the review task with Published, and a later Send back finds no draft")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-publish"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	auto       ctx    = fx.context();
+	const auto result = admin::publish_page_draft(ctx, page, {}, std::nullopt);
+	REQUIRE(result.outcome == admin::publish_outcome::published);
+
+	const auto closed = fx.tasks_store.find_task(task->id);
+	REQUIRE(closed.has_value());
+	CHECK(closed->is_archived);
+	CHECK(closed->task_status == tasks::status::done);
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "Published"));
+
+	// Review Focus 5: a Send back racing the publish (the publish's close
+	// first) leaves the task archived and is refused.
+	admin::close(ctx, page_kind, page, admin::review_reason_published);
+	const auto refusal = admin::send_back(ctx, page_kind, page, "Too late");
+	REQUIRE(refusal.has_value());
+	CHECK(*refusal == "There is no draft to send back.");
+	CHECK(fx.tasks_store.find_task(task->id)->is_archived);
+	CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(page)).has_value());
+	CHECK_FALSE(has_comment(fx.tasks_store, task->id, who.coach, "Too late"));
+}
+
+TEST_CASE("Discard draft archives the review task with Draft discarded")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-discard"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	click(*ed, "discard-draft");
+	click(*ed, "discard-draft-confirm");
+	CHECK_FALSE(fx.drafts.find(page_kind, page).has_value());
+	CHECK(fx.tasks_store.find_task(task->id)->is_archived);
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "Draft discarded"));
+}
+
+TEST_CASE("Delete archives the review task with Deleted, and a submit after the delete makes no task")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-delete"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_page_editor("frc", ctx);
+		click(*ed, "delete-page");
+		click(*ed, "delete-page-confirm");
+	}
+	CHECK_FALSE(fx.content.find_page_by_id(page).has_value());
+	CHECK(fx.tasks_store.find_task(task->id)->is_archived);
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "Deleted"));
+
+	// A Submit whose item went meanwhile: no task is made for it.
+	const auto           other = fx.add_page("later", true);
+	admin::draft_payload payload;
+	payload.snapshot_json = "{}";
+	REQUIRE(fx.drafts.save(page_kind, other, payload, std::nullopt, who.student, 0) == admin::draft_save::saved);
+	fx.content.delete_page(other);
+	sign_in(fx, who.student);
+	auto ctx = fx.context();
+	CHECK_FALSE(admin::after_submit(ctx, page_kind, other, who.student).has_value());
+	CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(other)).has_value());
+}
+
+TEST_CASE("Send back of a draft submitted before reviews existed makes its task for the draft's author")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-old-draft"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	// A draft with no submission and no task: saved as before this shipped.
+	save_page_draft(fx, page, [](admin::page_snapshot& s) { s.page.title = "FRC, old"; }, {}, {}, who.student);
+
+	sign_in(fx, who.coach);
+	auto ctx = fx.context();
+	CHECK_FALSE(admin::send_back(ctx, page_kind, page, "").has_value());
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+	CHECK(task->task_status == tasks::status::in_progress);
+	CHECK(task->assignee_ids == std::vector<long long>{who.student});
+	CHECK(task->title == "Review: Draft of the FRC, old page");
+	// A blank note posts nothing.
+	CHECK(fx.tasks_store.comments_for(task->id).empty());
+
+	// A student may not send back.
+	sign_in(fx, who.student);
+	auto       student_ctx = fx.context();
+	const auto refusal     = admin::send_back(student_ctx, page_kind, page, "");
+	REQUIRE(refusal.has_value());
+	CHECK_FALSE(refusal->empty());
+}

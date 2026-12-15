@@ -5,7 +5,9 @@
 #include <format>
 
 #include "admin/draft_publish_steps.hpp"
+#include "admin/review_flow.hpp"
 #include "admin/revocation.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -69,6 +71,8 @@ namespace admin
 		                           .alert     = [this](const std::string& message) { status().alert(message); },
 		                           .withdraw  = [this](const std::string& message) { status().withdraw(message); }});
 		m_frame->set_focus_target(m_title_text);
+		// Send back…'s question, like the confirmation popup outside m_body.
+		m_frame->set_send_back_popup(*body()->addNew<ui::confirm_popup>("send-back-dialog"));
 	}
 
 	template<typename Entry>
@@ -190,7 +194,7 @@ namespace admin
 
 	template<typename Entry>
 	std::optional<bool> draft_item_editor<Entry>::submit_typing(const std::string& refused,
-	                                                            const std::string& failed)
+	                                                            const std::string& failed, bool record)
 	{
 		if(!m_frame->has_copy())
 		{
@@ -209,9 +213,12 @@ namespace admin
 		// presses racing, the second refused rather than overwriting.
 		// The tray photo the checks accepted is looked for again under the
 		// save's lock: a coach's Delete since is refused on the image field.
+		// Submit for review keeps what was submitted and what it was
+		// compared with, in the save's own transaction.
+		const auto submission = record ? submission_for(m_ctx, traits::kind, m_id, payload) : std::nullopt;
 		switch(m_drafts.save(traits::kind, m_id, payload,
 		                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-		                     m_session.user_id, based_on, m_checked_tray_keys))
+		                     m_session.user_id, based_on, m_checked_tray_keys, submission))
 		{
 		case draft_save::stale:
 			report(stale_copy_sentence(noun()));
@@ -342,7 +349,7 @@ namespace admin
 		m_frame->add_bar(
 		  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
 		  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
-		  [this] { discard_unsaved_now(); });
+		  [this] { discard_unsaved_now(); }, [this](const std::string& note) { send_back_now(note); });
 		const auto& name = traits::name(*m_live);
 		m_frame->add_this_block(
 		  m_body, state, [this] { unpublish_now(); }, [this] { remove_item(); },
@@ -353,6 +360,7 @@ namespace admin
 	template<typename Entry>
 	frame_state draft_item_editor<Entry>::frame_now() const
 	{
+		const auto review = review_state_of(m_ctx, traits::kind, m_id, m_draft.has_value());
 		return frame_state{.live             = m_live->published,
 		                   .draft            = m_draft,
 		                   .draft_unreadable = m_draft_unreadable,
@@ -368,7 +376,10 @@ namespace admin
 		                   .unsaved_from = m_copy_at,
 		                   .unsaved_unreadable    = m_copy_unreadable,
 		                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
-		                   .has_copy              = m_copy_found.has_value()};
+		                   .has_copy              = m_copy_found.has_value(),
+		                   .send_back_to          = review.send_back_to,
+		                   .sent_back_by          = review.sent_back_by,
+		                   .review_task_id        = review.task_id};
 	}
 
 	template<typename Entry>
@@ -461,8 +472,8 @@ namespace admin
 		{
 			return;
 		}
-		const auto submitted =
-		  submit_typing("The draft was not saved", "Your changes could not be submitted. Try again in a moment.");
+		const auto submitted = submit_typing("The draft was not saved",
+		                                     "Your changes could not be submitted. Try again in a moment.", true);
 		if(!submitted.has_value())
 		{
 			return;
@@ -472,7 +483,33 @@ namespace admin
 			report("There are no changes to submit.");
 			return;
 		}
-		announce("Submitted for review.");
+		// The review task follows the draft; a failure there is said and the
+		// submit stands.
+		const auto note = admin::after_submit(m_ctx, traits::kind, m_id, m_session.user_id);
+		announce("Submitted for review.", note.value_or(std::string{}));
+	}
+
+	template<typename Entry>
+	void draft_item_editor<Entry>::send_back_now(const std::string& note)
+	{
+		if(!may_publish("sent back") || !stored_first("sent back"))
+		{
+			return;
+		}
+		const auto author  = frame_now().send_back_to;
+		const auto refusal = admin::send_back(m_ctx, traits::kind, m_id, note);
+		if(refusal.has_value())
+		{
+			// Empty: the sign-in ended, and the tab is already retired.
+			if(!refusal->empty())
+			{
+				rebuilt();
+				report(*refusal);
+			}
+			return;
+		}
+		rebuilt();
+		announce("Sent back to " + author.value_or(std::string{"its author"}) + ".");
 	}
 
 	template<typename Entry>
@@ -497,6 +534,8 @@ namespace admin
 			report("Someone saved this draft again, so it was not discarded.");
 			return;
 		}
+		// Its review is over: the task archived, said there.
+		admin::close(m_ctx, traits::kind, m_id, review_reason_discarded);
 		// This person's changes were over the draft just discarded: they go
 		// with it, rather than staying as a copy nothing could submit.
 		m_frame->end_copy();
@@ -721,6 +760,8 @@ namespace admin
 		// Its submissions and sent-back mark too: a record of an item that
 		// is gone. A failure is logged there and never undoes the delete.
 		m_drafts.forget_item(traits::kind, m_id);
+		// Its review task is archived: nothing is left to review.
+		admin::close(m_ctx, traits::kind, m_id, review_reason_deleted);
 		// Its image's place goes with it, words and all (alt text per use),
 		// once the row is gone: a removal that fails leaves a stale place
 		// nothing draws, and is said here rather than on the list.

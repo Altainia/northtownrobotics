@@ -40,6 +40,7 @@
 #include "admin/page_order.hpp"
 #include "admin/placed_image_field.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/review_flow.hpp"
 #include "admin/revocation.hpp"
 #include "admin/section_list.hpp"
 #include "attendance/team_clock.hpp"
@@ -57,6 +58,7 @@
 #include "widgets/icons.hpp"
 #include "widgets/md_editor.hpp"
 #include "media/media_store.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/scroll_region.hpp"
@@ -737,7 +739,10 @@ namespace admin
 			// The copy handed to the shared draft (draft_item_editor::
 			// submit_typing): false, nothing to hand over; true, handed over
 			// and rebuilt; nullopt, refused and reported, the typing kept.
-			std::optional<bool> submit_typing(const std::string& refused, const std::string& failed);
+			// `record`: Submit for review's own hand-over, which records a
+			// submission (the payload and live as it is now) with the draft.
+			std::optional<bool> submit_typing(const std::string& refused, const std::string& failed,
+			                                  bool record = false);
 			// Whether the copy may be handed over now: not stale, and passing
 			// Submit's checks. False: reported, the typing kept.
 			bool submittable(const std::string& refused);
@@ -758,6 +763,8 @@ namespace admin
 			void discard_unsaved_now();
 
 			void save_draft();
+			// Send back… answered: the draft back to its author, with `note`.
+			void send_back_now(const std::string& note);
 			void add_section();
 			void remove_section(long long section_id);
 			// A move button's press: the move, then the focus on the pressed
@@ -971,6 +978,8 @@ namespace admin
 			// The page's title: the control that opened a confirmation may be
 			// rebuilt away.
 			m_frame->set_focus_target(m_title_text);
+			// Send back…'s question, like the confirmation popup outside m_body.
+			m_frame->set_send_back_popup(*body()->addNew<ui::confirm_popup>("send-back-dialog"));
 			// The album popups, built with the screen like the picker.
 			m_album = std::make_unique<album_draft_editor>(
 			  ctx, *m_picker, add_album_popups(body()),
@@ -1068,7 +1077,8 @@ namespace admin
 			return outcome.has_value() && *outcome != store_outcome::failed && *outcome != store_outcome::other_tab;
 		}
 
-		std::optional<bool> page_editor_screen::submit_typing(const std::string& refused, const std::string& failed)
+		std::optional<bool> page_editor_screen::submit_typing(const std::string& refused, const std::string& failed,
+		                                                      bool record)
 		{
 			if(!m_frame->has_copy())
 			{
@@ -1088,9 +1098,12 @@ namespace admin
 			// The tray photos the checks accepted are looked for again under
 			// the save's lock: a coach's Delete since is refused on the
 			// section's image key.
+			// Submit for review keeps what was submitted and what it was
+			// compared with, in the save's own transaction.
+			const auto submission = record ? submission_for(m_ctx, entity_kind::page, m_page_id, payload) : std::nullopt;
 			switch(m_drafts.save(entity_kind::page, m_page_id, payload,
 			                     m_draft.has_value() ? std::optional<int>{m_draft->version} : std::nullopt,
-			                     m_session.user_id, based_on, m_checked_tray_keys))
+			                     m_session.user_id, based_on, m_checked_tray_keys, submission))
 			{
 			case draft_save::stale:
 				report(stale_copy_sentence("page"));
@@ -1343,7 +1356,7 @@ namespace admin
 			m_frame->add_bar(
 			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
 			  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
-			  [this] { discard_unsaved_now(); });
+			  [this] { discard_unsaved_now(); }, [this](const std::string& note) { send_back_now(note); });
 			m_frame->add_this_block(
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
@@ -1381,6 +1394,7 @@ namespace admin
 
 		frame_state page_editor_screen::frame_now() const
 		{
+			const auto review = review_state_of(m_ctx, entity_kind::page, m_page_id, m_draft.has_value());
 			return frame_state{.live             = m_live->published,
 			                   .draft            = m_draft,
 			                   .draft_unreadable = m_draft_unreadable,
@@ -1396,7 +1410,10 @@ namespace admin
 			                   .unsaved_from = m_copy_at,
 			                   .unsaved_unreadable    = m_copy_unreadable,
 			                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
-			                   .has_copy              = m_copy_found.has_value()};
+			                   .has_copy              = m_copy_found.has_value(),
+			                   .send_back_to          = review.send_back_to,
+			                   .sent_back_by          = review.sent_back_by,
+			                   .review_task_id        = review.task_id};
 		}
 
 		void page_editor_screen::build_title()
@@ -2019,8 +2036,8 @@ namespace admin
 			{
 				return;
 			}
-			const auto submitted =
-			  submit_typing("The draft was not saved", "Your changes could not be submitted. Try again in a moment.");
+			const auto submitted = submit_typing("The draft was not saved",
+			                                     "Your changes could not be submitted. Try again in a moment.", true);
 			if(!submitted.has_value())
 			{
 				return;
@@ -2030,7 +2047,32 @@ namespace admin
 				report("There are no changes to submit.");
 				return;
 			}
-			announce("Submitted for review.");
+			// The review task follows the draft; a failure there is said and
+			// the submit stands.
+			const auto note = admin::after_submit(m_ctx, entity_kind::page, m_page_id, m_session.user_id);
+			announce("Submitted for review.", note.value_or(std::string{}));
+		}
+
+		void page_editor_screen::send_back_now(const std::string& note)
+		{
+			if(!may_publish("sent back") || !stored_first("sent back"))
+			{
+				return;
+			}
+			const auto author  = frame_now().send_back_to;
+			const auto refusal = admin::send_back(m_ctx, entity_kind::page, m_page_id, note);
+			if(refusal.has_value())
+			{
+				// Empty: the sign-in ended, and the tab is already retired.
+				if(!refusal->empty())
+				{
+					rebuilt();
+					report(*refusal);
+				}
+				return;
+			}
+			rebuilt();
+			announce("Sent back to " + author.value_or(std::string{"its author"}) + ".");
 		}
 
 		void page_editor_screen::preview_now()
@@ -2318,6 +2360,8 @@ namespace admin
 				report("Someone saved this draft again, so it was not discarded.");
 				return;
 			}
+			// Its review is over: the task archived, said there.
+			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_discarded);
 			// This person's changes were over the draft just discarded: they
 			// go with it, rather than staying as a copy nothing could submit.
 			m_frame->end_copy();
@@ -2363,6 +2407,8 @@ namespace admin
 			// Its submissions and sent-back mark too: a record of a page that
 			// is gone. A failure is logged there and never undoes the delete.
 			m_drafts.forget_item(entity_kind::page, m_page_id);
+			// Its review task is archived: nothing is left to review.
+			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_deleted);
 			// A deleted page leaves the public nav in this tab now.
 			nav_changed();
 			// Its sections' places go with it, words and all (alt text per

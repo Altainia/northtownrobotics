@@ -195,6 +195,11 @@ namespace tasks
 			m_status.report("This task is already archived.");
 			return;
 		}
+		if(result.error() == task_error::review_locked)
+		{
+			m_status.report(review_locked_sentence);
+			return;
+		}
 		m_status.report("This task could not be archived.");
 	}
 } // namespace tasks

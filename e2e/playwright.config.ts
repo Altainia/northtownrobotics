@@ -528,6 +528,16 @@ export const draftChangesAdminClaimLinkFile = path.join(TEST_DIR, 'draft-changes
 export const draftChangesAdminStateFile = path.join(TEST_DIR, 'draft-changes-admin-storage-state.json');
 export const draftChangesStateFile = (who: string) =>
   path.join(TEST_DIR, `draft-changes-${who}-storage-state.json`);
+// draft-review.spec.ts's own, for robot-drafts.spec.ts's reason.
+const DRAFT_REVIEW_ADMIN_USERNAME = 'e2e-draft-review-admin';
+export const draftReviewAdminCredentials = {
+  username: DRAFT_REVIEW_ADMIN_USERNAME,
+  password: 'e2e-draft-review-passphrase',
+};
+export const draftReviewAdminClaimLinkFile = path.join(TEST_DIR, 'draft-review-admin-claim.txt');
+export const draftReviewAdminStateFile = path.join(TEST_DIR, 'draft-review-admin-storage-state.json');
+export const draftReviewStateFile = (who: string) =>
+  path.join(TEST_DIR, `draft-review-${who}-storage-state.json`);
 // google-sign-in.spec.ts's own, for robot-drafts.spec.ts's reason: it makes
 // the accounts that set up and sign in with the fake Google.
 const GOOGLE_ADMIN_USERNAME = 'e2e-google-admin';
@@ -669,6 +679,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${EVENT_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/event-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PREVIEW_COPY_ADMIN_USERNAME} > ${TEST_DIR}/preview-copy-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFT_CHANGES_ADMIN_USERNAME} > ${TEST_DIR}/draft-changes-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFT_REVIEW_ADMIN_USERNAME} > ${TEST_DIR}/draft-review-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${FORM_PAGES_ADMIN_USERNAME} > ${TEST_DIR}/form-pages-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${HELP_BUTTON_ADMIN_USERNAME} > ${TEST_DIR}/help-button-admin-claim.txt &&`,

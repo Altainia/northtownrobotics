@@ -263,6 +263,9 @@ namespace tasks
 			m_status.report("The status was not changed: this task has been archived. Reload the page to see it "
 			                "as it now stands.");
 			break;
+		case task_error::review_locked:
+			m_status.report(review_locked_sentence);
+			break;
 		default:
 			m_status.report("The status could not be changed.");
 			break;

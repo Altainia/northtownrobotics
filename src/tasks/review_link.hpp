@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace tasks
 {
@@ -20,4 +21,9 @@ namespace tasks
 
 		bool operator==(const review_of&) const = default;
 	};
+
+	// What every task screen says when a write is refused as
+	// task_error::review_locked: a review task's status, title, description,
+	// assignees and archiving change only through its draft.
+	inline constexpr std::string_view review_locked_sentence = "This review moves with its draft.";
 } // namespace tasks

@@ -593,6 +593,25 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	CHECK(fx.tasks_store.comments_for(id).front().body == "Superseded.");
 }
 
+TEST_CASE("the archive page refuses a review task: it moves with its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-review"};
+	const auto     made =
+	  fx.tasks_store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	const auto held = auth::capabilities_for(auth::role::coach);
+
+	tasks::archive_task_page page{fx.tasks_store,    fx.users, made->id,
+	                              fixed_actor(held), 1,        "https://northtownrobotics.com"};
+	page.confirm_for_test();
+	CHECK_FALSE(fx.tasks_store.find_task(made->id)->is_archived);
+	CHECK(page.summary_for_test() == "This review moves with its draft.");
+}
+
 TEST_CASE("an older page of notifications resolves; a malformed one is the 404")
 {
 	Wt::Test::WTestEnvironment env;

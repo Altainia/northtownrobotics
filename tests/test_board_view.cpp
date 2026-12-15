@@ -438,6 +438,34 @@ TEST_CASE("a stale move is refused and announces where the card actually is")
 	CHECK(db.find_task(id)->task_status == tasks::status::done);
 }
 
+TEST_CASE("a review task moved on the board is refused: it moves with its draft")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"board-review-locked"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+
+	tasks::board_view board{db,
+	                        users,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1};
+
+	board.move_for_test(made->id, tasks::status::done);
+	CHECK(board_says(board) == "This review moves with its draft.");
+	CHECK(db.find_task(made->id)->task_status == tasks::status::review);
+
+	board.drop_for_test(std::to_string(made->id), "in_progress");
+	CHECK(board_says(board).starts_with("This review moves with its draft."));
+	CHECK(db.find_task(made->id)->task_status == tasks::status::review);
+}
+
 TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column change")
 {
 	Wt::Test::WTestEnvironment  env;

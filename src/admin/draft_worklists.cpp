@@ -206,7 +206,8 @@ namespace admin
 			                .saved_by     = auth::display_name_for(ctx.users, draft.saved_by),
 			                .saved_at     = draft.saved_at,
 			                .tray_photos  = static_cast<int>(tray_keys.size()),
-			                .needs_input  = needs_input_in_draft(draft)});
+			                .needs_input  = needs_input_in_draft(draft),
+			                .sent_back    = ctx.drafts.sent_back_of(draft.kind, draft.entity_id).has_value()});
 		}
 		return rows;
 	}

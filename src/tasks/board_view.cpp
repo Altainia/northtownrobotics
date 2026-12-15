@@ -1007,6 +1007,10 @@ namespace tasks
 					                              "looking. The board has been updated.");
 				}
 			}
+			else if(result.error() == task_error::review_locked)
+			{
+				m_status.alert(review_locked_sentence);
+			}
 			else
 			{
 				m_status.alert(before.title + " could not be moved. The board has been updated.");

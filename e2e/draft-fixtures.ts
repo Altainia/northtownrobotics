@@ -258,3 +258,17 @@ export function plantLegacyAlbumDraft(slug: string, json: string): number {
     return Number(result.changes);
   });
 }
+
+// Makes the saved draft of the page slugged `slug` read as `username`'s: its
+// saved_by and every submission of it, as a student's Submit would have left
+// them, so a coach's editor offers Send back… (draft changes and review spec).
+// Returns how many drafts it changed (1, or 0 when the page has none).
+export function attributePageDraftTo(slug: string, username: string): number {
+  return withDatabase((db) => {
+    const who = '(select id from auth_user where username = ?)';
+    const page = "entity_kind = 'page' and entity_id = (select id from page where slug = ?)";
+    db.prepare(`update draft_submission set submitted_by = ${who} where ${page}`).run(username, slug);
+    const result = db.prepare(`update content_draft set saved_by = ${who} where ${page}`).run(username, slug);
+    return Number(result.changes);
+  });
+}

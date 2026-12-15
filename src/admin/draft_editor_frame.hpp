@@ -32,6 +32,7 @@ namespace display
 namespace ui
 {
 	class modal_dialog;
+	class confirm_popup;
 }
 
 namespace admin
@@ -192,6 +193,12 @@ namespace admin
 		// A working copy of this person's is stored (readable or not):
 		// Discard my changes… is shown.
 		bool has_copy{false};
+		// The review (review_flow.hpp's review_state_of): Send back… is
+		// offered, to this author; the draft was sent back by this person,
+		// and the review task to see.
+		std::optional<std::string> send_back_to;
+		std::optional<std::string> sent_back_by;
+		std::optional<long long>   review_task_id;
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,
@@ -218,7 +225,15 @@ namespace admin
 		draft_editor_frame(working_form* form, std::string form_id, frame_words words,
 		                   ui::modal_dialog& confirm_dialog, const render_context& ctx, working_hooks hooks);
 
-		// The draft banner (#draft-banner), nothing without a draft.
+		// The screen's one question popup for Send back… (built in its
+		// constructor, never in an Ajax update), asked with JavaScript; without,
+		// the question is drawn in the confirm host (ui::add_inline_confirmation,
+		// the same ids).
+		void set_send_back_popup(ui::confirm_popup& popup) { m_send_back_popup = &popup; }
+
+		// The draft banner (#draft-banner), nothing without a draft. A draft
+		// sent back says so in it (#sent-back-note: "Sent back by <name> — see
+		// the review task", the last words a link to the task).
 		void add_banner(Wt::WContainerWidget* parent, const frame_state& state);
 		// The note for fields loaded from this person's working copy
 		// (#unsaved-note), nothing without one: "Your changes from <when>
@@ -237,10 +252,15 @@ namespace admin
 		// draft; on_discard gets the version the confirmation asked about),
 		// Preview (#preview-draft), Submit for review (#save-draft) and, for a
 		// publisher, Publish…. Every one is a button, a submit without
-		// JavaScript, whose handler stores the form first.
+		// JavaScript, whose handler stores the form first. For a publisher
+		// offered it (frame_state::send_back_to), Send back… (#send-back,
+		// secondary) before Publish…: it asks "Send this draft back to
+		// <author>?" with an optional note (#send-back-note), then
+		// on_send_back with the note.
 		void add_bar(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_save,
 		             std::function<void()> on_publish, std::function<void(int)> on_discard,
-		             std::function<void()> on_preview, std::function<void()> on_discard_mine = {});
+		             std::function<void()> on_preview, std::function<void()> on_discard_mine = {},
+		             std::function<void(const std::string&)> on_send_back = {});
 		// The "This <kind>" block (#<this_id>): the state, and for a
 		// publisher Unpublish… (when live) and Delete <kind>… (may_delete),
 		// each asking first with the question given.
@@ -313,6 +333,9 @@ namespace admin
 
 	private:
 		void fill_confirmation(Wt::WContainerWidget* host, bool in_popup);
+		// Send back…'s question, in the popup or in the confirm host.
+		void ask_send_back(const Wt::WWidget& opener, const std::string& author,
+		                   std::function<void(const std::string&)> on_send_back);
 		// The browser's store request, from working_copy.js.
 		void store_from_browser(int seq);
 		// working_copy.js's state after a store: `seq` 0 for a press's.
@@ -338,6 +361,7 @@ namespace admin
 		int                                      m_store_seq{0};
 		Wt::Core::observing_ptr<Wt::WPushButton> m_discard_mine;
 		ui::modal_dialog&                        m_dialog;
+		ui::confirm_popup*                       m_send_back_popup{nullptr};
 		// References to what outlives the render, never the render_context
 		// itself, which is a stack temporary.
 		auth::user_db&              m_users;

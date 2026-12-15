@@ -2368,3 +2368,33 @@ TEST_CASE("first_control is Title when editable, else the first enabled control"
 	CHECK(first->isEnabled());
 	CHECK(first->valueText().toUTF8() != "Vision pipeline tuning");
 }
+
+// ── A review task moves only with its draft ────────────────────────────────
+
+TEST_CASE("a review task's save, status and archive are refused: it moves with its draft", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-review-locked"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+
+	auto editor = make_coach_editor(db, users, made->id);
+
+	editor.set_title_for_test("Edited");
+	editor.save_for_test();
+	CHECK(db.find_task(made->id)->title == "Review: Draft of the FRC page");
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+
+	editor.set_status_for_test(tasks::status::done);
+	CHECK(db.find_task(made->id)->task_status == tasks::status::review);
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+
+	editor.press_archive_for_test();
+	CHECK_FALSE(db.find_task(made->id)->is_archived);
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+}

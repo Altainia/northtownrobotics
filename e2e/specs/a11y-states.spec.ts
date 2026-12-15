@@ -23,6 +23,7 @@ import { gotoPersonPage, openPerson } from '../people';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
   allowWorkingCopyStores,
+  attributePageDraftTo,
   corruptUnsavedCopiesOf,
   plantUndescribedRobot,
   refuseWorkingCopyStores,
@@ -3719,6 +3720,53 @@ const states: PageState[] = [
       '.changes-item .changes-text u',
       '#changes-unchanged-1 details[open] .changes-unchanged-section h2',
     ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Send back… pressed (draft changes and review spec, call 5): the coach's
+    // question over the editor, its explanation and the optional note for
+    // the student whose draft it is.
+    name: 'send back question open',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y send back ${scheme}`);
+      expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#send-back');
+      await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+      await page.locator('#send-back-note').fill('A11y note');
+    },
+    present: [
+      'dialog#send-back-dialog[open] #send-back-confirm-explanation',
+      'dialog#send-back-dialog[open] label[for="send-back-note"]',
+      'dialog#send-back-dialog[open] textarea#send-back-note',
+      '#send-back-confirm-safe',
+      '#send-back-confirm-action',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // A draft sent back: the editor's banner says who sent it back and links
+    // the review task (the discard in undo() archives it).
+    name: 'editor banner sent back',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y sent back ${scheme}`);
+      expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#send-back');
+      await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#send-back-confirm-action');
+      await expectToastContaining(page, 'Sent back to ');
+      await expect(page.locator('#sent-back-note')).toBeVisible();
+    },
+    present: ['#draft-banner[role="status"] #sent-back-note', '#sent-back-task[href*="tasks/"]'],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
     },

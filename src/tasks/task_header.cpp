@@ -512,6 +512,11 @@ namespace tasks
 			return false;
 		}
 
+		if(result.error() == task_error::review_locked)
+		{
+			report(std::string{review_locked_sentence});
+			return false;
+		}
 		report(archive ? "This task could not be archived." : "This task could not be unarchived.");
 		return false;
 	}

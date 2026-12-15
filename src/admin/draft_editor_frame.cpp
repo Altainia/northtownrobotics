@@ -5,9 +5,12 @@
 #include <Wt/WDateTime.h>
 #include <Wt/WEnvironment.h>
 #include <Wt/WImage.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
+#include <Wt/WTextArea.h>
 
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -17,6 +20,8 @@
 #include "build_version.hpp"
 #include "auth/user_db.hpp"
 #include "text.hpp"
+#include "tasks/tasks_routes.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
@@ -160,6 +165,26 @@ namespace admin
 			  ->setId("draft-banner-older");
 		}
 
+		// Sent back by a coach: who, and the review task where they said why.
+		if(state.sent_back_by.has_value())
+		{
+			auto* const note = banner->addNew<Wt::WContainerWidget>();
+			note->setHtmlTagName("p");
+			note->setId("sent-back-note");
+			note->setStyleClass("editor-draft-banner-text");
+			if(state.review_task_id.has_value())
+			{
+				ui::add_text(note, "Sent back by " + *state.sent_back_by + " — ");
+				auto* const task = note->addNew<Wt::WAnchor>(ui::page_link(tasks::task_path(*state.review_task_id)));
+				task->setId("sent-back-task");
+				ui::add_text(task, "see the review task");
+			}
+			else
+			{
+				ui::add_text(note, "Sent back by " + *state.sent_back_by + ".");
+			}
+		}
+
 		// The shared draft's own preview, whatever this person's copy holds.
 		auto* const preview = banner->addNew<Wt::WAnchor>(ui::page_link(state.preview_path + "/draft"));
 		preview->setId("draft-banner-preview");
@@ -209,7 +234,8 @@ namespace admin
 	void draft_editor_frame::add_bar(Wt::WContainerWidget* parent, const frame_state& state,
 	                                 std::function<void()> on_save, std::function<void()> on_publish,
 	                                 std::function<void(int)> on_discard, std::function<void()> on_preview,
-	                                 std::function<void()> on_discard_mine)
+	                                 std::function<void()>                   on_discard_mine,
+	                                 std::function<void(const std::string&)> on_send_back)
 	{
 		m_save         = nullptr;
 		m_publish      = nullptr;
@@ -293,6 +319,15 @@ namespace admin
 		{
 			return;
 		}
+		// A student's draft goes back to them with a coach's note, on the
+		// task board (review spec, call 5).
+		if(state.send_back_to.has_value() && on_send_back)
+		{
+			auto* const send = ui::add_button(actions, "Send back…", ui::button_kind::secondary, "send-back");
+			send->clicked().connect([this, send, author = *state.send_back_to, on_send_back = std::move(on_send_back)] {
+				ask_send_back(*send, author, on_send_back);
+			});
+		}
 		// With a copy it publishes the copy; with a draft, the draft; Not on
 		// the site with neither, the item as it stands (how an Unpublish is
 		// undone). The press says when there is nothing new.
@@ -372,6 +407,72 @@ namespace admin
 		{
 			fill_confirmation(m_confirm_host.get(), false);
 		}
+	}
+
+	void draft_editor_frame::ask_send_back(const Wt::WWidget& opener, const std::string& author,
+	                                       std::function<void(const std::string&)> on_send_back)
+	{
+		const bool in_popup = Wt::WApplication::instance()->environment().ajax() && m_send_back_popup != nullptr;
+		// The note field, drawn by the question in either form; read at the
+		// answer, before the question is taken down.
+		auto             note = std::make_shared<Wt::WTextArea*>(nullptr);
+		ui::confirmation c{.question = "Send this draft back to " + author + "?",
+		                   .explanation =
+		                     "The review task is assigned to them and moves to In progress. The draft stays here, and "
+		                     "you can still publish it.",
+		                   .safe_label   = "Cancel",
+		                   .action_label = "Send back",
+		                   .action_kind  = ui::button_kind::secondary,
+		                   .id           = "send-back-confirm",
+		                   .details      = [note, author](Wt::WContainerWidget* parent) {
+                         auto* const field = parent->addNew<Wt::WContainerWidget>();
+                         field->setStyleClass("field send-back-note");
+                         auto* const label = field->addNew<Wt::WLabel>();
+                         ui::set_plain_text(label, "Note for " + author + " (optional)");
+                         label->setWordWrap(true);
+                         auto* const area = field->addNew<Wt::WTextArea>();
+                         area->setId("send-back-note");
+                         area->setRows(3);
+                         label->setBuddy(area);
+                         *note = area;
+		                   }};
+		if(in_popup)
+		{
+			c.on_confirm = [this, note, on_send_back](const std::string&) {
+				const auto text = *note != nullptr ? (*note)->text().toUTF8() : std::string{};
+				// The bar is rebuilt by what follows: the focus goes to the title.
+				if(m_focus_target && m_send_back_popup != nullptr)
+				{
+					m_send_back_popup->return_focus_to(*m_focus_target);
+				}
+				on_send_back(text);
+			};
+			m_send_back_popup->ask(std::move(c), opener);
+			return;
+		}
+		if(!m_confirm_host)
+		{
+			return;
+		}
+		// Without JavaScript: in place, at the top of the form, where the page
+		// load after this press puts the reader.
+		m_confirm.reset();
+		m_confirm_host->clear();
+		c.on_cancel = [this] {
+			if(m_confirm_host)
+			{
+				m_confirm_host->clear();
+			}
+		};
+		c.on_confirm = [this, note, on_send_back](const std::string&) {
+			const auto text = *note != nullptr ? (*note)->text().toUTF8() : std::string{};
+			if(m_confirm_host)
+			{
+				m_confirm_host->clear();
+			}
+			on_send_back(text);
+		};
+		ui::add_inline_confirmation(m_confirm_host.get(), std::move(c), ui::inline_focus::safe);
 	}
 
 	void draft_editor_frame::set_focus_target(Wt::WWidget* target)
