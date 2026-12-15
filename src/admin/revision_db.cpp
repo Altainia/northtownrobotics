@@ -199,20 +199,29 @@ namespace admin
 	{
 		Wt::Dbo::Transaction t{dbo()};
 
+		// A move on a list (reorder_summaries) changes no content: a draft
+		// started before it is not older for it, and an item never published
+		// is still new. The placeholders are built from the one array.
+		std::string not_reorder{"summary not in ("};
+		for(std::size_t i = 0; i < reorder_summaries.size(); ++i)
+		{
+			not_reorder += i == 0 ? "?" : ", ?";
+		}
+		not_reorder += ")";
+
 		const std::string kind_name{to_string(kind)};
-		const long long   id = dbo()
-		                       .query<long long>("select coalesce(max(id), 0) from content_revision")
-		                       .where("entity_kind = ?")
-		                       .bind(kind_name)
-		                       .where("entity_id = ?")
-		                       .bind(entity_id)
-		                       // A move on the Pages or Sponsors list changes no
-		                       // content: a draft started before it is not older
-		                       // for it, and an item never published is still new.
-		                       .where("summary not in (?, ?)")
-		                       .bind(std::string{page_reorder_summary})
-		                       .bind(std::string{sponsor_reorder_summary})
-		                       .resultValue();
+		auto              query = dbo()
+		               .query<long long>("select coalesce(max(id), 0) from content_revision")
+		               .where("entity_kind = ?")
+		               .bind(kind_name)
+		               .where("entity_id = ?")
+		               .bind(entity_id)
+		               .where(not_reorder);
+		for(const auto summary: reorder_summaries)
+		{
+			query.bind(std::string{summary});
+		}
+		const long long id = query.resultValue();
 		if(id == 0)
 		{
 			return std::nullopt;

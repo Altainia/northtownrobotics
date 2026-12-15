@@ -1377,6 +1377,23 @@ TEST_CASE("latest_revision_id is the newest id for that entity, nullopt when non
 	CHECK_FALSE(db.latest_revision_id(admin::entity_kind::robot, 1).has_value());
 }
 
+TEST_CASE("every reorder summary is a reorder for History and skipped by latest_revision_id")
+{
+	// One list: is_reorder_summary and latest_revision_id's filter must
+	// agree on every entry, so a third list's summary cannot be added to
+	// one and not the other.
+	REQUIRE_FALSE(admin::reorder_summaries.empty());
+	for(const auto summary: admin::reorder_summaries)
+	{
+		CHECK(admin::is_reorder_summary(summary));
+		admin::revision_db db{":memory:"};
+		const auto         edit = db.record(admin::entity_kind::sponsor, 3, "{}", 7, "Edited");
+		db.record(admin::entity_kind::sponsor, 3, "{}", 7, std::string{summary});
+		CHECK(db.latest_revision_id(admin::entity_kind::sponsor, 3) == edit);
+	}
+	CHECK_FALSE(admin::is_reorder_summary("Edited"));
+}
+
 TEST_CASE("a revert keeps a robot's, sponsor's and event's current Live / Not on site")
 {
 	// A snapshot taken while the item was Live, reverted after it was taken

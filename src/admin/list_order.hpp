@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <optional>
@@ -39,9 +40,14 @@ namespace admin
 	inline constexpr std::string_view page_reorder_summary    = "Reordered the pages";
 	inline constexpr std::string_view sponsor_reorder_summary = "Reordered the sponsors";
 
+	// Every one of them: is_reorder_summary and latest_revision_id's filter
+	// both read this array, so a new list's summary is added here alone.
+	inline constexpr std::array<std::string_view, 2> reorder_summaries{page_reorder_summary,
+	                                                                   sponsor_reorder_summary};
+
 	inline bool is_reorder_summary(std::string_view summary)
 	{
-		return summary == page_reorder_summary || summary == sponsor_reorder_summary;
+		return std::ranges::find(reorder_summaries, summary) != reorder_summaries.end();
 	}
 
 	// The list as drawn: "5,6,9" ("" for none).
