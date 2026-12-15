@@ -226,3 +226,15 @@ TEST_CASE("md_runs: a word made bold is named though its word is folded into the
 	                             "Our team finished at **the** state championship last weekend");
 	CHECK(c.format_notes == notes_t{"“the” made bold"});
 }
+
+// A nested list's kind is named like a top-level one: its words carry it. A list whose items hold only
+// another list has no words of its own to carry it, so it is named by the words inside it.
+TEST_CASE("md_runs: a nested list's kind change is named")
+{
+	CHECK(notes("- a\n  - b", "- a\n  1. b") == notes_t{"“b” made a numbered list"});
+	CHECK(notes("- a\n  1. b", "- a\n  - b") == notes_t{"“b” made a bullet list"});
+	CHECK(notes("- a\n  - b", "1. a\n   - b") == notes_t{"“a” made a numbered list"});
+	CHECK(notes("- - b", "1. - b") == notes_t{"the list around “b” made a numbered list"});
+	CHECK(notes("1. - b\n   - c", "- - b\n  - c") == notes_t{"the list around “b c” made a bullet list"});
+	CHECK(notes("- - b", "- - b").empty());
+}

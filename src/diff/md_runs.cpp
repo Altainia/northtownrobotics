@@ -180,12 +180,55 @@ namespace diff
 			bool tight{};
 		};
 
-		// A block as its kind (with a heading's level and a list's type) and the blocks inside it.
+		// A block as its kind (with a heading's level and a list's type) and the blocks inside it. A list whose
+		// items hold nothing but other lists has no words of its own (`bare_list`), and `words` are the words
+		// inside it, which name it when its kind changes.
 		struct block_shape
 		{
 			std::string              kind;
 			std::vector<block_shape> children;
+			bool                     bare_list{};
+			std::string              words;
 		};
+
+		// The words of the text inside a node, one space between pieces.
+		std::string words_inside(cmark_node* node)
+		{
+			std::string       out;
+			cmark_iter* const iter = cmark_iter_new(node);
+			for(auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE; event = cmark_iter_next(iter))
+			{
+				cmark_node* const n    = cmark_iter_get_node(iter);
+				const auto        type = cmark_node_get_type(n);
+				if(event != CMARK_EVENT_ENTER || (type != CMARK_NODE_TEXT && type != CMARK_NODE_CODE))
+				{
+					continue;
+				}
+				if(const char* const t = cmark_node_get_literal(n); t != nullptr && *t != '\0')
+				{
+					out += out.empty() ? "" : " ";
+					out += t;
+				}
+			}
+			cmark_iter_free(iter);
+			return out;
+		}
+
+		// Every item of the list holds only lists (or nothing), so no word sits directly in this list.
+		bool is_bare_list(cmark_node* list)
+		{
+			for(cmark_node* item = cmark_node_first_child(list); item != nullptr; item = cmark_node_next(item))
+			{
+				for(cmark_node* c = cmark_node_first_child(item); c != nullptr; c = cmark_node_next(c))
+				{
+					if(cmark_node_get_type(c) != CMARK_NODE_LIST)
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
 
 		// Blocks nested deeper than this are not read: a field of a thousand ">" nests a thousand quotes, and
 		// this recursion must not be what a typed field can exhaust the stack with.
@@ -213,6 +256,11 @@ namespace diff
 				else if(type == CMARK_NODE_LIST)
 				{
 					b.kind += cmark_node_get_list_type(child) == CMARK_ORDERED_LIST ? "o" : "b";
+					b.bare_list = is_bare_list(child);
+					if(b.bare_list)
+					{
+						b.words = words_inside(child);
+					}
 				}
 				b.children = blocks_in(child, depth + 1);
 				out.push_back(std::move(b));
@@ -237,6 +285,29 @@ namespace diff
 				}
 			}
 			return false;
+		}
+
+		// A list with no words of its own that changed kind, where nothing was added or removed beside it
+		// (compared as `kinds_differ` compares): its words cannot carry the change, so it is named by the words
+		// inside it, as a list whose words changed kind is named by them.
+		void bare_list_notes(const std::vector<block_shape>& was, const std::vector<block_shape>& now,
+		                     std::vector<std::string>& out)
+		{
+			if(was.size() != now.size())
+			{
+				return;
+			}
+			for(std::size_t k = 0; k < was.size(); ++k)
+			{
+				const auto& w = was[k];
+				const auto& n = now[k];
+				if(w.bare_list && n.bare_list && w.kind != n.kind && !n.words.empty())
+				{
+					out.push_back("the list around " + quoted(n.words) +
+					              (n.kind.back() == 'o' ? " made a numbered list" : " made a bullet list"));
+				}
+				bare_list_notes(w.children, n.children, out);
+			}
 		}
 
 		// What the word styles cannot carry. `unmodelled` is the blocks no note names (thematic breaks, HTML
@@ -528,6 +599,8 @@ namespace diff
 				}
 			}
 		}
+
+		bare_list_notes(was_shape.blocks, now_shape.blocks, out.format_notes);
 
 		// Nothing may be silent. Markdown that differs with identical words and no note is still a change; so
 		// is a change no note can name (a thematic break, an HTML block, a list's start or spacing, an image
