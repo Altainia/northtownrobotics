@@ -183,13 +183,18 @@ TEST_CASE("capabilities_for never returns upload_photos or draft_content for any
 	}
 }
 
-TEST_CASE("only student, mentor and parent may hold the content grants")
+TEST_CASE("student, mentor and parent may hold the upload grant; only student and mentor the draft grant")
 {
-	CHECK(auth::may_hold_content_grant(auth::role::student));
-	CHECK(auth::may_hold_content_grant(auth::role::mentor));
-	CHECK(auth::may_hold_content_grant(auth::role::parent));
-	CHECK_FALSE(auth::may_hold_content_grant(auth::role::coach));
-	CHECK_FALSE(auth::may_hold_content_grant(auth::role::admin));
+	CHECK(auth::may_hold_upload_grant(auth::role::student));
+	CHECK(auth::may_hold_upload_grant(auth::role::mentor));
+	CHECK(auth::may_hold_upload_grant(auth::role::parent));
+	CHECK_FALSE(auth::may_hold_upload_grant(auth::role::coach));
+	CHECK_FALSE(auth::may_hold_upload_grant(auth::role::admin));
+	CHECK(auth::may_hold_draft_grant(auth::role::student));
+	CHECK(auth::may_hold_draft_grant(auth::role::mentor));
+	CHECK_FALSE(auth::may_hold_draft_grant(auth::role::parent));
+	CHECK_FALSE(auth::may_hold_draft_grant(auth::role::coach));
+	CHECK_FALSE(auth::may_hold_draft_grant(auth::role::admin));
 }
 
 TEST_CASE("capabilities_for never returns change_own_name or create_tasks for any role")

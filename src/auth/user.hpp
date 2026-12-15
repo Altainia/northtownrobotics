@@ -50,7 +50,7 @@ struct user_record
 	// The upload_photos and draft_content grants (drafts spec §1): per-person,
 	// given through user_db::set_photo_uploader / set_content_drafter,
 	// honoured only for a student, mentor or parent
-	// (auth::may_hold_content_grant), and cleared by change_role otherwise.
+	// (auth::may_hold_upload_grant and may_hold_draft_grant), and cleared by change_role otherwise.
 	bool photo_uploader{false};
 	bool content_drafter{false};
 

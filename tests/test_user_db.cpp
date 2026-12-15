@@ -3428,7 +3428,7 @@ namespace
 TEST_CASE("a content_drafter session holds draft_content and upload_photos")
 {
 	content_grant_fixture f;
-	for(const auto who: {f.student, f.mentor, f.parent})
+	for(const auto who: {f.student, f.mentor})
 	{
 		INFO("account " << who);
 		REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), who, true));
@@ -3436,6 +3436,51 @@ TEST_CASE("a content_drafter session holds draft_content and upload_photos")
 		CHECK(auth::can(caps, auth::capability::draft_content));
 		CHECK(auth::can(caps, auth::capability::upload_photos));
 	}
+}
+
+TEST_CASE("a parent may hold uploading but never drafting")
+{
+	content_grant_fixture f;
+	CHECK_FALSE(f.db.set_content_drafter(auth::actor::user(f.admin), f.parent, true));
+	CHECK_FALSE(f.db.find_user_by_id(f.parent)->content_drafter);
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.parent, true));
+	const auto caps = f.caps_of(f.parent);
+	CHECK(auth::can(caps, auth::capability::upload_photos));
+	CHECK_FALSE(auth::can(caps, auth::capability::draft_content));
+}
+
+TEST_CASE("a stored drafting grant on a parent reads false, uploading stays")
+{
+	const auto   path = unique_temp_db_path("ntr-test-parent-stray-draft");
+	temp_db_file guard{path};
+	long long    parent = 0;
+	{
+		auth::user_db db{path.string()};
+		parent = make_user(db, "pat", auth::role::parent);
+	}
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("update auth_user set photo_uploader = 1, content_drafter = 1");
+		t.commit();
+	}
+	auth::user_db db{path.string()};
+	const auto    entry = db.find_user_by_id(parent);
+	REQUIRE(entry.has_value());
+	CHECK(entry->photo_uploader);
+	CHECK_FALSE(entry->content_drafter);
+}
+
+TEST_CASE("change_role to parent clears drafting and keeps uploading")
+{
+	content_grant_fixture f;
+	REQUIRE(f.db.set_content_drafter(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin), f.student, true));
+	REQUIRE(f.db.change_role(f.student, auth::role::parent, auth::actor::user(f.admin)) == auth::admin_error::none);
+	const auto entry = f.db.find_user_by_id(f.student);
+	CHECK_FALSE(entry->content_drafter);
+	CHECK(entry->photo_uploader);
 }
 
 TEST_CASE("a photo_uploader session holds upload_photos only")

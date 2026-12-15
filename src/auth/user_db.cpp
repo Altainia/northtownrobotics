@@ -376,14 +376,17 @@ namespace auth
 			// stranding this domain at version 0 — see db/open.hpp. A fresh
 			// database gets every table below from createTables(), which builds
 			// only MAPPED classes, so every auth table is mapped here.
-			db::open_domain(session, std::move(conn), "auth", [](Wt::Dbo::Session& session) {
-				session.mapClass<user_record>("auth_user");
-				session.mapClass<session_token_record>("auth_session_token");
-				session.mapClass<claim_token_record>("auth_claim_token");
-				session.mapClass<auth_event_record>("auth_event");
-				session.mapClass<verification_token_record>("auth_verification_token");
-				session.mapClass<display_name_change_record>("auth_display_name_change");
-			});
+			db::open_domain(
+			  session, std::move(conn), "auth",
+			  [](Wt::Dbo::Session& session) {
+				  session.mapClass<user_record>("auth_user");
+				  session.mapClass<session_token_record>("auth_session_token");
+				  session.mapClass<claim_token_record>("auth_claim_token");
+				  session.mapClass<auth_event_record>("auth_event");
+				  session.mapClass<verification_token_record>("auth_verification_token");
+				  session.mapClass<display_name_change_record>("auth_display_name_change");
+			  },
+			  auth_migrations());
 
 			// create_user's check-then-insert is not atomic: northtown_app will hold
 			// one user_db per session (Task 9), so two concurrent creations of the
@@ -404,6 +407,22 @@ namespace auth
 			}
 		}
 	} // namespace
+
+	std::vector<db::migrator::migration> auth_migrations()
+	{
+		// The auth domain's first schema change, and a data one: drafting is a
+		// student's or a mentor's grant, so a parent who held it holds uploading
+		// instead (which drafting included). A statement over rows, so a second
+		// run finds nothing to flip. Drafts and working copies are in another
+		// domain and are not touched.
+		return {db::migrator::migration{
+		  .version     = 2,
+		  .description = "a parent no longer holds the drafting grant; uploading photos instead",
+		  .apply       = [](Wt::Dbo::Session& session) {
+        session.execute("update auth_user set content_drafter = 0, photo_uploader = 1 "
+			                              "where role_name = 'parent' and content_drafter = 1");
+		  }}};
+	}
 
 	user_db::user_db(const std::string& db_path): m_shared{db_path, "auth", open_auth} {}
 
@@ -474,8 +493,8 @@ namespace auth
 		// an account that may not hold one (a hand-edited row, or a demotion
 		// that raced an older build). change_role clears it on the way out.
 		entry.attendance_editor = r->attendance_editor && may_hold_attendance_grant(*parsed);
-		entry.photo_uploader    = r->photo_uploader && may_hold_content_grant(*parsed);
-		entry.content_drafter   = r->content_drafter && may_hold_content_grant(*parsed);
+		entry.photo_uploader    = r->photo_uploader && may_hold_upload_grant(*parsed);
+		entry.content_drafter   = r->content_drafter && may_hold_draft_grant(*parsed);
 		entry.name_self_service = r->name_self_service;
 		entry.task_creator      = r->task_creator && may_hold_task_grant(*parsed);
 		entry.password_set      = !r->password_hash.empty();
@@ -2533,13 +2552,12 @@ namespace auth
 		}
 		// The photo and drafting grants likewise, for any role that may not
 		// hold them (coach and admin hold administer_site already).
-		const bool keeps_content_grants = may_hold_content_grant(new_role);
-		if(!keeps_content_grants && user->photo_uploader)
+		if(!may_hold_upload_grant(new_role) && user->photo_uploader)
 		{
 			user.modify()->photo_uploader = false;
 			record_event_locked(by, user_id, "photo_uploader_revoked");
 		}
-		if(!keeps_content_grants && user->content_drafter)
+		if(!may_hold_draft_grant(new_role) && user->content_drafter)
 		{
 			user.modify()->content_drafter = false;
 			record_event_locked(by, user_id, "content_drafter_revoked");
@@ -2677,9 +2695,9 @@ namespace auth
 			const char* removed;
 		};
 
-		constexpr person_grant_rule photo_uploader_rule{&user_record::photo_uploader, &may_hold_content_grant, true,
+		constexpr person_grant_rule photo_uploader_rule{&user_record::photo_uploader, &may_hold_upload_grant, true,
 		                                                "photo_uploader_granted", "photo_uploader_revoked"};
-		constexpr person_grant_rule content_drafter_rule{&user_record::content_drafter, &may_hold_content_grant, true,
+		constexpr person_grant_rule content_drafter_rule{&user_record::content_drafter, &may_hold_draft_grant, true,
 		                                                 "content_drafter_granted", "content_drafter_revoked"};
 		// Never on one's own account: a coach who removed their own would
 		// need another coach to give it back, and one who gave it back to

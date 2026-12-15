@@ -17,6 +17,7 @@
 #include "actor.hpp"
 #include "claim_token.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/migrator.hpp"
 #include "db/shared_connection.hpp"
 #include "display_name.hpp"
 #include "password_rules.hpp"
@@ -26,6 +27,9 @@
 
 namespace auth
 {
+	// The auth domain's migrations (version 2: parents lose drafting).
+	std::vector<db::migrator::migration> auth_migrations();
+
 	// Absolute, with no sliding renewal. Deliberately shorter than the 30 days
 	// altinf uses: these are high-school students, frequently on shared school
 	// computers.
@@ -852,8 +856,9 @@ namespace auth
 		// upload_photos and draft_content are per-person grants, not part of
 		// any role. True when it took effect. Unlike the attendance grant,
 		// the actor needs only manage_users (re-read from their row), and
-		// the target must be a student, mentor or parent
-		// (auth::may_hold_content_grant). Write lock first, refused inside a
+		// the target must hold the grant's role: a student, mentor or parent
+		// for uploading (auth::may_hold_upload_grant), a student or mentor
+		// for drafting (auth::may_hold_draft_grant). Write lock first, refused inside a
 		// caller's transaction, like set_attendance_editor. draft_content
 		// implies upload_photos in the session set; the two are stored apart.
 		bool set_photo_uploader(const actor& by, long long user_id, bool granted);
