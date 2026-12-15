@@ -367,19 +367,19 @@ namespace admin
 				report(refusal);
 				return;
 			}
-			int highest_order = 0;
-			for(const auto& sponsor: m_content.load_sponsors_all())
-			{
-				highest_order = std::max(highest_order, sponsor.sort_order);
-			}
-
 			sponsor_entry created;
 			created.name = "Untitled sponsor";
 			// The first registry entry, not a hardcoded "Business": that array is
 			// the only list of tiers that exists, and a default naming a tier
 			// removed from it would create a sponsor that renders nowhere.
 			created.tier = std::string{content::sponsor_tiers.front()};
-			// After every sponsor: last in its tier.
+			// Last in its tier, as update_sponsor places a sponsor moved into
+			// one (content_db::sponsor_order_for): the order is per tier.
+			int highest_order = 0;
+			for(const auto& sponsor: m_content.load_sponsors_by_tier(created.tier, false))
+			{
+				highest_order = std::max(highest_order, sponsor.sort_order);
+			}
 			created.sort_order = highest_order + 1;
 			// Not on site until it is published (robot_editor.cpp's create).
 			created.published = false;

@@ -4101,3 +4101,28 @@ TEST_CASE("a drafter moves only sponsors not on the site, and the others keep th
 	CHECK(render(*list).find("That sponsor is on the site now; only a coach can move it.") != std::string::npos);
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, beacon).empty());
 }
+
+TEST_CASE("a new sponsor goes last in its own tier, whatever the other tiers' orders", "[sponsor_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture    fx;
+	const std::string tier{content::sponsor_tiers.front()};
+	const std::string other{content::sponsor_tiers.back()};
+	REQUIRE(tier != other);
+	add_tiered(fx, "Atlas", tier, 1);
+	add_tiered(fx, "Beacon", tier, 2);
+	add_tiered(fx, "NASA", other, 9);
+	fx.sign_in_as(auth::role::coach);
+
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	click(*list, "new-sponsor");
+
+	const auto in_tier = fx.content.load_sponsors_by_tier(tier, false);
+	REQUIRE(in_tier.size() == 3);
+	CHECK(in_tier.back().name == "Untitled sponsor");
+	CHECK(in_tier.back().sort_order == 3);
+}
