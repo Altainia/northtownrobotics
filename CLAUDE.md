@@ -2200,7 +2200,9 @@ trimmed first and the comparison capped at 4,000,000 cells, past which the rest 
 (a coarse answer, never a slow page). A shared stretch between two changes is folded into them (removals before
 additions, repeated until stable, never at either end) when it is only whitespace or ASCII punctuation, or when twice
 its length in code points is at most the longer side of the change on each side of it, so a sentence rewritten around a
-few common words is one removal and one addition while a one- or two-word edit stays precise; `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
+few common words is one removal and one addition while a one- or two-word edit stays precise (`raw_word_diff` is the diff before folding, where a shared word
+counts 2 and a space 1; `md_diff` takes its format notes from it and shows `word_diff`'s folded runs, so a fold never
+hides a link's new target or a word made bold); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
 cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
 target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
 did, and always when a thematic break, an HTML block, a list's start or spacing, or an image with no alt text differs
