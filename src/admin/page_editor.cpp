@@ -347,7 +347,7 @@ namespace admin
 					{
 						recorded =
 						  m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
-						                     m_session.user_id, std::string{reorder_summary});
+						                     m_session.user_id, std::string{page_reorder_summary});
 						content_db::transaction_scope scope{m_content};
 						auto [again, order] = plan(m_content.load_pages(false));
 						result              = again;

@@ -17,7 +17,7 @@
 #include <thread>
 
 #include "admin/history_view.hpp"
-#include "admin/page_order.hpp"
+#include "admin/list_order.hpp"
 #include "admin/revision_db.hpp"
 #include "content/content_db.hpp"
 #include "paths.hpp"
@@ -140,12 +140,20 @@ TEST_CASE("recent spans every kind, newest first")
 	CHECK(recent[2].summary == "Two");
 }
 
-TEST_CASE("withdrawing a reorder removes only a Pages list move's row")
+TEST_CASE("withdrawing a reorder removes only a list move's row, a page's or a sponsor's")
 {
 	admin::revision_db db{":memory:"};
 
 	const auto edit  = db.record(admin::entity_kind::page, 1, "{}", 1, "Edited FRC");
-	const auto moved = db.record(admin::entity_kind::page, 1, "{}", 1, std::string{admin::reorder_summary});
+	const auto moved = db.record(admin::entity_kind::page, 1, "{}", 1, std::string{admin::page_reorder_summary});
+	const auto sponsor_edit = db.record(admin::entity_kind::sponsor, 2, "{}", 1, "Edited the sponsor 'Acme'");
+	const auto sponsor_moved =
+	  db.record(admin::entity_kind::sponsor, 2, "{}", 1, std::string{admin::sponsor_reorder_summary});
+
+	CHECK_FALSE(db.withdraw_reorder(sponsor_edit));
+	CHECK(db.withdraw_reorder(sponsor_moved));
+	CHECK_FALSE(db.find_revision(sponsor_moved).has_value());
+	CHECK(db.find_revision(sponsor_edit).has_value());
 
 	// History is append-only for content: an edit's row is never withdrawn.
 	CHECK_FALSE(db.withdraw_reorder(edit));

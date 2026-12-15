@@ -61,8 +61,8 @@ namespace admin
 	// History is append-only. A revert does not delete anything: it writes a
 	// NEW revision whose snapshot is the old content, so reverting a revert
 	// is just another revert and nothing can remove history from the UI. The
-	// one row ever taken back is a Pages list move whose order was never
-	// written (withdraw_reorder).
+	// one row ever taken back is a Pages or Sponsors list move whose order
+	// was never written (withdraw_reorder).
 	class revision_db
 	{
 	public:
@@ -77,8 +77,8 @@ namespace admin
 		long long record(entity_kind kind, long long entity_id, const std::string& snapshot_json, long long actor_id,
 		                 const std::string& summary);
 
-		// Takes back the row record() wrote for a move on the Pages list
-		// (summary page_order.hpp's reorder_summary) whose order was then
+		// Takes back the row record() wrote for a move on the Pages or
+		// Sponsors list (a list_order.hpp reorder summary) whose order was then
 		// never written, so History holds no reorder that did not happen.
 		// True when it removed that row; false for any other row (content
 		// History stays append-only), one already gone, or a failure (logged).
@@ -91,8 +91,8 @@ namespace admin
 		std::optional<revision_entry> find_revision(long long revision_id);
 
 		// The newest revision's id for that entity (what a draft is based on),
-		// nullopt when it has none. A move on the Pages list
-		// (page_order.hpp's reorder_summary) is not counted: it changes no
+		// nullopt when it has none. A move on the Pages or Sponsors list
+		// (list_order.hpp's reorder summaries) is not counted: it changes no
 		// content.
 		std::optional<long long> latest_revision_id(entity_kind kind, long long entity_id);
 

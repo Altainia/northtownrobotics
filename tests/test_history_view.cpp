@@ -134,7 +134,7 @@ TEST_CASE("a move on the Pages list is listed with no Revert, which would restor
 	now.page        = *fx.content.find_page_by_id(target.page_id);
 	now.sections    = fx.content.load_sections(target.page_id);
 	const auto move = fx.revisions.record(admin::entity_kind::page, target.page_id, admin::to_json(now), me,
-	                                      std::string{admin::reorder_summary});
+	                                      std::string{admin::page_reorder_summary});
 
 	auto       ctx  = fx.context();
 	auto       view = admin::make_history_view(ctx);
@@ -144,6 +144,34 @@ TEST_CASE("a move on the Pages list is listed with no Revert, which would restor
 	CHECK(text_of(*view, "revert-none-" + std::to_string(move)) == "The order is set on the Pages list.");
 	// The page's content revision keeps its Revert.
 	CHECK(html.find("revert-" + std::to_string(target.revision_id) + "\"") != std::string::npos);
+}
+
+TEST_CASE("a move on the Sponsors list is listed with no Revert, saying where the order is set")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     me = fx.sign_in_as(auth::role::admin);
+	sponsor_entry  sponsor;
+	sponsor.name    = "Acme";
+	sponsor.tier    = "Business";
+	sponsor.id      = fx.content.add_sponsor(sponsor);
+	const auto edit = fx.revisions.record(admin::entity_kind::sponsor, sponsor.id, admin::to_json(sponsor), me,
+	                                      "Edited the sponsor 'Acme'");
+	const auto move = fx.revisions.record(admin::entity_kind::sponsor, sponsor.id, admin::to_json(sponsor), me,
+	                                      std::string{admin::sponsor_reorder_summary});
+
+	auto       ctx  = fx.context();
+	auto       view = admin::make_history_view(ctx);
+	const auto html = render(*view);
+	CHECK(html.find("Reordered the sponsors") != std::string::npos);
+	CHECK(html.find("revert-" + std::to_string(move) + "\"") == std::string::npos);
+	CHECK(text_of(*view, "revert-none-" + std::to_string(move)) == "The order is set on the Sponsors list.");
+	CHECK(html.find("revert-" + std::to_string(edit) + "\"") != std::string::npos);
+	// A move changes no content: the latest revision a draft is based on is
+	// the edit.
+	CHECK(fx.revisions.latest_revision_id(admin::entity_kind::sponsor, sponsor.id) == edit);
 }
 
 TEST_CASE("a revert through the screen is credited to the signed-in administrator")

@@ -6,7 +6,7 @@
 #include <memory>
 #include <stdexcept>
 
-#include "admin/page_order.hpp"
+#include "admin/list_order.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 
@@ -123,7 +123,7 @@ namespace admin
 			auto row = dbo().find<revision_record>().where("id = ?").bind(revision_id).resultValue();
 			// Only a move's row: the summary is what keeps content History
 			// append-only.
-			if(!row || row->summary != reorder_summary)
+			if(!row || !is_reorder_summary(row->summary))
 			{
 				guard->rollback();
 				return false;
@@ -206,11 +206,12 @@ namespace admin
 		                       .bind(kind_name)
 		                       .where("entity_id = ?")
 		                       .bind(entity_id)
-		                       // A move on the Pages list changes no content: a
-		                       // draft started before it is not older for it,
-		                       // and a page never published is still new.
-		                       .where("summary <> ?")
-		                       .bind(std::string{reorder_summary})
+		                       // A move on the Pages or Sponsors list changes no
+		                       // content: a draft started before it is not older
+		                       // for it, and an item never published is still new.
+		                       .where("summary not in (?, ?)")
+		                       .bind(std::string{page_reorder_summary})
+		                       .bind(std::string{sponsor_reorder_summary})
 		                       .resultValue();
 		if(id == 0)
 		{
