@@ -582,6 +582,15 @@ export const studentStateFile = path.join(TEST_DIR, 'task-student-storage-state.
 
 // The tag on the fixture groups the `setup` project runs (see `projects`).
 const SETUP_TAG = /@setup\b/;
+// The spec files whose queues are longest (a spec file's tests run in one
+// worker unless it says otherwise; the state sweep's lanes and the editing
+// cycle's parts are queues of their own). They are the `long` project, which
+// comes before `main` in `projects`, so Playwright hands their queues out
+// first: started last, tasks.spec.ts alone held a run up by seven minutes.
+// One expression for both projects, so a spec is in exactly one of them; a
+// file not named here is in `main`, which is always correct, only perhaps
+// slower. By measured time, a file over about three minutes belongs here.
+const LONG_SPECS = /\/(a11y-states|admin|tasks|google-sign-in|no-sideways-scroll|page-drafts|sign-out-elsewhere|accounts)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './specs',
@@ -597,8 +606,9 @@ export default defineConfig({
     actionTimeout: 10_000,
   },
   globalSetup: './global-setup-hook.ts',
-  // Three projects in the default `npm test` run, in three phases (Playwright
-  // runs a project only once every project it depends on has finished).
+  // Five projects in the default `npm test` run, in three phases (Playwright
+  // runs a project only once every project it depends on has finished):
+  // `setup`; then `long`, `main` and `webkit-iphone`; then `serial-after-all`.
   //
   // `setup` is the fixture groups tagged @setup (a11y-states.spec.ts's and
   // admin.spec.ts's): each provisions accounts that tests of its own file then
@@ -609,7 +619,8 @@ export default defineConfig({
   // fails within its first minute rather than after every dependent test has
   // failed on a missing account.
   //
-  // `main` is every spec in ./specs but those tagged groups, in parallel.
+  // `long` and `main` are every spec in ./specs but those tagged groups, in
+  // parallel; `long` is only the files named in LONG_SPECS, queued first.
   // `serial-after-all` holds states that are global to the shared server (the
   // empty Inbox), which no spec can reach while other workers are filing
   // messages; it depends on `main`, so it runs only after every main test has
@@ -618,8 +629,9 @@ export default defineConfig({
   // With NORTHTOWN_E2E_ENGINES set, only that engine's project (see above).
   projects: dialogEngine() ? dialogEngineProjects() : [
     { name: 'setup', testDir: './specs', grep: SETUP_TAG },
-    { name: 'main', testDir: './specs', grepInvert: SETUP_TAG, dependencies: ['setup'] },
-    { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['main'] },
+    { name: 'long', testDir: './specs', testMatch: LONG_SPECS, grepInvert: SETUP_TAG, dependencies: ['setup'] },
+    { name: 'main', testDir: './specs', testIgnore: LONG_SPECS, grepInvert: SETUP_TAG, dependencies: ['setup'] },
+    { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['long', 'main'] },
     // board-drag.spec.ts (and the album, people and section drags) again in
     // WebKit, Safari's engine, as the nearest automatic stand-in for an iPhone
     // (no Safari or iOS runs here). Its touch is synthesised in the page (see that spec's `finger`), so it checks the

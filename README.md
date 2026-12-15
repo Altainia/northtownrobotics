@@ -1001,8 +1001,9 @@ included.
 **How a run is ordered.** One server (port 9120) and one database serve every worker, eight of
 them (`workers` in `playwright.config.ts`). Playwright runs the projects in three phases: `setup`
 (the fixture groups tagged `@setup`, today the accessibility state sweep's and `admin.spec.ts`'s,
-which provision accounts that other workers of the same file need at once), then `main` (every
-spec, in parallel) beside `webkit-iphone`, then `serial-after-all`. A failed `setup` test skips
+which provision accounts that other workers of the same file need at once), then `long` and
+`main` (every spec, in parallel; `long` is the files named in `LONG_SPECS`, listed first so that
+their queues are handed out first) beside `webkit-iphone`, then `serial-after-all`. A failed `setup` test skips
 everything after it, so such a run fails in its first minute. A spec file's tests run one after
 another in one worker unless the file says otherwise, so a long file is the run's floor: the state
 sweep is split into lanes (`a11y-states.spec.ts`, `Lane`), and two parts of `admin.spec.ts`'s
