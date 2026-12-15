@@ -141,6 +141,85 @@ TEST_CASE("headings are kept in position order, added last, renamed and moved", 
 	CHECK(db.move_heading(9999, documents::move::up).error() == documents::document_error::heading_not_found);
 }
 
+TEST_CASE("move_heading_to places a heading among the headings as drawn, documents and all", "[documents]")
+{
+	documents::document_db db{db_path("documents-heading-to")};
+	const auto             a   = *db.add_heading("A");
+	const auto             b   = *db.add_heading("B");
+	const auto             c   = *db.add_heading("C");
+	const auto             a1  = *db.insert_document(fields(a, "a1", students), "a.pdf", "pdf", 1, 1);
+	const auto             ids = [&] {
+    std::vector<long long> out;
+    for(const auto& h: db.headings())
+    {
+      out.push_back(h.id);
+    }
+    return out;
+	};
+	const auto drawn = documents::list_stamp({a, b, c});
+
+	// A to the end (index counted with it taken out: B, C, then A).
+	const auto moved = db.move_heading_to(a, 2, drawn);
+	REQUIRE(moved.has_value());
+	CHECK(*moved);
+	CHECK(ids() == std::vector<long long>{b, c, a});
+	// Its document went with it.
+	CHECK(db.find(a1)->heading_id == a);
+	CHECK(db.documents().back().id == a1);
+
+	// Dropped back where it was: nothing written, answered false.
+	const auto same = db.move_heading_to(c, 1, documents::list_stamp({b, c, a}));
+	REQUIRE(same.has_value());
+	CHECK_FALSE(*same);
+	CHECK(ids() == std::vector<long long>{b, c, a});
+
+	// To the top.
+	REQUIRE(db.move_heading_to(a, 0, documents::list_stamp({b, c, a})).has_value());
+	CHECK(ids() == std::vector<long long>{a, b, c});
+
+	CHECK(db.move_heading_to(9999, 0, drawn).error() == documents::document_error::heading_not_found);
+	// Not what the screen writes.
+	CHECK(db.move_heading_to(a, 0, "1,,2").error() == documents::document_error::list_changed);
+	// Past the end of the list as drawn.
+	CHECK(db.move_heading_to(a, 3, drawn).error() == documents::document_error::list_changed);
+}
+
+TEST_CASE("move_heading_to is refused only when the place drawn is gone", "[documents]")
+{
+	documents::document_db db{db_path("documents-heading-to-stale")};
+	const auto             a     = *db.add_heading("A");
+	const auto             b     = *db.add_heading("B");
+	const auto             c     = *db.add_heading("C");
+	const auto             drawn = documents::list_stamp({a, b, c});
+	const auto             ids   = [&] {
+    std::vector<long long> out;
+    for(const auto& h: db.headings())
+    {
+      out.push_back(h.id);
+    }
+    return out;
+	};
+
+	// A heading added since refuses nothing: C goes between A and B.
+	const auto d = *db.add_heading("D");
+	REQUIRE(db.move_heading_to(c, 1, drawn).has_value());
+	CHECK(ids() == std::vector<long long>{a, c, b, d});
+
+	// B, drawn after the place, deleted since: refused, nothing moved.
+	REQUIRE(db.delete_heading(b).has_value());
+	const auto stale = db.move_heading_to(c, 1, drawn);
+	REQUIRE_FALSE(stale.has_value());
+	CHECK(stale.error() == documents::document_error::list_changed);
+	CHECK(ids() == std::vector<long long>{a, c, d});
+
+	// The neighbours either side now swapped: refused.
+	REQUIRE(db.move_heading_to(d, 0, documents::list_stamp({a, c, d})).has_value());
+	CHECK(ids() == std::vector<long long>{d, a, c});
+	CHECK(db.move_heading_to(c, 1, documents::list_stamp({a, d, c})).error() ==
+	      documents::document_error::list_changed);
+	CHECK(ids() == std::vector<long long>{d, a, c});
+}
+
 TEST_CASE("documents are listed by heading position, then their own", "[documents]")
 {
 	documents::document_db db{db_path("documents-order")};
@@ -542,6 +621,22 @@ TEST_CASE("move_heading refused at commit answers busy and is never applied late
 	const auto             b = *db.add_heading("B");
 	check_refused_at_commit(
 	  path, db, [&] { return db.move_heading(b, documents::move::up); },
+	  [&](documents::document_db& d) {
+		  const auto heads = d.headings();
+		  REQUIRE(heads.size() >= 2);
+		  CHECK(heads[0].id == a);
+		  CHECK(heads[1].id == b);
+	  });
+}
+
+TEST_CASE("move_heading_to refused at commit answers busy and is never applied later", "[documents]")
+{
+	const auto             path = db_path("documents-commit-move-heading-to");
+	documents::document_db db{path};
+	const auto             a = *db.add_heading("A");
+	const auto             b = *db.add_heading("B");
+	check_refused_at_commit(
+	  path, db, [&] { return db.move_heading_to(b, 0, documents::list_stamp({a, b})); },
 	  [&](documents::document_db& d) {
 		  const auto heads = d.headings();
 		  REQUIRE(heads.size() >= 2);

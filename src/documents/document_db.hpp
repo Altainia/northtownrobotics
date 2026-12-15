@@ -105,6 +105,17 @@ namespace documents
 		std::expected<void, document_error>      rename_heading(long long id, std::string_view title);
 		// At an end: no change, no error.
 		std::expected<void, document_error> move_heading(long long id, move m);
+		// A heading dragged (resources/js/document_headings_drag.js), taking
+		// its documents with it: to 0-based place `index` of the headings as
+		// drawn (`drawn`, a list_stamp of their ids in order), counted with it
+		// taken out, landing just after the heading drawn before that place
+		// (admin::place_in_list). Under the write lock, refused as
+		// list_changed only when that place is gone (the headings drawn
+		// either side of it deleted or swapped since, or a stamp the screen
+		// never writes); a heading added or moved elsewhere refuses nothing.
+		// heading_not_found for no heading `id`. True when the order
+		// changed; false, nothing written, for a drop back in its own place.
+		std::expected<bool, document_error> move_heading_to(long long id, int index, std::string_view drawn);
 		// heading_not_empty while any document remains under it.
 		std::expected<void, document_error> delete_heading(long long id);
 

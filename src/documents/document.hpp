@@ -104,7 +104,9 @@ namespace documents
 
 	// A heading's list as drawn, for a move checked against it: its
 	// documents' ids in order, "5,6" ("" for none). Written on each heading
-	// of /admin/documents and sent back with a drag's drop.
+	// of /admin/documents and sent back with a drag's drop. The headings' own
+	// order is stamped the same way. admin::list_stamp (list_order.hpp), the
+	// one spelling of a list as drawn.
 	std::string list_stamp(const std::vector<long long>& ids);
 
 	// What a move expects of the lists it touches: the moved document's own

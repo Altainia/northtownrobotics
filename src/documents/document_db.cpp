@@ -13,6 +13,7 @@
 #include <tuple>
 #include <vector>
 
+#include "admin/list_order.hpp"
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/lock_fault.hpp"
@@ -228,6 +229,45 @@ namespace documents
 				neighbour.modify()->position = mine;
 			}
 			return {};
+		});
+	}
+
+	std::expected<bool, document_error> document_db::move_heading_to(long long id, int index, std::string_view drawn)
+	{
+		return write_under_lock(conn(), dbo(), "moving a heading", [&]() -> std::expected<bool, document_error> {
+			auto rows = dbo().find<heading_record>().orderBy("position, id").resultList();
+			std::vector<Wt::Dbo::ptr<heading_record>> headings{rows.begin(), rows.end()};
+			std::vector<long long>                    current;
+			for(const auto& h: headings)
+			{
+				current.push_back(h.id());
+			}
+			if(!std::ranges::contains(current, id))
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			const auto as_drawn = admin::parse_list_stamp(drawn);
+			const auto order    = index < 0 || !as_drawn.has_value()
+			                        ? std::nullopt
+			                        : admin::place_in_list(current, *as_drawn, id, static_cast<std::size_t>(index));
+			if(!order.has_value())
+			{
+				return std::unexpected{document_error::list_changed};
+			}
+			if(*order == current)
+			{
+				return false;
+			}
+			for(std::size_t i = 0; i < order->size(); ++i)
+			{
+				const auto row      = std::ranges::find_if(headings, [&](const auto& h) { return h.id() == (*order)[i]; });
+				const int  position = static_cast<int>(i) + 1;
+				if((*row)->position != position)
+				{
+					row->modify()->position = position;
+				}
+			}
+			return true;
 		});
 	}
 
