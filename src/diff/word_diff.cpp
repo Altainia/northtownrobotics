@@ -48,6 +48,12 @@ namespace diff
 			});
 		}
 
+		// A token's weight in the common subsequence: a shared word counts for more than a shared space.
+		std::uint32_t weight_of(const std::string& token)
+		{
+			return is_space(token.front()) ? 1 : 2;
+		}
+
 		// One stretch of the diff: shared text, or a change (what it removed, what it added).
 		struct stretch
 		{
@@ -111,7 +117,10 @@ namespace diff
 					parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(k),
 					            parts.begin() + static_cast<std::ptrdiff_t>(k + 2));
 					folded = true;
-					--k;
+					// The merged change is at k - 1 and longer now, so the shared stretch before it (k - 2) may
+					// fold too: step back to it, so one pass settles a cascade leftwards (the outer loop stays a
+					// guard). After the ++k below, k is k - 2.
+					k = k >= 3 ? k - 3 : 0;
 				}
 			}
 
@@ -151,8 +160,7 @@ namespace diff
 		return out;
 	}
 
-	// The token-level longest-common-subsequence diff, before the semantic cleanup.
-	static std::vector<run> raw_diff(std::string_view before, std::string_view after)
+	std::vector<run> raw_word_diff(std::string_view before, std::string_view after)
 	{
 		const auto a = tokens(before);
 		const auto b = tokens(after);
@@ -202,7 +210,11 @@ namespace diff
 			return out;
 		}
 
-		// lcs[i][j]: length of the longest common subsequence of a-middle[i..] and b-middle[j..].
+		// lcs[i][j]: the weight of the heaviest common subsequence of a-middle[i..] and b-middle[j..], a word
+		// weighing 2 and a whitespace run 1 (weight_of). Counted alike, a run of shared spaces could outweigh the
+		// one shared word between them ("Read the rules before…" and "Please read our new rules carefully
+		// before…" tie), and a word the two share would not be shared at all: md_diff names a format change only
+		// on a shared word.
 		const std::size_t          width = m + 1;
 		std::vector<std::uint32_t> lcs((n + 1) * width, 0);
 		for(std::size_t i = n; i-- > 0;)
@@ -210,7 +222,7 @@ namespace diff
 			for(std::size_t j = m; j-- > 0;)
 			{
 				lcs[i * width + j] = a[head + i] == b[head + j]
-				                       ? lcs[(i + 1) * width + j + 1] + 1
+				                       ? lcs[(i + 1) * width + j + 1] + weight_of(a[head + i])
 				                       : std::max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
 			}
 		}
@@ -257,7 +269,7 @@ namespace diff
 
 	std::vector<run> word_diff(std::string_view before, std::string_view after)
 	{
-		return cleaned(raw_diff(before, after));
+		return cleaned(raw_word_diff(before, after));
 	}
 
 	bool whitespace_only(std::string_view before, std::string_view after)

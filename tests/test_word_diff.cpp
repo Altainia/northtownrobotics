@@ -253,3 +253,21 @@ TEST_CASE("folded runs still rebuild both texts", "[word_diff]")
 	check_rebuilds("one two three four five six", "uno two tres four cinco six",
 	               diff::word_diff("one two three four five six", "uno two tres four cinco six"));
 }
+
+TEST_CASE("a fold that lengthens the change before a shared stretch folds that stretch too", "[word_diff]")
+{
+	// " y " folds first (its changes are 6 and 16 long); the change it makes is long enough that " xx ", kept
+	// beside the 6-long change, folds as well: a cascade leftwards.
+	const std::string before = "aaaaaaaaaaaaaaaa xx bbbbbb y cccccccccccccccc";
+	const std::string after  = "dddddddddddddddd xx eeeeee y ffffffffffffffff";
+	CHECK(same_runs(diff::word_diff(before, after), {{op::removed, before}, {op::added, after}}));
+}
+
+TEST_CASE("raw_word_diff keeps every shared token as a same run", "[word_diff]")
+{
+	const auto got = diff::raw_word_diff("a b", "x b");
+	CHECK(same_runs(got, {{op::removed, "a"}, {op::added, "x"}, {op::same, " b"}}));
+	const auto split = diff::raw_word_diff("a b", "x y");
+	CHECK(same_runs(split,
+	                {{op::removed, "a"}, {op::added, "x"}, {op::same, " "}, {op::removed, "b"}, {op::added, "y"}}));
+}

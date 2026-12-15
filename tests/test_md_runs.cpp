@@ -210,3 +210,19 @@ TEST_CASE("md_runs: deeply nested blocks are compared without exhausting the sta
 	const std::string deep(100000, '>');
 	CHECK(notes(deep + " a", deep + " b").empty());
 }
+
+// The notes come from the words the two texts share, before the runs are folded for display: a short
+// shared word folded into the changes either side still has its format change named.
+TEST_CASE("md_runs: a link's new target is named though its word is folded into the change")
+{
+	CHECK(notes("Read the [rules](https://a) before the event starts",
+	            "Please read our new [rules](https://b) carefully before kickoff") ==
+	      notes_t{"“rules” link changed from https://a to https://b"});
+}
+
+TEST_CASE("md_runs: a word made bold is named though its word is folded into the change")
+{
+	const auto c = diff::md_diff("We placed fourth at the big regional this spring",
+	                             "Our team finished at **the** state championship last weekend");
+	CHECK(c.format_notes == notes_t{"“the” made bold"});
+}
