@@ -1,6 +1,9 @@
 #pragma once
 
+#include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WWebWidget.h>
 #include <Wt/WText.h>
 
 #include <string>
@@ -143,6 +146,22 @@ private:
 		const auto current = m_note->text().toUTF8();
 		ui::set_plain_text(m_note, !note.empty() && current == note ? std::string{note} + std::string{repeat_mark}
 		                                                            : std::string{note});
+		// With JavaScript, this response's update may write the words while a
+		// modal popup it also closes still makes the page inert, or into a
+		// region that is itself new (a popup refilled): either way a screen
+		// reader may hear nothing. toast.js empties the note at once and
+		// writes the same words again once the response has settled and the
+		// region is not behind an open popup, as it does a toast's. Without
+		// JavaScript the page is drawn whole, holding them.
+		if(!note.empty())
+		{
+			auto* const app = Wt::WApplication::instance();
+			if(app != nullptr && app->environment().ajax())
+			{
+				m_note->doJavaScript("if(window.ntrToast&&window.ntrToast.note){window.ntrToast.note(" +
+				                     Wt::WWebWidget::jsStringLiteral(m_note->id(), '\'') + ");}");
+			}
+		}
 	}
 
 	void withdraw_own_toast()

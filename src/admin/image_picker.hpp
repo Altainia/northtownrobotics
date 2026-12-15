@@ -163,6 +163,9 @@ namespace admin
 	void open_image_picker(ui::modal_dialog& dialog, const render_context& ctx, const picker_options& options,
 	                       std::function<void(const std::string& key)> chosen);
 
+	// A confirmation and its note (status_region::announce).
+	using announce_hook = std::function<void(const std::string& message, const std::string& note)>;
+
 	// Adds a "Choose image…" button to `parent`, after the child of `parent`
 	// that holds `field.control` (pass the container the field was added
 	// to), that opens the picker titled `title`, prefilled with the field's
@@ -198,9 +201,6 @@ namespace admin
 	// set. The preview then shows the placement's alt text. For a drafter the
 	// preview names only drafter_visible_keys; any other key, listed or not,
 	// is "This key is not one you can preview."
-	// A confirmation and its note (status_region::announce).
-	using announce_hook = std::function<void(const std::string& message, const std::string& note)>;
-
 	struct placement_hook
 	{
 		// "section:<id>", "section:new-<n>" or "album:<name>".

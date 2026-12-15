@@ -6,7 +6,10 @@
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
 
+#include <Wt/WStringStream.h>
+
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 
 #include "toast_capture.hpp"
@@ -132,4 +135,49 @@ TEST_CASE("a failure takes down the toast its own region raised, and no other", 
 	CHECK(f.toasts.said().empty());
 	CHECK(f.toasts.shows("Someone else's news."));
 	CHECK_FALSE(f.status.summary()->isHidden());
+}
+
+namespace
+{
+	std::string script_of(Wt::WWidget& widget)
+	{
+		std::stringstream html;
+		Wt::WStringStream js;
+		widget.htmlText(html, js);
+		return js.str();
+	}
+} // namespace
+
+TEST_CASE("with JavaScript a note's words are written again once the response has settled", "[status_region]")
+{
+	// Wt writes the note in this response's update, which may run while a
+	// modal popup the same response closes still makes the page inert, or
+	// into a region that is itself new: either way a screen reader may not
+	// hear it. toast.js (ntrToast.note) empties it and writes its words again
+	// once the popup has closed and the region has settled.
+	fixture f;
+	f.status.announce("Uploaded.", "Removed from the SVG: an embedded picture.");
+	CHECK(f.status.note()->text().toUTF8() == "Removed from the SVG: an embedded picture.");
+	CHECK(script_of(*f.root).find("ntrToast.note('test-summary-note')") != std::string::npos);
+}
+
+TEST_CASE("a success with no note asks toast.js for nothing", "[status_region]")
+{
+	fixture f;
+	f.status.announce("Saved.");
+	CHECK(script_of(*f.root).find("ntrToast.note(") == std::string::npos);
+}
+
+TEST_CASE("without JavaScript a note is simply drawn holding its words", "[status_region]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	auto* const                 root = app.root()->addNew<Wt::WContainerWidget>();
+	status_region               status;
+	status.attach(root, "plain-summary");
+	status.announce("Uploaded.", "Removed from the SVG: a link.");
+	CHECK(status.note()->text().toUTF8() == "Removed from the SVG: a link.");
+	CHECK(script_of(*root).find("ntrToast.note(") == std::string::npos);
 }

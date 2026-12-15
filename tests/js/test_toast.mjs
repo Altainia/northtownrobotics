@@ -123,4 +123,70 @@ assert.equal(OLDER_MS, 2000);
 // Nothing shown: nothing to do.
 assert.deepEqual(limitAndTimers([], 0), { remove: [], timers: {} });
 
+// ntrToast.note(id): a status note is emptied at once (kept drawn by
+// is-note-pending) and its words written again after the response settles.
+{
+  const timers = [];
+  const classes = new Set();
+  const el = {
+    textContent: 'Removed from the SVG: a link.',
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+    },
+  };
+  const win = { addEventListener() {} };
+  const doc = {
+    addEventListener() {},
+    getElementById: (id) => (id === 'n-note' ? el : null),
+    querySelectorAll: () => [],
+    documentElement: {},
+    readyState: 'complete',
+  };
+  vm.runInNewContext(source, {
+    window: win,
+    document: doc,
+    MutationObserver: class { observe() {} },
+    setTimeout: (fn) => timers.push(fn),
+  });
+  const run = () => {
+    while (timers.length) timers.shift()();
+  };
+
+  win.ntrToast.note('n-note');
+  assert.equal(el.textContent, '', 'emptied at once');
+  assert.ok(classes.has('is-note-pending'), 'still drawn while empty');
+  run();
+  assert.equal(el.textContent, 'Removed from the SVG: a link.', 'the same words again');
+  assert.ok(!classes.has('is-note-pending'));
+
+  // Words Wt writes meanwhile are never overwritten.
+  win.ntrToast.note('n-note');
+  el.textContent = 'Something newer.';
+  run();
+  assert.equal(el.textContent, 'Something newer.');
+
+  // A later call replaces an earlier one: only its words are written.
+  el.textContent = 'First.';
+  win.ntrToast.note('n-note');
+  el.textContent = 'Second.';
+  win.ntrToast.note('n-note');
+  run();
+  assert.equal(el.textContent, 'Second.');
+
+  // An empty note, or none on the page: nothing to do.
+  el.textContent = '';
+  win.ntrToast.note('n-note');
+  assert.equal(timers.length, 0);
+  win.ntrToast.note('missing');
+  assert.equal(timers.length, 0);
+
+  // Reachable with no modal popup open, or inside the innermost one.
+  const inside = {};
+  const dialog = { contains: (x) => x === inside };
+  assert.equal(win.ntrToast.noteReachable(el, null), true);
+  assert.equal(win.ntrToast.noteReachable(inside, dialog), true);
+  assert.equal(win.ntrToast.noteReachable(el, dialog), false);
+}
+
 console.log('toast.js: limit and timers ok');
