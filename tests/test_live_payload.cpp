@@ -9,7 +9,9 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/live_payload.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/event_editor.hpp"
 #include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "auth/role.hpp"
 
@@ -206,6 +208,70 @@ TEST_CASE("live_payload: a robot with no draft is the editor's base")
 	auto ed = admin::make_robot_editor(r.id, ctx);
 	REQUIRE(ed != nullptr);
 	CHECK(editor_takes_as_its_base(fx, *ed, "robot-editor-form", admin::entity_kind::robot, r.id));
+}
+
+TEST_CASE("live_payload: a sponsor with no draft is the editor's base")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"live-payload-sponsor"};
+	fx.sign_in_as(auth::role::coach);
+	sponsor_entry s;
+	s.name           = "Acme";
+	s.tier           = "gold";
+	s.url            = "https://acme.example";
+	s.logo_asset_key = "sponsor.acme";
+	s.id             = fx.content.add_sponsor(s);
+	REQUIRE(
+	  fx.seed_described({"sponsor.acme"}, {described(media::place_kind::sponsor, s.id, "sponsor.acme", "Acme")}).ok);
+
+	auto       ctx    = fx.context();
+	const auto loaded = admin::live_payload(ctx, admin::entity_kind::sponsor, s.id);
+	REQUIRE(loaded.has_value());
+
+	const admin::item_draft_base<sponsor_entry> base{.live = *fx.content.find_sponsor_by_id(s.id)};
+	CHECK(loaded->snapshot_json == admin::to_json(base.live));
+	const auto words = admin::with_live_words(ctx, {}, admin::item_image_places(base.live));
+	REQUIRE(words.size() == 1);
+	CHECK(words.front().alt_text == "Acme");
+	CHECK(loaded->placements == words);
+	CHECK(loaded->album_states.empty());
+
+	store_as_copy(fx, admin::entity_kind::sponsor, s.id, *loaded);
+	auto ed = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(editor_takes_as_its_base(fx, *ed, "sponsor-editor-form", admin::entity_kind::sponsor, s.id));
+}
+
+TEST_CASE("live_payload: an event with no draft is the editor's base")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fx{"live-payload-event"};
+	fx.sign_in_as(auth::role::coach);
+	event_entry e;
+	e.title        = "Kickoff";
+	e.location     = "The gym";
+	e.description  = "The season starts.";
+	e.season       = 2027;
+	e.starts_at    = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{9, 0}};
+	e.ends_at      = Wt::WDateTime{Wt::WDate{2027, 1, 9}, Wt::WTime{15, 0}};
+	e.has_end_time = true;
+	e.id           = fx.content.add_event(e);
+
+	auto       ctx    = fx.context();
+	const auto loaded = admin::live_payload(ctx, admin::entity_kind::event, e.id);
+	REQUIRE(loaded.has_value());
+
+	const admin::item_draft_base<event_entry> base{.live = *fx.content.find_event_by_id(e.id)};
+	CHECK(loaded->snapshot_json == admin::to_json(base.live));
+	CHECK(loaded->placements.empty());
+	CHECK(loaded->album_states.empty());
+
+	store_as_copy(fx, admin::entity_kind::event, e.id, *loaded);
+	auto ed = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(editor_takes_as_its_base(fx, *ed, "event-editor-form", admin::entity_kind::event, e.id));
 }
 
 TEST_CASE("live_payload: an item that does not exist has none")
