@@ -257,6 +257,12 @@ namespace
 		d.dbo().add(std::move(row));
 		t.commit();
 	}
+
+	int count_rows(const db::shared_domain& d)
+	{
+		Wt::Dbo::Transaction t{d.dbo()};
+		return d.dbo().query<int>("select count(1) from unique_probe");
+	}
 } // namespace
 
 TEST_CASE("a failed write on a thread is not the next store's to flush after settling", "[shared_connection]")
@@ -310,4 +316,40 @@ TEST_CASE("settling leaves an open transaction alone", "[shared_connection]")
 	db::settle_this_thread();
 	t.commit();
 	CHECK(count_probes(a) == 1);
+}
+
+TEST_CASE("a new row queued behind a failed one is not the next store's to write after settling",
+          "[shared_connection]")
+{
+	// One visitor's write adds two rows; the first fails its flush (a UNIQUE
+	// violation), which stops the flush with the second still queued, a new
+	// object no re-read reaches. Nothing went through rollback_and_forget.
+	const auto        path = fresh_db();
+	db::shared_domain a{path, "unique_probe", unique_opener()};
+	add_value(a, 1);
+	CHECK_THROWS([&] {
+		Wt::Dbo::Transaction t{a.dbo()};
+		auto                 clash = std::make_unique<unique_probe>();
+		clash->value               = 1;
+		a.dbo().add(std::move(clash));
+		auto behind   = std::make_unique<unique_probe>();
+		behind->value = 7;
+		a.dbo().add(std::move(behind));
+		t.commit();
+	}());
+
+	db::settle_this_thread();
+
+	// The next event on this thread, another visitor's, writes its own row:
+	// only that row may land.
+	db::shared_domain b{path, "unique_probe", unique_opener()};
+	CHECK_NOTHROW(add_value(b, 3));
+	int sevens{-1};
+	{
+		Wt::Dbo::Transaction t{b.dbo()};
+		sevens = b.dbo().query<int>("select count(1) from unique_probe where value = 7");
+		t.commit();
+	}
+	CHECK(sevens == 0);
+	CHECK(count_rows(b) == 2);
 }
