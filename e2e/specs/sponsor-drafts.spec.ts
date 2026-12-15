@@ -537,13 +537,15 @@ test.describe('Sponsor drafts', () => {
     browser,
   }) => {
     test.setTimeout(180_000);
-    // Two sponsors of this test's own, published into Business (last there).
-    // Only their order relative to each other is checked: other specs add
-    // sponsors (at the end) meanwhile, and a move here is placed between the
-    // sponsors drawn either side of it, which nobody else moves.
+    // Two sponsors of this test's own, published into Business (last there),
+    // and a third published into Education, the other tier a drag must not
+    // reach. Only their order relative to each other is checked: other specs
+    // add sponsors (at the end) meanwhile, and a move here is placed between
+    // the sponsors drawn either side of it, which nobody else moves.
     const stamp = Date.now().toString(36);
     const first = `E2E Order A ${stamp}`;
     const second = `E2E Order B ${stamp}`;
+    const elsewhere = `E2E Order C ${stamp}`;
     const { context, page } = await as(browser, 'coach');
     const paths: string[] = [];
     try {
@@ -551,9 +553,13 @@ test.describe('Sponsor drafts', () => {
         paths.push(await newSponsor(page, name));
         await publish(page);
       }
+      paths.push(await newSponsor(page, elsewhere));
+      await page.locator('#sponsor-tier').selectOption('Education');
+      await publish(page);
       const idOf = (path: string) => path.split('/').pop()!;
       const a = idOf(paths[0]);
       const b = idOf(paths[1]);
+      const c = idOf(paths[2]);
 
       await gotoSettled(page, '/admin/sponsors');
       await scripted(page);
@@ -562,6 +568,10 @@ test.describe('Sponsor drafts', () => {
       );
       const table = page.locator('#sponsors-tier-business');
       await expect(table.locator('caption')).toHaveText('Business');
+      // Each tier is headed by its name, reachable by heading.
+      await expect(page.locator('#sponsors-tier-business-heading')).toHaveText('Business');
+      await expect(page.getByRole('heading', { level: 2, name: 'Business', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Education', exact: true })).toBeVisible();
       expect(await page.locator('main th').allTextContents()).not.toContain('Tier');
       const listed = () =>
         table.locator('tr[data-sponsor-id]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sponsor-id')));
@@ -606,20 +616,27 @@ test.describe('Sponsor drafts', () => {
       await expect(grip(b)).toBeFocused();
 
       // Let go over another tier's table: nothing is offered, nothing moves.
-      const other = page.locator('#sponsors-tier-education tr[data-sponsor-id]').first();
-      if ((await other.count()) > 0) {
-        await grip(b).scrollIntoViewIfNeeded();
-        const start = (await grip(b).boundingBox())!;
-        await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 - 10, { steps: 3 });
-        await other.scrollIntoViewIfNeeded();
-        const over = (await other.boundingBox())!;
-        await page.mouse.move(over.x + over.width / 2, over.y + over.height * 0.2, { steps: 12 });
-        await expect(page.locator('body > .sponsors-drop-bar')).toBeHidden();
-        await page.mouse.up();
-        expect(adjacent(await listed(), a, b)).toBe(true);
-      }
+      const other = page.locator(`#sponsors-tier-education #sponsors-row-${c}`);
+      await expect(other).toBeVisible();
+      const educationOrder = () =>
+        page
+          .locator('#sponsors-tier-education tr[data-sponsor-id]')
+          .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sponsor-id')));
+      const educationBefore = await educationOrder();
+      await grip(b).scrollIntoViewIfNeeded();
+      const start = (await grip(b).boundingBox())!;
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 - 10, { steps: 3 });
+      await other.scrollIntoViewIfNeeded();
+      const over = (await other.boundingBox())!;
+      await page.mouse.move(over.x + over.width / 2, over.y + over.height * 0.2, { steps: 12 });
+      await expect(page.locator('body > .sponsors-drop-bar')).toBeHidden();
+      await page.mouse.up();
+      await waitForDomQuiet(page);
+      expect(adjacent(await listed(), a, b)).toBe(true);
+      expect(await educationOrder()).toEqual(educationBefore);
+      expect(await page.locator(`#sponsors-tier-business #sponsors-row-${b}`).count()).toBe(1);
 
       // Without JavaScript: no grip, and Move up posts.
       const plain = await as(browser, 'coach', false);

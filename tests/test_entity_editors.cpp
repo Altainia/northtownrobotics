@@ -3936,6 +3936,17 @@ TEST_CASE("the sponsors list is a table per tier, with the order note and no Ord
 	CHECK(html.find("sponsor-row-order") == std::string::npos);
 	CHECK(html.find("sponsor-row-tier") == std::string::npos);
 	CHECK(html.find(">Move Atlas up</span>") != std::string::npos);
+	// Each tier headed by its name, an h2 under the screen's h1, before its
+	// table; the table keeps its caption (hidden), so it stays named.
+	const auto* const business = find_by_id<Wt::WText>(*list, "sponsors-tier-business-heading");
+	REQUIRE(business != nullptr);
+	CHECK(business->htmlTagName() == "h2");
+	CHECK(business->text().toUTF8() == "Business");
+	CHECK(find_by_id<Wt::WText>(*list, "sponsors-tier-other-1-heading")->text().toUTF8() == "Busines");
+	CHECK(html.find("id=\"sponsors-tier-business-heading\"") < html.find("id=\"sponsors-tier-business\""));
+	const auto caption = html.find("<caption");
+	REQUIRE(caption != std::string::npos);
+	CHECK(html.substr(caption, html.find('>', caption) - caption).find("visually-hidden") != std::string::npos);
 
 	for(const auto id: {atlas, beacon, nasa, typo})
 	{

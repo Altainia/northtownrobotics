@@ -430,6 +430,12 @@ namespace admin
 					}
 				}
 
+				// Named by the tier, as the public page heads it (a blank
+				// tier still needs a name to be found by): an h2 under the
+				// screen's h1, so the tiers can be reached by heading.
+				const std::string name = table.tier.empty() ? std::string{"(blank tier)"} : table.tier;
+				ui::add_heading(m_body, "h2", name)->setId(table.id + "-heading");
+
 				// The list sponsors_drag.js drops into: its tier and the order
 				// it was drawn in, which a move is checked against.
 				auto* const list = m_body->addNew<Wt::WContainerWidget>();
@@ -440,10 +446,10 @@ namespace admin
 				list->setAttributeValue("data-sponsors-build", list_stamp(drawn));
 
 				Wt::WContainerWidget* header_row = nullptr;
-				// Named by the tier, as the public page heads it (a blank
-				// tier still needs a name to be found by).
-				auto* const rows = ui::add_scrolling_table(
-				  list, table.tier.empty() ? std::string{"(blank tier)"} : table.tier, &header_row);
+				// The table keeps its caption, the same name, hidden beneath
+				// the visible heading: the table and its scroll region stay named.
+				auto* const rows = ui::add_scrolling_table(list, name, &header_row);
+				dynamic_cast<Wt::WContainerWidget*>(rows->parent())->widget(0)->setStyleClass("visually-hidden");
 				// The grips' column: named, but only for a screen reader.
 				ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
 				for(const auto* const label: {"Name", "On the site", "Order"})
