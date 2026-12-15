@@ -345,8 +345,9 @@ async function openReviewChanges(page: Page, scheme: string) {
   await expectToastContaining(page, 'Sent back to ');
   const task = (await page.locator('#sent-back-task').getAttribute('href')) ?? '';
   await gotoSettled(page, `/tasks/${task.match(/(\d+)$/)![1]}`);
+  // Absolute, on the site's address, which in the suite is not the test server's.
   const changes = (await page.getByRole('link', { name: 'See what this draft changes' }).getAttribute('href')) ?? '';
-  await gotoSettled(page, changes);
+  await gotoSettled(page, new URL(changes).pathname);
   await expect(page.locator('#change-item-description a.changes-comment')).toBeVisible();
 }
 
