@@ -267,8 +267,18 @@ test.describe('Review on the task board', () => {
     const page = coach.page;
     try {
       // The card: locked, no "⋯"; a drag is refused and leaves it in Review.
+      //
+      // On the board filtered to Site review, never the whole board: every
+      // worker adds cards to the shared board, and a column is only as tall
+      // as its cards (align-items: start), so on a long Review column the
+      // card sat below the end of In progress and the drop landed on no
+      // column at all, which refuses nothing.
       await gotoSettled(page, '/tasks');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#board-type-filter').selectOption({ label: 'Site review' });
+      await clickSettled(page, '#board-type-apply');
+      await page.waitForURL(/\/tasks\/type\/\d+$/);
+      await waitForDomQuiet(page);
       const card = reviewCard(page, title);
       await expect(card).toHaveCount(1);
       await expect(card).toHaveAttribute('data-locked', 'review');
@@ -281,7 +291,11 @@ test.describe('Review on the task board', () => {
       const column = page.locator('.board-column[data-status="in_progress"]');
       const target = (await column.boundingBox())!;
       const viewport = page.viewportSize()!;
-      const y = Math.min(Math.max(box.y + 18, target.y + 10), viewport.height - 10);
+      // Inside the column and the viewport both, whatever their heights.
+      const top = Math.max(target.y, 0) + 10;
+      const bottom = Math.min(target.y + target.height, viewport.height) - 10;
+      expect(bottom, 'In progress is not on screen beside the card').toBeGreaterThan(top);
+      const y = Math.min(Math.max(box.y + 18, top), bottom);
       await page.mouse.move(target.x + target.width / 2, y, { steps: 10 });
       await page.mouse.up();
       await expect(page.locator('#board-summary')).toContainText('This review moves with its draft.');
