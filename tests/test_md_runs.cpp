@@ -155,3 +155,39 @@ TEST_CASE("md_runs: an unmodelled difference is still reported")
 	CHECK(notes("a", "a\n\n---") == notes_t{"formatting changed"});
 	CHECK(notes("a  b", "a b").empty());
 }
+
+TEST_CASE("md_runs: italic and code, made and undone")
+{
+	CHECK(notes("third place", "*third* place") == notes_t{"“third” made italic"});
+	CHECK(notes("*third* place", "third place") == notes_t{"“third” no longer italic"});
+	CHECK(notes("run x now", "run `x` now") == notes_t{"“x” made code"});
+	CHECK(notes("run `x` now", "run x now") == notes_t{"“x” no longer code"});
+}
+
+TEST_CASE("md_runs: an unmodelled block change beside a word change is still reported")
+{
+	// A thematic break added while a word changed.
+	CHECK(notes("a\n\nb", "a\n\n---\n\nc") == notes_t{"formatting changed"});
+	// A numbered list's start number.
+	CHECK(notes("1. a\n2. b", "3. a\n4. c") == notes_t{"formatting changed"});
+	// A tight list made loose.
+	CHECK(notes("- a\n- b", "- a\n\n- c") == notes_t{"formatting changed"});
+	// An HTML block added.
+	CHECK(notes("a\n\nb", "a\n\n<div>\nx\n</div>\n\nc") == notes_t{"formatting changed"});
+	// A heading made while its words changed: no word is the same, so no note names it.
+	CHECK(notes("Title", "# New title") == notes_t{"formatting changed"});
+}
+
+TEST_CASE("md_runs: a named change is not also reported as formatting")
+{
+	CHECK(notes("third place", "**third** prize") == notes_t{"“third” made bold"});
+	CHECK(notes("a b", "a c").empty());
+	CHECK(notes("- a\n- b", "- a\n- c").empty());
+}
+
+TEST_CASE("md_runs: an image with no alt text names its address change")
+{
+	CHECK(notes("![](a.png)", "![](b.png)") == notes_t{"image changed from a.png to b.png"});
+	CHECK(notes("x ![](a.png)", "y ![](b.png)") == notes_t{"image changed from a.png to b.png"});
+	CHECK(notes("a", "a ![](b.png)") == notes_t{"formatting changed"});
+}
