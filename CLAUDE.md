@@ -2439,9 +2439,26 @@ device to dark, checks the page really went dark, and scans again. A new scan is
 never a bare `new AxeBuilder(...).analyze()`, which is light-only and lets a dark regression
 pass.
 
-**Three Playwright projects, and two opt-in.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
-(`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
-when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
+**Five Playwright projects in `npm test`, and two opt-in, against one server with eight workers**
+(about 20 minutes; the server is not the limit, the longest worker's queue is). They run in three
+phases. `setup` comes first, alone: the groups tagged `@setup` (`a11y-states.spec.ts`'s and
+`admin.spec.ts`'s fixture accounts, which other workers of the same file need at once); a failed
+setup test reports everything after it as not run. Then `long`, `webkit-iphone` and `main` run side
+by side: `long` is the files named in `LONG_SPECS` (`playwright.config.ts`), queued first (a file
+whose tests take over about three minutes belongs there; one missing from it is still correct, only
+slower), and `main` every other spec in `e2e/specs/`. Last, `serial-after-all` (`e2e/serial-after-all/`)
+depends on `long` and `main` (not `webkit-iphone`), so it runs once they have finished, and is skipped
+when one of their tests fails. A spec file's tests run in one worker in order unless the file says
+otherwise: **the state sweep is split into lanes** (`a11y-states.spec.ts`, `Lane`), which run in
+parallel, and **a new state takes the lane of the states that touch what it touches** (the same
+working copy, tray photo, image, account or page), because a lane promises that nothing in another
+lane changes what its states read; two parts of `admin.spec.ts`'s editing cycle (pages, tabs and the
+inbox; albums and the library) run in workers of their own. **Running one file**: name it with no
+`--project` (`npx playwright test specs/members.spec.ts`; `--project=main` does not find a `LONG_SPECS`
+file), and add `--no-deps` for any file but `a11y-states.spec.ts` and `admin.spec.ts`, or the whole
+`setup` project runs first (a dependency project ignores the file and `-g` filters); a
+`serial-after-all` file cannot be run alone (README, "Running one file").
+`serial-after-all` holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
 any other, and the empty `/documents` scan for a parent (`empty-documents.spec.ts`), whose setup removes
 only documents under the suite's "E2E …" headings and fails on any other. Specs that need a document
@@ -2450,10 +2467,10 @@ already in place seed it straight into the server's database and `media/document
 deletes through the Documents tab itself. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
 reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
-A third project, `webkit-iphone`, runs `board-drag.spec.ts` alone again in WebKit (Safari's
-engine), with its own bootstrap admin and coach, touch synthesised in the page (the spec's
-`finger`), and WebKit launched without a snap VS Code's GTK/GIO paths (`webkitEnv`); see
-`docs/known-issues.md`, Board drag and drop. It needs `npx playwright install webkit`.
+`webkit-iphone` runs the four drag specs (`board`, `album`, `people`, `section`) again in WebKit (Safari's
+engine), with their own accounts, touch synthesised in the page (`finger`), and WebKit launched without a
+snap VS Code's GTK/GIO paths (`webkitEnv`); see `docs/known-issues.md`, Board drag and drop. It needs
+`npx playwright install webkit`.
 Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2E_ENGINES=webkit` or
 `=firefox`, which defines that engine's project alone (never `main` or the others; any other value
 is an error), and are run by hand before a release, one per invocation: the popup Escape and
