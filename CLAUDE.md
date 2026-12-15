@@ -859,7 +859,7 @@ Draft changes and review (spec `2026-12-14-draft-changes-review-design.md`) is c
 `/admin/<pages/<slug>|robots/<id>|sponsors/<id>|events/<id>>/changes` (the viewer's own working copy, else the draft),
 `/changes/draft` and `/changes/submission/<n>` (anything else under `/changes` the 404; Preview's access): a box per
 changed section, removed words `<s>` on a red tint and added `<u>` on a green one, each with a hidden "removed:" /
-"added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`), photos as cards (Replaced
+"added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`, "Hide" while open), photos as cards (Replaced
 side by side at every width, `This image was deleted`, a drafter's withheld key the stand-in on both sides) with the
 whole album as a strip and a full-screen viewer (`#changes-photo-dialog`). It is reached from the editor's banner (`#draft-changes-link`), the drafts list
 (`#draft-changes-<kind>-<id>`) and Publish's question (`#publish-see-changes`, a new tab). **Each Submit for review is
@@ -2155,7 +2155,8 @@ trimmed first and the comparison capped at 4,000,000 cells, past which the rest 
 (a coarse answer, never a slow page); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
 cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
 target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
-did. Pure, no Wt. A second diff is the copy that disagrees with the changes view.
+did, and always when a thematic break, an HTML block, a list's start or spacing, or an image with no alt text differs
+(an image with no alt text whose address changed says `image changed from X to Y`). Pure, no Wt. A second diff is the copy that disagrees with the changes view.
 
 **`src/admin/draft_changes.hpp` and `src/admin/live_payload.hpp` — the change model.** `admin::compare(kind, live,
 draft, listed)` is every difference between two payloads: `section_changes` (added, removed, moved, its fields),
