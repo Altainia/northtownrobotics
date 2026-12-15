@@ -233,6 +233,11 @@
     tip.style.maxHeight = '';
     tip.style.overflowY = '';
     tip.style.pointerEvents = '';
+    // Only left and top place it: a stylesheet's right or bottom (the bell's
+    // and the mail icon's no-JavaScript rule) would otherwise stretch a fixed
+    // tooltip to the viewport's edge.
+    tip.style.right = 'auto';
+    tip.style.bottom = 'auto';
     tip.style.left = '0px';
     tip.style.top = '0px';
     var origin = tip.getBoundingClientRect();

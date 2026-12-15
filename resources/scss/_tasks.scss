@@ -1973,13 +1973,15 @@ html:has(.task-save-bar) {
 // ui::header_panel, and every rule below is written once for the two.
 
 // position: static, on the badge AND on its icon button, so that both the
-// panel and the bell's tooltip are positioned against the member area
-// (_layout.scss's .member-area is position: relative) rather than the bell.
-// The bell is the last thing in the header, at its right edge, and a tooltip
-// centred on it ran off the right of a 320px screen. Spanning the member
-// area instead — left and right both 0 — it can never be wider or further
-// out than the area itself, which is inside the viewport wherever the
-// header's wrapping happens to put it.
+// panel and, without JavaScript, the bell's tooltip are positioned against
+// the member area (_layout.scss's .member-area is position: relative) rather
+// than the bell. The bell is the last thing in the header, at its right edge,
+// and a tooltip centred on it ran off the right of a 320px screen; held to
+// the member area's right edge instead, at its own width (.icon-tooltip's
+// max-content), it is inside the viewport wherever the header's wrapping
+// puts it. With JavaScript tooltip.js places it under the button, as every
+// icon button's. Never `left: 0; right: 0`: a tooltip placed position: fixed
+// with those stretched across the whole viewport.
 .notification-badge,
 .mail-badge,
 #notification-toggle,
@@ -1989,11 +1991,9 @@ html:has(.task-save-bar) {
 
 .notification-badge .icon-tooltip,
 .mail-badge .icon-tooltip {
-  left: 0;
+  left: auto;
   right: 0;
   transform: none;
-  width: auto;
-  max-width: none;
 }
 
 // The unread count beside the bell. aria-hidden in the markup: the button's

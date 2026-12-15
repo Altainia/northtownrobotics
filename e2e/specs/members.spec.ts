@@ -939,6 +939,47 @@ test.describe('member accounts', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
+  // The bell's and the mail icon's tooltips are their words' own size, like
+  // every icon button's. tooltip.js places a shown tooltip position: fixed
+  // with only its left and top; the header's no-JavaScript rule once gave
+  // these two `right: 0` and `width: auto` too, so with scripts the hovered
+  // bell's "No unread notifications" stretched to the viewport's right edge.
+  // Signed in through the saved admin state: e2e-admin signs in through this
+  // file often enough to reach the per-username limit of 10 an hour.
+  test("the bell's and the mail icon's tooltips, hovered, are their own size and on screen at 1280 and 390", async ({
+    browser,
+  }) => {
+    expect(existsSync(membersAdminStateFile), 'the admin storage state was never saved').toBe(true);
+    const context = await browser.newContext({ storageState: membersAdminStateFile });
+    try {
+      const page = await context.newPage();
+      await gotoSettled(page, '/');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator('#notification-toggle')).toBeVisible();
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const id of ['#notification-toggle', '#mail-toggle']) {
+          const control = page.locator(id);
+          if (id === '#mail-toggle' && !(await control.isVisible())) continue;
+          await control.hover();
+          const tip = control.locator('.icon-tooltip');
+          await expect(tip).toBeVisible();
+          const box = (await tip.boundingBox())!;
+          expect(box.width, `${id}'s tooltip is ${box.width}px wide at ${width}`).toBeLessThan(20 * rem);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(800);
+          await page.mouse.move(1, 400);
+          await expect(tip).toBeHidden();
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   // WHY THIS TEST NEEDS TWO OF THEM NOW, and why the second one is not a
   // duplicate: this one signs in with the password-reset form's username
   // field left EMPTY, and that empty field is on the same HTML form.
