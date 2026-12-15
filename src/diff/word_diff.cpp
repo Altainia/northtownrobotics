@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 
 namespace diff
 {
@@ -30,6 +31,106 @@ namespace diff
 			}
 		}
 
+		// A text's length in code points: a name in another script is not made longer by its encoding.
+		std::size_t length_of(const std::string& text)
+		{
+			return static_cast<std::size_t>(
+			  std::ranges::count_if(text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+		}
+
+		// Whitespace and ASCII punctuation only: nothing a reader would call a shared word.
+		bool is_filler(const std::string& text)
+		{
+			return std::ranges::all_of(text, [](char c) {
+				// ASCII punctuation by range, not std::ispunct, which asks the locale.
+				return is_space(c) || (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') ||
+				       (c >= '{' && c <= '~');
+			});
+		}
+
+		// One stretch of the diff: shared text, or a change (what it removed, what it added).
+		struct stretch
+		{
+			bool        same = false;
+			std::string text;
+			std::string removed;
+			std::string added;
+		};
+
+		std::size_t weight(const stretch& change)
+		{
+			return std::max(length_of(change.removed), length_of(change.added));
+		}
+
+		// The semantic cleanup, in the spirit of diff-match-patch's cleanupSemantic. A shared stretch between
+		// two changes is folded into them, so the whole is one change that removes everything before adding
+		// anything, when it is
+		//   - whitespace or ASCII punctuation only (always), or
+		//   - short beside both: twice its length (in code points, its spaces included) is at most the longer
+		//     side (removed or added) of the change before it, and of the change after it.
+		// So " is " (4) folds only between changes of 8 code points or more on their longer side, while a one-
+		// or two-word edit with a shared word or a long shared middle between stays as precise as before.
+		// A shared stretch at either end never folds. Repeated until nothing more folds, since a fold makes the
+		// change it joins longer.
+		std::vector<run> cleaned(const std::vector<run>& runs)
+		{
+			std::vector<stretch> parts;
+			for(const auto& r: runs)
+			{
+				if(r.kind == op::same)
+				{
+					parts.push_back({true, r.text, {}, {}});
+					continue;
+				}
+				if(parts.empty() || parts.back().same)
+				{
+					parts.push_back({});
+				}
+				(r.kind == op::removed ? parts.back().removed : parts.back().added) += r.text;
+			}
+
+			for(bool folded = true; folded;)
+			{
+				folded = false;
+				for(std::size_t k = 1; k + 1 < parts.size(); ++k)
+				{
+					auto&       before = parts[k - 1];
+					const auto& shared = parts[k];
+					const auto& after  = parts[k + 1];
+					if(!shared.same || before.same || after.same)
+					{
+						continue;
+					}
+					const std::size_t twice = 2 * length_of(shared.text);
+					if(!is_filler(shared.text) && (twice > weight(before) || twice > weight(after)))
+					{
+						continue;
+					}
+					before.removed += shared.text + after.removed;
+					before.added += shared.text + after.added;
+					parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(k),
+					            parts.begin() + static_cast<std::ptrdiff_t>(k + 2));
+					folded = true;
+					--k;
+				}
+			}
+
+			std::vector<run> out;
+			for(const auto& part: parts)
+			{
+				if(part.same)
+				{
+					append(out, op::same, part.text);
+				}
+				else
+				{
+					append(out, op::removed, part.removed);
+					append(out, op::added, part.added);
+				}
+			}
+			return out;
+		}
+
 	} // namespace
 
 	std::vector<std::string> tokens(std::string_view text)
@@ -50,7 +151,8 @@ namespace diff
 		return out;
 	}
 
-	std::vector<run> word_diff(std::string_view before, std::string_view after)
+	// The token-level longest-common-subsequence diff, before the semantic cleanup.
+	static std::vector<run> raw_diff(std::string_view before, std::string_view after)
 	{
 		const auto a = tokens(before);
 		const auto b = tokens(after);
@@ -151,6 +253,11 @@ namespace diff
 			append(out, op::same, a[k]);
 		}
 		return out;
+	}
+
+	std::vector<run> word_diff(std::string_view before, std::string_view after)
+	{
+		return cleaned(raw_diff(before, after));
 	}
 
 	bool whitespace_only(std::string_view before, std::string_view after)

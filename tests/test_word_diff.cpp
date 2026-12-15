@@ -194,3 +194,62 @@ TEST_CASE("a middle far over the cap falls back to one removed and one added run
 	CHECK(got.size() == 3); // removed, added, the shared trailing space
 	check_rebuilds(before, after, got);
 }
+
+// The semantic cleanup: a short shared stretch between two changes is folded into them.
+
+TEST_CASE("a sentence replaced whole is one removed run and one added run", "[word_diff]")
+{
+	const std::string before = "NEEDS-INPUT: no meta description is published for this page on the live site";
+	const std::string after  = "Our main team, 5098, is the FRC team for North Kansas City High School.";
+	CHECK(same_runs(diff::word_diff(before, after), {{op::removed, before}, {op::added, after}}));
+}
+
+TEST_CASE("one word changed in a long sentence stays a one-word diff", "[word_diff]")
+{
+	const auto got = diff::word_diff("The team placed fourth at the regional competition in Kansas City last spring",
+	                                 "The team placed third at the regional competition in Kansas City last spring");
+	CHECK(same_runs(got, {{op::same, "The team placed "},
+	                      {op::removed, "fourth"},
+	                      {op::added, "third"},
+	                      {op::same, " at the regional competition in Kansas City last spring"}}));
+}
+
+TEST_CASE("two changed words keep the long shared middle between them", "[word_diff]")
+{
+	const auto got =
+	  diff::word_diff("Our robot won the regional award for excellence in engineering design this year",
+	                  "The robot won the regional award for excellence in engineering design this season");
+	CHECK(same_runs(got, {{op::removed, "Our"},
+	                      {op::added, "The"},
+	                      {op::same, " robot won the regional award for excellence in engineering design this "},
+	                      {op::removed, "year"},
+	                      {op::added, "season"}}));
+}
+
+TEST_CASE("a shared word as long as the changes beside it is kept", "[word_diff]")
+{
+	const auto got = diff::word_diff("placed fourth at regionals", "placed third at regional");
+	CHECK(same_runs(got, {{op::same, "placed "},
+	                      {op::removed, "fourth"},
+	                      {op::added, "third"},
+	                      {op::same, " at "},
+	                      {op::removed, "regionals"},
+	                      {op::added, "regional"}}));
+}
+
+TEST_CASE("whitespace or punctuation alone between two changes is folded into them", "[word_diff]")
+{
+	CHECK(same_runs(diff::word_diff("a b", "x y"), {{op::removed, "a b"}, {op::added, "x y"}}));
+	CHECK(same_runs(diff::word_diff("a - b", "x - y"), {{op::removed, "a - b"}, {op::added, "x - y"}}));
+	CHECK(same_runs(diff::word_diff("keep a b", "keep x y"),
+	                {{op::same, "keep "}, {op::removed, "a b"}, {op::added, "x y"}}));
+}
+
+TEST_CASE("folded runs still rebuild both texts", "[word_diff]")
+{
+	const std::string before = "NEEDS-INPUT: no meta description is published for this page on the live site";
+	const std::string after  = "Our main team, 5098, is the FRC team for North Kansas City High School.";
+	check_rebuilds(before, after, diff::word_diff(before, after));
+	check_rebuilds("one two three four five six", "uno two tres four cinco six",
+	               diff::word_diff("one two three four five six", "uno two tres four cinco six"));
+}
