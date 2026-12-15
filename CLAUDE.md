@@ -814,7 +814,9 @@ refused field. The Order field is gone: "Section N actions" holds First / Move e
 (the shared gesture, `drag_gesture.js`, the summary the handle, the module's geometry with its axes swapped),
 reporting `window.ntrSectionDrop(from, to, build)` against `#section-list`'s `data-section-build`; a stale or
 refused drop puts the bar back and refocuses its summary (`ui::focus_selector_in_place`), and a dropped
-closed section stays closed. The script also holds the one document `toggle` listener and keeps a summary in
+closed section stays closed. The script also holds the one document `toggle` listener (its `FOLDS` table routes a
+section's toggle to `ntrSectionToggle` and a document heading's to `ntrHeadingToggle`; `ntrToggleFlush`, which
+`ntrSectionFlush` names too, sends what was held) and keeps a summary in
 step with its heading and its type as changed, reporting a toggle only when it changes what was last reported.
 A Used in landing inside a closed section opens it (`scroll_to_use.js`). A new section open at Publish stays open
 under the id the publish gave it. **`/admin/pages/<slug>/open/<section id|new-n>`** is the editor with that section
@@ -896,6 +898,20 @@ ignored, and the changes view skips it): `content_db::update_sponsor` ignores th
 one, or puts the sponsor last in a new tier (`sponsor_order_for`, which the preview uses), so Publish, Unpublish, a
 History revert and a re-point never move a sponsor; a new sponsor goes last in its own tier, and one restored after
 deletion keeps its snapshot's order (ties by name, then id). Reads order a tier by `sort_order, name, id`.
+
+Document headings fold and drag (spec `2026-12-15-sponsors-drag-document-headings-design.md`, Part 2) is complete. On
+`/admin/documents` each heading's documents are a `ui::add_disclosure`, `#documents-heading-fold-<id>`, whose summary is
+the heading's `h2#documents-heading-name-<id>` (through `ui::disclosure_summary`) and a hidden ", N documents"; the grip
+`#documents-heading-grip-<id>` (with scripts and two or more headings only), Rename…, Delete… and the moves sit in a bar
+beside the summary and **never inside it** (a button in a `<summary>` toggles it). All start open; a fold is reported
+through `section_drag.js`'s one toggle listener and kept for the screen's life, never stored; a heading added, moved by
+its buttons or receiving a document is drawn open, and a dragged one keeps its fold. A heading drags by its grip, or
+Space or Enter (`resources/js/document_headings_drag.js`, `window.ntrHeadingsDrop(id, index, build)` against
+`#documents-admin-list`'s `data-headings-build`), taking its documents, through `document_db::move_heading_to`, which
+refuses under its write lock only when the headings drawn either side of the drop are gone or swapped
+(`list_order::place_in_list`) and writes nothing for a drop back in place. **A document's drag skips a folded heading**
+(`ntrDocumentsDrag.takesDrop`, pointer and keyboard alike). `reload()` draws the list in a new container, because Wt
+cannot create a `<details>` in an Ajax update.
 
 ## Project-specific hazards
 
@@ -1857,7 +1873,8 @@ English.
 words that are not a link or control is `ui::add_tooltip_beside`, and help for a field or a column header
 (Accounts' "Set up") is the circled "?" of `ui::add_help_button` / `add_field_help`, both in `icons.hpp`.
 `add_disclosure` takes an optional `hidden_suffix`, plain text in a `.visually-hidden` span in the summary
-(the page editor's ", Text, section 1 of 3").
+(the page editor's ", Text, section 1 of 3"). `ui::disclosure_summary(body)` is the summary's words, for a heading with an id
+(a document heading's `h2`); a control never goes inside a summary.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
 `WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
@@ -2212,9 +2229,9 @@ preview), `move_photo`, `position_sentence` ("Position 4 of 8 — after “…�
 gesture (a mouse or pen lift after 6 px, a touch long press after 450 ms, the copy, auto-scroll, the drop bar from
 `slotAt` / `barBetween`, Escape, blur and `pointercancel` cancelling, the click that ends a lift swallowed, a lift
 cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js`,
-`section_drag.js`, `documents_drag.js`, `pages_drag.js` and `sponsors_drag.js` are configurations of it (what lifts, the
-list, the geometry, the report), required after it by `site_shell` (`pages_drag.js` and then `sponsors_drag.js` after
-`documents_drag.js`, whose drop geometry they reuse). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
+`section_drag.js`, `documents_drag.js`, `pages_drag.js`, `sponsors_drag.js` and `document_headings_drag.js` are
+configurations of it (what lifts, the list, the geometry, the report), required after it by `site_shell` (`pages_drag.js`,
+`sponsors_drag.js` and then `document_headings_drag.js` after `documents_drag.js`, whose drop geometry they reuse). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
 reports `{list, index}`; an empty list shows a drop zone while a drag is under way) and **`keyboard: true`** (Space or
 Enter on the handle lifts, Up / Down move the bar, across lists too, Enter drops, Escape cancels, each step announced
 politely). Another list that drags is another configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
@@ -2239,8 +2256,9 @@ question asks exactly these, and its confirm deletes no other.
 the end of a year), `alumni_insert_at` and the Position sentences; pure, no Wt. The people screen, its drop and the
 public sections use it.
 
-**`src/admin/list_order.hpp` and `src/admin/list_move.hpp` — a list ordered live, outside drafts.** `list_stamp` /
-`parse_list_stamp`, `place_in_list` (where a moved item goes among the current items, given the list as drawn; nullopt
+**`src/list_placement.hpp`, `src/admin/list_order.hpp` and `src/admin/list_move.hpp` — a list ordered live, outside
+drafts.** The neutral header (namespace `list_order`, no Wt, which `src/documents/` includes) holds `list_stamp` /
+`parse_list_stamp`, `stale_list_sentence` and `place_in_list` (where a moved item goes among the current items, given the list as drawn; nullopt
 when the neighbours drawn either side of the drop are gone or swapped), the stale and not-saved sentences, and History's
 reorder summaries, **one array, `admin::reorder_summaries`** ("Reordered the pages", "Reordered the sponsors"):
 `is_reorder_summary` and `latest_revision_id`'s filter both read it, such a row offers no Revert, and it is the only row
@@ -2459,7 +2477,9 @@ has moved on since (`md_editor.js`'s link popup).
 and one case's `remove_all` deletes the tree another is reading: two seed-loader cases sharing
 `ntr-content-partial` failed 3 runs in 30 under `ctest -j16`, presenting as a regression in whatever
 branch was being tested. The helper adds the pid and a serial, and removes what it handed out when
-the process exits.
+the process exits, **with every file named after it** (the path followed by `.` or `-`: a caller's `+ ".sqlite3"`,
+SQLite's `-journal`), and removes the same set before handing a name out: a reused pid once met a stale database left
+under its name, and an insert the test expected to succeed failed.
 
 **`touch` a source file after restoring it, before rebuilding.** Restoring a mutated file
 with an older mtime makes `make` skip the rebuild, so a clean `git status` can still be
