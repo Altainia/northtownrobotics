@@ -195,7 +195,7 @@ TEST_CASE("live_payload: a robot with no draft is the editor's base")
 	REQUIRE(loaded.has_value());
 
 	const admin::item_draft_base<robot_entry> base{.live = *fx.content.find_robot_by_id(r.id)};
-	CHECK(loaded->snapshot_json == admin::to_json(base.live));
+	CHECK(loaded->snapshot_json == admin::to_draft_json(base.live));
 	const auto words = admin::with_live_words(ctx, {}, admin::item_image_places(base.live));
 	REQUIRE(words.size() == 1);
 	CHECK(loaded->placements == words);
@@ -230,7 +230,7 @@ TEST_CASE("live_payload: a sponsor with no draft is the editor's base")
 	REQUIRE(loaded.has_value());
 
 	const admin::item_draft_base<sponsor_entry> base{.live = *fx.content.find_sponsor_by_id(s.id)};
-	CHECK(loaded->snapshot_json == admin::to_json(base.live));
+	CHECK(loaded->snapshot_json == admin::to_draft_json(base.live));
 	const auto words = admin::with_live_words(ctx, {}, admin::item_image_places(base.live));
 	REQUIRE(words.size() == 1);
 	CHECK(words.front().alt_text == "Acme");
@@ -264,7 +264,7 @@ TEST_CASE("live_payload: an event with no draft is the editor's base")
 	REQUIRE(loaded.has_value());
 
 	const admin::item_draft_base<event_entry> base{.live = *fx.content.find_event_by_id(e.id)};
-	CHECK(loaded->snapshot_json == admin::to_json(base.live));
+	CHECK(loaded->snapshot_json == admin::to_draft_json(base.live));
 	CHECK(loaded->placements.empty());
 	CHECK(loaded->album_states.empty());
 

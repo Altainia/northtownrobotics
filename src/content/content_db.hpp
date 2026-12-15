@@ -244,8 +244,8 @@ private:
 	db::shared_domain m_shared;
 
 	Wt::Dbo::Session&      dbo() const { return m_shared.dbo(); }
+	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 
 	// sponsor_order_for inside a transaction already open.
-	int                    sponsor_order_locked(long long sponsor_id, const std::string& tier);
-	db::immediate_sqlite3& conn() const { return m_shared.conn(); }
+	int sponsor_order_locked(long long sponsor_id, const std::string& tier);
 };
