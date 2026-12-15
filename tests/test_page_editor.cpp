@@ -3956,7 +3956,7 @@ TEST_CASE("a move History cannot record moves nothing", "[page_order]")
 	CHECK(toasts.shown().empty());
 }
 
-TEST_CASE("a move whose order cannot be written leaves only a History row with nothing to revert", "[page_order]")
+TEST_CASE("a move whose order cannot be written leaves no History row", "[page_order]")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
@@ -3980,10 +3980,39 @@ TEST_CASE("a move whose order cannot be written leaves only a History row with n
 	CHECK(page_order_of(fx) == std::vector<long long>{home, about});
 	CHECK(render(*list).find(std::string{admin::order_not_saved_sentence}) != std::string::npos);
 	CHECK(toasts.shown().empty());
-	// Recorded first, as a revert is: the row holds the page as it still is.
-	const auto history = fx.revisions.history_for(admin::entity_kind::page, about);
-	REQUIRE(history.size() == 1);
-	CHECK(history.front().summary == "Reordered the pages");
+	// Recorded first, as a revert is, then withdrawn: nothing was reordered.
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, about).empty());
+}
+
+TEST_CASE("a move found stale after History was recorded leaves no History row", "[page_order]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	editor_fixture fx;
+	fx.sign_in_as(auth::role::coach);
+	const auto home     = fx.add_page("home", true);
+	const auto about    = fx.add_page("about", true);
+	const auto sponsors = fx.add_page("sponsors", true);
+	order_pages(fx, {home, about, sponsors});
+	{
+		// Someone else swaps home and about between History and the write,
+		// so the place the drop names (between them) is gone.
+		Wt::Dbo::Transaction t{fx.content.session_for_test()};
+		fx.content.session_for_test().execute(
+		  "CREATE TRIGGER swap_after_history AFTER INSERT ON content_revision BEGIN "
+		  "UPDATE page SET nav_order = 9 WHERE id = " +
+		  std::to_string(home) + "; END");
+	}
+
+	auto ctx  = fx.context();
+	auto list = admin::make_page_list(ctx);
+	toasts.clear();
+	drop_page(*list, sponsors, 1, pages_stamp(*list));
+	CHECK(render(*list).find(std::string{admin::stale_list_sentence}) != std::string::npos);
+	CHECK(toasts.shown().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, sponsors).empty());
 }
 
 TEST_CASE("a drop on a list changed since is refused, and a page added since refuses nothing", "[page_order]")

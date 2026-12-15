@@ -223,7 +223,9 @@ namespace admin
 			// announce(), with "Nothing needs attention right now." after
 			// the message when the change it reports emptied the tiles.
 			// Polite only: the tiles changing is never an alert.
-			void announce_change(const std::string& message);
+			// `note` is status_region::announce's: what stays once the
+			// confirmation has faded (what an SVG's cleaner removed).
+			void announce_change(const std::string& message, const std::string& note = {});
 			void add_recent_changes(Wt::WContainerWidget* parent, const std::vector<revision_entry>& revisions);
 			void add_export_section(Wt::WContainerWidget* parent);
 			void export_now();
@@ -811,12 +813,12 @@ namespace admin
 			{
 				return;
 			}
-			auto done = [this, &state, &row](bool resolved, const std::string& announcement) {
+			auto done = [this, &state, &row](bool resolved, const std::string& announcement, const std::string& note) {
 				if(resolved)
 				{
 					resolve_row(state, row);
 				}
-				announce_change(announcement);
+				announce_change(announcement, note);
 			};
 			if(&state == &m_unlisted)
 			{
@@ -909,7 +911,7 @@ namespace admin
 				     {
 					     message = added + " Nothing refers to it yet, so \"" + key + "\" is still missing.";
 				     }
-				     announce_change(message + (removed->empty() ? "" : " " + *removed));
+				     announce_change(message, *removed);
 			     }},
 			  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded) {
 				  if(*confirmed)
@@ -930,8 +932,8 @@ namespace admin
 				  announce_change((uploaded == key
 				                     ? "Uploaded the image for \"" + key + "\"." + shown_now(key)
 				                     : "Uploaded the image for \"" + uploaded + "\". Nothing refers to it yet, so \"" +
-				                         key + "\" is still missing.") +
-				                  (removed->empty() ? "" : " " + *removed));
+				                         key + "\" is still missing."),
+				                  *removed);
 			  });
 		}
 
@@ -1462,7 +1464,7 @@ namespace admin
 			}
 		}
 
-		void dashboard_screen::announce_change(const std::string& message)
+		void dashboard_screen::announce_change(const std::string& message, const std::string& note)
 		{
 			auto spoken = message;
 			if(std::exchange(m_glance_emptied, false))
@@ -1471,7 +1473,7 @@ namespace admin
 			}
 			if(!spoken.empty())
 			{
-				announce(spoken);
+				announce(spoken, note);
 			}
 		}
 

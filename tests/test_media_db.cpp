@@ -722,3 +722,12 @@ TEST_CASE("load_alumni orders a year by ordinal, not by name", "[media_db][alumn
 	}
 	CHECK(names == std::vector<std::string>{"Bo", "Amy", "Zed", "Cy"});
 }
+
+TEST_CASE("media_schema_version is the last media migration's version")
+{
+	// The version a fresh database is stamped at is the last migration's; the constant is
+	// raised by hand beside the list, so the two are held together here.
+	const auto migrations = media::media_migrations();
+	REQUIRE_FALSE(migrations.empty());
+	CHECK(migrations.back().version == media::media_schema_version);
+}

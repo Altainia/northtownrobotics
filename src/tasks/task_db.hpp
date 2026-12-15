@@ -5,11 +5,13 @@
 
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "attachment_guard.hpp"
@@ -72,6 +74,11 @@ namespace tasks
 		// it: update_task, move_task, archive_task and unarchive_task refuse
 		// it, writing nothing. Checked under each write's own lock.
 		review_locked,
+		// The database refused the write (logged): everything it queued is
+		// rolled back and forgotten by the session, so no later transaction
+		// writes it. The review writes' own (submit_review, send_back_review,
+		// close_review).
+		failed,
 	};
 
 	// The tasks domain's newest schema version: 2 added task_review and
@@ -355,8 +362,15 @@ namespace tasks
 
 		// In progress, assigned to `author` alone (who is told "assigned you
 		// to this task" as by any assignment). not_found with no live task.
+		// `still_current`, when given, is asked under this write's lock,
+		// before anything is written: false (the draft was submitted again or
+		// discarded since the coach's Send back read it) writes nothing and
+		// answers stale. A draft save on another connection cannot commit
+		// while the lock is held, so what it reads stays true until this
+		// write commits.
 		std::expected<task_entry, task_error> send_back_review(const review_of& review, long long author,
-		                                                       long long actor);
+		                                                       long long                    actor,
+		                                                       const std::function<bool()>& still_current = {});
 
 		// Done, then archived with `reason` ("Published", "Draft discarded",
 		// "Deleted") as its note. not_found with no live task; the next
@@ -837,6 +851,11 @@ namespace tasks
 		// mentioned member's. Call after committing the transaction that
 		// post_comment_locked wrote into.
 		void engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted);
+		// A review write's watch work after its commit (consider_auto_watch,
+		// engage_watches_for_comment): a failure is logged and its queued
+		// changes forgotten, and the committed write still answers success.
+		void after_review_commit(std::string_view what, const std::function<void()>& work) noexcept;
+		void forget_queued() noexcept;
 
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.

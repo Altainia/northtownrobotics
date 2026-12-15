@@ -211,6 +211,38 @@ TEST_CASE("draft_changes: a section added, removed, moved, and moved and edited"
 		CHECK(changes.sections[0].section_id == 10);
 		CHECK(changes.sections[1].section_id == 11);
 		CHECK(changes.sections[2].section_id == 13);
+		// Where each is drawn among the draft's three sections.
+		CHECK(changes.sections[0].sections_before == 0);
+		CHECK(changes.sections[1].sections_before == 1);
+		CHECK(changes.sections[2].sections_before == 2);
+	}
+	SECTION("a removed section sits after the kept, unmoved one before it")
+	{
+		// Live 10 11 12 13; the draft drops 12 and moves 11 to the end: 10 13 11.
+		auto draft = four_sections();
+		draft.erase(draft.begin() + 2);
+		std::rotate(draft.begin() + 1, draft.begin() + 2, draft.end());
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		const admin::section_changes* removed = nullptr;
+		for(const auto& c: changes.sections)
+		{
+			if(c.kind == admin::change_kind::removed)
+			{
+				removed = &c;
+			}
+		}
+		REQUIRE(removed != nullptr);
+		CHECK(removed->section_id == 12);
+		// 11 moved, so 12 follows 10, the first of the draft's sections.
+		CHECK(removed->sections_before == 1);
+	}
+	SECTION("a removed first section is drawn before everything")
+	{
+		auto draft = four_sections();
+		draft.erase(draft.begin());
+		const auto changes = compare_all(admin::entity_kind::page, page_payload(four_sections()), page_payload(draft));
+		REQUIRE(changes.sections.size() == 1);
+		CHECK(changes.sections[0].sections_before == 0);
 	}
 }
 

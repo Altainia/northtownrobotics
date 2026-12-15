@@ -768,8 +768,9 @@ is what makes a served SVG inert, cleaned or not. What else to know:
   `strip_metadata`; a file listed by editing `media/manifest.json` by hand has not.
 - **What a person would see is missing is reported, never silent.** An embedded `<image>`, a
   `<foreignObject>`, an animation, a font (`<font>`, `<font-face>`, CSS `@font-face`) and a link
-  (`<a>`, whose children stay) are dropped with a note, shown as "Removed from the SVG: …" in the
-  upload's or adoption's announcement. Every Illustrator export carries a `<foreignObject>` holding
+  (`<a>`, whose children stay) are dropped with a note, shown as "Removed from the SVG: …" beside
+  the upload's or adoption's confirmation, a note that stays once the toast has faded (on the
+  Photos tab, a line per file; on a task attachment, on its row). Every Illustrator export carries a `<foreignObject>` holding
   Illustrator's own editing data inside a `<switch>`, so it is reported as "embedded web content"
   although the browser never drew it.
 - **SVG elements the allow-list does not name are dropped silently with their contents**
@@ -4432,8 +4433,11 @@ and a full run would otherwise hit it.
   by a test; the post itself is.
 - **A publish racing a Send back or Submit archives the review as "Draft discarded"**: after writing the
   task, `close_if_draft_gone` cannot tell a publish from a discard once the draft is gone.
-- **An old comment's "See this change" link for a page uses the page's slug at the time it was written**, so
-  it is the ordinary 404 after the page's slug changes.
+- **An old comment's "See this change" link for a page uses the page's slug at the time it was written.** After
+  the slug changes, the submission's view still opens at the old address: a slug no page has now is looked up
+  among the page submissions of that number, by the slug each was submitted under or compared with
+  (`page_by_former_slug`). If another page has taken the old slug since, the address is that page's, and the
+  link shows its submission of that number, or the 404.
 - **The changes view works out which unchanged sections to fold itself**, apart from `compare`'s result; the
   two agree on the cases tested, and a change to one should check the other.
 - **After the auth v2 migration a parent's working copies are orphaned.** The migration takes drafting from

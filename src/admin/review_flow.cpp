@@ -8,6 +8,7 @@
 #include "admin/draft_changes_view.hpp"
 #include "admin/draft_subject.hpp"
 #include "admin/live_payload.hpp"
+#include "admin/review_comment.hpp"
 #include "admin/revocation.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
@@ -103,6 +104,8 @@ namespace admin
 
 		constexpr std::string_view no_draft = "There is no draft to send back.";
 
+		constexpr std::string_view draft_changed = "The draft changed since you opened it. Nothing was sent back.";
+
 		// Asked after the review task was written: when the draft went
 		// meanwhile (a Publish, Discard draft or delete in another session,
 		// whose own close ran before the task existed or was moved), the
@@ -134,9 +137,9 @@ namespace admin
 		return "Review: " + std::string{label};
 	}
 
-	std::string review_description(std::string_view changes_path)
+	std::string review_description(std::string_view site_url, std::string_view changes_path)
 	{
-		return "[See what this draft changes](" + std::string{changes_path} + ")\n\n" +
+		return "[See what this draft changes](" + site_link(site_url, changes_path) + ")\n\n" +
 		       std::string{review_access_note};
 	}
 
@@ -194,9 +197,9 @@ namespace admin
 			{
 				testing::review_before_task_write();
 			}
-			const auto made = ctx.tasks_store.submit_review(review, review_title(subject->label),
-			                                                review_description(changes_link(ctx, kind, id)), submitter,
-			                                                watchers_for(ctx.users, submitter));
+			const auto made = ctx.tasks_store.submit_review(
+			  review, review_title(subject->label), review_description(ctx.site_url, changes_link(ctx, kind, id)),
+			  submitter, watchers_for(ctx.users, submitter));
 			if(!made.has_value())
 			{
 				std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
@@ -219,7 +222,7 @@ namespace admin
 	}
 
 	std::optional<std::string> send_back(const render_context& ctx, entity_kind kind, long long id,
-	                                     const std::string& note)
+	                                     const std::string& note, int draft_version)
 	{
 		try
 		{
@@ -241,6 +244,10 @@ namespace admin
 			{
 				return std::string{no_draft};
 			}
+			if(draft->version != draft_version)
+			{
+				return std::string{draft_changed};
+			}
 			const auto author = author_of(ctx, *draft);
 			if(!ctx.users.find_user_by_id(author).has_value())
 			{
@@ -255,45 +262,102 @@ namespace admin
 			const auto review = review_for(kind, id);
 			// The mark first: no draft to mark (gone since the check) touches
 			// no task. A task step that fails then puts the mark back.
-			const auto prior = ctx.drafts.sent_back_of(kind, id);
-			if(!ctx.drafts.set_sent_back(kind, id, coach))
+			const auto prior     = ctx.drafts.sent_back_of(kind, id);
+			const auto marked_at = Wt::WDateTime::currentDateTime();
+			switch(ctx.drafts.set_sent_back(kind, id, coach, draft_version, marked_at))
 			{
+			case sent_back_write::marked:
+				break;
+			case sent_back_write::changed:
+				return std::string{draft_changed};
+			case sent_back_write::no_draft:
 				return std::string{no_draft};
+			case sent_back_write::failed:
+				return std::string{"The draft could not be sent back. Try again in a moment."};
 			}
+			// As it was: the earlier sender and time, and only over the
+			// version just marked; with no earlier mark, only this press's own
+			// is taken away. A Submit or discard since has cleared every mark
+			// already, which is nothing to put back.
 			const auto put_mark_back = [&] {
-				const bool ok = prior.has_value() ? ctx.drafts.set_sent_back(kind, id, prior->by)
-				                                  : ctx.drafts.unmark_sent_back(kind, id);
-				if(!ok)
+				if(!prior.has_value())
 				{
+					if(!ctx.drafts.unmark_sent_back(kind, id, sent_back{.by = coach, .at = marked_at}))
+					{
+						std::cerr << "admin: the sent-back mark of the " << to_string(kind) << " " << id
+						          << " could not be taken away\n";
+					}
+					return;
+				}
+				switch(ctx.drafts.set_sent_back(kind, id, prior->by, draft_version, prior->at))
+				{
+				case sent_back_write::marked:
+				case sent_back_write::changed:
+				case sent_back_write::no_draft:
+					break;
+				case sent_back_write::failed:
 					std::cerr << "admin: the sent-back mark of the " << to_string(kind) << " " << id
 					          << " could not be put back\n";
+					break;
 				}
 			};
-			if(testing::review_before_task_write)
+			// Asked under the task write's lock: the draft the coach marked is
+			// still the draft (a Submit since would leave the task In progress
+			// over a draft in Review).
+			const auto still_current = [&] {
+				const auto now = ctx.drafts.find(kind, id);
+				return now.has_value() && now->version == draft_version;
+			};
+			// The task step; one that throws puts the mark back too.
+			std::expected<tasks::task_entry, tasks::task_error> moved = std::unexpected{tasks::task_error::not_found};
+			try
 			{
-				testing::review_before_task_write();
-			}
-			// A draft submitted before reviews existed has no task: it is made
-			// here, for its author.
-			if(!ctx.tasks_store.review_task_for(review).has_value())
-			{
-				const auto made = ctx.tasks_store.submit_review(review, review_title(subject->label),
-				                                                review_description(changes_link(ctx, kind, id)), coach,
-				                                                watchers_for(ctx.users, author));
-				if(!made.has_value())
+				if(testing::review_before_task_write)
+				{
+					testing::review_before_task_write();
+				}
+				// A draft submitted before reviews existed has no task: it is made
+				// here, for its author.
+				if(!ctx.tasks_store.review_task_for(review).has_value())
+				{
+					const auto made = ctx.tasks_store.submit_review(
+					  review, review_title(subject->label), review_description(ctx.site_url, changes_link(ctx, kind, id)),
+					  coach, watchers_for(ctx.users, author));
+					if(!made.has_value())
+					{
+						std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
+						          << " could not be made (task_error " << static_cast<int>(made.error()) << ")\n";
+						put_mark_back();
+						return std::string{"The review task could not be made, so the draft was not sent back. Try "
+						                   "again in a moment."};
+					}
+				}
+				moved = ctx.tasks_store.send_back_review(review, author, coach, still_current);
+				if(!moved.has_value() && moved.error() == tasks::task_error::stale)
+				{
+					// Nothing moved. The draft went: its task is archived as a
+					// discard's would be. Else it was submitted again, and the
+					// Submit has put the task in Review.
+					put_mark_back();
+					if(close_if_draft_gone(ctx, kind, id, coach))
+					{
+						return std::string{no_draft};
+					}
+					return std::string{draft_changed};
+				}
+				if(!moved.has_value())
 				{
 					std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
-					          << " could not be made (task_error " << static_cast<int>(made.error()) << ")\n";
+					          << " could not be sent back (task_error " << static_cast<int>(moved.error()) << ")\n";
 					put_mark_back();
-					return std::string{"The review task could not be made, so the draft was not sent back. Try "
+					return std::string{"The review task could not be updated, so the draft was not sent back. Try "
 					                   "again in a moment."};
 				}
 			}
-			const auto moved = ctx.tasks_store.send_back_review(review, author, coach);
-			if(!moved.has_value())
+			catch(const std::exception& e)
 			{
 				std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
-				          << " could not be sent back (task_error " << static_cast<int>(moved.error()) << ")\n";
+				          << " could not be sent back: " << e.what() << "\n";
 				put_mark_back();
 				return std::string{"The review task could not be updated, so the draft was not sent back. Try "
 				                   "again in a moment."};
@@ -377,9 +441,16 @@ namespace admin
 				{
 					const auto author = author_of(ctx, *draft);
 					const auto user   = ctx.users.find_user_by_id(author);
-					if(author != ctx.session.user_id && user.has_value() && may_be_sent_back_to(ctx.users, author))
+					if(author != ctx.session.user_id && user.has_value())
 					{
-						out.send_back_to = user->display_name;
+						if(may_be_sent_back_to(ctx.users, author))
+						{
+							out.send_back_to = user->display_name;
+						}
+						else if(!is_coach(ctx.users, author))
+						{
+							out.cannot_send_back_to = user->display_name;
+						}
 					}
 				}
 			}

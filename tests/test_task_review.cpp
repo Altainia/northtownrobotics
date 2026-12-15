@@ -478,3 +478,76 @@ TEST_CASE("task_review: version 2 finds the tables already there and only stamps
 		CHECK(raw_int(path, table_count) == 2);
 	}
 }
+
+TEST_CASE("task_review: a review write the database refuses answers failed and leaves nothing to write later")
+{
+	temp_db        file{"task-review-refused"};
+	tasks::task_db db{file.path()};
+
+	const auto made = db.submit_review(frc_page, "Review: Draft of the FRC page", "One.", author, {author, coach});
+	REQUIRE(made.has_value());
+	const auto set_refusal = [&](bool on) {
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute(on ? "create trigger refuse_task before update on task begin select raise(abort, 'refused'); end"
+		               : "drop trigger refuse_task");
+		t.commit();
+	};
+
+	set_refusal(true);
+	std::expected<tasks::task_entry, tasks::task_error> sent = std::unexpected{tasks::task_error::none};
+	CHECK_NOTHROW(sent = db.send_back_review(frc_page, author, coach));
+	REQUIRE_FALSE(sent.has_value());
+	CHECK(sent.error() == tasks::task_error::failed);
+	std::expected<tasks::task_entry, tasks::task_error> resubmitted = std::unexpected{tasks::task_error::none};
+	CHECK_NOTHROW(resubmitted = db.submit_review(frc_page, "Review: renamed", "Two.", author, {author, coach}));
+	REQUIRE_FALSE(resubmitted.has_value());
+	CHECK(resubmitted.error() == tasks::task_error::failed);
+	std::expected<tasks::task_entry, tasks::task_error> closed = std::unexpected{tasks::task_error::none};
+	CHECK_NOTHROW(closed = db.close_review(frc_page, "Published", coach));
+	REQUIRE_FALSE(closed.has_value());
+	CHECK(closed.error() == tasks::task_error::failed);
+	set_refusal(false);
+
+	// A later write commits only its own change.
+	REQUIRE(db.create_task(minimal_task("Wire the arm"), coach) > 0);
+	const auto now = db.find_task(made->id);
+	REQUIRE(now.has_value());
+	CHECK(now->task_status == tasks::status::review);
+	CHECK(now->assignee_ids.empty());
+	CHECK(now->title == "Review: Draft of the FRC page");
+	CHECK_FALSE(now->is_archived);
+	CHECK_FALSE(has_kind(db.notifications_for(author, true, 0, 50), made->id, "assigned"));
+}
+
+TEST_CASE("task_review: a watch the database refuses after the review write committed still answers the write")
+{
+	temp_db        file{"task-review-watch-refused"};
+	tasks::task_db db{file.path()};
+
+	// The author is not among the watchers, so the Send back's assignment
+	// watches them after its commit; the coach is not, so the close's note
+	// engages their watch after its commit.
+	const auto made = db.submit_review(frc_page, "Review: Draft of the FRC page", "One.", author, {coach2});
+	REQUIRE(made.has_value());
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("create trigger refuse_watch before insert on task_watch begin select raise(abort, 'refused'); "
+		            "end");
+		t.commit();
+	}
+
+	std::expected<tasks::task_entry, tasks::task_error> sent = std::unexpected{tasks::task_error::none};
+	CHECK_NOTHROW(sent = db.send_back_review(frc_page, author, coach));
+	REQUIRE(sent.has_value());
+	CHECK(sent->task_status == tasks::status::in_progress);
+	CHECK(db.find_task(made->id)->assignee_ids == std::vector<long long>{author});
+
+	std::expected<tasks::task_entry, tasks::task_error> closed = std::unexpected{tasks::task_error::none};
+	CHECK_NOTHROW(closed = db.close_review(frc_page, "Published", coach));
+	REQUIRE(closed.has_value());
+	CHECK(db.find_task(made->id)->is_archived);
+}

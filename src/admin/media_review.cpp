@@ -133,13 +133,13 @@ namespace admin
 				m_dialog.on_next_close([self = shared_from_this()] {
 					if(self->m_resolved)
 					{
-						self->m_done(true, self->m_announcement);
+						self->m_done(true, self->m_announcement, self->m_note);
 						return;
 					}
 					// Re-read only after a refusal: an untouched Cancel
 					// never asks the disk anything.
 					const bool gone = self->m_refused && !self->still_belongs();
-					self->m_done(gone, gone ? self->resolved_elsewhere() : std::string{});
+					self->m_done(gone, gone ? self->resolved_elsewhere() : std::string{}, std::string{});
 				});
 				m_dialog.open();
 			}
@@ -155,10 +155,11 @@ namespace admin
 			// A success: close, and let the dashboard say it. The question
 			// over the review closes first, so the review's own close is the
 			// one that places the focus.
-			void succeed(std::string announcement)
+			void succeed(std::string announcement, std::string note = {})
 			{
 				m_resolved     = true;
 				m_announcement = std::move(announcement);
+				m_note         = std::move(note);
 				m_confirm.close();
 				m_dialog.close();
 			}
@@ -266,6 +267,7 @@ namespace admin
 			bool        m_resolved{false};
 			bool        m_refused{false};
 			std::string m_announcement;
+			std::string m_note;
 		};
 
 		// ── An image file no entry names ─────────────────────────────────
@@ -425,9 +427,10 @@ namespace admin
 						    r.refuse(error, [&r] { r.show_adopt_form(); });
 						    return;
 					    }
-					    const auto removed = notes_sentence(notes);
-					    r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\"." +
-					              (removed.empty() ? "" : " " + removed));
+					    // What the cleaner removed is a consequence: a note that
+					    // stays, not words in the toast that fades.
+					    r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\".",
+					              notes_sentence(notes));
 				    });
 			}
 

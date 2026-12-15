@@ -124,8 +124,8 @@ namespace admin
 	}
 
 	void placed_image_field::build(Wt::WContainerWidget* form, ui::modal_dialog& picker, const form_field& key,
-	                               std::string title, std::function<void(const std::string&)> announce,
-	                               std::function<void()> on_key_changed, std::function<void()> on_picked)
+	                               std::string title, announce_hook announce, std::function<void()> on_key_changed,
+	                               std::function<void()> on_picked)
 	{
 		reset();
 		m_key            = key;

@@ -279,6 +279,15 @@ label.field form > span:has(> iframe) {
   display: none;
 }
 
+// A status note toast.js has emptied for a moment to write its words again
+// (ntrToast.note): still on the page, so a screen reader is following it and
+// it can hold the focus, but drawn with no box.
+.form-success.is-note-pending:empty {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+
 .form-success {
   margin-top: v.$space-md;
   padding: v.$space-md;

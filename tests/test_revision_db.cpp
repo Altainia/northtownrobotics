@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "admin/history_view.hpp"
+#include "admin/page_order.hpp"
 #include "admin/revision_db.hpp"
 #include "content/content_db.hpp"
 #include "paths.hpp"
@@ -137,6 +138,26 @@ TEST_CASE("recent spans every kind, newest first")
 	CHECK(recent[0].summary == "Four");
 	CHECK(recent[1].summary == "Three");
 	CHECK(recent[2].summary == "Two");
+}
+
+TEST_CASE("withdrawing a reorder removes only a Pages list move's row")
+{
+	admin::revision_db db{":memory:"};
+
+	const auto edit  = db.record(admin::entity_kind::page, 1, "{}", 1, "Edited FRC");
+	const auto moved = db.record(admin::entity_kind::page, 1, "{}", 1, std::string{admin::reorder_summary});
+
+	// History is append-only for content: an edit's row is never withdrawn.
+	CHECK_FALSE(db.withdraw_reorder(edit));
+	CHECK(db.find_revision(edit).has_value());
+
+	// A move that was recorded but never written is taken back.
+	CHECK(db.withdraw_reorder(moved));
+	CHECK_FALSE(db.find_revision(moved).has_value());
+	CHECK(db.history_for(admin::entity_kind::page, 1).size() == 1);
+
+	// Nothing left to withdraw.
+	CHECK_FALSE(db.withdraw_reorder(moved));
 }
 
 TEST_CASE("history for an entity with no revisions is empty, not an error")

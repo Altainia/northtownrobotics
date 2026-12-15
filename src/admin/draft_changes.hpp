@@ -117,7 +117,13 @@ namespace admin
 	{
 		long long section_id{0};
 		// 1-based, in the page as it will be (removed: where it was).
-		int         position{0};
+		int position{0};
+		// Where the change is drawn among the draft's sections: how many of
+		// them come before it. A section the draft holds is at its own index
+		// (position - 1); a removed one sits after the kept, unmoved section
+		// that came before it in live (0 when none did). The view folds the
+		// unchanged sections around this, never placing a change again itself.
+		int         sections_before{0};
 		std::string type;                       // the type's label ("Text"), else its spelling
 		std::string heading;                    // the draft's (removed: live's)
 		change_kind kind{change_kind::changed}; // changed | added | removed | moved (moved may also carry fields)

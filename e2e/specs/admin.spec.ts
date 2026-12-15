@@ -3523,6 +3523,11 @@ test.describe('the editing cycle', () => {
         await expect(box).not.toBeChecked();
         await clickSettled(actor.page, `#staff-delete-confirm-${j}-action`);
         await expectToast(actor.page, 'Removed. Their details are gone from the site and from every backup.');
+        if (scripted) {
+          // The popup closed with its person gone: the focus is on the
+          // section's heading, never the summary the success hid.
+          await expect(actor.page.locator('#people-staff-heading')).toBeFocused();
+        }
 
         await gotoSettled(visitor, '/frc');
         await expect(visitor.getByRole('heading', { name })).toHaveCount(0);
@@ -4979,8 +4984,11 @@ test.describe('the editing cycle', () => {
         ),
       });
       await clickSettled(page, '#upload-submit');
-      await expectToastContaining(page, `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
-        { timeout: 20_000 },);
+      await expectToastContaining(page, `Uploaded the image for ${key}.`, { timeout: 20_000 });
+      // What the cleaner removed is a note that stays once the toast fades.
+      await expect(page.locator('#media-editor-summary-note')).toHaveText(
+        'Removed from the SVG: an embedded picture.',
+      );
       await expect(page.locator(`#media-tile-${assetIdPart(key)}`)).toBeVisible();
     } finally {
       // A listed image nothing uses, left behind, moves the dashboard's

@@ -157,7 +157,8 @@ namespace admin
 		m_last_focus = prefix + "-album-photo-" + std::to_string(to + 1);
 		ui::focus_in_place({m_last_focus, prefix + "-album-photos"});
 		m_host.announce("Moved " + album_photo_name(photo) + " to position " + std::to_string(to + 1) + " of " +
-		                std::to_string(count) + ".");
+		                  std::to_string(count) + ".",
+		                {});
 	}
 
 	void album_draft_editor::build(Wt::WContainerWidget* const parent, const album_block& block)
@@ -975,7 +976,7 @@ namespace admin
 		{
 			// Its page is gone with it: back to the editor, which says so.
 			const auto page = *m_page;
-			m_host.announce(message);
+			m_host.announce(message, {});
 			page.go(page.back_path, page.back_anchor);
 			return;
 		}
@@ -996,7 +997,7 @@ namespace admin
 			m_popups.photo.return_focus_to(*target);
 		}
 		m_popups.photo.close();
-		m_host.announce(message);
+		m_host.announce(message, {});
 	}
 
 	void album_draft_editor::undo_removal(const std::string& prefix, const album_names& names,
@@ -1049,7 +1050,8 @@ namespace admin
 		m_host.rebuilt();
 		ui::focus_in_place({prefix + "-album-photo-" + std::to_string(at + 1), prefix + "-album-photos"});
 		m_host.announce(album_photo_name(photo) + " is back in the album, at position " + std::to_string(at + 1) +
-		                " of " + std::to_string(count) + ".");
+		                  " of " + std::to_string(count) + ".",
+		                {});
 	}
 
 	// A press with no album name: said where the name is typed when the
@@ -1130,12 +1132,9 @@ namespace admin
 			{
 				m_picker.return_focus_to(*button);
 			}
-			auto message = "Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.";
-			if(!removed->empty())
-			{
-				message += " " + *removed;
-			}
-			m_host.announce(message);
+			// What an SVG's cleaner removed is a note that stays.
+			m_host.announce("Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.",
+			                *removed);
 		});
 	}
 
@@ -1223,7 +1222,8 @@ namespace admin
 		{
 			return;
 		}
-		m_host.announce("Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.");
+		m_host.announce("Added to your changes. It goes on the site when the " + m_host.kind_noun + " is published.",
+		                {});
 	}
 
 	std::vector<album_photo> album_draft_editor::live_now(const media::manifest_document& doc,
@@ -1462,7 +1462,7 @@ namespace admin
 		}
 		// The page again, as stored, and the screen's summary says so.
 		m_host.rebuilt();
-		m_host.announce("Saved.");
+		m_host.announce("Saved.", {});
 	}
 
 	void album_draft_editor::ask_remove_in_place()

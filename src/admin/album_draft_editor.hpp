@@ -102,7 +102,9 @@ namespace admin
 		// on the list.
 		std::function<void()>                   report_stale;
 		std::function<void(const std::string&)> report;
-		std::function<void(const std::string&)> announce;
+		// A confirmation, and `note`: what stays once it has faded
+		// (status_region::announce), empty for none.
+		std::function<void(const std::string& message, const std::string& note)> announce;
 	};
 
 	// Where a drag's drop reaches the server (resources/js/album_drag.js, the

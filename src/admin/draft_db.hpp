@@ -199,6 +199,18 @@ namespace admin
 		Wt::WDateTime submitted_at;
 	};
 
+	// What draft_db::set_sent_back did.
+	enum class sent_back_write
+	{
+		marked,
+		// There is no draft to mark.
+		no_draft,
+		// The draft is no longer the version the coach read.
+		changed,
+		// The database refused (logged).
+		failed,
+	};
+
 	// What a Submit hands draft_db::save beside the draft: the live payload
 	// the submission was compared with, and who submitted it.
 	struct submission_record
@@ -293,17 +305,32 @@ namespace admin
 		// and the same row's number and submitter with no payload read at all.
 		std::optional<submission>      latest_submission(entity_kind kind, long long entity_id);
 		std::optional<submission_info> latest_submission_info(entity_kind kind, long long entity_id);
-		// Marks the item's draft sent back by `by`, now (again, when it already
-		// was). False when there is no draft, or the database refused (logged).
-		bool                     set_sent_back(entity_kind kind, long long entity_id, long long by);
+		// Every item's submission `number` of `kind` whose submitted or live
+		// snapshot text holds `text` (a narrowing read: the caller parses what
+		// it is looking for). How an old link naming a page's former slug
+		// finds the page.
+		std::vector<submission> submissions_holding(entity_kind kind, int number, const std::string& text);
+		// Marks the item's draft sent back by `by`, at `at` (now when not
+		// given; a Send back whose task step failed puts a prior mark back
+		// with its own time), again when it already was, under BEGIN
+		// IMMEDIATE and only while the draft is still `draft_version`, the
+		// version the coach's Send back read: a Submit since (which cleared
+		// any mark) is `changed`, and nothing is written. no_draft when there
+		// is none; failed when the database refused (logged).
+		sent_back_write          set_sent_back(entity_kind kind, long long entity_id, long long by, int draft_version,
+		                                       std::optional<Wt::WDateTime> at = std::nullopt);
 		std::optional<sent_back> sent_back_of(entity_kind kind, long long entity_id);
 		// Takes the sent-back mark away (a Send back whose task could not be
-		// moved puts the draft back as it was). False when the database
-		// refused (logged); nothing to take away is success.
-		bool unmark_sent_back(entity_kind kind, long long entity_id);
-		// The item was deleted: its submissions and its sent-back row go.
-		// Called after the item's delete has committed; never throws, and a
-		// failure is logged and answers false, never undoing the delete.
+		// moved puts the draft back as it was). With `only`, only while the
+		// stored mark is that one (its sender and time): a mark written since
+		// by someone else stays. False when the database refused (logged);
+		// nothing to take away is success.
+		bool unmark_sent_back(entity_kind kind, long long entity_id, std::optional<sent_back> only = std::nullopt);
+		// The item was deleted: its submissions and its sent-back row go,
+		// under BEGIN IMMEDIATE. Called after the item's delete has committed;
+		// never throws, and a failure (a transaction already open on this
+		// session included) is logged and answers false, never undoing the
+		// delete.
 		bool forget_item(entity_kind kind, long long entity_id) noexcept;
 
 		// Newest saved first.
@@ -377,8 +404,6 @@ namespace admin
 		bool discard_unsaved(long long owner, entity_kind kind, long long entity_id);
 		// Every owner's copy of the item: the item is being deleted.
 		bool discard_unsaved_for_item(entity_kind kind, long long entity_id);
-		// Every copy the owner holds: their account is being deleted.
-		bool discard_unsaved_for_owner(long long owner);
 		// A deleted image (a person-photo takedown, or a delete on Media)
 		// overrides working copies: `key` leaves every copy that names it
 		// (keys_named_by; strip_key_from_payload), and the rest of each copy

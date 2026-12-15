@@ -683,6 +683,39 @@ namespace admin
 			draw_strip(box, view, album, id);
 		}
 
+		// The tag of a box of changes: the one kind every change in it is
+		// (an image added and nothing else is "Added"), else "Changed". A
+		// field's change is always `changed`.
+		change_kind kind_of_contents(const std::vector<field_change>& fields, const std::optional<photo_change>& image,
+		                             const std::optional<album_changes>& album)
+		{
+			std::set<change_kind> kinds;
+			if(!fields.empty())
+			{
+				kinds.insert(change_kind::changed);
+			}
+			if(image.has_value())
+			{
+				kinds.insert(image->kind);
+			}
+			if(album.has_value())
+			{
+				for(const auto& photo: album->photos)
+				{
+					kinds.insert(photo.kind);
+				}
+				if(!album->moves.empty())
+				{
+					kinds.insert(change_kind::moved);
+				}
+				if(!album->left_out.empty())
+				{
+					kinds.insert(change_kind::changed);
+				}
+			}
+			return kinds.size() == 1 ? *kinds.begin() : change_kind::changed;
+		}
+
 		// A box: its heading (title and tag) and its body.
 		Wt::WContainerWidget* add_box(Wt::WContainerWidget* parent, const std::string& style, const std::string& id,
 		                              const std::string& title, change_kind kind)
@@ -746,10 +779,22 @@ namespace admin
 			{
 				return;
 			}
-			const auto n       = to - from;
-			const auto summary = std::format("{} section{} unchanged — Show", n, n == 1 ? "" : "s");
+			const auto n = to - from;
 			auto* body = ui::add_disclosure(parent, "changes-unchanged-" + std::to_string(++serial), "changes-unchanged",
-			                                summary, false);
+			                                "", false);
+			// "Show" while closed, "Hide" while open: the stylesheet hides
+			// the other word (display: none, so a screen reader hears only
+			// the one shown), with no script and no round trip. The markup is
+			// ours, built from a count.
+			if(auto* summary =
+			     dynamic_cast<Wt::WText*>(static_cast<Wt::WTemplate*>(body->parent())->resolveWidget("summary")))
+			{
+				summary->setTextFormat(Wt::TextFormat::XHTML);
+				summary->setText(Wt::WString::fromUTF8(
+				  std::format("{} section{} unchanged — <span class=\"changes-fold-show\">Show</span>"
+				              "<span class=\"changes-fold-hide\">Hide</span>",
+				              n, n == 1 ? "" : "s")));
+			}
 			for(auto i = from; i < to; ++i)
 			{
 				const auto& s       = now[i];
@@ -769,7 +814,8 @@ namespace admin
 
 		void draw_section(Wt::WContainerWidget* parent, const view_state& view, const section_changes& s)
 		{
-			auto* body = add_box(parent, "changes-section", s.id, section_title(s.position, s.type, s.heading), s.kind);
+			const auto tag = s.kind == change_kind::changed ? kind_of_contents(s.fields, s.image, s.album) : s.kind;
+			auto* body     = add_box(parent, "changes-section", s.id, section_title(s.position, s.type, s.heading), tag);
 			// The changes a reviewer comments on: an added or a removed
 			// section as a whole; a move, and each field changed besides.
 			const bool whole = s.kind == change_kind::added || s.kind == change_kind::removed;
@@ -804,23 +850,13 @@ namespace admin
 		// The page's sections: each change where it is, the unchanged ones
 		// between them folded.
 		void draw_sections(Wt::WContainerWidget* parent, const view_state& view, const item_changes& changes,
-		                   const draft_payload& live, const draft_payload& draft)
+		                   const draft_payload& draft)
 		{
-			const auto                       now = sections_in(draft.snapshot_json);
-			const auto                       was = sections_in(live.snapshot_json);
-			std::set<long long>              changed, moved;
-			std::map<long long, std::size_t> now_at;
+			const auto          now = sections_in(draft.snapshot_json);
+			std::set<long long> changed;
 			for(const auto& c: changes.sections)
 			{
 				changed.insert(c.section_id);
-				if(c.kind == change_kind::moved)
-				{
-					moved.insert(c.section_id);
-				}
-			}
-			for(std::size_t j = 0; j < now.size(); ++j)
-			{
-				now_at.emplace(now[j].id, j);
 			}
 			// Folds the unchanged sections in [next, to).
 			int         serial  = 0;
@@ -839,29 +875,14 @@ namespace admin
         draw_folded(parent, view, now, start, to, serial);
         next = std::max(next, to);
 			};
+			// Each change where compare placed it among the draft's sections.
 			for(const auto& c: changes.sections)
 			{
-				if(c.kind == change_kind::removed)
+				const auto before = static_cast<std::size_t>(std::max(c.sections_before, 0));
+				fold_to(before);
+				if(c.kind != change_kind::removed)
 				{
-					// Where it was: after the kept section before it in live
-					// (compare places it the same way).
-					std::size_t after = 0;
-					const auto  at    = static_cast<std::size_t>(std::max(c.position - 1, 0));
-					for(std::size_t k = std::min(at, was.size()); k-- > 0;)
-					{
-						const auto kept = now_at.find(was[k].id);
-						if(kept != now_at.end() && !moved.contains(was[k].id))
-						{
-							after = kept->second + 1;
-							break;
-						}
-					}
-					fold_to(after);
-				}
-				else
-				{
-					fold_to(static_cast<std::size_t>(std::max(c.position - 1, 0)));
-					next = std::max(next, static_cast<std::size_t>(c.position));
+					next = std::max(next, before + 1);
 				}
 				draw_section(parent, view, c);
 			}
@@ -924,7 +945,8 @@ namespace admin
 			}
 			if(!changes.fields.empty() || changes.image.has_value() || changes.album.has_value())
 			{
-				auto* body = add_box(view_root, "changes-item", "item", details_title(kind), change_kind::changed);
+				auto* body = add_box(view_root, "changes-item", "item", details_title(kind),
+				                     kind_of_contents(changes.fields, changes.image, changes.album));
 				for(const auto& f: changes.fields)
 				{
 					draw_field(body, view, f, "item");
@@ -941,7 +963,7 @@ namespace admin
 			}
 			if(kind == entity_kind::page)
 			{
-				draw_sections(view_root, view, changes, live, draft);
+				draw_sections(view_root, view, changes, draft);
 			}
 		}
 
@@ -1105,6 +1127,40 @@ namespace admin
 		return compare(kind, live, draft, listed);
 	}
 
+	namespace
+	{
+		// A submission view's address written before the page's slug changed
+		// (an old review comment's "See this change"): the page whose
+		// submission `number` was submitted under `slug`, or compared with a
+		// live page of that slug, when exactly one page still there has one.
+		std::optional<page_entry> page_by_former_slug(const render_context& ctx, const std::string& slug, int number)
+		{
+			std::optional<page_entry> found;
+			for(const auto& sub: ctx.drafts.submissions_holding(entity_kind::page, number, "\"" + slug + "\""))
+			{
+				const auto named = [&](const draft_payload& side) {
+					const auto snap = page_from_json(side.snapshot_json);
+					return snap.has_value() && snap->page.slug == slug;
+				};
+				if(!named(sub.submitted) && !named(sub.live))
+				{
+					continue;
+				}
+				auto page = ctx.content.find_page_by_id(sub.entity_id);
+				if(!page.has_value())
+				{
+					continue;
+				}
+				if(found.has_value() && found->id != page->id)
+				{
+					return std::nullopt;
+				}
+				found = std::move(page);
+			}
+			return found;
+		}
+	} // namespace
+
 	std::unique_ptr<Wt::WWidget> make_page_changes(const std::string& slug, const render_context& ctx,
 	                                               changes_which which, const comment_link_hook& comment_link)
 	{
@@ -1112,7 +1168,11 @@ namespace admin
 		{
 			return nullptr;
 		}
-		const auto page = ctx.content.find_page(slug);
+		auto page = ctx.content.find_page(slug);
+		if(!page.has_value() && which.of == changes_of::submission)
+		{
+			page = page_by_former_slug(ctx, slug, which.number);
+		}
 		if(!page.has_value())
 		{
 			return nullptr;

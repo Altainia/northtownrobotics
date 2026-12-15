@@ -97,7 +97,10 @@ TEST_CASE("changes view: one body word changed is struck and added inline, the r
 	CHECK(html.find("Section 2 · Text · “Heading 2”") != std::string::npos);
 	CHECK(html.find(">Body<") != std::string::npos);
 	// The unchanged sections fold where they are, one before and one after.
-	CHECK(count(html, "1 section unchanged — Show") == 2);
+	CHECK(count(html, "1 section unchanged — <span class=\"changes-fold-show\">Show</span>"
+	                  "<span class=\"changes-fold-hide\">Hide</span>") == 2);
+	// A box holding only changed words is tagged "Changed".
+	CHECK(html.find(">Changed<") != std::string::npos);
 	CHECK(html.find("<details") != std::string::npos);
 	// The change carries its anchor.
 	CHECK(html.find("id=\"" +
@@ -193,6 +196,38 @@ TEST_CASE("changes view: /changes/draft with no draft, and a submission that doe
 	CHECK(html.find("Changes submitted ") != std::string::npos);
 	CHECK(html.find(" by Coach Rivera") != std::string::npos);
 	CHECK(html.find("<s>fourth</s>") != std::string::npos);
+}
+
+TEST_CASE("changes view: a submission's address under the page's former slug still opens it",
+          "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	fx.draft_third_place();
+	auto       ctx   = fx.context();
+	const auto draft = fx.drafts.find(admin::entity_kind::page, fx.page_id);
+	REQUIRE(draft.has_value());
+	const auto live = admin::live_payload(ctx, admin::entity_kind::page, fx.page_id, &draft->payload);
+	REQUIRE(live.has_value());
+	REQUIRE(fx.drafts.save(admin::entity_kind::page, fx.page_id, draft->payload, draft->version, fx.user_id, 0, {},
+	                       admin::submission_record{.live = *live, .submitter = fx.user_id}) ==
+	        admin::draft_save::saved);
+
+	// The page's slug changes after the link was written.
+	auto page = fx.content.find_page_by_id(fx.page_id);
+	REQUIRE(page.has_value());
+	page->slug = "frc-team";
+	REQUIRE(fx.content.update_page(*page));
+	REQUIRE_FALSE(fx.content.find_page("frc").has_value());
+
+	const auto old = admin::make_page_changes("frc", ctx, {.of = admin::changes_of::submission, .number = 1});
+	REQUIRE(old != nullptr);
+	CHECK(render(*old).find("<u>third</u>") != std::string::npos);
+	// Only a submission's address: the draft's follows the slug of now.
+	CHECK(admin::make_page_changes("frc", ctx, draft_view()) == nullptr);
+	CHECK(admin::make_page_changes("frc", ctx, {.of = admin::changes_of::submission, .number = 2}) == nullptr);
+	CHECK(admin::make_page_changes("fr", ctx, {.of = admin::changes_of::submission, .number = 1}) == nullptr);
 }
 
 TEST_CASE("changes view: a viewer without draft_content or administer_site gets the 404", "[draft_changes_view]")
@@ -349,6 +384,64 @@ TEST_CASE("changes view: everything a person typed is escaped", "[draft_changes_
 	CHECK(html.find("<u>alert(1) &amp; \"q\" ") != std::string::npos);
 }
 
+TEST_CASE("changes view: a hostile item name is escaped on the \"Of the …\" line", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const std::string          name = "Tim " + std::string{hostile};
+
+	robot_entry robot;
+	robot.slug         = "tim";
+	robot.name         = name;
+	robot.season       = "2024";
+	robot.description  = "A robot.";
+	const auto r_id    = fx.content.add_robot(robot);
+	auto       r_copy  = robot;
+	r_copy.id          = r_id;
+	r_copy.description = "A fast robot.";
+
+	sponsor_entry sponsor;
+	sponsor.name      = name;
+	sponsor.tier      = "gold";
+	sponsor.url       = "https://acme.example";
+	const auto s_id   = fx.content.add_sponsor(sponsor);
+	auto       s_copy = sponsor;
+	s_copy.id         = s_id;
+	s_copy.url        = "https://acme.example/robots";
+
+	event_entry event;
+	event.title       = name;
+	event.location    = "The gym";
+	event.season      = 2027;
+	event.all_day     = true;
+	event.starts_at   = Wt::WDateTime{Wt::WDate{2027, 1, 9}};
+	const auto e_id   = fx.content.add_event(event);
+	auto       e_copy = event;
+	e_copy.id         = e_id;
+	e_copy.location   = "The cafeteria";
+
+	const auto check = [&](admin::entity_kind kind, long long id, const std::string& json, const std::string& noun) {
+		admin::draft_payload payload;
+		payload.snapshot_json = json;
+		REQUIRE(fx.drafts.save(kind, id, payload, std::nullopt, fx.user_id, 0) == admin::draft_save::saved);
+		const auto widget = admin::make_item_changes(kind, id, fx.context(), draft_view());
+		REQUIRE(widget != nullptr);
+		const auto html = render(*widget);
+		INFO(html);
+		const auto line = html.find("id=\"changes-subject\"");
+		REQUIRE(line != std::string::npos);
+		const auto subject = html.substr(line, html.find("</p>", line) - line);
+		CHECK(subject.find("Of the " + noun + " “Tim &lt;script&gt;alert(1)&lt;/script&gt; &amp; ") !=
+		      std::string::npos);
+		CHECK(subject.find("<script") == std::string::npos);
+		CHECK(escaped(html));
+	};
+	check(admin::entity_kind::robot, r_id, admin::to_json(r_copy), "robot");
+	check(admin::entity_kind::sponsor, s_id, admin::to_json(s_copy), "sponsor");
+	check(admin::entity_kind::event, e_id, admin::to_json(e_copy), "event");
+}
+
 TEST_CASE("changes view: a drafter never sees the words of an image they may not see", "[draft_changes_view]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -498,6 +591,26 @@ TEST_CASE("changes view: a working copy that cannot be read is said, and the dra
 	CHECK(html.find("<s>fourth</s>") != std::string::npos);
 }
 
+TEST_CASE("changes view: a working copy that cannot be read, with no draft, is said alone", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	admin::draft_payload       broken;
+	broken.snapshot_json = "not a snapshot";
+	REQUIRE(fx.drafts.store_working(fx.user_id, admin::entity_kind::page, fx.page_id, broken, {}, 0).outcome ==
+	        admin::store_outcome::stored);
+	REQUIRE_FALSE(fx.drafts.find(admin::entity_kind::page, fx.page_id).has_value());
+
+	const auto widget = admin::make_page_changes("frc", fx.context(), {.of = admin::changes_of::mine});
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(html.find(">Your unsaved edits could not be read.<") != std::string::npos);
+	CHECK(html.find("showing the draft") == std::string::npos);
+	CHECK(html.find("There is no draft; nothing differs from the site.") != std::string::npos);
+}
+
 // ── Images and albums as cards (draft changes and review spec, "Albums and
 // images: changes first") ───────────────────────────────────────────────────
 namespace
@@ -568,6 +681,70 @@ TEST_CASE("changes view: a replaced hero is drawn before and after, side by side
 	// Each picture opens the full-screen viewer, built once with the view.
 	CHECK(count(html, "id=\"changes-photo-dialog\"") == 1);
 	CHECK(html.find("This image was deleted") == std::string::npos);
+}
+
+namespace
+{
+	// The tags of every box's heading, in order.
+	std::vector<std::string> box_tags(const std::string& html)
+	{
+		std::vector<std::string> out;
+		for(auto at = html.find("class=\"changes-box-heading\""); at != std::string::npos;
+		    at      = html.find("class=\"changes-box-heading\"", at + 1))
+		{
+			const auto end     = html.find("</h2>", at);
+			const auto heading = html.substr(at, end - at);
+			const auto close   = heading.rfind("</span>");
+			const auto open    = heading.rfind('>', close);
+			out.push_back(heading.substr(open + 1, close - open - 1));
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("changes view: a box holding one kind of change is tagged by that kind", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// Only the hero replaced: the robot's details box holds one Replaced card.
+	const auto id = robot_with_hero_draft(fx, {"photo.a", "photo.b"}, "photo.a", "photo.b", "New hero words");
+
+	const auto widget = admin::make_item_changes(admin::entity_kind::robot, id, fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(box_tags(html) == std::vector<std::string>{"Replaced"});
+}
+
+TEST_CASE("changes view: a section whose only change is an added image is tagged Added", "[draft_changes_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	REQUIRE(fx.seed_described({"photo.new"}, {}).ok);
+	const auto       first = fx.content.load_sections(fx.page_id)[0].id;
+	admin::placement place;
+	place.where    = "section:" + std::to_string(first);
+	place.key      = "photo.new";
+	place.alt_text = "A new photo";
+	save_page_draft(fx, fx.page_id,
+	                [&](admin::page_snapshot& snap) {
+		                for(auto& s: snap.sections)
+		                {
+			                if(s.id == first)
+			                {
+				                s.asset_key = "photo.new";
+			                }
+		                }
+	                },
+	                {place});
+
+	const auto widget = admin::make_page_changes("frc", fx.context(), draft_view());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	INFO(html);
+	CHECK(box_tags(html) == std::vector<std::string>{"Added"});
 }
 
 TEST_CASE("changes view: an image the image list no longer has says it was deleted", "[draft_changes_view]")
@@ -937,8 +1114,48 @@ TEST_CASE("review comment: a long text change is cut, and Markdown in it is quot
 	const auto quote = prefill->substr(0, prefill->find("\n\n"));
 	INFO(quote);
 	CHECK(quote.starts_with("> Section 2, Body — "));
-	CHECK(quote.ends_with("…"));
+	CHECK(quote.find("…”") != std::string::npos);
 	CHECK(quote.find('\n') == std::string::npos);
+}
+
+TEST_CASE("review comment: a long quote is cut between words inside its quote marks, which it keeps",
+          "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	// Words a cut inside would show: "w12x" cut is "w12" or "w1", never a
+	// whole word.
+	std::string longer;
+	for(int i = 0; i < 120; ++i)
+	{
+		longer += "w" + std::to_string(i) + "x ";
+	}
+	save_page_draft(fx, fx.page_id, [&](admin::page_snapshot& snap) { snap.sections[1].body = longer; });
+	submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	const auto body    = "section-" + std::to_string(fx.content.load_sections(fx.page_id)[1].id) + "-body";
+	const auto prefill = admin::review_comment_prefill(fx.context(), page_review(fx), 1, segment_of(body));
+	REQUIRE(prefill.has_value());
+	const auto quote = prefill->substr(0, prefill->find("\n\n"));
+	INFO(quote);
+	const std::string_view close = "…”";
+	REQUIRE(quote.ends_with(close));
+	const auto open = quote.rfind("added “");
+	REQUIRE(open != std::string::npos);
+	const auto words = quote.substr(open + std::string_view{"added “"}.size(),
+	                                quote.size() - close.size() - open - std::string_view{"added “"}.size());
+	REQUIRE_FALSE(words.empty());
+	CHECK(words.back() != ' ');
+	// Cut after a whole word, never inside one.
+	const auto last = words.substr(words.rfind(' ') + 1);
+	CHECK(last.starts_with("w"));
+	CHECK(longer.find(" " + last + " ") != std::string::npos);
+	std::size_t points = 0;
+	for(const char c: quote)
+	{
+		points += (static_cast<unsigned char>(c) & 0xC0) != 0x80 ? 1 : 0;
+	}
+	CHECK(points <= admin::quote_limit + 2);
 }
 
 TEST_CASE("review comment: a photo is quoted by its position, never by its caption or description",

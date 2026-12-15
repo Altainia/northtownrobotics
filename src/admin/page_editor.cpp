@@ -329,10 +329,11 @@ namespace admin
 			// holds. So, as a revert does: the move is planned, History is
 			// recorded, then the order is planned again and written under one
 			// lock. History that cannot be written moves nothing; an order
-			// that cannot be written (or a list changed in between) leaves a
-			// "Reordered the pages" row holding the page as it still is, a
-			// truthful entry with no Revert (history_view.cpp).
-			auto result = outcome::failed;
+			// that is then not written (it failed, or the list changed in
+			// between) has its "Reordered the pages" row withdrawn, so History
+			// never shows a reorder that did not happen.
+			auto                     result = outcome::failed;
+			std::optional<long long> recorded;
 			try
 			{
 				{
@@ -344,8 +345,9 @@ namespace admin
 					result = outcome::failed;
 					if(const auto now = m_content.find_page_by_id(id); now.has_value())
 					{
-						m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
-						                   m_session.user_id, std::string{reorder_summary});
+						recorded =
+						  m_revisions.record(entity_kind::page, id, to_json(page_snapshot{*now, m_content.load_sections(id)}),
+						                     m_session.user_id, std::string{reorder_summary});
 						content_db::transaction_scope scope{m_content};
 						auto [again, order] = plan(m_content.load_pages(false));
 						result              = again;
@@ -364,6 +366,12 @@ namespace admin
 			{
 				std::cerr << "admin: the pages' new order was not saved: " << e.what() << "\n";
 				result = outcome::failed;
+			}
+			if(recorded.has_value() && result != outcome::moved)
+			{
+				// Logged by withdraw_reorder when it cannot; the row then holds
+				// the page as it still is, with no Revert (history_view.cpp).
+				m_revisions.withdraw_reorder(*recorded);
 			}
 
 			if(result == outcome::moved && m_on_nav_changed)
@@ -764,7 +772,7 @@ namespace admin
 
 			void save_draft();
 			// Send back… answered: the draft back to its author, with `note`.
-			void send_back_now(const std::string& note);
+			void send_back_now(const send_back_press& press);
 			void add_section();
 			void remove_section(long long section_id);
 			// A move button's press: the move, then the focus on the pressed
@@ -1014,7 +1022,7 @@ namespace admin
 			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
-			    .announce     = [this](const std::string& message) { announce(message); }});
+			    .announce = [this](const std::string& message, const std::string& note) { announce(message, note); }});
 			// /open/<section>: that section drawn open, with or without
 			// JavaScript (an id the page does not have opens nothing).
 			if(open_section.has_value())
@@ -1356,7 +1364,7 @@ namespace admin
 			m_frame->add_bar(
 			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
 			  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
-			  [this] { discard_unsaved_now(); }, [this](const std::string& note) { send_back_now(note); });
+			  [this] { discard_unsaved_now(); }, [this](const send_back_press& press) { send_back_now(press); });
 			m_frame->add_this_block(
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
@@ -1412,6 +1420,7 @@ namespace admin
 			                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
 			                   .has_copy              = m_copy_found.has_value(),
 			                   .send_back_to          = review.send_back_to,
+			                   .cannot_send_back_to   = review.cannot_send_back_to,
 			                   .sent_back_by          = review.sent_back_by,
 			                   .review_task_id        = review.task_id};
 		}
@@ -1637,7 +1646,7 @@ namespace admin
 						add_choose_image_button(
 						  block, *m_picker, m_ctx, fields.asset_key,
 						  "Image for section " + std::to_string(position + 1) + " of " + m_title_text->text().toUTF8(),
-						  [this](const std::string& message) { announce(message); },
+						  [this](const std::string& message, const std::string& note) { announce(message, note); },
 						  placement_hook{.where   = where,
 						                 .current = [this, where]() -> std::optional<placement> {
 							                 const auto found = std::ranges::find(m_placements, where, &placement::where);
@@ -2053,14 +2062,13 @@ namespace admin
 			announce("Submitted for review.", note.value_or(std::string{}));
 		}
 
-		void page_editor_screen::send_back_now(const std::string& note)
+		void page_editor_screen::send_back_now(const send_back_press& press)
 		{
 			if(!may_publish("sent back") || !stored_first("sent back"))
 			{
 				return;
 			}
-			const auto author  = frame_now().send_back_to;
-			const auto refusal = admin::send_back(m_ctx, entity_kind::page, m_page_id, note);
+			const auto refusal = admin::send_back(m_ctx, entity_kind::page, m_page_id, press.note, press.draft_version);
 			if(refusal.has_value())
 			{
 				// Empty: the sign-in ended, and the tab is already retired.
@@ -2072,7 +2080,7 @@ namespace admin
 				return;
 			}
 			rebuilt();
-			announce("Sent back to " + author.value_or(std::string{"its author"}) + ".");
+			announce("Sent back to " + press.author + ".");
 		}
 
 		void page_editor_screen::preview_now()

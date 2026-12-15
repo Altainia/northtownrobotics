@@ -128,7 +128,7 @@ TEST_CASE("draft_migration: a version 1 draft database is migrated to 2, backed 
 		const auto kept = migrated.find(admin::entity_kind::page, 3);
 		REQUIRE(kept.has_value());
 		CHECK(kept->payload.snapshot_json == "kept");
-		CHECK(migrated.set_sent_back(admin::entity_kind::page, 3, 5));
+		CHECK(migrated.set_sent_back(admin::entity_kind::page, 3, 5, kept->version) == admin::sent_back_write::marked);
 		REQUIRE(migrated.save(admin::entity_kind::page, 3, kept->payload, 1, 7, 0, {},
 		                      admin::submission_record{.live = {}, .submitter = 7}) == admin::draft_save::saved);
 		CHECK(migrated.find_submission(admin::entity_kind::page, 3, 1).has_value());
@@ -162,4 +162,13 @@ TEST_CASE("draft_migration: version 2 finds the tables already there and only st
 		CHECK(draft_version(file.db) == 2);
 		CHECK(raw_int(file.db, table_count) == 2);
 	}
+}
+
+TEST_CASE("draft_schema_version is the last draft migration's version")
+{
+	// The version a fresh database is stamped at is the last migration's; the constant is
+	// raised by hand beside the list, so the two are held together here.
+	const auto migrations = admin::draft_migrations();
+	REQUIRE_FALSE(migrations.empty());
+	CHECK(migrations.back().version == admin::draft_schema_version);
 }

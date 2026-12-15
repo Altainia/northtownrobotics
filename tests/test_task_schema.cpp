@@ -110,3 +110,12 @@ TEST_CASE("a fresh tasks database has the constructor's indexes, and a reopen ke
 		CHECK(exists(file.path(), "index", index));
 	}
 }
+
+TEST_CASE("tasks_schema_version is the last tasks migration's version")
+{
+	// The version a fresh database is stamped at is the last migration's; the constant is
+	// raised by hand beside the list, so the two are held together here.
+	const auto migrations = tasks::task_migrations();
+	REQUIRE_FALSE(migrations.empty());
+	CHECK(migrations.back().version == tasks::tasks_schema_version);
+}

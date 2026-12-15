@@ -448,8 +448,61 @@
     if (area && home && home.isConnected && area.parentNode !== home) moveTo(home);
   }
 
+  // A status note (status_region's, the words a reader must keep once a
+  // toast has faded). Wt writes them in the response's update, which may run
+  // while a modal popup the same response closes still makes the page inert,
+  // or into a region that is itself new: a screen reader may hear neither.
+  // So the note is emptied now (kept drawn, at no height, by the
+  // is-note-pending class, so it is still a live region on the page and can
+  // still take the focus) and the same words written again once the response
+  // has settled and no open modal popup holds the page around it, or after
+  // NOTE_WAIT_MS whatever is open. Words Wt writes there meanwhile are never
+  // overwritten, and a later call for the same note replaces an earlier one.
+  var NOTE_WAIT_MS = 3000;
+
+  // Whether a note may be written now: no modal popup open, or it is inside
+  // the innermost one.
+  function noteReachable(el, top) {
+    return !top || top.contains(el);
+  }
+
+  function note(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var text = el.textContent;
+    if (text === '') return;
+    var turn = (el.ntrNoteTurn || 0) + 1;
+    el.ntrNoteTurn = turn;
+    el.classList.add('is-note-pending');
+    el.textContent = '';
+    var started = Date.now();
+    function write() {
+      if (el.ntrNoteTurn !== turn) return;
+      if (!noteReachable(el, topDialog()) && Date.now() - started < NOTE_WAIT_MS) {
+        setTimeout(write, SETTLE_MS);
+        return;
+      }
+      el.classList.remove('is-note-pending');
+      if (el.textContent === '') el.textContent = text;
+    }
+    setTimeout(write, SETTLE_MS);
+  }
+
+  // The server emptied the note (a failure, a clear, a success with none):
+  // any rewrite still waiting is over, so the old words never come back on a
+  // note Wt believes empty, which it could then never empty again.
+  function unnote(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.ntrNoteTurn = (el.ntrNoteTurn || 0) + 1;
+    el.classList.remove('is-note-pending');
+  }
+
   window.ntrToast = {
     show: show,
+    note: note,
+    unnote: unnote,
+    noteReachable: noteReachable,
     home: goHome,
     say: say,
     unsay: unsay,

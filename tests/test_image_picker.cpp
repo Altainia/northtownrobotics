@@ -898,7 +898,9 @@ TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost"
 	describe_and_done(*editor);
 
 	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.drawing");
-	CHECK(live_text(*editor) == "Added robot.drawing to the image list. Removed from the SVG: an embedded picture.");
+	// The confirmation fades; what the SVG lost is a note that stays.
+	CHECK(live_text(*editor) == "Added robot.drawing to the image list.");
+	CHECK(render(*editor).find("Removed from the SVG: an embedded picture.") != std::string::npos);
 }
 
 TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker][svg]")
@@ -927,7 +929,8 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	CHECK(
 	  live_text(*screen) ==
 	  "Uploaded the image for \"team.logo\". The places that refer to it show it once each is described: Missing "
-	  "descriptions lists those that are not. Removed from the SVG: an embedded picture.");
+	  "descriptions lists those that are not.");
+	CHECK(render(*screen).find("Removed from the SVG: an embedded picture.") != std::string::npos);
 }
 
 // ── Unlisted files in the Choose tab ────────────────────────────────────
@@ -1578,7 +1581,8 @@ TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, 
 
 	CHECK(find_by_id<Wt::WLineEdit>(editor, "robot-hero-asset-key")->valueText().toUTF8() == "drawing");
 	const auto said = live_text(editor);
-	CHECK(said == "Added drawing to the image list. Removed from the SVG: an embedded picture.");
+	CHECK(said == "Added drawing to the image list.");
+	CHECK(render(editor).find("Removed from the SVG: an embedded picture.") != std::string::npos);
 	CHECK(said.find("Uploaded") == std::string::npos);
 }
 
@@ -3049,6 +3053,27 @@ TEST_CASE("a drafter's picker has no Add tab; it has 'Upload to the tray'", "[pi
 	CHECK(host.dialog->is_open());
 	CHECK_FALSE(text_of(host.root, "picker-summary").empty());
 	CHECK(fixture.tray.list().size() == 2);
+}
+
+TEST_CASE("a tray upload whose SVG lost something tells the caller", "[picker][drafter][svg]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fixture;
+	build_drafter_world(fixture);
+	sign_in_drafter(fixture);
+
+	auto                     ctx = fixture.context();
+	bare_picker              host;
+	std::vector<std::string> heard;
+	admin::open_image_picker(
+	  *host.dialog, ctx,
+	  {.title = "Pick", .removed = [&heard](const std::string& removed) { heard.push_back("removed: " + removed); }},
+	  [&heard](const std::string&) { heard.push_back("chosen"); });
+	click(host.root, "picker-tab-tray");
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_tray_upload(svg_with_picture, "a.svg");
+	CHECK(heard == std::vector<std::string>{"removed: Removed from the SVG: an embedded picture.", "chosen"});
 }
 
 TEST_CASE("choosing a tray photo requires alt text before Save draft", "[picker][drafter]")

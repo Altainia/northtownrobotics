@@ -799,7 +799,8 @@ photos at the press**, not with boxes on the form: Save, when its photo choices 
 for photos **uploaded** into the field during this edit and replaced before saving (never a library photo
 picked or a key typed: `picker_options::on_uploaded`), "Also delete the photo you replaced before saving
 (<key>)" or "… the N photos …" (`#person-save-photo-replaced`), asked even when the saved photo is put back;
-Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs.
+Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs. A Save in `#person-dialog` redraws only the person, keeping the popup's summary and its note, and a popup Delete
+puts the focus on a refusal's summary, else the kept photo's note, else the section's heading.
 Every box is decided again at the confirm, and the confirm re-runs the whole Save; without JavaScript both are
 `ui::add_inline_confirmation` with the same ids. **A page's sections are an accordion**: each is
 `section-<id>` (the anchor `editor_anchors.hpp` spells) holding a `<details>` from `ui::add_disclosure`, its
@@ -848,7 +849,8 @@ on the site appear in the main navigation in this order.", a page on the site th
 state pill (a page Not on site shows only its Not on site pill), and there is no Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
 ignored), so a reorder never makes a copy "changed since"; Publish and a History revert leave it, and the Publish
 question names the place ("It will appear in the menu after <label>" / "It will appear first in the menu"). A move
-records History ("Reordered the pages", `admin::reorder_summary`) before writing the order; such a row offers no Revert
+records History ("Reordered the pages", `admin::reorder_summary`) before writing the order, and withdraws that row when
+the order is then not written (`revision_db::withdraw_reorder`, which removes only a reorder's row); such a row offers no Revert
 ("The order is set on the Pages list.") and `latest_revision_id` skips it. **A drafter moves only pages Not on site**,
 placed among the others without changing their relative order (`admin::place_page`, which refuses a move whose
 neighbours drawn either side of the drop are gone or swapped); a forged move of a live page is refused. A drop back in
@@ -859,7 +861,7 @@ Draft changes and review (spec `2026-12-14-draft-changes-review-design.md`) is c
 `/admin/<pages/<slug>|robots/<id>|sponsors/<id>|events/<id>>/changes` (the viewer's own working copy, else the draft),
 `/changes/draft` and `/changes/submission/<n>` (anything else under `/changes` the 404; Preview's access): a box per
 changed section, removed words `<s>` on a red tint and added `<u>` on a green one, each with a hidden "removed:" /
-"added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`), photos as cards (Replaced
+"added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`, "Hide" while open), photos as cards (Replaced
 side by side at every width, `This image was deleted`, a drafter's withheld key the stand-in on both sides) with the
 whole album as a strip and a full-screen viewer (`#changes-photo-dialog`). It is reached from the editor's banner (`#draft-changes-link`), the drafts list
 (`#draft-changes-<kind>-<id>`) and Publish's question (`#publish-see-changes`, a new tab). **Each Submit for review is
@@ -870,7 +872,9 @@ who get `review_submitted`, "submitted this task for review"); a coach's own Sub
 only with its draft** (`task_error::review_locked`, "This review moves with its draft.": no drag, "⋯", Status, edit,
 assignees or Archive, and `/tasks/<id>/archive` is the 404). A coach's **Send back…** (`#send-back`, `send-back-confirm`,
 the note `#send-back-note`) assigns the task to the author with the note as a comment, and the author's banner says
-"Sent back by <name> — see the review task" (`#sent-back-note`); a new Submit moves it back to Review; Publish, Discard
+"Sent back by <name> — see the review task" (`#sent-back-note`); a draft submitted again since the coach opened it is
+refused, under the task's write lock, with "The draft changed since you opened it. Nothing was sent back.", and an author
+who can no longer draft is said instead of the button (`#send-back-unavailable`); a new Submit moves it back to Review; Publish, Discard
 draft and Delete archive it. **"Comment on this change"** on the changes view links to `/tasks/<id>/comment/<n>/<change
 id>` (for `draft_content` or `administer_site` holders on the board; a closed review, an unknown number or id the 404),
 the task page with the comment box holding the quote and a link to the change; a review task's comment box says
@@ -1480,7 +1484,10 @@ toast** (`ui::toast`, below) and keeps `note`, when given, in place: a polite re
 (`<summary id>-note`, `note()`), empty and undrawn until used, holding what the reader must act on or
 remember after the toast fades (a History revert's "N images on this page now need a description…", a
 people Save or Delete that kept a photo, a publish that left a robot's gallery behind or found a newer
-draft), until the screen next speaks. **A consequence or an instruction is a note, never only a toast.**
+draft), until the screen next speaks. With JavaScript a note's words are not left to Wt's update: `set_note` has `toast.js` (`ntrToast.note`) empty it
+at once, kept drawn through `.is-note-pending`, and write the same words again once the response has settled and no open
+modal popup holds the page around it (at most 3 s), because the update may run while a popup it also closes still makes
+the page inert, or into a region that is itself new; words written since are never overwritten. A note emptied while its words wait (`report`, `clear`, a success with none) sends `ntrToast.unnote`, ending that rewrite, so Wt's empty note stays empty. **A consequence or an instruction is a note, never only a toast.**
 A no-JavaScript admin page carries both across its redirect (`render_context::carry_notice` takes an
 `admin::carried_notice` with its `note`; `carried_note`), and `publish_result::note` is a publish's.
 **The two clear each other**, and that is the whole point: `add_live_region` never hides its
@@ -1736,9 +1743,11 @@ each place that shows it is described there, and `adopt_unlisted_file` asks none
 stripped) through
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
-lost to the cleaner reaches every success announcement through `notes_out` and
+lost to the cleaner reaches every success through `notes_out` and
 `media::notes_sentence` ("Removed from the SVG: an embedded picture."; `admin::notes_sentence` names it
-too, and a task attachment uses it) — an upload or adoption
+too, and a task attachment uses it) as its note (`status_region::announce(message, note)`), never only words in the
+toast; the Photos tab says a line per file (`media::accept_tray_upload`'s own `notes_out`), and the picker's announce is
+an `admin::announce_hook` (message, note) — an upload or adoption
 that announces without it is the silent loss the cleaner's notes exist to prevent. The preview of
 chosen files is `add_upload_preview` (one item per file, drawn by `resources/js/upload_preview.js`)
 and `clear_upload_preview`; the Photos tab is its third caller, and a fourth upload control uses it
@@ -2155,7 +2164,8 @@ trimmed first and the comparison capped at 4,000,000 cells, past which the rest 
 (a coarse answer, never a slow page); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
 cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
 target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
-did. Pure, no Wt. A second diff is the copy that disagrees with the changes view.
+did, and always when a thematic break, an HTML block, a list's start or spacing, or an image with no alt text differs
+(an image with no alt text whose address changed says `image changed from X to Y`). Pure, no Wt. A second diff is the copy that disagrees with the changes view.
 
 **`src/admin/draft_changes.hpp` and `src/admin/live_payload.hpp` — the change model.** `admin::compare(kind, live,
 draft, listed)` is every difference between two payloads: `section_changes` (added, removed, moved, its fields),
@@ -2174,7 +2184,7 @@ the note as the coach, and `close` archives the task with `Published`, `Draft di
 draft again after its task write and closes the task when it has gone, so a review never outlives its draft. Only
 `send_back` re-checks the sign-in; the callers re-check before the others. `review_comment` is "Comment on this
 change": `comment_targets` (the ids the view hooks, each with its quote), `comment_path` and `review_comment_prefill`,
-a quote that names a photo only by position and writes every `@` followed by U+2060, so a quoted name mentions nobody.
+a quote that names a photo only by position and writes every `@` followed by U+2060, so a quoted name mentions nobody. `admin::site_link` makes the comment's and the review description's links absolute (relative with no site address).
 
 **`src/admin/album_state.hpp` — an album as a draft holds it.** `album_state` (`album`, `base`, `photos`, each
 `album_photo` a key, caption and words), its JSON (`{"albums": …}`) and the old array form

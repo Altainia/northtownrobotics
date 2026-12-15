@@ -29,8 +29,9 @@ namespace admin
 	// "Review: <subject_of's label>".
 	std::string review_title(std::string_view label);
 	// The description: a link to `changes_path` (the latest submission's
-	// view, or the draft's), then review_access_note.
-	std::string review_description(std::string_view changes_path);
+	// view, or the draft's), absolute on `site_url` (site_link: it is read on
+	// the task page and in mail), then review_access_note.
+	std::string review_description(std::string_view site_url, std::string_view changes_path);
 
 	// What Submit for review hands draft_db::save beside the draft: the live
 	// payload `payload` is compared with now (live_payload), and the signed-in
@@ -59,15 +60,19 @@ namespace admin
 	// the author (the latest submission's submitter, else the draft's
 	// saved_by), the draft marked sent back by the coach (first: a task step
 	// that fails puts the mark back as it was; a draft gone once the task has
-	// moved archives it and is refused as no draft), and `note`, when not
-	// blank, posted as the coach's comment. nullopt when it was sent back;
-	// else the refusal's sentence ("There is no draft to send back.", "The
-	// person who submitted this draft can no longer draft." for an author
-	// without use_task_board or draft_content now, or with administer_site), or
-	// an empty one when the sign-in has ended (the tab already retired:
-	// return at once).
+	// moved archives it and is refused as no draft; a prior mark is put back
+	// with its own sender and time), and `note`, when not blank, posted as
+	// the coach's comment. `draft_version` is the draft the coach's editor
+	// showed: a draft at any other version (submitted again since) is
+	// refused, checked again under the mark's write lock. nullopt when it was
+	// sent back; else the refusal's sentence ("There is no draft to send
+	// back.", "The draft changed since you opened it. Nothing was sent
+	// back.", "The person who submitted this draft can no longer draft." for
+	// an author without use_task_board or draft_content now, or with
+	// administer_site), or an empty one when the sign-in has ended (the tab
+	// already retired: return at once).
 	std::optional<std::string> send_back(const render_context& ctx, entity_kind kind, long long id,
-	                                     const std::string& note);
+	                                     const std::string& note, int draft_version);
 
 	// Publish, Discard draft and Delete call this after their own write
 	// commits: the item's live review task, if any, Done and archived with
@@ -82,6 +87,10 @@ namespace admin
 		// draft exists whose author may still take it up: use_task_board and
 		// draft_content held now, administer_site not): the author's name.
 		std::optional<std::string> send_back_to;
+		// Send back… is not offered to a holder of administer_site because the
+		// draft's author, an account still there and not a coach, can no
+		// longer take it up: the author's name, for the note that says so.
+		std::optional<std::string> cannot_send_back_to;
 		// The draft is sent back: who sent it, and the review task to see.
 		std::optional<std::string> sent_back_by;
 		std::optional<long long>   task_id;

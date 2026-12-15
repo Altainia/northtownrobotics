@@ -56,31 +56,79 @@ namespace admin
 			return out;
 		}
 
-		// At most quote_limit code points, then "…"; never a cut inside a
-		// character or an escape.
-		std::string capped(const std::string& text)
+		// The byte offset of code point `points` in `text`, or its size when
+		// it has no more.
+		std::size_t offset_of_point(std::string_view text, std::size_t points)
 		{
-			std::size_t points = 0;
+			std::size_t seen = 0;
 			for(std::size_t i = 0; i < text.size(); ++i)
 			{
 				if((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
 				{
 					continue;
 				}
-				if(points == quote_limit)
+				if(seen == points)
 				{
-					auto cut = i;
-					// An escape's backslash never ends the quote alone.
-					if(cut > 0 && text[cut - 1] == '\\' && (cut < 2 || text[cut - 2] != '\\'))
-					{
-						--cut;
-					}
-					return text.substr(0, cut) + "…";
+					return i;
 				}
-				++points;
+				++seen;
 			}
-			return text;
+			return text.size();
 		}
+
+		// At most `limit` code points of `text`, then "…": cut at the last
+		// space before the limit (inside a word only when the first word alone
+		// is longer, and never inside a character or an escape), with no
+		// join's " …" or space left at the end.
+		std::string cut_words(const std::string& text, std::size_t limit)
+		{
+			const auto at = offset_of_point(text, limit);
+			if(at == text.size())
+			{
+				return text;
+			}
+			auto cut = text.rfind(' ', at);
+			if(cut == std::string::npos || cut == 0)
+			{
+				cut = at;
+				// An escape's backslash never ends the quote alone.
+				if(cut > 0 && text[cut - 1] == '\\' && (cut < 2 || text[cut - 2] != '\\'))
+				{
+					--cut;
+				}
+			}
+			std::string                out  = text.substr(0, cut);
+			constexpr std::string_view join = "…";
+			for(;;)
+			{
+				if(!out.empty() && out.back() == ' ')
+				{
+					out.pop_back();
+				}
+				else if(out.ends_with(join))
+				{
+					out.resize(out.size() - join.size());
+				}
+				else
+				{
+					break;
+				}
+			}
+			return out + "…";
+		}
+
+		// A whole quote, at most quote_limit code points: the quoted words
+		// were cut to fit already (field_quote, section_name), so this only
+		// guards what is left.
+		std::string capped(const std::string& text)
+		{
+			return cut_words(text, quote_limit);
+		}
+
+		// The room the words quoted from one side of a change may take, so
+		// the label, both sides and their quote marks fit in quote_limit.
+		constexpr std::size_t quoted_words_limit = (quote_limit - 80) / 2;
+		constexpr std::size_t heading_limit      = 80;
 
 		std::string kind_words(change_kind kind)
 		{
@@ -141,13 +189,16 @@ namespace admin
 				}
 			}
 			std::vector<std::string> parts;
+			// Each side cut inside its own quote marks, so a long change keeps
+			// both its sides and its closing ”.
+			const std::size_t room = !removed.empty() && !added.empty() ? quoted_words_limit : 2 * quoted_words_limit;
 			if(!removed.empty())
 			{
-				parts.push_back("removed “" + removed + "”");
+				parts.push_back("removed “" + cut_words(removed, room) + "”");
 			}
 			if(!added.empty())
 			{
-				parts.push_back("added “" + added + "”");
+				parts.push_back("added “" + cut_words(added, room) + "”");
 			}
 			for(const auto& note: f.text.format_notes)
 			{
@@ -195,7 +246,7 @@ namespace admin
 			auto out = std::format("Section {} · {}", s.position, as_typed(s.type));
 			if(!s.heading.empty())
 			{
-				out += " · “" + as_typed(s.heading) + "”";
+				out += " · “" + cut_words(as_typed(s.heading), heading_limit) + "”";
 			}
 			return out;
 		}
@@ -208,6 +259,15 @@ namespace admin
 
 		constexpr std::string_view anchor_prefix = "change-";
 	} // namespace
+
+	std::string site_link(std::string_view site_url, std::string_view path)
+	{
+		while(!site_url.empty() && site_url.back() == '/')
+		{
+			site_url.remove_suffix(1);
+		}
+		return std::string{site_url} + std::string{path};
+	}
 
 	std::string field_change_id(std::string_view owner, std::string_view field)
 	{
@@ -324,14 +384,10 @@ namespace admin
 			{
 				continue;
 			}
-			auto site = ctx.site_url;
-			while(!site.empty() && site.back() == '/')
-			{
-				site.pop_back();
-			}
-			return "> " + t.quote + "\n\n[See this change](" + site +
-			       changes_path(*kind, id_or_slug, {.of = changes_of::submission, .number = number}) + "#" + anchor +
-			       ")";
+			return "> " + t.quote + "\n\n[See this change](" +
+			       site_link(ctx.site_url,
+			                 changes_path(*kind, id_or_slug, {.of = changes_of::submission, .number = number})) +
+			       "#" + anchor + ")";
 		}
 		return std::nullopt;
 	}
