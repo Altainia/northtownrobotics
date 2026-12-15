@@ -163,3 +163,12 @@ TEST_CASE("draft_migration: version 2 finds the tables already there and only st
 		CHECK(raw_int(file.db, table_count) == 2);
 	}
 }
+
+TEST_CASE("draft_schema_version is the last draft migration's version")
+{
+	// The version a fresh database is stamped at is the last migration's; the constant is
+	// raised by hand beside the list, so the two are held together here.
+	const auto migrations = admin::draft_migrations();
+	REQUIRE_FALSE(migrations.empty());
+	CHECK(migrations.back().version == admin::draft_schema_version);
+}

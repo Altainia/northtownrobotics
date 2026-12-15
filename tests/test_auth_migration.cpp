@@ -195,3 +195,12 @@ TEST_CASE("auth_migration: a fresh database is at version 2 and takes no backup"
 	CHECK(auth_version(fresh.db) == auth::auth_schema_version);
 	CHECK_FALSE(std::filesystem::exists(fresh.dir / "backups"));
 }
+
+TEST_CASE("auth_schema_version is the last auth migration's version")
+{
+	// The version a fresh database is stamped at is the last migration's; the constant is
+	// raised by hand beside the list, so the two are held together here.
+	const auto migrations = auth::auth_migrations();
+	REQUIRE_FALSE(migrations.empty());
+	CHECK(migrations.back().version == auth::auth_schema_version);
+}
