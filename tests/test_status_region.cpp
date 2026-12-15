@@ -181,3 +181,16 @@ TEST_CASE("without JavaScript a note is simply drawn holding its words", "[statu
 	CHECK(status.note()->text().toUTF8() == "Removed from the SVG: a link.");
 	CHECK(script_of(*root).find("ntrToast.note(") == std::string::npos);
 }
+
+TEST_CASE("with JavaScript a note taken down by a later report ends its rewrite", "[status_region]")
+{
+	// toast.js writes a note's words back after a moment; a note emptied
+	// meanwhile (a failure, a clear, a success with none) must stay empty,
+	// or Wt, which believes it empty, could never take the words down.
+	fixture f;
+	f.status.announce("Uploaded.", "Removed from the SVG: a link.");
+	(void)script_of(*f.root);
+	f.status.report("That did not save.");
+	CHECK(f.status.note()->text().empty());
+	CHECK(script_of(*f.root).find("ntrToast.unnote('test-summary-note')") != std::string::npos);
+}

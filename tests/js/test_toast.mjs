@@ -174,6 +174,17 @@ assert.deepEqual(limitAndTimers([], 0), { remove: [], timers: {} });
   run();
   assert.equal(el.textContent, 'Second.');
 
+  // A note the server empties during its pending window stays empty:
+  // unnote() ends the turn, so the old words never come back behind Wt's back.
+  el.textContent = 'Kept.';
+  win.ntrToast.note('n-note');
+  el.textContent = '';
+  win.ntrToast.unnote('n-note');
+  assert.ok(!classes.has('is-note-pending'), 'unnote takes the pending class away');
+  run();
+  assert.equal(el.textContent, '', 'an emptied note stays empty');
+  win.ntrToast.unnote('missing');
+
   // An empty note, or none on the page: nothing to do.
   el.textContent = '';
   win.ntrToast.note('n-note');

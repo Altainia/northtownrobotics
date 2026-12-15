@@ -3452,7 +3452,10 @@ namespace admin
 						           // The page was inert behind the popup when the
 						           // words arrived, so the focus goes to what holds
 						           // them: a failure's summary, a kept photo's note
-						           // (read as it takes the focus), else the
+						           // (toast.js empties it a moment and writes its
+						           // words again, ntrToast.note, so they arrive as a
+						           // polite change of the region holding the focus),
+						           // else the
 						           // section's heading. Never the summary a success
 						           // hides, which takes no focus.
 						           const auto said  = m_said;

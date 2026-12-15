@@ -488,9 +488,20 @@
     setTimeout(write, SETTLE_MS);
   }
 
+  // The server emptied the note (a failure, a clear, a success with none):
+  // any rewrite still waiting is over, so the old words never come back on a
+  // note Wt believes empty, which it could then never empty again.
+  function unnote(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.ntrNoteTurn = (el.ntrNoteTurn || 0) + 1;
+    el.classList.remove('is-note-pending');
+  }
+
   window.ntrToast = {
     show: show,
     note: note,
+    unnote: unnote,
     noteReachable: noteReachable,
     home: goHome,
     say: say,

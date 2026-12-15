@@ -153,15 +153,18 @@ private:
 		// writes the same words again once the response has settled and the
 		// region is not behind an open popup, as it does a toast's. Without
 		// JavaScript the page is drawn whole, holding them.
-		if(!note.empty())
+		//
+		// An emptied note that held words ends any rewrite still waiting
+		// (ntrToast.unnote), or the old words would come back on a note Wt
+		// believes empty, and so could never empty again.
+		auto* const app = Wt::WApplication::instance();
+		if(app == nullptr || !app->environment().ajax() || (note.empty() && current.empty()))
 		{
-			auto* const app = Wt::WApplication::instance();
-			if(app != nullptr && app->environment().ajax())
-			{
-				m_note->doJavaScript("if(window.ntrToast&&window.ntrToast.note){window.ntrToast.note(" +
-				                     Wt::WWebWidget::jsStringLiteral(m_note->id(), '\'') + ");}");
-			}
+			return;
 		}
+		const auto call = note.empty() ? std::string{"unnote"} : std::string{"note"};
+		m_note->doJavaScript("if(window.ntrToast&&window.ntrToast." + call + "){window.ntrToast." + call + "(" +
+		                     Wt::WWebWidget::jsStringLiteral(m_note->id(), '\'') + ");}");
 	}
 
 	void withdraw_own_toast()
