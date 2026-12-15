@@ -4394,7 +4394,7 @@ where a coach set a staff photo.
 
 ### Grants and links
 
-The grants are given in `/admin/accounts`' Manage popup and only to a student, mentor or parent;
+The grants are given in `/admin/accounts`' Manage popup and to a student, mentor or parent (uploading) and only to a student or mentor (drafting: a parent's drafting grant is refused, and the auth domain's version 2 migration turned any parent's into upload-only);
 a role change to coach or admin clears them (those roles hold everything already), and a stored grant
 on any other role reads false. An uploader's `/admin` goes to `/admin/photos`, and My account's
 "Site admin" link and the member area's "Admin" link are shown to anyone `/admin` opens for, so
@@ -4412,6 +4412,30 @@ would pass it unless it also showed up there; the rule is in CLAUDE.md ("a rende
 `media_db` directly", and public queries read only live tables). Each account in that spec signs
 in once and the tests reuse its saved sign-in, because a username may sign in only ten times an hour
 and a full run would otherwise hit it.
+
+## Draft changes and review
+
+- **A stored submission is a record, not a use of an image.** `keys_in_use` and `image_keys_of` read only
+  drafts and working copies, so a key only a submission names can be deleted from Media or the tray, and
+  its old changes view then shows that card without a picture. A takedown (`strip_key_from_drafts`) does
+  strip the key from every submission's both sides, because a record may still name a student's photo.
+  Deleting an item deletes its submissions; discarding a draft keeps them.
+- **Every coach on the board watches every review task** and gets `review_submitted`. A test that expects a
+  coach's or admin's bell to be empty must tolerate "Review: " notifications, as `tasks.spec.ts`'s
+  `expectNoUnreadButReviews` does, because another spec may submit at any moment.
+- **Album card ids are an unsalted hash of the photo's key and which occurrence of it** (`album_photo_id`).
+  A drafter who guesses an exact key can confirm it from the ids; the keys themselves are never sent for a
+  key they may not see.
+- **A quoted "@" in a review comment mentions nobody**: the quote gets a U+2060 word joiner after the "@", so
+  copying the text back looks the same but names no one.
+- **After posting a comment from the comment page without JavaScript, the address change is not verified**
+  by a test; the post itself is.
+- **A publish racing a Send back or Submit archives the review as "Draft discarded"**: after writing the
+  task, `close_if_draft_gone` cannot tell a publish from a discard once the draft is gone.
+- **An old comment's "See this change" link for a page uses the page's slug at the time it was written**, so
+  it is the ordinary 404 after the page's slug changes.
+- **The changes view works out which unchanged sections to fold itself**, apart from `compare`'s result; the
+  two agree on the cases tested, and a change to one should check the other.
 
 ## Drafts for robots, sponsors and events (sub-project 14 Part B)
 
