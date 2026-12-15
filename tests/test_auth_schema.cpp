@@ -75,7 +75,7 @@ TEST_CASE("a fresh auth database is stamped at the baseline")
 {
 	const auto    path = test_support::unique_temp_path("auth-fresh");
 	auth::user_db db{path.string()};
-	CHECK(db.schema_version() == db::migrator::baseline_version);
+	CHECK(db.schema_version() == auth::auth_schema_version);
 }
 
 TEST_CASE("a fresh auth database has every auth table")
@@ -132,7 +132,7 @@ TEST_CASE("reopening an auth database keeps its version and indexes")
 		auth::user_db db{path.string()};
 	}
 	auth::user_db again{path.string()};
-	CHECK(again.schema_version() == db::migrator::baseline_version);
+	CHECK(again.schema_version() == auth::auth_schema_version);
 	reader r{path.string()};
 	CHECK(r.index_is_unique("auth_user", auth::display_name_key_index));
 	CHECK(r.index_is_unique("auth_user", auth::google_sub_index));

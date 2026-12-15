@@ -55,12 +55,76 @@ namespace admin
 			Wt::Dbo::field(a, last_version, "last_version");
 		}
 	};
+	// One Submit for review, kept (draft_db::submission): both payloads in
+	// the draft's own column format. Mapped so a fresh database gets it from
+	// createTables() (migration 2 makes it on an older one); read and
+	// written only by raw SQL, as item_revision's.
+	struct submission_record_row
+	{
+		std::string   entity_kind_name;
+		long long     entity_id{0};
+		int           number{0};
+		std::string   submitted_snapshot_json;
+		std::string   submitted_placements_json;
+		std::string   submitted_album_changes_json;
+		std::string   live_snapshot_json;
+		std::string   live_placements_json;
+		std::string   live_album_changes_json;
+		long long     submitted_by{0};
+		Wt::WDateTime submitted_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, entity_kind_name, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+			Wt::Dbo::field(a, number, "number");
+			Wt::Dbo::field(a, submitted_snapshot_json, "submitted_snapshot_json");
+			Wt::Dbo::field(a, submitted_placements_json, "submitted_placements_json");
+			Wt::Dbo::field(a, submitted_album_changes_json, "submitted_album_changes_json");
+			Wt::Dbo::field(a, live_snapshot_json, "live_snapshot_json");
+			Wt::Dbo::field(a, live_placements_json, "live_placements_json");
+			Wt::Dbo::field(a, live_album_changes_json, "live_album_changes_json");
+			Wt::Dbo::field(a, submitted_by, "submitted_by");
+			Wt::Dbo::field(a, submitted_at, "submitted_at");
+		}
+	};
+	// A draft sent back (draft_db::sent_back): one row per item at most.
+	// Raw SQL only, as above.
+	struct sent_back_row
+	{
+		std::string   entity_kind_name;
+		long long     entity_id{0};
+		long long     sent_by{0};
+		Wt::WDateTime sent_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, entity_kind_name, "entity_kind");
+			Wt::Dbo::field(a, entity_id, "entity_id");
+			Wt::Dbo::field(a, sent_by, "sent_by");
+			Wt::Dbo::field(a, sent_at, "sent_at");
+		}
+	};
 } // namespace admin
 
 namespace Wt::Dbo
 {
 	template<>
 	struct dbo_traits<admin::copy_counter_record>: public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+
+	template<>
+	struct dbo_traits<admin::submission_record_row>: public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+
+	template<>
+	struct dbo_traits<admin::sent_back_row>: public dbo_default_traits
 	{
 		static const char* versionField() { return nullptr; }
 	};
@@ -357,6 +421,86 @@ namespace admin
 				}
 			}
 		}
+
+		// A payload from its three stored columns (a draft's, a copy's or a
+		// submission's side).
+		draft_payload payload_from_columns(Wt::Dbo::Session& session, const std::string& snapshot,
+		                                   const std::string& placements, const std::string& albums)
+		{
+			draft_payload p;
+			p.snapshot_json = snapshot;
+			p.placements    = placements_from_json(placements);
+			read_albums(session, albums, p);
+			return p;
+		}
+
+		using submission_row =
+		  std::tuple<long long, std::string, long long, int, std::string, std::string, std::string, std::string,
+		             std::string, std::string, long long, Wt::WDateTime>;
+
+		constexpr const char* submission_columns =
+		  "select id, entity_kind, entity_id, number, submitted_snapshot_json, submitted_placements_json, "
+		  "submitted_album_changes_json, live_snapshot_json, live_placements_json, live_album_changes_json, "
+		  "submitted_by, submitted_at from draft_submission";
+
+		std::optional<submission> to_submission(Wt::Dbo::Session& session, const submission_row& row)
+		{
+			const auto& [id, kind_name, entity_id, number, s_snap, s_places, s_albums, l_snap, l_places, l_albums, by,
+			             at] = row;
+			const auto kind  = entity_kind_from_string(kind_name);
+			if(!kind)
+			{
+				std::cerr << "draft_db: skipping submission " << id << " with unrecognized entity_kind '" << kind_name
+				          << "'\n";
+				return std::nullopt;
+			}
+			return submission{.id           = id,
+			                  .kind         = *kind,
+			                  .entity_id    = entity_id,
+			                  .number       = number,
+			                  .submitted    = payload_from_columns(session, s_snap, s_places, s_albums),
+			                  .live         = payload_from_columns(session, l_snap, l_places, l_albums),
+			                  .submitted_by = by,
+			                  .submitted_at = at};
+		}
+
+		// The submission, numbered one more than the item's last, inside the
+		// caller's write transaction.
+		void insert_submission(Wt::Dbo::Session& session, entity_kind kind, long long entity_id,
+		                       const draft_payload& submitted, const submission_record& record,
+		                       const Wt::WDateTime& at)
+		{
+			const std::string kind_name{to_string(kind)};
+			const int         number = session
+			                     .query<int>("select coalesce(max(number), 0) + 1 from draft_submission where "
+			                                 "entity_kind = ? and entity_id = ?")
+			                     .bind(kind_name)
+			                     .bind(entity_id)
+			                     .resultValue();
+			session
+			  .execute("insert into draft_submission (entity_kind, entity_id, number, submitted_snapshot_json, "
+			           "submitted_placements_json, submitted_album_changes_json, live_snapshot_json, "
+			           "live_placements_json, live_album_changes_json, submitted_by, submitted_at) values "
+			           "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			  .bind(kind_name)
+			  .bind(entity_id)
+			  .bind(number)
+			  .bind(submitted.snapshot_json)
+			  .bind(placements_to_json(submitted.placements))
+			  .bind(album_states_to_json(submitted.album_states))
+			  .bind(record.live.snapshot_json)
+			  .bind(placements_to_json(record.live.placements))
+			  .bind(album_states_to_json(record.live.album_states))
+			  .bind(record.submitter)
+			  .bind(at);
+		}
+
+		void clear_sent_back(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
+		{
+			session.execute("delete from draft_sent_back where entity_kind = ? and entity_id = ?")
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
+		}
 	} // namespace
 
 	namespace
@@ -364,12 +508,17 @@ namespace admin
 		// Once per thread for each database (db/shared_connection.hpp).
 		void open_draft(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
-			db::open_domain(session, std::move(conn), "draft", [](Wt::Dbo::Session& session) {
-				session.mapClass<draft_record>("content_draft");
-				session.mapClass<unsaved_copy_record>("unsaved_copy");
-				session.mapClass<item_revision_record>("item_revision");
-				session.mapClass<copy_counter_record>("copy_counter");
-			});
+			db::open_domain(
+			  session, std::move(conn), "draft",
+			  [](Wt::Dbo::Session& session) {
+				  session.mapClass<draft_record>("content_draft");
+				  session.mapClass<unsaved_copy_record>("unsaved_copy");
+				  session.mapClass<item_revision_record>("item_revision");
+				  session.mapClass<copy_counter_record>("copy_counter");
+				  session.mapClass<submission_record_row>("draft_submission");
+				  session.mapClass<sent_back_row>("draft_sent_back");
+			  },
+			  draft_migrations());
 
 			// One revision row per item, which raise_item_revision_locked's
 			// upsert relies on. Nothing can have written a duplicate (the upsert
@@ -380,6 +529,12 @@ namespace admin
 				                "(entity_kind, entity_id)");
 				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_copy_counter_item ON copy_counter "
 				                "(owner_id, entity_kind, entity_id)");
+				// One submission per number per item, and one sent-back row per
+				// item (set_sent_back's upsert). Only this store writes either.
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_draft_submission_item ON draft_submission "
+				                "(entity_kind, entity_id, number)");
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_draft_sent_back_item ON draft_sent_back "
+				                "(entity_kind, entity_id)");
 				t.commit();
 			}
 
@@ -404,6 +559,56 @@ namespace admin
 		}
 	} // namespace
 
+	namespace
+	{
+		// What createTables() writes for the two mapped rows, which
+		// test_draft_migration compares column by column.
+		constexpr const char* create_submission_table = "create table \"draft_submission\" ("
+		                                                "\"id\" integer primary key autoincrement, "
+		                                                "\"entity_kind\" text not null, "
+		                                                "\"entity_id\" bigint not null, "
+		                                                "\"number\" integer not null, "
+		                                                "\"submitted_snapshot_json\" text not null, "
+		                                                "\"submitted_placements_json\" text not null, "
+		                                                "\"submitted_album_changes_json\" text not null, "
+		                                                "\"live_snapshot_json\" text not null, "
+		                                                "\"live_placements_json\" text not null, "
+		                                                "\"live_album_changes_json\" text not null, "
+		                                                "\"submitted_by\" bigint not null, "
+		                                                "\"submitted_at\" text)";
+		constexpr const char* create_sent_back_table  = "create table \"draft_sent_back\" ("
+		                                                "\"id\" integer primary key autoincrement, "
+		                                                "\"entity_kind\" text not null, "
+		                                                "\"entity_id\" bigint not null, "
+		                                                "\"sent_by\" bigint not null, "
+		                                                "\"sent_at\" text)";
+
+		// Additive, and guarded: each table is made only when it is not
+		// there, so a database that already has it (a fresh one, whose
+		// createTables() made it, or one a concurrent first open migrated) is
+		// only stamped.
+		void add_submission_tables(Wt::Dbo::Session& session)
+		{
+			if(!table_exists(session, "draft_submission"))
+			{
+				session.execute(create_submission_table);
+			}
+			if(!table_exists(session, "draft_sent_back"))
+			{
+				session.execute(create_sent_back_table);
+			}
+		}
+	} // namespace
+
+	std::vector<db::migrator::migration> draft_migrations()
+	{
+		// The draft domain's first schema change.
+		return {db::migrator::migration{
+		  .version     = 2,
+		  .description = "draft_submission and draft_sent_back: each Submit kept, and a draft sent back",
+		  .apply       = add_submission_tables}};
+	}
+
 	draft_db::draft_db(const std::string& db_path): m_shared{db_path, "draft", open_draft} {}
 
 	std::optional<draft_entry> draft_db::find(entity_kind kind, long long entity_id)
@@ -425,7 +630,7 @@ namespace admin
 
 	draft_save draft_db::save(entity_kind kind, long long entity_id, const draft_payload& payload,
 	                          std::optional<int> expected_version, long long actor, long long based_on_revision,
-	                          const std::set<std::string>& tray_keys)
+	                          const std::set<std::string>& tray_keys, std::optional<submission_record> record)
 	{
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
@@ -494,6 +699,13 @@ namespace admin
 				m->version            = *expected_version + 1;
 				dbo().flush();
 			}
+			// A Submit's record, in the save's own transaction: kept, and the
+			// draft no longer sent back.
+			if(record)
+			{
+				insert_submission(dbo(), kind, entity_id, payload, *record, now);
+				clear_sent_back(dbo(), kind, entity_id);
+			}
 			raise_item_revision_locked(dbo(), kind, entity_id);
 			guard->commit();
 			return draft_save::saved;
@@ -528,9 +740,197 @@ namespace admin
 		}
 		row.remove();
 		dbo().flush();
+		// Nothing left to have sent back; its submissions stay, the record
+		// old review comments link to.
+		clear_sent_back(dbo(), kind, entity_id);
 		raise_item_revision_locked(dbo(), kind, entity_id);
 		guard->commit();
 		return true;
+	}
+
+	std::vector<submission> draft_db::submissions(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo()
+		                    .query<submission_row>(submission_columns)
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("number")
+		                    .resultList();
+		std::vector<submission> out;
+		for(const auto& row: rows)
+		{
+			if(auto s = to_submission(dbo(), row))
+			{
+				out.push_back(std::move(*s));
+			}
+		}
+		return out;
+	}
+
+	std::optional<submission> draft_db::find_submission(entity_kind kind, long long entity_id, int number)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo()
+		                    .query<submission_row>(submission_columns)
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .where("number = ?")
+		                    .bind(number)
+		                    .resultList();
+		for(const auto& row: rows)
+		{
+			return to_submission(dbo(), row);
+		}
+		return std::nullopt;
+	}
+
+	std::optional<submission> draft_db::latest_submission(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo()
+		                    .query<submission_row>(submission_columns)
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("number desc")
+		                    .limit(1)
+		                    .resultList();
+		for(const auto& row: rows)
+		{
+			return to_submission(dbo(), row);
+		}
+		return std::nullopt;
+	}
+
+	std::optional<submission_info> draft_db::latest_submission_info(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		using info_row  = std::tuple<int, long long, Wt::WDateTime>;
+		const auto rows = dbo()
+		                    .query<info_row>("select number, submitted_by, submitted_at from draft_submission")
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("number desc")
+		                    .limit(1)
+		                    .resultList();
+		for(const auto& [number, by, at]: rows)
+		{
+			return submission_info{.number = number, .submitted_by = by, .submitted_at = at};
+		}
+		return std::nullopt;
+	}
+
+	bool draft_db::set_sent_back(entity_kind kind, long long entity_id, long long by)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			const std::string kind_name{to_string(kind)};
+			const int         drafts = dbo()
+			                     .query<int>("select count(*) from content_draft where entity_kind = ? and "
+			                                 "entity_id = ?")
+			                     .bind(kind_name)
+			                     .bind(entity_id)
+			                     .resultValue();
+			if(drafts == 0)
+			{
+				guard->rollback();
+				return false;
+			}
+			dbo()
+			  .execute("insert into draft_sent_back (entity_kind, entity_id, sent_by, sent_at) values (?, ?, ?, ?) "
+			           "on conflict (entity_kind, entity_id) do update set sent_by = excluded.sent_by, "
+			           "sent_at = excluded.sent_at")
+			  .bind(kind_name)
+			  .bind(entity_id)
+			  .bind(by)
+			  .bind(Wt::WDateTime::currentDateTime());
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: sending a draft back failed: " << e.what() << "\n";
+			guard->rollback();
+			return false;
+		}
+	}
+
+	bool draft_db::unmark_sent_back(entity_kind kind, long long entity_id)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			clear_sent_back(dbo(), kind, entity_id);
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: taking a sent-back mark away failed: " << e.what() << "\n";
+			guard->rollback();
+			return false;
+		}
+	}
+
+	std::optional<sent_back> draft_db::sent_back_of(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		using row_type  = std::tuple<long long, Wt::WDateTime>;
+		const auto rows = dbo()
+		                    .query<row_type>("select sent_by, sent_at from draft_sent_back")
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .resultList();
+		for(const auto& [by, at]: rows)
+		{
+			return sent_back{.by = by, .at = at};
+		}
+		return std::nullopt;
+	}
+
+	bool draft_db::forget_item(entity_kind kind, long long entity_id) noexcept
+	{
+		try
+		{
+			Wt::Dbo::Transaction t{dbo()};
+			dbo()
+			  .execute("delete from draft_submission where entity_kind = ? and entity_id = ?")
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
+			clear_sent_back(dbo(), kind, entity_id);
+			t.commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: forgetting a deleted item's submissions failed: " << e.what() << "\n";
+			forget_unflushed(dbo());
+		}
+		catch(...)
+		{
+			std::cerr << "draft_db: forgetting a deleted item's submissions failed\n";
+			forget_unflushed(dbo());
+		}
+		return false;
 	}
 
 	long long draft_db::item_revision(entity_kind kind, long long entity_id)
@@ -925,6 +1325,53 @@ namespace admin
 				m->album_changes_json = album_states_to_json(payload.album_states);
 			}
 			dbo().flush();
+			// Every submission's both sides too: a record, but it names a
+			// photo that is gone, and its words may name a student.
+			using side_row  = std::tuple<long long, std::string, std::string, std::string, std::string, std::string,
+			                             std::string, std::string>;
+			const auto rows = dbo()
+			                    .query<side_row>("select id, entity_kind, submitted_snapshot_json, "
+			                                     "submitted_placements_json, submitted_album_changes_json, "
+			                                     "live_snapshot_json, live_placements_json, live_album_changes_json "
+			                                     "from draft_submission")
+			                    .resultList();
+			for(const auto& [id, kind_name, s_snap, s_places, s_albums, l_snap, l_places, l_albums]: rows)
+			{
+				const auto kind = entity_kind_from_string(kind_name);
+				if(!kind)
+				{
+					continue;
+				}
+				auto submitted = payload_from_columns(dbo(), s_snap, s_places, s_albums);
+				auto live      = payload_from_columns(dbo(), l_snap, l_places, l_albums);
+				// Each side only when it names the key, so the other is left
+				// byte for byte.
+				const bool in_submitted = payload_named_keys(*kind, submitted).contains(key);
+				const bool in_live      = payload_named_keys(*kind, live).contains(key);
+				if(!in_submitted && !in_live)
+				{
+					continue;
+				}
+				if(in_submitted)
+				{
+					submitted = strip_key_from_payload(*kind, std::move(submitted), key);
+				}
+				if(in_live)
+				{
+					live = strip_key_from_payload(*kind, std::move(live), key);
+				}
+				dbo()
+				  .execute("update draft_submission set submitted_snapshot_json = ?, submitted_placements_json = ?, "
+				           "submitted_album_changes_json = ?, live_snapshot_json = ?, live_placements_json = ?, "
+				           "live_album_changes_json = ? where id = ?")
+				  .bind(submitted.snapshot_json)
+				  .bind(placements_to_json(submitted.placements))
+				  .bind(album_states_to_json(submitted.album_states))
+				  .bind(live.snapshot_json)
+				  .bind(placements_to_json(live.placements))
+				  .bind(album_states_to_json(live.album_states))
+				  .bind(id);
+			}
 			guard->commit();
 			return true;
 		}

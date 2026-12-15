@@ -2368,3 +2368,107 @@ TEST_CASE("first_control is Title when editable, else the first enabled control"
 	CHECK(first->isEnabled());
 	CHECK(first->valueText().toUTF8() != "Vision pipeline tuning");
 }
+
+// ── A review task moves only with its draft ────────────────────────────────
+
+TEST_CASE("a review task's save, status and archive are refused: it moves with its draft", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-review-locked"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+
+	auto editor = make_coach_editor(db, users, made->id);
+
+	editor.set_title_for_test("Edited");
+	editor.save_for_test();
+	CHECK(db.find_task(made->id)->title == "Review: Draft of the FRC page");
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+
+	editor.set_status_for_test(tasks::status::done);
+	CHECK(db.find_task(made->id)->task_status == tasks::status::review);
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+
+	editor.press_archive_for_test();
+	CHECK_FALSE(db.find_task(made->id)->is_archived);
+	CHECK(editor.summary_text() == "This review moves with its draft.");
+}
+
+TEST_CASE("a review task's page offers nothing its draft moves, and says why", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	test_support::toast_capture toasts;
+	temp_db                     file{"page-review-offers"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page",
+	                                   "[See what this draft changes](/admin/pages/frc/changes/submission/1)\n\n"
+	                                   "Only coaches and site drafters can open the changes.",
+	                                   2, {2});
+	REQUIRE(made.has_value());
+
+	auto       editor = make_coach_editor(db, users, made->id);
+	const auto html   = render(editor);
+	INFO(html);
+	// Status reads, beside it the reason; no select, no Save, no Archive.
+	CHECK_FALSE(editor.has_status_select());
+	CHECK(editor.status_text_for_test() == "Review");
+	CHECK(html.find("id=\"task-review-locked\"") != std::string::npos);
+	CHECK(html.find("This review moves with its draft.") != std::string::npos);
+	CHECK_FALSE(editor.title_enabled_for_test());
+	CHECK_FALSE(editor.has_save_control());
+	CHECK_FALSE(editor.has_archive_control());
+	CHECK(html.find("You do not have permission to edit this task's details.") == std::string::npos);
+	// The description is drawn as it reads: its link and the access note.
+	CHECK(html.find("task-description-preview") != std::string::npos);
+	CHECK(html.find("href=\"/admin/pages/frc/changes/submission/1\"") != std::string::npos);
+	CHECK(html.find("Only coaches and site drafters can open the changes.") != std::string::npos);
+	// The comment box says the board is team-wide, and the box is described
+	// by it.
+	const auto note = tag_with_id(html, "comment-review-note");
+	REQUIRE_FALSE(note.empty());
+	CHECK(html.find("The task board is seen by the whole team. Keep students' names and photo descriptions out of "
+	                "comments.") != std::string::npos);
+	CHECK(tag_with_id(html, "comment-body").find("comment-review-note") != std::string::npos);
+}
+
+TEST_CASE("an ordinary task's comment box has no review note", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"page-no-review-note"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto                 id = db.create_task(minimal_task("Mount the chassis"), 1);
+
+	auto       editor = make_coach_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(html.find("comment-review-note") == std::string::npos);
+	CHECK(html.find("task-review-locked") == std::string::npos);
+	CHECK(editor.has_archive_control());
+}
+
+TEST_CASE("a comment prefilled by the page is in the box and focused", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"page-comment-prefill"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+
+	auto editor = make_coach_editor(db, users, made->id);
+	CHECK(editor.comment_body_for_test().empty());
+	editor.prefill_comment("> Photo 6 of 12, replaced\n\n[See this change](https://example.org/x#change-a)");
+	CHECK(editor.comment_body_for_test() ==
+	      "> Photo 6 of 12, replaced\n\n[See this change](https://example.org/x#change-a)");
+	CHECK(app.focus() == "comment-body");
+}

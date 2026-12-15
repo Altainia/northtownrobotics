@@ -110,7 +110,8 @@ namespace tasks
 		m_body->setStyleClass("tasks-body");
 	}
 
-	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx,
+	                                                 const comment_prefill& prefill)
 	{
 		const auto* const info  = find_screen(path);
 		const auto        perms = permissions_for(ctx.session.capabilities, ctx.tasks_store.settings());
@@ -294,7 +295,10 @@ namespace tasks
 		// for anyone who may not manage the board.
 		if(const auto task_id = archive_task_id_from_path(path); task_id != 0)
 		{
-			if(!perms.archive_tasks || !ctx.tasks_store.find_task(task_id))
+			// A review task is archived only with its draft: its page is as
+			// unreachable as the board's menu makes it.
+			const auto task = ctx.tasks_store.find_task(task_id);
+			if(!perms.archive_tasks || !task.has_value() || task->review.has_value())
 			{
 				return nullptr;
 			}
@@ -304,12 +308,9 @@ namespace tasks
 			return shell;
 		}
 
-		if(const auto task_id = task_id_from_path(path); task_id != 0)
-		{
-			if(!ctx.tasks_store.find_task(task_id))
-			{
-				return nullptr; // routing turns this into the site's 404
-			}
+		// The task page: the task's own path, and the comment path drawn the
+		// same with its box filled. The caller has found the task.
+		const auto task_page = [&](long long task_id) -> std::pair<std::unique_ptr<tasks_shell>, task_editor*> {
 			// Viewing a task reads its notifications (a row marked unread by
 			// hand included), with or without JavaScript: this branch is both.
 			if(ctx.tasks_store.mark_task_viewed(ctx.session.user_id, task_id) > 0)
@@ -338,12 +339,42 @@ namespace tasks
 			// editor in the quick look is built in an Ajax update, where Wt
 			// cannot create a <dialog>, and is handed its host's.
 			auto* const confirm = shell->body()->addNew<ui::confirm_popup>("task-confirm");
-			shell->body()->insertWidget(
-			  0, std::make_unique<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
-			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url, ctx.formats,
-			                                   attendance::team_zone().value_or(nullptr), editor_host::page,
-			                                   popup_host{}, confirm));
-			return shell;
+			auto* const editor  = shell->body()->insertWidget(
+        0, std::make_unique<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities, check,
+			                                    ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url, ctx.formats,
+			                                    attendance::team_zone().value_or(nullptr), editor_host::page,
+			                                    popup_host{}, confirm));
+			return {std::move(shell), editor};
+		};
+
+		// "Comment on this change": a review task's page, the box holding
+		// the quote. Not a review task, a quote nobody can make, or a
+		// change the submission does not have: the 404.
+		if(const auto comment = task_comment_route_from(path); comment.has_value())
+		{
+			const auto task = ctx.tasks_store.find_task(comment->task_id);
+			// A closed review (archived with its draft) is not commented on.
+			if(!task.has_value() || !task->review.has_value() || task->is_archived || !prefill)
+			{
+				return nullptr;
+			}
+			const auto text = prefill(*task->review, comment->number, comment->change);
+			if(!text.has_value())
+			{
+				return nullptr;
+			}
+			auto [shell, editor] = task_page(comment->task_id);
+			editor->prefill_comment(*text);
+			return std::move(shell);
+		}
+
+		if(const auto task_id = task_id_from_path(path); task_id != 0)
+		{
+			if(!ctx.tasks_store.find_task(task_id))
+			{
+				return nullptr; // routing turns this into the site's 404
+			}
+			return std::move(task_page(task_id).first);
 		}
 
 		return nullptr;

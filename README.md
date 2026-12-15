@@ -624,7 +624,7 @@ preview is its page, a sponsor's the whole sponsors section and an event's the w
 with the changes drawn in place.
 
 **Granting a student.** On `/admin/accounts`, open the student's **Manage** and use one of the two
-grants (offered on student, mentor and parent accounts only; a coach or admin already has both):
+grants (uploading is offered on student, mentor and parent accounts; drafting on student and mentor accounts only, so a parent may upload photos but never draft; a coach or admin already has both):
 
 - **Allow uploading photos** — the Photos tab only: they can upload photos to the tray, see
   everyone's, and delete their own while no draft uses them. Nothing they upload is on the site.
@@ -636,6 +636,19 @@ grants (offered on student, mentor and parent accounts only; a coach or admin al
 
 The same row removes a grant. A coach publishes what a student drafted; a tray photo goes into the
 image list, under a neutral key such as `photo.2026-12-01-3`, only when a draft using it is published.
+
+**Reviewing a draft.** Each Submit for review is kept as a numbered submission. A coach or admin sees
+what a draft changes at `/admin/<pages/<slug>|robots/<id>|sponsors/<id>|events/<id>>/changes` (the
+editor's banner, the drafts list and the Publish question link to it): changed words marked inline, and a
+card for each changed image or album photo. `/changes/draft` is the shared draft against the live site and
+`/changes/submission/<n>` is one past submission. A student's or mentor's Submit for review also opens a
+**Site review** task on the task board (named "Review: <item>"), and every coach on the board is watching
+it and gets a "review submitted" notification. The task is locked to its draft ("This review moves with
+its draft."): it moves through the board's columns by itself and cannot be edited or archived by hand.
+On the review, **Comment on this change** (in a submission's changes view) starts a comment on the task that links
+back to that change, and **Send back** asks the drafter for more work with a note. **Publish…** or
+**Discard draft…** closes the review (archived as "Published" or "Draft discarded"). A coach's own
+Submit for review makes no review task.
 
 **Media and Inbox edit tier-2 data — real people's names, emails and photographs — so unlike
 the tier-1 screens above, neither one gets a revision history.** There is nothing to revert to:

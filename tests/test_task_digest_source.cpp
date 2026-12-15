@@ -548,6 +548,7 @@ TEST_CASE("every kind has its own digest verb, in the words the template needs",
 	  {"unblocked", "lifted the block"},
 	  {"blocker_added", "added a blocker"},
 	  {"blocker_removed", "removed a blocker"},
+	  {"review_submitted", "submitted changes for review"},
 	};
 	for(const auto& [kind, words]: table)
 	{

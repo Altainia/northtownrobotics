@@ -472,6 +472,7 @@ namespace tasks
 		m_move_buttons.clear();
 		m_add_buttons.clear();
 		m_card_titles.clear();
+		m_locked_cards.clear();
 		m_rendered.clear();
 		m_names.clear();
 
@@ -576,6 +577,15 @@ namespace tasks
 		auto* const item = add_tag(list, "li", "board-card");
 		item->setAttributeValue("data-task-id", std::to_string(task.id));
 		item->setAttributeValue("data-status", std::string{to_string(task.task_status)});
+		// A review task moves only with its draft: no "⋯" or "Move…" below,
+		// and a drag of it is refused by the server (task_error::
+		// review_locked), the card staying where it is.
+		const bool locked = task.review.has_value();
+		if(locked)
+		{
+			item->setAttributeValue("data-locked", "review");
+			m_locked_cards.insert(task.id);
+		}
 		auto* const head = add_tag(item, "div", "card-head");
 
 		// A real link, not a click handler on a div: it works with JS off and
@@ -603,7 +613,7 @@ namespace tasks
 			}
 		});
 
-		if(m_permissions.move_cards)
+		if(m_permissions.move_cards && !locked)
 		{
 			// The "⋯" and its menu need JavaScript: a type="button" posts
 			// nothing. Without it the card offers "Move…", a link to the task
@@ -1007,6 +1017,10 @@ namespace tasks
 					                              "looking. The board has been updated.");
 				}
 			}
+			else if(result.error() == task_error::review_locked)
+			{
+				m_status.alert(review_locked_sentence);
+			}
 			else
 			{
 				m_status.alert(before.title + " could not be moved. The board has been updated.");
@@ -1053,6 +1067,12 @@ namespace tasks
 		if(const auto it = m_move_button_ids.find(task_id); it != m_move_button_ids.end())
 		{
 			m_focus_target_id = it->second;
+		}
+		else if(const auto title = m_card_titles.find(task_id);
+		        title != m_card_titles.end() && m_locked_cards.contains(task_id))
+		{
+			// A review card, refused: it is where it was, and has no "⋯".
+			m_focus_target_id = title->second->id();
 		}
 		else
 		{

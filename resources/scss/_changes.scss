@@ -1,0 +1,312 @@
+@use 'variables' as v;
+
+// The changes view (draft changes and review spec, mockup A): a box per
+// changed section, each changed field labelled, removed words struck through
+// on a red tint and added words underlined on a green tint (the strike and the
+// underline carry the meaning; the tint repeats it), and unchanged sections
+// folded where they are.
+
+.draft-changes {
+  max-width: 48rem;
+}
+
+.changes-subject {
+  margin: 0 0 v.$space-sm;
+  color: v.role(text-muted);
+}
+
+.changes-back {
+  display: inline-block;
+  margin-bottom: v.$space-md;
+}
+
+.changes-box {
+  margin: v.$space-md 0;
+  border: 1px solid v.role(border);
+  border-radius: 6px;
+}
+
+.changes-box-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  margin: 0;
+  padding: v.$space-sm v.$space-md;
+  border-bottom: 1px solid v.role(border);
+  border-radius: 6px 6px 0 0;
+  background: v.role(surface);
+  color: v.role(text);
+  font-size: 1rem;
+}
+
+.changes-box-title {
+  // A long heading wraps rather than pushing the page sideways.
+  overflow-wrap: anywhere;
+}
+
+.changes-box-body {
+  padding: v.$space-sm v.$space-md;
+}
+
+.changes-field + .changes-field,
+.changes-image,
+.changes-album {
+  margin-top: v.$space-md;
+}
+
+.changes-field-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: v.role(text-muted);
+  margin-bottom: v.$space-xs;
+}
+
+// The field as a reader sees it: words, with a Markdown field's paragraph
+// breaks kept as they are.
+.changes-text {
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  s,
+  u {
+    padding: 0 0.1em;
+    border-radius: 2px;
+    text-decoration-thickness: 2px;
+  }
+
+  s {
+    background: v.role(diff-removed);
+    color: v.role(diff-removed-ink);
+    text-decoration-line: line-through;
+  }
+
+  u {
+    background: v.role(diff-added);
+    color: v.role(diff-added-ink);
+    text-decoration-line: underline;
+  }
+}
+
+.changes-notes {
+  margin: v.$space-xs 0 0;
+  padding-left: 1.25rem;
+}
+
+.changes-spacing,
+.changes-moved,
+.changes-withheld,
+.changes-album-header {
+  margin: 0;
+}
+
+.changes-unchanged {
+  margin: v.$space-md 0;
+  padding: v.$space-sm v.$space-md;
+  border: 1px dashed v.role(border);
+  border-radius: 6px;
+}
+
+.changes-unchanged-summary {
+  cursor: pointer;
+  color: v.role(text-muted);
+}
+
+.changes-unchanged-section {
+  margin-top: v.$space-md;
+
+  h2 {
+    font-size: 1rem;
+    margin: 0 0 v.$space-xs;
+  }
+}
+
+// ── Images and albums as cards (mockup A) ────────────────────────────────
+// A card per changed photo, the screen's width, words under the picture. A
+// Replaced card keeps its two pictures side by side at every width. The kind
+// is the card's tag in words; colour only repeats it.
+
+.changes-album-cards {
+  list-style: none;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+}
+
+.changes-photo-card {
+  margin-top: v.$space-md;
+  padding: v.$space-sm;
+  border: 1px solid v.role(border);
+  border-radius: 6px;
+}
+
+.changes-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  margin: 0 0 v.$space-sm;
+  font-size: 1rem;
+}
+
+.changes-card-title {
+  overflow-wrap: anywhere;
+}
+
+.changes-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: v.$space-sm;
+}
+
+.changes-side-label {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+  margin-bottom: v.$space-xs;
+}
+
+.changes-picture {
+  display: block;
+
+  img {
+    display: block;
+    width: 100%;
+    max-height: 28rem;
+    height: auto;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+}
+
+// A removed photo: dimmed, and hatched over in the removed tint.
+.changes-single-removed .changes-picture {
+  position: relative;
+
+  img {
+    opacity: 0.55;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+    background: repeating-linear-gradient(
+      -45deg,
+      v.role(diff-removed) 0 6px,
+      transparent 6px 14px
+    );
+    opacity: 0.6;
+    pointer-events: none;
+  }
+}
+
+// A drafter's stand-in, and an image the list no longer has: words in a
+// frame where the picture would be.
+.changes-picture-standin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 8rem;
+  padding: v.$space-sm;
+  border: 1px dashed v.role(border);
+  border-radius: 4px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.changes-picture-standin.changes-picture-small {
+  min-height: 5rem;
+  font-size: 0.75rem;
+}
+
+.changes-album-moves,
+.changes-album-left-out {
+  margin: v.$space-md 0 0;
+  overflow-wrap: anywhere;
+}
+
+// The whole album as it will be: small tiles in a row that scrolls sideways
+// in its own region, a changed tile outlined in its kind's colour and line
+// and labelled in words.
+.changes-strip-heading {
+  font-size: 1rem;
+  margin: v.$space-md 0 v.$space-xs;
+}
+
+.changes-strip {
+  display: flex;
+  gap: v.$space-sm;
+  margin: 0;
+  padding: v.$space-xs;
+  list-style: none;
+}
+
+.changes-strip-tile {
+  flex: 0 0 7rem;
+  padding: 3px;
+  border: 3px solid transparent;
+  border-radius: 6px;
+
+  &[data-change='added'] {
+    border: 3px solid v.role(brand);
+  }
+
+  &[data-change='replaced'] {
+    border: 4px double v.role(link);
+  }
+
+  &[data-change='words-changed'] {
+    border: 3px dashed v.role(warning-ink);
+  }
+
+  &[data-change='moved'] {
+    border: 3px dotted v.role(text-muted);
+  }
+
+  .changes-picture-small img {
+    display: block;
+    width: 100%;
+    height: 5rem;
+    object-fit: cover;
+    border-radius: 3px;
+  }
+}
+
+.changes-strip-caption {
+  margin-top: v.$space-xs;
+  font-size: 0.75rem;
+}
+
+.changes-strip-number {
+  font-weight: 700;
+}
+
+// The full-screen viewer: the picture as large as the popup allows, and
+// Before / After above it for a Replaced card.
+.changes-viewer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: v.$space-sm;
+}
+
+.changes-viewer-figure {
+  width: 100%;
+}
+
+.changes-viewer-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  height: auto;
+  margin: 0 auto;
+}
+
+.changes-viewer-caption,
+.changes-viewer-note {
+  margin: v.$space-xs 0 0;
+}

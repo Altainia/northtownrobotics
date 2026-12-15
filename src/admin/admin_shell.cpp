@@ -17,6 +17,7 @@
 #include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
 #include "admin/documents_admin.hpp"
+#include "admin/draft_changes_view.hpp"
 #include "admin/draft_preview.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
@@ -265,6 +266,17 @@ namespace admin
 				}
 				return make_page_editor(slug, ctx, std::nullopt, section);
 			}
+			// <slug>/changes[/draft | /submission/<n>]: what the draft
+			// changes (draft_changes_view.hpp); anything else under /changes
+			// falls through to the 404 below.
+			if(const auto slash = rest.find('/'); slash != std::string::npos)
+			{
+				if(const auto which = parse_changes_tail(std::string_view{rest}.substr(slash)); which.has_value())
+				{
+					const auto slug = rest.substr(0, slash);
+					return slug.empty() ? nullptr : make_page_changes(slug, ctx, *which);
+				}
+			}
 			// <slug>/preview/draft: the shared draft, always (the 404 with
 			// none).
 			constexpr std::string_view draft = "/preview/draft";
@@ -311,14 +323,16 @@ namespace admin
 		struct item_routes
 		{
 			std::string_view prefix;
+			entity_kind      kind;
 			item_screen      editor;
 			item_screen      preview;
 			item_screen      draft_preview;
 		};
 		static constexpr item_routes items[] = {
-		  {"/admin/robots/", make_robot_editor, make_robot_preview, make_robot_draft_preview},
-		  {"/admin/sponsors/", make_sponsor_editor, make_sponsor_preview, make_sponsor_draft_preview},
-		  {"/admin/events/", make_event_editor, make_event_preview, make_event_draft_preview},
+		  {"/admin/robots/", entity_kind::robot, make_robot_editor, make_robot_preview, make_robot_draft_preview},
+		  {"/admin/sponsors/", entity_kind::sponsor, make_sponsor_editor, make_sponsor_preview,
+		   make_sponsor_draft_preview},
+		  {"/admin/events/", entity_kind::event, make_event_editor, make_event_preview, make_event_draft_preview},
 		};
 		for(const auto& item: items)
 		{
@@ -335,6 +349,15 @@ namespace admin
 					const auto id    = parse_id(rest.substr(0, album));
 					const auto photo = parse_album_photo(rest.substr(album + 7), false);
 					return id.has_value() && photo.has_value() ? make_robot_editor(*id, ctx, *photo) : nullptr;
+				}
+			}
+			// <id>/changes[/draft | /submission/<n>]: what the draft changes.
+			if(const auto slash = rest.find('/'); slash != std::string_view::npos)
+			{
+				if(const auto which = parse_changes_tail(rest.substr(slash)); which.has_value())
+				{
+					const auto id = parse_id(rest.substr(0, slash));
+					return id.has_value() ? make_item_changes(item.kind, *id, ctx, *which) : nullptr;
 				}
 			}
 			constexpr std::string_view draft = "/preview/draft";

@@ -112,7 +112,9 @@ namespace tasks
 		// The menu exists only for a viewer it has something for: archiving
 		// is its one item, and only archive_tasks offers it. A press
 		// re-derives the permission anyway (toggle_archive).
-		if(!m_permissions.archive_tasks)
+		// A review task is archived only by its draft (Publish, Discard
+		// draft, Delete): no menu to offer.
+		if(!m_permissions.archive_tasks || m_review_locked)
 		{
 			return;
 		}
@@ -512,6 +514,11 @@ namespace tasks
 			return false;
 		}
 
+		if(result.error() == task_error::review_locked)
+		{
+			report(std::string{review_locked_sentence});
+			return false;
+		}
 		report(archive ? "This task could not be archived." : "This task could not be unarchived.");
 		return false;
 	}

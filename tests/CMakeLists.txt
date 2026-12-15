@@ -198,6 +198,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/media/tray_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/tray_listing.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_editor_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/review_flow.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/section_list.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_publish.cpp
@@ -268,6 +269,17 @@ set(NTR_ADMIN_CORE_SRC
 # links cmark (the loop at the bottom of this file).
 set(NTR_PUBLIC_RENDER_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/draft_preview.cpp
+  # /admin/<item>/changes (draft_changes_view.cpp): the changes model over
+  # live_payload, and the word and Markdown diffs under it.
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_view.cpp
+  # Its "Comment on this change" links and the review task's quotes.
+  ${CMAKE_SOURCE_DIR}/src/admin/review_comment.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/live_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_fields.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_albums.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
@@ -1777,6 +1789,15 @@ target_include_directories(test_task_notification_rows PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(test_task_notification_rows PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notification_rows)
 
+# test_task_review — a review task locked to its draft (submit, send back,
+# close; the board's own writes refused), and the tasks domain's version 2.
+add_executable(test_task_review test_task_review.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_task_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_review PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_review)
+
 # test_task_blockers — the link store: the join table, its refusals (self,
 # duplicate, satisfied, cycle) and the two reads the board and the editor use.
 # Not the transitions: those are test_task_blocking_transitions, because a
@@ -2475,6 +2496,15 @@ target_link_libraries(test_auth_schema PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_auth_schema)
 
+# test_auth_migration — the auth domain's version 2 (a parent no longer holds
+# the drafting grant) on a database already at version 1, backed up first.
+add_executable(test_auth_migration test_auth_migration.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_auth_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_auth_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_auth_migration)
+
 # test_user_email — the optional account address: stored unverified, proved
 # once by a single-use token, un-verified again by any change, and invisible
 # to senders until proved. verified_email() is the function every sender
@@ -2739,6 +2769,31 @@ target_include_directories(test_draft_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_preview PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_draft_preview)
 
+# test_live_payload — admin::live_payload (src/admin/live_payload.cpp): an
+# item's payload as it is live, which the editors take as their base.
+add_executable(test_live_payload test_live_payload.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_live_payload PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_live_payload PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_live_payload)
+
+# test_review_flow — the review workflow in the editors (src/admin/review_flow.cpp):
+# Submit for review's submission and review task, Send back, and the task
+# archived by Publish, Discard draft and Delete.
+add_executable(test_review_flow test_review_flow.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_review_flow PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_review_flow PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_review_flow)
+
+# test_draft_changes_view — /admin/<item>/changes (src/admin/draft_changes_view.cpp):
+# the changes view's text, its folding, its routes and its 404s.
+add_executable(test_draft_changes_view test_draft_changes_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_draft_changes_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_changes_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_draft_changes_view)
+
 # Every test target that compiles auth::hash_password links libxcrypt. Done by
 # looking at each target's sources rather than per target, because two dozen
 # targets pull it in through NTR_AUTH_SRC and the next one will too.
@@ -2821,6 +2876,18 @@ target_include_directories(test_draft_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_draft_db)
 
+# test_draft_migration — the draft domain's version 2 (draft_submission and
+# draft_sent_back) on a database already at version 1, backed up first.
+add_executable(test_draft_migration test_draft_migration.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_draft_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_draft_migration)
+
 # test_confirm_popup — ui::confirm_popup and ui::add_inline_confirmation: one
 # confirmation (question, explanation, safe button first and focused, the
 # action, an optional must-type field the server re-checks) as a popup that
@@ -2878,3 +2945,36 @@ add_executable(test_photo_choices test_photo_choices.cpp)
 target_include_directories(test_photo_choices PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_photo_choices PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_photo_choices)
+
+# test_word_diff — diff::tokens / word_diff / whitespace_only
+# (src/diff/word_diff.cpp), pure, no Wt.
+add_executable(test_word_diff test_word_diff.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_word_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_word_diff PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_word_diff)
+
+# test_md_runs — diff::md_words / md_diff (src/diff/md_runs.cpp), cmark, no Wt.
+add_executable(test_md_runs test_md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_md_runs PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_md_runs PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
+catch_discover_tests(test_md_runs)
+
+# test_draft_changes — admin::compare (src/admin/draft_changes.cpp): what a
+# draft changes against live, field by field, section by section and photo by
+# photo, over payloads built in the test. No database.
+add_executable(test_draft_changes test_draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_fields.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_albums.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/album_state.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/draft_payload.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/md_runs.cpp
+  ${CMAKE_SOURCE_DIR}/src/diff/word_diff.cpp)
+target_include_directories(test_draft_changes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_draft_changes PRIVATE Catch2::Catch2WithMain Wt::Wt PkgConfig::CMARK)
+catch_discover_tests(test_draft_changes)
+

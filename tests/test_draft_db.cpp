@@ -343,14 +343,14 @@ TEST_CASE("discard_unsaved_for_item and _for_owner remove only theirs", "[draft_
 	CHECK(db.all_unsaved().size() == 1);
 }
 
-TEST_CASE("a fresh draft domain is at the baseline with the unsaved_copy table and its photo flag",
+TEST_CASE("a fresh draft domain is at its newest version with the unsaved_copy table and its photo flag",
           "[draft_db][unsaved]")
 {
 	const auto       path = test_support::unique_temp_path("draft-db-fresh").string() + ".sqlite3";
 	admin::draft_db  db{path};
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == db::migrator::baseline_version);
+	CHECK(db::migrator::current_version(check, "draft") == admin::draft_schema_version);
 	{
 		Wt::Dbo::Transaction t{check};
 		CHECK(check.query<int>("select count(*) from pragma_table_info('unsaved_copy') where name = 'photo_removed'")
@@ -724,7 +724,7 @@ TEST_CASE("a fresh draft domain has item_revision and the working copy's columns
 	admin::draft_db  db{path};
 	Wt::Dbo::Session check;
 	check.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-	CHECK(db::migrator::current_version(check, "draft") == db::migrator::baseline_version);
+	CHECK(db::migrator::current_version(check, "draft") == admin::draft_schema_version);
 	Wt::Dbo::Transaction t{check};
 	CHECK(check
 	        .query<int>("select count(*) from pragma_table_info('unsaved_copy') where name in "
@@ -964,4 +964,229 @@ TEST_CASE("a key only a base holds leaves every copy and draft", "[draft_db][alb
 	CHECK(draft->version == version);
 	CHECK(db.find(admin::entity_kind::robot, 2)->payload == other);
 	CHECK_FALSE(db.keys_in_use().contains("gone"));
+}
+
+// ── Submissions and the sent-back state ─────────────────────────────────────
+
+namespace
+{
+	admin::submission_record record_of(const std::string& live, long long submitter)
+	{
+		return admin::submission_record{.live = payload(live), .submitter = submitter};
+	}
+} // namespace
+
+TEST_CASE("draft_db: a save with a record keeps submission 1, the next 2, each as saved", "[draft_db][submission]")
+{
+	auto db = make_db();
+	CHECK(db.submissions(admin::entity_kind::robot, 4).empty());
+
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("first", {{"robot-hero", "photo.1", "a", "", "", true}}),
+	                std::nullopt, 7, 0, {}, record_of("live one", 7)) == admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("second"), 1, 9, 0, {}, record_of("live two", 9)) ==
+	        admin::draft_save::saved);
+
+	const auto all = db.submissions(admin::entity_kind::robot, 4);
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].number == 1);
+	CHECK(all[1].number == 2);
+	CHECK(all[0].id != all[1].id);
+
+	const auto first = db.find_submission(admin::entity_kind::robot, 4, 1);
+	REQUIRE(first.has_value());
+	CHECK(first->kind == admin::entity_kind::robot);
+	CHECK(first->entity_id == 4);
+	CHECK(first->submitted == payload("first", {{"robot-hero", "photo.1", "a", "", "", true}}));
+	CHECK(first->live == payload("live one"));
+	CHECK(first->submitted_by == 7);
+	CHECK(first->submitted_at.isValid());
+
+	const auto second = db.find_submission(admin::entity_kind::robot, 4, 2);
+	REQUIRE(second.has_value());
+	CHECK(second->submitted == payload("second"));
+	CHECK(second->live == payload("live two"));
+	CHECK(second->submitted_by == 9);
+
+	CHECK_FALSE(db.find_submission(admin::entity_kind::robot, 4, 3).has_value());
+	// Numbered per item.
+	CHECK_FALSE(db.find_submission(admin::entity_kind::sponsor, 4, 1).has_value());
+	REQUIRE(db.save(admin::entity_kind::sponsor, 4, payload("s"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	CHECK(db.find_submission(admin::entity_kind::sponsor, 4, 1).has_value());
+}
+
+TEST_CASE("draft_db: the latest submission, and its number and submitter alone, read only the item's last",
+          "[draft_db][submission]")
+{
+	auto db = make_db();
+	CHECK_FALSE(db.latest_submission(admin::entity_kind::robot, 4).has_value());
+	CHECK_FALSE(db.latest_submission_info(admin::entity_kind::robot, 4).has_value());
+
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("first"), std::nullopt, 7, 0, {}, record_of("l1", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("second"), 1, 9, 0, {}, record_of("l2", 9)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("third"), 2, 11, 0, {}, record_of("l3", 11)) ==
+	        admin::draft_save::saved);
+	// Another item's submissions are not this one's.
+	REQUIRE(db.save(admin::entity_kind::robot, 5, payload("other"), std::nullopt, 7, 0, {}, record_of("o", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::sponsor, 4, payload("s"), std::nullopt, 7, 0, {}, record_of("s", 7)) ==
+	        admin::draft_save::saved);
+
+	const auto latest = db.latest_submission(admin::entity_kind::robot, 4);
+	REQUIRE(latest.has_value());
+	CHECK(latest->number == 3);
+	CHECK(latest->submitted == payload("third"));
+	CHECK(latest->live == payload("l3"));
+	CHECK(latest->submitted_by == 11);
+	CHECK(latest->kind == admin::entity_kind::robot);
+	CHECK(latest->entity_id == 4);
+
+	const auto info = db.latest_submission_info(admin::entity_kind::robot, 4);
+	REQUIRE(info.has_value());
+	CHECK(info->number == 3);
+	CHECK(info->submitted_by == 11);
+	CHECK(info->submitted_at == latest->submitted_at);
+
+	CHECK(db.latest_submission_info(admin::entity_kind::robot, 5)->number == 1);
+	CHECK(db.latest_submission_info(admin::entity_kind::sponsor, 4)->submitted_by == 7);
+	CHECK_FALSE(db.latest_submission_info(admin::entity_kind::event, 4).has_value());
+}
+
+TEST_CASE("draft_db: a refused save, and a save without a record, keep no submission", "[draft_db][submission]")
+{
+	auto db = make_db();
+	REQUIRE(db.save(admin::entity_kind::page, 1, payload("plain"), std::nullopt, 7, 0) == admin::draft_save::saved);
+	CHECK(db.submissions(admin::entity_kind::page, 1).empty());
+	// Stale: nothing written, no submission.
+	CHECK(db.save(admin::entity_kind::page, 1, payload("late"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	      admin::draft_save::stale);
+	CHECK(db.save(admin::entity_kind::page, 1, payload("late"), 5, 7, 0, {}, record_of("l", 7)) ==
+	      admin::draft_save::stale);
+	CHECK(db.submissions(admin::entity_kind::page, 1).empty());
+}
+
+TEST_CASE("draft_db: sent back is set on a draft, kept by a plain save, cleared by a submission",
+          "[draft_db][submission]")
+{
+	auto db = make_db();
+	CHECK_FALSE(db.set_sent_back(admin::entity_kind::event, 2, 5));
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::event, 2).has_value());
+
+	REQUIRE(db.save(admin::entity_kind::event, 2, payload("e"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 5));
+	const auto back = db.sent_back_of(admin::entity_kind::event, 2);
+	REQUIRE(back.has_value());
+	CHECK(back->by == 5);
+	CHECK(back->at.isValid());
+	// Sending back again moves it to the newer sender.
+	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 6));
+	CHECK(db.sent_back_of(admin::entity_kind::event, 2)->by == 6);
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::event, 3).has_value());
+
+	// A save that is not a Submit (no record) keeps it.
+	REQUIRE(db.save(admin::entity_kind::event, 2, payload("e2"), 1, 7, 0) == admin::draft_save::saved);
+	CHECK(db.sent_back_of(admin::entity_kind::event, 2).has_value());
+	// A refused Submit keeps it.
+	CHECK(db.save(admin::entity_kind::event, 2, payload("e3"), 1, 7, 0, {}, record_of("l", 7)) ==
+	      admin::draft_save::stale);
+	CHECK(db.sent_back_of(admin::entity_kind::event, 2).has_value());
+	// The next Submit clears it.
+	REQUIRE(db.save(admin::entity_kind::event, 2, payload("e3"), 2, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::event, 2).has_value());
+}
+
+TEST_CASE("draft_db: a discard clears sent back and keeps the submissions", "[draft_db][submission]")
+{
+	auto db = make_db();
+	REQUIRE(db.save(admin::entity_kind::page, 8, payload("p"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.set_sent_back(admin::entity_kind::page, 8, 5));
+	// A discard of another version deletes nothing and keeps it.
+	CHECK_FALSE(db.discard(admin::entity_kind::page, 8, 9));
+	CHECK(db.sent_back_of(admin::entity_kind::page, 8).has_value());
+
+	REQUIRE(db.discard(admin::entity_kind::page, 8));
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::page, 8).has_value());
+	REQUIRE(db.submissions(admin::entity_kind::page, 8).size() == 1);
+	CHECK(db.find_submission(admin::entity_kind::page, 8, 1)->submitted == payload("p"));
+	// A new draft's first Submit numbers on.
+	REQUIRE(db.save(admin::entity_kind::page, 8, payload("again"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	CHECK(db.find_submission(admin::entity_kind::page, 8, 2)->submitted == payload("again"));
+}
+
+TEST_CASE("draft_db: a deleted image's key leaves both payloads of every submission", "[draft_db][submission]")
+{
+	auto                 db        = make_db();
+	admin::draft_payload submitted = payload("robot", {{"robot-hero", "photo.x", "Names a student", "", "", false},
+	                                                   {"robot-hero", "kept", "", "", "", true}});
+	submitted.album_states         = {
+    admin::album_state{.album = "tim", .base = {photo("photo.x")}, .photos = {photo("photo.x"), photo("kept")}}};
+	admin::draft_payload live = payload("live robot", {{"robot-hero", "photo.x", "Names a student", "", "", false}});
+	live.album_states         = {
+    admin::album_state{.album = "tim", .base = {photo("photo.x")}, .photos = {photo("photo.x")}}};
+	REQUIRE(db.save(admin::entity_kind::robot, 1, submitted, std::nullopt, 7, 0, {},
+	                admin::submission_record{.live = live, .submitter = 7}) == admin::draft_save::saved);
+	// The draft moves on, so only the submission still names it.
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("robot"), 1, 7, 0) == admin::draft_save::saved);
+
+	REQUIRE(db.strip_key_from_drafts("photo.x"));
+
+	const auto kept = db.find_submission(admin::entity_kind::robot, 1, 1);
+	REQUIRE(kept.has_value());
+	CHECK(kept->submitted == admin::strip_key_from_payload(admin::entity_kind::robot, submitted, "photo.x"));
+	CHECK(kept->live == admin::strip_key_from_payload(admin::entity_kind::robot, live, "photo.x"));
+	REQUIRE(kept->submitted.placements.size() == 1);
+	CHECK(kept->submitted.placements.front().key == "kept");
+	CHECK(kept->live.placements.empty());
+	CHECK(kept->submitted.album_states.front().photos == std::vector{photo("kept")});
+	CHECK(kept->live.album_states.front().base.empty());
+}
+
+TEST_CASE("draft_db: a key only a submission names is not in use", "[draft_db][submission]")
+{
+	auto db = make_db();
+	REQUIRE(
+	  db.save(admin::entity_kind::robot, 1, payload("robot", {{"robot-hero", "photo.old", "a", "", "", true}}),
+	          std::nullopt, 7, 0, {},
+	          admin::submission_record{.live = payload("live", {{"robot-hero", "photo.live", "a", "", "", true}}),
+	                                   .submitter = 7}) == admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("robot"), 1, 7, 0) == admin::draft_save::saved);
+	REQUIRE(db.find_submission(admin::entity_kind::robot, 1, 1).has_value());
+
+	CHECK(db.keys_in_use().empty());
+	CHECK(db.tray_keys_in_use().empty());
+	for(const auto& draft: db.all())
+	{
+		CHECK(admin::image_keys_of(draft).empty());
+		CHECK(admin::keys_named_by(draft).empty());
+	}
+}
+
+TEST_CASE("draft_db: forget_item takes an item's submissions and sent-back row, no other's",
+          "[draft_db][submission]")
+{
+	auto db = make_db();
+	for(const long long id: {1LL, 2LL})
+	{
+		REQUIRE(db.save(admin::entity_kind::sponsor, id, payload("s"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+		        admin::draft_save::saved);
+		REQUIRE(db.set_sent_back(admin::entity_kind::sponsor, id, 5));
+	}
+	REQUIRE(db.save(admin::entity_kind::page, 1, payload("p"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+
+	CHECK(db.forget_item(admin::entity_kind::sponsor, 1));
+
+	CHECK(db.submissions(admin::entity_kind::sponsor, 1).empty());
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::sponsor, 1).has_value());
+	CHECK(db.submissions(admin::entity_kind::sponsor, 2).size() == 1);
+	CHECK(db.sent_back_of(admin::entity_kind::sponsor, 2).has_value());
+	CHECK(db.submissions(admin::entity_kind::page, 1).size() == 1);
+	// Nothing to forget is not a failure.
+	CHECK(db.forget_item(admin::entity_kind::event, 99));
 }

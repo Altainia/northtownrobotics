@@ -98,6 +98,8 @@ namespace admin
 		// NEEDS-INPUT markers in it, counted as the Needs input list counts
 		// its draft rows (needs_input_in_draft).
 		int needs_input{0};
+		// A coach sent it back to its author (draft_db::sent_back_of).
+		bool sent_back{false};
 	};
 
 	// Every draft of every kind, newest saved first (draft_db::all's order).

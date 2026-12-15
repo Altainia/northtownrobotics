@@ -23,6 +23,7 @@ import { gotoPersonPage, openPerson } from '../people';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import {
   allowWorkingCopyStores,
+  attributePageDraftTo,
   corruptUnsavedCopiesOf,
   plantUndescribedRobot,
   refuseWorkingCopyStores,
@@ -112,6 +113,10 @@ const TIMELINE_WINDOW = '/tasks/timeline/from/2032-03-01';
 // A student account the fixture creates, so the admin-only number field has a
 // row to render on.
 const A11Y_STUDENT = 'e2e-a11y-student';
+// The student a review draft is credited to: holds the drafting grant, because
+// Send back is offered only to an author who can still draft. Its own account,
+// so the Manage states that look at A11Y_STUDENT's grants never change it.
+const A11Y_REVIEW_AUTHOR = 'e2e-a11y-review-author';
 // The password the bell state's student claims their account with.
 const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 
@@ -326,6 +331,25 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   await expectToast(page, 'Submitted for review.');
 }
 
+// A draft of ftc-1 submitted and sent back to the a11y review author (so it has a
+// review task), then its submission's changes view opened from the task's
+// description: where "Comment on this change" is offered.
+async function openReviewChanges(page: Page, scheme: string) {
+  await discardUnsavedCopy(page, 'ftc-1');
+  await savePageDraft(page, 'ftc-1', `A11y review ${scheme}`);
+  expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
+  await openPageEditorScripted(page, 'ftc-1');
+  await clickSettled(page, '#send-back');
+  await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+  await clickSettled(page, '#send-back-confirm-action');
+  await expectToastContaining(page, 'Sent back to ');
+  const task = (await page.locator('#sent-back-task').getAttribute('href')) ?? '';
+  await gotoSettled(page, `/tasks/${task.match(/(\d+)$/)![1]}`);
+  const changes = (await page.getByRole('link', { name: 'See what this draft changes' }).getAttribute('href')) ?? '';
+  await gotoSettled(page, changes);
+  await expect(page.locator('#change-item-description a.changes-comment')).toBeVisible();
+}
+
 // Discards `slug`'s draft, if it has one.
 async function discardPageDraft(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
@@ -470,6 +494,32 @@ async function openAlbumSection(page: Page) {
   await openSection(page, (await section.getAttribute('id'))!);
   await expect(section).toBeVisible();
   return section;
+}
+
+// In the coach's working copy of the Media page, the gallery's one photo
+// removed and e2e-gallery.tall added in its place, so the changes view draws
+// a Replaced card. That image is already in a published album, so the copy
+// changes no Unused list another state or spec reads (fixture.svg's, say).
+// Undone by discardUnsavedCopy(page, 'media').
+async function replaceMediaAlbumPhoto(page: Page) {
+  await discardUnsavedCopy(page, 'media');
+  await openPageEditorScripted(page, 'media');
+  const photos = page.locator('[id$="-album-photos"]').first();
+  await revealSection(page, photos);
+  await clickSettled(page, photos.locator('ul.album-grid > li > button').first());
+  await expect(page.locator('dialog#album-photo-dialog[open]')).toBeVisible();
+  await clickSettled(page, '#album-photo-remove');
+  await clickSettled(page, '#album-remove-action');
+  await expect(page.locator('dialog#album-photo-dialog[open]')).toHaveCount(0);
+  await clickSettled(page, page.locator('[id$="-album-add"]').first());
+  const dialog = page.locator('dialog#picker-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await clickSettled(page, dialog.locator('.picker-grid > li > button', { hasText: 'e2e-gallery.tall' }));
+  await clickSettled(page, dialog.getByRole('button', { name: 'Use e2e-gallery.tall' }));
+  await page.locator('#placement-alt').fill('A11y replaced photo');
+  await clickSettled(page, '#placement-done');
+  await expect(page.locator('dialog#picker-dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#editor-bar-status')).toHaveText('All changes saved');
 }
 
 // /attendance/terminals fixtures. Named per state and per scheme, since every
@@ -3673,6 +3723,156 @@ const states: PageState[] = [
     },
   },
   {
+    // The changes view (draft changes and review spec): a draft's changed
+    // field, its words struck and underlined, and the unchanged section
+    // folded and opened to show it as it is.
+    name: 'draft changes view',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y changes ${scheme}`);
+      await gotoSettled(page, '/admin/pages/ftc-1/changes/draft');
+      await page.locator('#changes-unchanged-1 summary').click();
+      await expect(page.locator('#changes-unchanged-1 details')).toHaveJSProperty('open', true);
+    },
+    present: [
+      'h1#changes-heading',
+      '#changes-back',
+      '.changes-item .changes-tag',
+      '.changes-item .changes-text s',
+      '.changes-item .changes-text u',
+      '#changes-unchanged-1 details[open] .changes-unchanged-section h2',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // Send back… pressed (draft changes and review spec, call 5): the coach's
+    // question over the editor, its explanation and the optional note for
+    // the student whose draft it is.
+    name: 'send back question open',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y send back ${scheme}`);
+      expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#send-back');
+      await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+      await page.locator('#send-back-note').fill('A11y note');
+    },
+    present: [
+      'dialog#send-back-dialog[open] #send-back-confirm-explanation',
+      'dialog#send-back-dialog[open] label[for="send-back-note"]',
+      'dialog#send-back-dialog[open] textarea#send-back-note',
+      '#send-back-confirm-safe',
+      '#send-back-confirm-action',
+    ],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // A draft sent back: the editor's banner says who sent it back and links
+    // the review task (the discard in undo() archives it).
+    name: 'editor banner sent back',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await discardUnsavedCopy(page, 'ftc-1');
+      await savePageDraft(page, 'ftc-1', `A11y sent back ${scheme}`);
+      expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
+      await openPageEditorScripted(page, 'ftc-1');
+      await clickSettled(page, '#send-back');
+      await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#send-back-confirm-action');
+      await expectToastContaining(page, 'Sent back to ');
+      await expect(page.locator('#sent-back-note')).toBeVisible();
+    },
+    present: ['#draft-banner[role="status"] #sent-back-note', '#sent-back-task[href*="tasks/"]'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // A review's submission view (draft changes and review spec, call 3):
+    // each change's "Comment on this change" link to the review task.
+    name: 'draft changes: comment on this change links',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openReviewChanges(page, scheme);
+    },
+    present: ['#draft-changes', '#change-item-description a.changes-comment[href*="/comment/"]'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // "Comment on this change" followed: the review task's page, locked to
+    // its draft (the reason beside Status), the comment box holding the
+    // quote and the link, focused, with the team-wide note under it.
+    name: 'review task page, comment prefilled',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openReviewChanges(page, scheme);
+      await clickSettled(page, '#change-item-description a.changes-comment');
+      await expect(page.locator('#comment-body')).toBeFocused();
+      await expect(page.locator('#comment-body')).toHaveValue(/^> Description — /);
+    },
+    present: ['#task-review-locked', '#comment-review-note', '#comment-body', '.task-description-preview'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // The changes view's album (draft changes and review spec, mockup A): the
+    // header line, a Replaced card with its two pictures side by side, and
+    // the whole album as it will be in its own region, the changed tile
+    // outlined and labelled.
+    name: 'draft changes: album cards',
+    session: 'coach',
+    reach: async (page) => {
+      await replaceMediaAlbumPhoto(page);
+      await gotoSettled(page, '/admin/pages/media/changes');
+      await expect(page.locator('.changes-photo-replaced')).toBeVisible();
+    },
+    present: [
+      '.changes-album .changes-album-header',
+      '.changes-photo-replaced h3 .changes-tag',
+      '.changes-photo-replaced .changes-pair .changes-side a.changes-picture img',
+      '.changes-photo-replaced .changes-field .changes-text u',
+      '.changes-strip-region[role="region"] .changes-strip-tile[data-change="replaced"] .changes-strip-label',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+    },
+  },
+  {
+    // A Replaced card's picture pressed: the full-screen viewer, Before
+    // pressed so the photo on the site shows.
+    name: 'draft changes: photo viewer open',
+    session: 'coach',
+    reach: async (page) => {
+      await replaceMediaAlbumPhoto(page);
+      await gotoSettled(page, '/admin/pages/media/changes');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, page.locator('.changes-photo-replaced .changes-side a.changes-picture').last());
+      await expect(page.locator('dialog#changes-photo-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#changes-photo-first');
+      await expect(page.locator('#changes-photo-first')).toHaveAttribute('aria-pressed', 'true');
+    },
+    present: [
+      'dialog#changes-photo-dialog[open] #changes-photo-dialog-title',
+      '#changes-photo-first[aria-pressed="true"]',
+      '#changes-photo-second[aria-pressed="false"]',
+      'dialog#changes-photo-dialog[open] img.changes-viewer-picture',
+      'dialog#changes-photo-dialog[open] .changes-viewer-caption',
+    ],
+    undo: async (page) => {
+      await discardUnsavedCopy(page, 'media');
+    },
+  },
+  {
     // /admin/worklists/drafts with a row in it (drafts spec §9): the tiles
     // with Drafts waiting for review current, and the table of drafts. With
     // no draft anywhere the page is one sentence, so reach() saves one.
@@ -4121,6 +4321,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-photos img[alt]',
       // The alt text written for the photo, as visible words beside it.
@@ -4218,6 +4419,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
@@ -4299,6 +4501,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
@@ -4492,6 +4695,7 @@ const states: PageState[] = [
     },
     present: [
       'dialog#editor-dialog[open] #publish-summary',
+      'dialog#editor-dialog[open] #publish-see-changes',
       'dialog#editor-dialog[open] #publish-needs-input li',
       'dialog#editor-dialog[open] #publish-confirm',
       'dialog#editor-dialog[open] #confirm-keep',
@@ -6910,6 +7114,12 @@ test.describe('a11y state fixtures', () => {
       // states sign in as is left without it.
       await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
       await allowAttendanceEditing(page, a11yAdminCredentials.username);
+
+      // The review states' draft author, a student who drafts.
+      await createAccount(page, A11Y_REVIEW_AUTHOR, A11Y_REVIEW_AUTHOR, 'Student');
+      const authorId = await openManagePage(page, A11Y_REVIEW_AUTHOR);
+      await clickSettled(page, `#content-drafter-switch-${authorId}`);
+      await expect(manageStatus(page)).toContainText('can now draft site content.');
 
       // A parent, for the documents states: claimed and signed in in a
       // context of its own, and saved, so nothing after signs it in again.

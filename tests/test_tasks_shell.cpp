@@ -4,6 +4,7 @@
 #include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
+#include <Wt/WTextArea.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +21,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "actor_check_fixture.hpp"
+#include "tasks_test_fixture.hpp"
 #include "md_toolbar_check.hpp"
 
 // render_tasks_screen's own coverage: routing (which /tasks paths answer,
@@ -593,6 +595,25 @@ TEST_CASE("the archive page archives with its reason, and a stale press asks aga
 	CHECK(fx.tasks_store.comments_for(id).front().body == "Superseded.");
 }
 
+TEST_CASE("the archive page refuses a review task: it moves with its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-review"};
+	const auto     made =
+	  fx.tasks_store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	const auto held = auth::capabilities_for(auth::role::coach);
+
+	tasks::archive_task_page page{fx.tasks_store,    fx.users, made->id,
+	                              fixed_actor(held), 1,        "https://northtownrobotics.com"};
+	page.confirm_for_test();
+	CHECK_FALSE(fx.tasks_store.find_task(made->id)->is_archived);
+	CHECK(page.summary_for_test() == "This review moves with its draft.");
+}
+
 TEST_CASE("an older page of notifications resolves; a malformed one is the 404")
 {
 	Wt::Test::WTestEnvironment env;
@@ -727,4 +748,108 @@ TEST_CASE("a notifications-page mark refreshes the bell")
 
 	CHECK(fx.tasks_store.unread_count(viewer) == 2);
 	CHECK(fx.notification_refreshes == 1);
+}
+
+TEST_CASE("a comment path names a task, a submission and a change, and nothing else")
+{
+	const auto ok = tasks::task_comment_route_from("/tasks/12/comment/3/section-4-body");
+	REQUIRE(ok.has_value());
+	CHECK(ok->task_id == 12);
+	CHECK(ok->number == 3);
+	CHECK(ok->change == "section-4-body");
+	CHECK(tasks::task_comment_route_from("/tasks/12/comment/3/robot-gallery-album-0a1b_2f.x").has_value());
+	for(const auto* bad:
+	    {"/tasks/12/comment/3/", "/tasks/12/comment/3", "/tasks/12/comment//a", "/tasks/12/comment/0/a",
+	     "/tasks/12/comment/x/a", "/tasks/x/comment/3/a", "/tasks/0/comment/3/a", "/tasks/12/comment/3/a/b",
+	     "/tasks/12/comment/3/a%20b", "/tasks/12/comments/3/a", "/tasks/12/comment/-1/a", "/tasks/12/comment/3/a b"})
+	{
+		INFO(bad);
+		CHECK_FALSE(tasks::task_comment_route_from(bad).has_value());
+	}
+	CHECK(tasks::task_comment_path(12, 3, "section-4-body") == "/tasks/12/comment/3/section-4-body");
+}
+
+TEST_CASE("a review task's comment path draws the page with the quote in the box")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-comment-prefill"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto review = tasks::review_of{"page", 12};
+	const auto made   = fx.tasks_store.submit_review(review, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	const auto plain = fx.tasks_store.create_task(minimal_task("Mount the chassis"), 1);
+
+	std::vector<std::string>     asked;
+	const tasks::comment_prefill prefill = [&](const tasks::review_of& of, int number,
+	                                           const std::string& change) -> std::optional<std::string> {
+		asked.push_back(of.kind + ":" + std::to_string(of.entity_id) + ":" + std::to_string(number) + ":" + change);
+		if(number == 1 && change == "known")
+		{
+			return std::string{"> Photo 6 of 12, replaced\n\n[See this change](https://x.example/a#change-known)"};
+		}
+		return std::nullopt;
+	};
+	const auto base = "/tasks/" + std::to_string(made->id) + "/comment/";
+
+	SECTION("a known change: the task page, the box holding the quote")
+	{
+		const auto widget = tasks::render_tasks_screen(base + "1/known", fx.context(), prefill);
+		REQUIRE(widget != nullptr);
+		CHECK(asked == std::vector<std::string>{"page:12:1:known"});
+		auto* const box = dynamic_cast<Wt::WTextArea*>(widget->findById("comment-body"));
+		REQUIRE(box != nullptr);
+		CHECK(box->text().toUTF8() ==
+		      "> Photo 6 of 12, replaced\n\n[See this change](https://x.example/a#change-known)");
+		CHECK(app.focus() == "comment-body");
+		CHECK(render(*widget).find("Review: Draft of the FRC page") != std::string::npos);
+	}
+	SECTION("an unknown change or submission is the 404")
+	{
+		CHECK(tasks::render_tasks_screen(base + "1/unknown", fx.context(), prefill) == nullptr);
+		CHECK(tasks::render_tasks_screen(base + "2/known", fx.context(), prefill) == nullptr);
+	}
+	SECTION("a task that is not a review is the 404, never asked")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/" + std::to_string(plain) + "/comment/1/known", fx.context(),
+		                                 prefill) == nullptr);
+		CHECK(asked.empty());
+	}
+	SECTION("a task that does not exist, or no way to quote, is the 404")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/987654/comment/1/known", fx.context(), prefill) == nullptr);
+		CHECK(tasks::render_tasks_screen(base + "1/known", fx.context()) == nullptr);
+	}
+	SECTION("a closed (archived) review is the 404, never asked")
+	{
+		REQUIRE(fx.tasks_store.close_review(review, "Published", 2).has_value());
+		CHECK(tasks::render_tasks_screen(base + "1/known", fx.context(), prefill) == nullptr);
+		CHECK(asked.empty());
+	}
+	SECTION("once the quote is posted, the address is the task's own, so a reload does not quote again")
+	{
+		app.setInternalPath(base + "1/known");
+		const auto widget = tasks::render_tasks_screen(base + "1/known", fx.context(), prefill);
+		REQUIRE(widget != nullptr);
+		auto* const post = dynamic_cast<Wt::WPushButton*>(widget->findById("comment-post"));
+		REQUIRE(post != nullptr);
+		post->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(fx.tasks_store.comments_for(made->id).size() == 1);
+		CHECK(app.internalPath() == "/tasks/" + std::to_string(made->id));
+	}
+}
+
+TEST_CASE("a review task's archive page is the 404: it is archived only with its draft")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-review-page"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto made =
+	  fx.tasks_store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	CHECK(tasks::render_tasks_screen("/tasks/" + std::to_string(made->id) + "/archive", fx.context()) == nullptr);
 }

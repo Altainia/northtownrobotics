@@ -36,6 +36,9 @@ const LIGHT_PAIRS = [
   'pill-live',
   'pill-off',
   'pill-draft',
+  // The changes view's runs: removed words on their red tint, added on green.
+  'diff-removed',
+  'diff-added',
   // The timeline's today column: its "Today" header and the task names over
   // it on a phone, and the focus ring of those names.
   'timeline-today',

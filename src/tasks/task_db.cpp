@@ -4,6 +4,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <algorithm>
+#include <limits>
 #include <ranges>
 #include <iostream>
 #include <memory>
@@ -41,29 +42,92 @@ namespace tasks
 
 	namespace
 	{
+		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
+		{
+			return session.query<int>("select count(*) from sqlite_master where type = 'table' and name = ?")
+			         .bind(table)
+			         .resultValue() > 0;
+		}
+
+		// What createTables() writes for the two mapped rows, which
+		// test_task_review compares column by column.
+		constexpr const char* create_review_table          = "create table \"task_review\" ("
+		                                                     "\"id\" integer primary key autoincrement, "
+		                                                     "\"version\" integer not null, "
+		                                                     "\"task_id\" bigint not null, "
+		                                                     "\"entity_kind\" text not null, "
+		                                                     "\"entity_id\" bigint not null)";
+		constexpr const char* create_review_settings_table = "create table \"task_review_settings\" ("
+		                                                     "\"id\" integer primary key autoincrement, "
+		                                                     "\"version\" integer not null, "
+		                                                     "\"review_type_id\" bigint not null)";
+
+		// Additive, and guarded: each table is made only when it is not
+		// there, so a database that already has it (a fresh one, whose
+		// createTables() made it, or one a concurrent first open migrated) is
+		// only stamped.
+		void add_review_tables(Wt::Dbo::Session& session)
+		{
+			if(!table_exists(session, "task_review"))
+			{
+				session.execute(create_review_table);
+			}
+			if(!table_exists(session, "task_review_settings"))
+			{
+				session.execute(create_review_settings_table);
+			}
+		}
+	} // namespace
+
+	std::vector<db::migrator::migration> task_migrations()
+	{
+		// The tasks domain's first schema change.
+		return {db::migrator::migration{.version     = tasks_schema_version,
+		                                .description = "task_review and task_review_settings: a review task "
+		                                               "locked to its draft",
+		                                .apply       = add_review_tables}};
+	}
+
+	namespace
+	{
 		// Once per thread for each database (db/shared_connection.hpp).
 		void open_tasks(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
 			// open_domain, not setConnection/mapClass/run by hand: it is what
 			// keeps createTables() from running ahead of the migrator and
 			// stranding this domain at version 0. See db/open.hpp.
-			db::open_domain(session, std::move(conn), "tasks", [](Wt::Dbo::Session& session) {
-				session.mapClass<task_record>("task");
-				session.mapClass<task_type_record>("task_type");
-				session.mapClass<task_assignee_record>("task_assignee");
-				session.mapClass<task_event_record>("task_event");
-				session.mapClass<task_field_change_record>("task_field_change");
-				session.mapClass<task_settings_record>("task_settings");
-				session.mapClass<task_settings_event_record>("task_settings_event");
-				session.mapClass<task_comment_record>("task_comment");
-				session.mapClass<task_comment_event_record>("task_comment_event");
-				session.mapClass<task_watch_record>("task_watch");
-				session.mapClass<task_mention_record>("task_mention");
-				session.mapClass<task_user_prefs_record>("task_user_prefs");
-				session.mapClass<task_attachment_record>("task_attachment");
-				session.mapClass<task_blocker_record>("task_blocker");
-				session.mapClass<task_notification_record>("task_notification");
-			});
+			db::open_domain(
+			  session, std::move(conn), "tasks",
+			  [](Wt::Dbo::Session& session) {
+				  session.mapClass<task_record>("task");
+				  session.mapClass<task_type_record>("task_type");
+				  session.mapClass<task_assignee_record>("task_assignee");
+				  session.mapClass<task_event_record>("task_event");
+				  session.mapClass<task_field_change_record>("task_field_change");
+				  session.mapClass<task_settings_record>("task_settings");
+				  session.mapClass<task_settings_event_record>("task_settings_event");
+				  session.mapClass<task_comment_record>("task_comment");
+				  session.mapClass<task_comment_event_record>("task_comment_event");
+				  session.mapClass<task_watch_record>("task_watch");
+				  session.mapClass<task_mention_record>("task_mention");
+				  session.mapClass<task_user_prefs_record>("task_user_prefs");
+				  session.mapClass<task_attachment_record>("task_attachment");
+				  session.mapClass<task_blocker_record>("task_blocker");
+				  session.mapClass<task_notification_record>("task_notification");
+				  session.mapClass<task_review_record>("task_review");
+				  session.mapClass<task_review_settings_record>("task_review_settings");
+			  },
+			  task_migrations());
+
+			// One link per task, and the lookup a draft's review task is found
+			// by. Only the review writes insert a link, so neither can fail on
+			// rows already present.
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_review_task ON task_review (task_id)");
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_review_item ON task_review (entity_kind, entity_id)");
+				t.commit();
+			}
 
 			// set_watching and set_prefs are both check-then-insert: read by
 			// composite key, insert if absent. Each session owns its own
@@ -210,6 +274,14 @@ namespace tasks
 
 	task_entry task_db::entry_from_locked(const Wt::Dbo::ptr<task_record>& row)
 	{
+		auto e   = entry_from_locked(row, {});
+		e.review = review_of_locked(row.id());
+		return e;
+	}
+
+	task_entry task_db::entry_from_locked(const Wt::Dbo::ptr<task_record>&      row,
+	                                      const std::map<long long, review_of>& links)
+	{
 		task_entry e;
 		e.id = row.id();
 		// A board column is not authority the way a role is: user_db refuses
@@ -240,7 +312,31 @@ namespace tasks
 		{
 			e.assignee_ids.push_back(a->user_id);
 		}
+		if(const auto link = links.find(row.id()); link != links.end())
+		{
+			e.review = link->second;
+		}
 		return e;
+	}
+
+	std::optional<review_of> task_db::review_of_locked(long long task_id)
+	{
+		const auto link = dbo().find<task_review_record>().where("task_id = ?").bind(task_id).resultValue();
+		if(!link)
+		{
+			return std::nullopt;
+		}
+		return review_of{link->entity_kind, link->entity_id};
+	}
+
+	std::map<long long, review_of> task_db::review_links_locked()
+	{
+		std::map<long long, review_of> out;
+		for(const auto& link: dbo().find<task_review_record>().resultList())
+		{
+			out.emplace(link->task_id, review_of{link->entity_kind, link->entity_id});
+		}
+		return out;
 	}
 
 	std::optional<task_entry> task_db::find_task(long long id)
@@ -270,10 +366,12 @@ namespace tasks
 		}
 		auto rows = query.orderBy("sort_order, id").resultList();
 
+		// Every review link in one read, not one lookup per card.
+		const auto              links = review_links_locked();
 		std::vector<task_entry> out;
 		for(const auto& row: rows)
 		{
-			out.push_back(entry_from_locked(row));
+			out.push_back(entry_from_locked(row, links));
 		}
 		t.commit();
 		return out;
@@ -353,7 +451,25 @@ namespace tasks
 	long long task_db::create_task(const create_fields& fields, long long actor_id)
 	{
 		Wt::Dbo::Transaction t{dbo()};
+		const auto           id = create_task_locked(fields, actor_id);
+		t.commit();
 
+		// Auto-watch, after the commit rather than inside it: consider_auto_watch
+		// opens its own Wt::Dbo::Transaction. Running it inside this transaction
+		// would nest it, making it a no-op scope that never reaches the connection,
+		// so its writes would ride on this transaction instead. A failure here
+		// leaves a task with no watcher, which is recoverable by hand; a failure
+		// inside the transaction would roll the task itself back.
+		consider_auto_watch(actor_id, id, /*on_create=*/true);
+		for(const auto user_id: fields.assignee_ids)
+		{
+			consider_auto_watch(user_id, id, /*on_create=*/false);
+		}
+		return id;
+	}
+
+	long long task_db::create_task_locked(const create_fields& fields, long long actor_id)
+	{
 		auto row         = std::make_unique<task_record>();
 		row->status_name = std::string{to_string(fields.status)};
 		row->title       = fields.title;
@@ -386,20 +502,6 @@ namespace tasks
 		// themselves.
 		notify_locked(id, actor_id, "assigned", created_event, 0,
 		              dbo().load<task_event_record>(created_event)->occurred_at, fields.assignee_ids);
-
-		t.commit();
-
-		// Auto-watch, after the commit rather than inside it: consider_auto_watch
-		// opens its own Wt::Dbo::Transaction. Running it inside this transaction
-		// would nest it, making it a no-op scope that never reaches the connection,
-		// so its writes would ride on this transaction instead. A failure here
-		// leaves a task with no watcher, which is recoverable by hand; a failure
-		// inside the transaction would roll the task itself back.
-		consider_auto_watch(actor_id, id, /*on_create=*/true);
-		for(const auto user_id: fields.assignee_ids)
-		{
-			consider_auto_watch(user_id, id, /*on_create=*/false);
-		}
 		return id;
 	}
 
@@ -435,11 +537,39 @@ namespace tasks
 		{
 			return std::unexpected{task_error::not_found};
 		}
+		// Both directions: a review task is archived only by close_review,
+		// and a closed review stays closed (the next submit makes a new one).
+		if(review_of_locked(id).has_value())
+		{
+			return std::unexpected{task_error::review_locked};
+		}
 		if(row.version() != expected_version)
 		{
 			return std::unexpected{task_error::stale};
 		}
 
+		const auto posted = apply_archive_locked(row, archived, actor_id, note);
+
+		auto after = entry_from_locked(row);
+
+		guard->commit();
+
+		// After the commit, because engage_watch opens its own transaction.
+		// A no-op when no note was written (a zero id), which covers a blank
+		// body as well as no note at all.
+		engage_watches_for_comment(id, actor_id, posted);
+
+		// See move_task: row.version() only reflects the post-write value
+		// once the transaction that saved it has committed.
+		after.version = row.version();
+		return after;
+	}
+
+	task_db::posted_comment task_db::apply_archive_locked(Wt::Dbo::ptr<task_record>& row, bool archived,
+	                                                      long long                          actor_id,
+	                                                      const std::optional<archive_note>& note)
+	{
+		const long long   id             = row.id();
 		const auto        dependents     = dependents_of_locked(id);
 		const auto        blocked_before = sample_blocked_locked(dependents);
 		const std::string subject_title  = row->title;
@@ -468,20 +598,7 @@ namespace tasks
 		// and is_archived has to be in the database for that read to see
 		// it. Before the flush this writes nothing and reports nothing.
 		record_blocking_transitions_locked(dependents, blocked_before, actor_id, subject_title);
-
-		auto after = entry_from_locked(row);
-
-		guard->commit();
-
-		// After the commit, because engage_watch opens its own transaction.
-		// A no-op when no note was written (a zero id), which covers a blank
-		// body as well as no note at all.
-		engage_watches_for_comment(id, actor_id, posted);
-
-		// See move_task: row.version() only reflects the post-write value
-		// once the transaction that saved it has committed.
-		after.version = row.version();
-		return after;
+		return posted;
 	}
 
 	std::vector<task_entry> task_db::list_archived_tasks()
@@ -490,10 +607,11 @@ namespace tasks
 
 		auto rows = dbo().find<task_record>().where("is_archived = 1").orderBy("sort_order, id").resultList();
 
+		const auto              links = review_links_locked();
 		std::vector<task_entry> out;
 		for(const auto& row: rows)
 		{
-			out.push_back(entry_from_locked(row));
+			out.push_back(entry_from_locked(row, links));
 		}
 		t.commit();
 		return out;
@@ -833,6 +951,11 @@ namespace tasks
 		{
 			return std::unexpected{task_error::archived};
 		}
+		// A review task's fields and assignees move only with its draft.
+		if(review_of_locked(id).has_value())
+		{
+			return std::unexpected{task_error::review_locked};
+		}
 		if(row.version() != expected_version)
 		{
 			// Nothing is written. The transaction commits when `t` goes out
@@ -841,7 +964,47 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
-		const auto before = entry_from_locked(row);
+		const auto newly_assigned = apply_update_locked(row, fields, actor_id);
+		if(!newly_assigned.has_value())
+		{
+			auto unchanged = entry_from_locked(row);
+			guard->commit();
+			unchanged.version = row.version();
+			return unchanged;
+		}
+
+		// Read the row back while the transaction (and hence the assignee
+		// query inside entry_from_locked) is still open. Its version field is
+		// NOT yet the post-write value — see below — so it gets patched once
+		// that is known.
+		dbo().flush();
+		auto after = entry_from_locked(row);
+
+		guard->commit();
+
+		// Wt::Dbo bumps a dbo's in-memory version from
+		// Transaction::Impl::commit()'s post-commit transactionDone(true)
+		// callback, not at flush() (which only writes the row) and not at
+		// the point entry_from_locked() ran above. row.version() is a plain
+		// field read, not a query, so this needs no transaction of its own —
+		// unlike the assignee lookup, which already happened before commit.
+		after.version = row.version();
+
+		// Auto-watch, after the commit rather than inside it — see create_task's
+		// comment for the same reason.
+		for(const auto user_id: *newly_assigned)
+		{
+			consider_auto_watch(user_id, id, /*on_create=*/false);
+		}
+		return after;
+	}
+
+	std::optional<std::vector<long long>> task_db::apply_update_locked(Wt::Dbo::ptr<task_record>& row,
+	                                                                   const update_fields&       fields,
+	                                                                   long long                  actor_id)
+	{
+		const long long id     = row.id();
+		const auto      before = entry_from_locked(row);
 
 		std::vector<field_change_entry> changes;
 		const auto                      note = [&changes](const char* name, std::string old_v, std::string new_v) {
@@ -879,10 +1042,7 @@ namespace tasks
 		// field update_fields carries.
 		if(changes.empty())
 		{
-			auto unchanged = entry_from_locked(row);
-			guard->commit();
-			unchanged.version = row.version();
-			return unchanged;
+			return std::nullopt;
 		}
 
 		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
@@ -955,31 +1115,7 @@ namespace tasks
 		const auto occurred_at = dbo().load<task_event_record>(event_id)->occurred_at;
 		notify_locked(id, actor_id, "assigned", event_id, 0, occurred_at, newly_assigned);
 		notify_locked(id, actor_id, "unassigned", event_id, 0, occurred_at, removed);
-
-		// Read the row back while the transaction (and hence the assignee
-		// query inside entry_from_locked) is still open. Its version field is
-		// NOT yet the post-write value — see below — so it gets patched once
-		// that is known.
-		dbo().flush();
-		auto after = entry_from_locked(row);
-
-		guard->commit();
-
-		// Wt::Dbo bumps a dbo's in-memory version from
-		// Transaction::Impl::commit()'s post-commit transactionDone(true)
-		// callback, not at flush() (which only writes the row) and not at
-		// the point entry_from_locked() ran above. row.version() is a plain
-		// field read, not a query, so this needs no transaction of its own —
-		// unlike the assignee lookup, which already happened before commit.
-		after.version = row.version();
-
-		// Auto-watch, after the commit rather than inside it — see create_task's
-		// comment for the same reason.
-		for(const auto user_id: newly_assigned)
-		{
-			consider_auto_watch(user_id, id, /*on_create=*/false);
-		}
-		return after;
+		return newly_assigned;
 	}
 
 	std::expected<task_entry, task_error> task_db::move_task(long long id, status new_status, int target_index,
@@ -996,10 +1132,34 @@ namespace tasks
 		{
 			return std::unexpected{task_error::not_found};
 		}
+		// A review task's column moves only with its draft, a reorder within
+		// the column included (a drag is this call too).
+		if(review_of_locked(id).has_value())
+		{
+			return std::unexpected{task_error::review_locked};
+		}
 		if(row.version() != expected_version)
 		{
 			return std::unexpected{task_error::stale};
 		}
+
+		apply_move_locked(row, new_status, target_index, actor_id);
+
+		auto after = entry_from_locked(row);
+
+		guard->commit();
+
+		// See the matching comment in update_task: row.version() only
+		// reflects the post-write value once the transaction that saved it
+		// has committed, and reading it needs no transaction of its own.
+		after.version = row.version();
+		return after;
+	}
+
+	void task_db::apply_move_locked(Wt::Dbo::ptr<task_record>& row, status new_status, int target_index,
+	                                long long actor_id)
+	{
+		const long long id = row.id();
 
 		// The tasks THIS one blocks, and whether each is blocked right now.
 		// Sampled before the status changes, because that is the only moment
@@ -1043,15 +1203,300 @@ namespace tasks
 		// Still inside the transaction: if the commit below fails, the
 		// notification goes with the move that would have caused it.
 		record_blocking_transitions_locked(dependents, blocked_before, actor_id, moved_title);
+	}
+
+	// ── Review tasks ────────────────────────────────────────────────────
+
+	namespace
+	{
+		// The name and colour a review type is made with. A coach may change
+		// either in Board settings; the type is found again by its id.
+		constexpr const char* review_type_name  = "Site review";
+		constexpr const char* review_type_color = "#7c3aed";
+
+		// Past every column's end: renumber_column_locked clamps it there.
+		constexpr int column_end = std::numeric_limits<int>::max();
+
+		update_fields fields_of(const task_entry& task)
+		{
+			return update_fields{.title        = task.title,
+			                     .description  = task.description,
+			                     .type_id      = task.type_id,
+			                     .start_date   = task.start_date,
+			                     .end_date     = task.end_date,
+			                     .assignee_ids = task.assignee_ids};
+		}
+	} // namespace
+
+	long long task_db::review_type_locked()
+	{
+		auto setting = dbo().find<task_review_settings_record>().orderBy("id").limit(1).resultValue();
+		if(setting && setting->review_type_id > 0)
+		{
+			const auto type = dbo().find<task_type_record>().where("id = ?").bind(setting->review_type_id).resultValue();
+			if(type)
+			{
+				return type.id();
+			}
+		}
+
+		// None yet, or deleted in Board settings: made again, under a name no
+		// type holds (create_type's rule: names are unique, case ignored), so
+		// a type a coach made called "Site review" is left as theirs.
+		std::vector<std::string> existing;
+		for(const auto& row: dbo().find<task_type_record>().resultList())
+		{
+			existing.push_back(row->name);
+		}
+		const auto taken = [&existing](const std::string& name) {
+			return std::ranges::any_of(existing,
+			                           [&name](const std::string& other) { return text::iequals(other, name); });
+		};
+		std::string name = review_type_name;
+		for(int n = 2; taken(name); ++n)
+		{
+			name = std::string{review_type_name} + " " + std::to_string(n);
+		}
+
+		auto type    = std::make_unique<task_type_record>();
+		type->name   = name;
+		type->color  = review_type_color;
+		const auto p = dbo().add(std::move(type));
+		dbo().flush(); // the id: see create_task_locked
+		const auto id = p.id();
+
+		if(setting)
+		{
+			setting.modify()->review_type_id = id;
+		}
+		else
+		{
+			auto fresh            = std::make_unique<task_review_settings_record>();
+			fresh->review_type_id = id;
+			dbo().add(std::move(fresh));
+		}
+		return id;
+	}
+
+	long long task_db::review_type_for_locked(long long current)
+	{
+		// The task's type while it is still there (a coach may have renamed
+		// or recoloured it); the review type again when it was deleted.
+		if(current > 0 && dbo().find<task_type_record>().where("id = ?").bind(current).resultValue())
+		{
+			return current;
+		}
+		return review_type_locked();
+	}
+
+	std::optional<long long> task_db::review_type_id()
+	{
+		// It may write (the type, the setting), so the write lock is taken
+		// before the read, as for every read-then-write here.
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return std::nullopt;
+		}
+		const auto id = review_type_locked();
+		guard->commit();
+		return id;
+	}
+
+	Wt::Dbo::ptr<task_record> task_db::live_review_row_locked(const review_of& review)
+	{
+		// The draft's links, newest first: at most one is live (the review
+		// writes keep it so under their lock), the rest closed reviews.
+		const auto links = dbo()
+		                     .find<task_review_record>()
+		                     .where("entity_kind = ? and entity_id = ?")
+		                     .bind(review.kind)
+		                     .bind(review.entity_id)
+		                     .orderBy("task_id desc")
+		                     .resultList();
+		for(const auto& link: links)
+		{
+			auto row = dbo().find<task_record>().where("id = ?").bind(link->task_id).resultValue();
+			if(row && !row->is_archived)
+			{
+				return row;
+			}
+		}
+		return {};
+	}
+
+	std::optional<task_entry> task_db::review_task_for(const review_of& review)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = live_review_row_locked(review);
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		auto entry = entry_from_locked(row);
+		t.commit();
+		return entry;
+	}
+
+	std::expected<task_entry, task_error> task_db::submit_review(const review_of& review, const std::string& title,
+	                                                             const std::string& description, long long actor,
+	                                                             const std::vector<long long>& watchers)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+
+		std::vector<long long> newly_assigned;
+		auto                   row = live_review_row_locked(review);
+		if(!row)
+		{
+			// A new review: create_task's own body, in Review, unassigned.
+			create_fields fields;
+			fields.title       = title;
+			fields.description = description;
+			fields.status      = status::review;
+			fields.type_id     = review_type_locked();
+			const auto id      = create_task_locked(fields, actor);
+
+			auto link         = std::make_unique<task_review_record>();
+			link->task_id     = id;
+			link->entity_kind = review.kind;
+			link->entity_id   = review.entity_id;
+			dbo().add(std::move(link));
+
+			// Watched from the start by whoever the caller names (the author
+			// and the coaches); each may unwatch as on any task. Written in
+			// this transaction, so the task never exists unwatched. No row
+			// can exist yet for a new task, but a stored choice is kept.
+			for(const auto user_id: watchers)
+			{
+				const auto stored = dbo()
+				                      .find<task_watch_record>()
+				                      .where("user_id = ? and task_id = ?")
+				                      .bind(user_id)
+				                      .bind(id)
+				                      .resultValue();
+				if(stored)
+				{
+					continue;
+				}
+				auto watch         = std::make_unique<task_watch_record>();
+				watch->user_id     = user_id;
+				watch->task_id     = id;
+				watch->is_watching = true;
+				dbo().add(std::move(watch));
+			}
+
+			// The "created" event notifies nobody (record_event_locked), but a
+			// review exists to reach the coaches: its watchers, less the
+			// submitter, are told on that event, once. A resubmit is told as
+			// the edit and the move it is.
+			dbo().flush();
+			const auto created =
+			  dbo().find<task_event_record>().where("task_id = ? and event_type = 'created'").bind(id).resultValue();
+			notify_locked(id, actor, "review_submitted", created.id(), 0, created->occurred_at, watchers_locked(id));
+			row = dbo().find<task_record>().where("id = ?").bind(id).resultValue();
+		}
+		else
+		{
+			// Submitted again: the edit and the move the board itself writes.
+			auto fields        = fields_of(entry_from_locked(row));
+			fields.title       = title;
+			fields.description = description;
+			fields.type_id     = review_type_for_locked(fields.type_id);
+			if(auto added = apply_update_locked(row, fields, actor))
+			{
+				newly_assigned = std::move(*added);
+			}
+			if(row->status_name != to_string(status::review))
+			{
+				dbo().flush();
+				apply_move_locked(row, status::review, column_end, actor);
+			}
+		}
+
+		dbo().flush();
+		auto after = entry_from_locked(row);
+		guard->commit();
+		after.version = row.version(); // see update_task
+		for(const auto user_id: newly_assigned)
+		{
+			consider_auto_watch(user_id, after.id, /*on_create=*/false);
+		}
+		return after;
+	}
+
+	std::expected<task_entry, task_error> task_db::send_back_review(const review_of& review, long long author,
+	                                                                long long actor)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		auto row = live_review_row_locked(review);
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+
+		// The author alone: an assignment as update_task writes one, so the
+		// author hears "assigned you to this task" and anyone it replaces
+		// "removed you from this task".
+		auto fields         = fields_of(entry_from_locked(row));
+		fields.assignee_ids = {author};
+		fields.type_id      = review_type_for_locked(fields.type_id);
+		std::vector<long long> newly_assigned;
+		if(auto added = apply_update_locked(row, fields, actor))
+		{
+			newly_assigned = std::move(*added);
+		}
+		if(row->status_name != to_string(status::in_progress))
+		{
+			dbo().flush();
+			apply_move_locked(row, status::in_progress, column_end, actor);
+		}
+
+		dbo().flush();
+		auto after = entry_from_locked(row);
+		guard->commit();
+		after.version = row.version(); // see update_task
+		for(const auto user_id: newly_assigned)
+		{
+			consider_auto_watch(user_id, after.id, /*on_create=*/false);
+		}
+		return after;
+	}
+
+	std::expected<task_entry, task_error> task_db::close_review(const review_of& review, const std::string& reason,
+	                                                            long long actor)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		auto row = live_review_row_locked(review);
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+
+		if(row->status_name != to_string(status::done))
+		{
+			apply_move_locked(row, status::done, column_end, actor);
+			dbo().flush();
+		}
+		// The board's own archive with a note. The reason is fixed words, so
+		// it mentions nobody and needs no roster.
+		const auto posted = apply_archive_locked(row, true, actor, archive_note{reason, {}});
 
 		auto after = entry_from_locked(row);
-
 		guard->commit();
-
-		// See the matching comment in update_task: row.version() only
-		// reflects the post-write value once the transaction that saved it
-		// has committed, and reading it needs no transaction of its own.
-		after.version = row.version();
+		engage_watches_for_comment(after.id, actor, posted);
+		after.version = row.version(); // see update_task
 		return after;
 	}
 

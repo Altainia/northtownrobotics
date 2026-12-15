@@ -52,7 +52,8 @@ namespace
 			        .draft        = with_draft ? std::optional{a_draft(fx.session.user_id)} : std::nullopt,
 			        .publisher    = publisher,
 			        .may_delete   = true,
-			        .preview_path = "/admin/pages/frc/preview"};
+			        .preview_path = "/admin/pages/frc/preview",
+			        .changes_path = "/admin/pages/frc/changes/draft"};
 		}
 
 		void add_bar(const admin::frame_state& state)
@@ -135,6 +136,27 @@ TEST_CASE("banner for an unreadable draft says so")
 	      "The saved draft could not be read, so this shows the live page. Submit for review replaces it.");
 	CHECK(find_by_id<Wt::WWidget>(*f.form, "draft-banner-older") == nullptr);
 	CHECK(find_by_id<Wt::WAnchor>(*f.form, "draft-banner-preview") != nullptr);
+}
+
+TEST_CASE("the banner links the draft's changes, and Publish's question links the viewer's")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	frame_fixture              f{app};
+
+	f.frame->add_banner(f.form, f.state(true, true));
+	auto* const link = find_by_id<Wt::WAnchor>(*f.form, "draft-changes-link");
+	REQUIRE(link != nullptr);
+	CHECK(link->link().url().ends_with("admin/pages/frc/changes/draft"));
+	CHECK(render(*link).find(">See changes<") != std::string::npos);
+
+	auto* const host = app.root()->addNew<Wt::WContainerWidget>();
+	admin::add_publish_details(host, admin::publish_preview{}, "/admin/pages/frc/changes");
+	auto* const see = find_by_id<Wt::WAnchor>(*host, "publish-see-changes");
+	REQUIRE(see != nullptr);
+	CHECK(see->link().url().ends_with("admin/pages/frc/changes"));
+	CHECK(see->link().target() == Wt::LinkTarget::NewWindow);
+	CHECK(render(*see).find("See all changes") != std::string::npos);
 }
 
 TEST_CASE("banner names the kind: a robot's live robot has not changed")

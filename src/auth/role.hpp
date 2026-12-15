@@ -121,13 +121,21 @@ namespace auth
 		return r == role::coach || r == role::admin;
 	}
 
-	// The roles upload_photos and draft_content may be granted to: those that
-	// do not already hold administer_site. change_role clears both grants when
-	// the role becomes anything else, and a stored grant on another role reads
-	// false.
-	constexpr bool may_hold_content_grant(role r)
+	// The roles upload_photos may be granted to: those that do not already
+	// hold administer_site. change_role clears the grant when the role becomes
+	// anything else, and a stored grant on another role reads false.
+	constexpr bool may_hold_upload_grant(role r)
 	{
 		return r == role::student || r == role::mentor || r == role::parent;
+	}
+
+	// The roles draft_content may be granted to: a student or a mentor, never
+	// a parent (who may still upload photos). change_role clears the grant
+	// when the role becomes anything else, and a stored grant on another role
+	// reads false.
+	constexpr bool may_hold_draft_grant(role r)
+	{
+		return r == role::student || r == role::mentor;
 	}
 
 	// The roles create_tasks may be granted to: those that hold

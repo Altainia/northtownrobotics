@@ -2,6 +2,10 @@
 
 namespace auth
 {
+	// The auth domain's schema version: 2 since a parent stopped holding the
+	// drafting grant (user_db.cpp's auth_migrations()).
+	inline constexpr int auth_schema_version = 2;
+
 	// The unique index on auth_user.display_name_key, which user_db's
 	// constructor builds: createTables() makes the table with no index.
 	inline constexpr const char* display_name_key_index = "idx_auth_user_display_name_key";

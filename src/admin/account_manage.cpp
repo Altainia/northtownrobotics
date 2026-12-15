@@ -971,38 +971,44 @@ namespace admin
 	{
 		// The upload_photos and draft_content grants (drafts spec §1): for a
 		// viewer holding manage_users, on an account whose role may hold them
-		// (a control that can only fail is worse than none). The press
+		// (a control that can only fail is worse than none). A parent may
+		// upload but never draft, so their block has the one row. The press
 		// re-checks; this only decides what is drawn. Drafting includes
 		// photos, so while it is granted the photo row has no button.
 		if(!auth::can(m_deps.session.capabilities, auth::capability::manage_users) ||
-		   !auth::may_hold_content_grant(user.user_role))
+		   !auth::may_hold_upload_grant(user.user_role))
 		{
 			return;
 		}
 
-		const auto id = std::to_string(user.id);
+		const auto id       = std::to_string(user.id);
+		const bool drafting = auth::may_hold_draft_grant(user.user_role);
+		const bool drafted  = drafting && user.content_drafter;
 
 		add_permissions_heading(parent);
 
-		add_grant_row(parent,
-		              {.label      = "Drafting content",
-		               .stem       = "content-drafter-",
-		               .id         = id,
-		               .rest       = "drafting site content",
-		               .state_text = user.content_drafter ? "Yes" : "No",
-		               .held       = user.content_drafter},
-		              [this](bool granted) { toggle_content_grant(true, granted); });
+		if(drafting)
+		{
+			add_grant_row(parent,
+			              {.label      = "Drafting content",
+			               .stem       = "content-drafter-",
+			               .id         = id,
+			               .rest       = "drafting site content",
+			               .state_text = user.content_drafter ? "Yes" : "No",
+			               .held       = user.content_drafter},
+			              [this](bool granted) { toggle_content_grant(true, granted); });
+		}
 		add_grant_row(parent,
 		              {.label      = "Uploading photos",
 		               .stem       = "photo-uploader-",
 		               .id         = id,
 		               .rest       = "uploading photos",
-		               .state_text = user.content_drafter  ? "Included with drafting"
+		               .state_text = drafted               ? "Included with drafting"
 		                             : user.photo_uploader ? "Yes"
 		                                                   : "No",
 		               .held       = user.photo_uploader,
-		               .included   = user.content_drafter,
-		               .button     = !user.content_drafter},
+		               .included   = drafted,
+		               .button     = !drafted},
 		              [this](bool granted) { toggle_content_grant(false, granted); });
 	}
 

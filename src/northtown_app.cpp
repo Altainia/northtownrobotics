@@ -15,6 +15,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/revocation.hpp"
+#include "admin/review_comment.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "content/needs_input.hpp"
 #include "documents/documents_view.hpp"
@@ -1284,7 +1285,13 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	}
 
 	auto ctx = make_render_context();
-	if(auto screen = tasks::render_tasks_screen(path, ctx); screen)
+	// "Comment on this change" (/tasks/<id>/comment/<n>/<change>): the quote
+	// is admin's, asked while this render runs, so `ctx` outlives it.
+	const tasks::comment_prefill prefill = [&ctx](const tasks::review_of& review, int number,
+	                                              const std::string& change) {
+		return admin::review_comment_prefill(ctx, review, number, change);
+	};
+	if(auto screen = tasks::render_tasks_screen(path, ctx, prefill); screen)
 	{
 		// Load-bearing for the same reason try_admin_path's is: the refusal
 		// branch above runs in this same session for anyone who opens /tasks

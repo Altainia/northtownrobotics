@@ -1097,11 +1097,20 @@ TEST_CASE("a demoted admin's stale Manage cannot grant attendance editing")
 
 // ── The photo and drafting grants ───────────────────────────────────────────
 
-TEST_CASE("Manage shows the two content-grant rows for a student, mentor or parent to an admin only")
+TEST_CASE("Manage shows the two content-grant rows for a student or mentor, and uploading alone for a parent")
 {
 	grant_fixture f;
 	const auto    key = [](const char* stem, long long id) { return std::string{stem} + std::to_string(id); };
-	for(const auto id: {f.student_id, f.mentor_id, f.parent_id})
+	f.view(f.admin_id, f.parent_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, key("content-drafter-", f.parent_id)) == nullptr);
+	CHECK(render(*f.widget).find("Drafting content") == std::string::npos);
+	{
+		auto* const photos = find_by_id<Wt::WPushButton>(*f.widget, key("photo-uploader-", f.parent_id));
+		REQUIRE(photos != nullptr);
+		CHECK(name_of(photos) == "Allow uploading photos");
+		CHECK(render(*f.widget).find("Included with drafting") == std::string::npos);
+	}
+	for(const auto id: {f.student_id, f.mentor_id})
 	{
 		INFO("account " << id);
 		f.view(f.admin_id, id);

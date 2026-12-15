@@ -146,9 +146,9 @@ namespace admin
 		              "Each draft below is saved work that is not on the site yet. Open one to read it, change it or "
 		              "preview it; a coach publishes it.");
 
-		auto* const body = ui::add_scrolling_table(
-		  section, "Every saved draft, newest first",
-		  {"Item", "Kind", "On the site", "Last saved by", "Saved", "Tray photos", "NEEDS-INPUT", "Preview"});
+		auto* const       body = ui::add_scrolling_table(section, "Every saved draft, newest first",
+		                                                 {"Item", "Kind", "On the site", "Last saved by", "Saved",
+		                                                  "Tray photos", "NEEDS-INPUT", "Preview", "Changes"});
 		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		for(const auto& row: rows)
 		{
@@ -173,6 +173,12 @@ namespace admin
 			auto* const state = ui::add_data_cell(tr);
 			add_text(state, row.live ? "Live" : "Not on site",
 			         row.live ? "state-pill state-pill-live" : "state-pill state-pill-off");
+			// Sent back to its author: a state of the draft, in words.
+			if(row.sent_back)
+			{
+				add_text(state, " ");
+				add_text(state, "Sent back", "state-pill state-pill-draft")->setId("draft-sent-back-" + id);
+			}
 
 			ui::add_cell(tr, row.saved_by);
 			ui::add_cell(tr, ui::short_when(row.saved_at, formats, zone));
@@ -186,6 +192,12 @@ namespace admin
 			preview->setId("draft-preview-" + id);
 			add_text(preview, "Preview");
 			add_text(preview, " " + row.title, "visually-hidden");
+
+			auto* const changes_cell = ui::add_data_cell(tr);
+			auto* const changes = changes_cell->addNew<Wt::WAnchor>(ui::page_link(row.editor_path + "/changes/draft"));
+			changes->setId("draft-changes-" + id);
+			add_text(changes, "Changes");
+			add_text(changes, " " + row.title, "visually-hidden");
 		}
 	}
 

@@ -284,6 +284,59 @@ namespace admin
 		return "/admin/robots/" + std::to_string(id) + "/album/" + std::to_string(n);
 	}
 
+	// The changes view (draft changes and review spec, call 1): what an item's
+	// draft changes, at /admin/<pages/<slug>|robots/<id>|sponsors/<id>|
+	// events/<id>> followed by /changes (the viewer's own working copy, else
+	// the draft), /changes/draft (the shared draft) or /changes/submission/<n>
+	// (the n-th Submit for review as it was).
+	enum class changes_of
+	{
+		mine,
+		draft,
+		submission,
+	};
+
+	struct changes_which
+	{
+		changes_of of{changes_of::mine};
+		// The submission's number, from 1; 0 for the other two.
+		int number{0};
+
+		bool operator==(const changes_which&) const = default;
+	};
+
+	// What follows an item's slug or id: "/changes", "/changes/draft" or
+	// "/changes/submission/<n>" (n in its one spelling). Anything else,
+	// nullopt (the ordinary 404).
+	constexpr std::optional<changes_which> parse_changes_tail(std::string_view tail)
+	{
+		constexpr std::string_view base = "/changes";
+		if(!tail.starts_with(base))
+		{
+			return std::nullopt;
+		}
+		const auto rest = tail.substr(base.size());
+		if(rest.empty())
+		{
+			return changes_which{.of = changes_of::mine, .number = 0};
+		}
+		if(rest == "/draft")
+		{
+			return changes_which{.of = changes_of::draft, .number = 0};
+		}
+		constexpr std::string_view submission = "/submission/";
+		if(!rest.starts_with(submission))
+		{
+			return std::nullopt;
+		}
+		const auto n = detail::positive(rest.substr(submission.size()));
+		if(!n.has_value())
+		{
+			return std::nullopt;
+		}
+		return changes_which{.of = changes_of::submission, .number = static_cast<int>(*n)};
+	}
+
 	// A page's editor with one section drawn open: /admin/pages/<slug>/open/
 	// <section>, the way back from a gallery photo's own page, so the
 	// gallery is open without JavaScript too (a browser opening a closed
@@ -367,7 +420,9 @@ namespace admin
 					{
 						return list == "/admin/pages" && is_section_ref(tail.substr(open.size()));
 					}
-					return rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft";
+					// The changes view, with the same access as Preview.
+					return rest.substr(slash) == "/preview" || rest.substr(slash) == "/preview/draft" ||
+					       parse_changes_tail(rest.substr(slash)).has_value();
 				}
 				return true;
 			}

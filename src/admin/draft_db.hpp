@@ -171,6 +171,51 @@ namespace admin
 		int copy_version{0};
 	};
 
+	// One Submit for review, kept (draft changes and review spec): what was
+	// submitted and the live payload it was compared with, so an old review
+	// comment's link still shows what it was about. Numbered 1, 2, … per
+	// item. A record, not content: no image key in one is "in use" (never in
+	// keys_in_use, keys_named_by, image_keys_of, tray_keys_in_use or a
+	// worklist), and a deleted image's key is taken out of both payloads
+	// (strip_key_from_drafts).
+	struct submission
+	{
+		long long     id{0};
+		entity_kind   kind{entity_kind::page};
+		long long     entity_id{0};
+		int           number{0};
+		draft_payload submitted;
+		draft_payload live;
+		long long     submitted_by{0};
+		Wt::WDateTime submitted_at;
+	};
+
+	// A submission's number and who submitted it when, without its payloads:
+	// what the review task's author and links need (latest_submission_info).
+	struct submission_info
+	{
+		int           number{0};
+		long long     submitted_by{0};
+		Wt::WDateTime submitted_at;
+	};
+
+	// What a Submit hands draft_db::save beside the draft: the live payload
+	// the submission was compared with, and who submitted it.
+	struct submission_record
+	{
+		draft_payload live;
+		long long     submitter{0};
+	};
+
+	// A coach sent the draft back to its drafters: stored on the draft until
+	// the next Submit (a save with a submission_record) or the draft's
+	// discard.
+	struct sent_back
+	{
+		long long     by{0};
+		Wt::WDateTime at;
+	};
+
 	// The image keys one draft uses: for a page draft, its snapshot's image
 	// sections (content::section_asset_key_is_image: never a gallery's
 	// album name); for a robot draft its hero and for a sponsor draft its
@@ -197,6 +242,11 @@ namespace admin
 	// open editor to its own typing when a store finds the takedown.
 	draft_payload strip_key_from_payload(entity_kind kind, draft_payload payload, const std::string& key);
 
+	// The draft domain's schema version, and its migrations: 2 adds
+	// draft_submission and draft_sent_back.
+	inline constexpr int                 draft_schema_version = 2;
+	std::vector<db::migrator::migration> draft_migrations();
+
 	// The only class that touches content_draft (domain "draft"): at most one
 	// draft per (entity_kind, entity_id).
 	class draft_db
@@ -219,14 +269,42 @@ namespace admin
 		// anything is written, and a key no longer there is photo_gone: a
 		// coach's Delete between the checks and this save cannot leave the
 		// draft naming a photo that is gone.
+		//
+		// `record`: a Submit for review's submission. Written only when the
+		// save succeeds, in its transaction, numbered one more than the item's
+		// last, and it clears the item's sent-back state; a refused save
+		// writes neither. A save without one keeps the sent-back state.
 		draft_save save(entity_kind kind, long long entity_id, const draft_payload& payload,
 		                std::optional<int> expected_version, long long actor, long long based_on_revision,
-		                const std::set<std::string>& tray_keys = {});
+		                const std::set<std::string>&     tray_keys = {},
+		                std::optional<submission_record> record    = std::nullopt);
 
 		// `only_version`, when given: deleted only while the row is still that
 		// version (a publish discards the draft it published, never one saved
 		// again while it ran). False when there was nothing (matching) to delete.
+		// A discard clears the item's sent-back state; its submissions stay.
 		bool discard(entity_kind kind, long long entity_id, std::optional<int> only_version = std::nullopt);
+
+		// ── Submissions and the sent-back state ─────────────────────────────
+		// The item's submissions, oldest first.
+		std::vector<submission>   submissions(entity_kind kind, long long entity_id);
+		std::optional<submission> find_submission(entity_kind kind, long long entity_id, int number);
+		// The item's last submission alone (one row read, its payloads parsed),
+		// and the same row's number and submitter with no payload read at all.
+		std::optional<submission>      latest_submission(entity_kind kind, long long entity_id);
+		std::optional<submission_info> latest_submission_info(entity_kind kind, long long entity_id);
+		// Marks the item's draft sent back by `by`, now (again, when it already
+		// was). False when there is no draft, or the database refused (logged).
+		bool                     set_sent_back(entity_kind kind, long long entity_id, long long by);
+		std::optional<sent_back> sent_back_of(entity_kind kind, long long entity_id);
+		// Takes the sent-back mark away (a Send back whose task could not be
+		// moved puts the draft back as it was). False when the database
+		// refused (logged); nothing to take away is success.
+		bool unmark_sent_back(entity_kind kind, long long entity_id);
+		// The item was deleted: its submissions and its sent-back row go.
+		// Called after the item's delete has committed; never throws, and a
+		// failure is logged and answers false, never undoing the delete.
+		bool forget_item(entity_kind kind, long long entity_id) noexcept;
 
 		// Newest saved first.
 		std::vector<draft_entry> all();
@@ -309,7 +387,8 @@ namespace admin
 		// The same for saved drafts: `key` out of every draft naming it
 		// (keys_named_by), the version kept. An image's delete refuses while
 		// a draft uses the key, so what this takes is a base's photo (one the
-		// draft removed). False when it could not be written.
+		// draft removed). Every submission's submitted and live payloads lose
+		// it too. False when it could not be written.
 		bool strip_key_from_drafts(const std::string& key);
 		// Every copy of every owner, newest saved first. For the image-use
 		// readers only; a screen shows a person their own (find_unsaved).

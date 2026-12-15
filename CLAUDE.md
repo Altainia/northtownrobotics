@@ -132,6 +132,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-13-toasts-drag-batch-design.md` — confirmations as toasts, the strip's last photo
   centered, Export for Admins, documents dragged between headings, All / None, the Pages list setting the menu order
   (and a drafter placing a page not on the site), and why `nav_order` left drafts
+- `docs/superpowers/specs/2026-12-14-draft-changes-review-design.md` — what a draft changes (words struck and
+  underlined, photos as cards, the whole album), each submission kept, review on the task board with Send back and
+  "Comment on this change", and why parents no longer draft
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -334,8 +337,10 @@ card no longer bumps the versions of the other tasks in its destination column
 
 Sub-project 14 (drafts, review and the photo tray; spec `2026-12-01-content-drafts-design.md`) is
 **complete**: Part A (pages) and Part B (robots, sponsors and events, below). **Two per-person grants**, given in
-`/admin/accounts`' Manage popup to a student, mentor or parent (`auth::may_hold_content_grant`;
-cleared by a role change to anything else): "Allow uploading photos" (`upload_photos`,
+`/admin/accounts`' Manage popup (uploading to a student, mentor or parent, `auth::may_hold_upload_grant`; drafting
+to a student or mentor only, `auth::may_hold_draft_grant`, since the draft review work: parents never draft, and the
+auth domain's v2 migration turned any drafting parent into an uploader; each cleared by a role change it does not
+allow): "Allow uploading photos" (`upload_photos`,
 `auth_user.photo_uploader`) and "Allow drafting site content" (`draft_content`,
 `auth_user.content_drafter`), which implies uploading in the session set. Both are OR-ed into the
 session like `edit_attendance`, never returned by `capabilities_for()`. **Who opens what in `/admin`
@@ -850,6 +855,28 @@ neighbours drawn either side of the drop are gone or swapped); a forged move of 
 its own place writes and says nothing. **A Needs input Edit link for a draft** lands where the viewer's own working copy
 draws the section (`needs_input_anchor_for(draft, viewer_copy)`), never another person's copy.
 
+Draft changes and review (spec `2026-12-14-draft-changes-review-design.md`) is complete. **What a draft changes** is
+`/admin/<pages/<slug>|robots/<id>|sponsors/<id>|events/<id>>/changes` (the viewer's own working copy, else the draft),
+`/changes/draft` and `/changes/submission/<n>` (anything else under `/changes` the 404; Preview's access): a box per
+changed section, removed words `<s>` on a red tint and added `<u>` on a green one, each with a hidden "removed:" /
+"added:", format notes in words, unchanged sections folded (`N sections unchanged — Show`), photos as cards (Replaced
+side by side at every width, `This image was deleted`, a drafter's withheld key the stand-in on both sides) with the
+whole album as a strip and a full-screen viewer (`#changes-photo-dialog`). It is reached from the editor's banner (`#draft-changes-link`), the drafts list
+(`#draft-changes-<kind>-<id>`) and Publish's question (`#publish-see-changes`, a new tab). **Each Submit for review is
+kept** (`draft_submission`, numbered per item, with live as it was), deleted with the item and kept by Discard draft;
+a submission is a record, never a use of an image, and a takedown strips the key from it. **A student's or mentor's
+Submit opens a review task** (`Review: <subject>`, type `Site review`, in Review, watched by its author and every coach,
+who get `review_submitted`, "submitted this task for review"); a coach's own Submit makes none. **A review task moves
+only with its draft** (`task_error::review_locked`, "This review moves with its draft.": no drag, "⋯", Status, edit,
+assignees or Archive, and `/tasks/<id>/archive` is the 404). A coach's **Send back…** (`#send-back`, `send-back-confirm`,
+the note `#send-back-note`) assigns the task to the author with the note as a comment, and the author's banner says
+"Sent back by <name> — see the review task" (`#sent-back-note`); a new Submit moves it back to Review; Publish, Discard
+draft and Delete archive it. **"Comment on this change"** on the changes view links to `/tasks/<id>/comment/<n>/<change
+id>` (for `draft_content` or `administer_site` holders on the board; a closed review, an unknown number or id the 404),
+the task page with the comment box holding the quote and a link to the change; a review task's comment box says
+"The task board is seen by the whole team. Keep students' names and photo descriptions out of comments." **Parents no
+longer draft** (above).
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1269,10 +1296,13 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`media` is at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`media`, `draft`, `tasks` and `auth` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
-`pragma_table_info` guard, and the startup scan fills it. **A database stamped above what the build knows
+`pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
+`tasks`' adds `task_review` and `task_review_settings` (each under a `sqlite_master` guard), and `auth`'s sets every
+parent holding the drafting grant to upload-only (`auth::auth_migrations()`); a first start after the draft review
+release takes up to three backups, one per domain. **A database stamped above what the build knows
 is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
 and exit 1. So **rolling back a release that migrated means restoring the backup its upgrade wrote**: before the first
 migration (or `adopt_untracked_schema`) that would change a populated database, `migrator::run` calls
@@ -1287,8 +1317,9 @@ database file keeps it in a directory of its own, or the backup lands in the sha
 `createTables()` makes none: `auth::user_db` builds the unique
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
-`idx_unsaved_copy_owner_item`, `idx_item_revision_item` and `idx_copy_counter_item`, `media_db`
-`idx_place_place`, and `task_db`, `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
+`idx_unsaved_copy_owner_item`, `idx_item_revision_item`, `idx_copy_counter_item`, `idx_draft_submission_item` and
+`idx_draft_sent_back_item`, `task_db` `idx_task_review_task` and `idx_task_review_item`, `media_db`
+`idx_place_place`, and `task_db` (the rest), `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
 `adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
 migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards,
 and the migrator backs it up first. Event JSON without the three flag keys (`content/events.json`, a
@@ -1318,7 +1349,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Sixty-one headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Sixty-five headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1368,7 +1399,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -2117,6 +2148,33 @@ without JavaScript (`fields_only()` on the robot editor); the removed line with 
 album". Every change is a store of the working copy and announces itself. A page's gallery section and a
 robot's gallery are its two callers. **Its host's `write` is a store like any other and runs no Submit
 checks**: Submit and Publish ask them (`album_states_refusal`), so an album change cannot get round them.
+
+**`src/diff/word_diff.hpp` and `src/diff/md_runs.hpp` — what changed in a field's words.** `diff::word_diff(before,
+after)` is runs of `same` / `removed` / `added` over `tokens` (words and the spaces between), the common head and tail
+trimmed first and the comparison capped at 4,000,000 cells, past which the rest is one removed run and one added run
+(a coarse answer, never a slow page); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
+cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
+target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
+did. Pure, no Wt. A second diff is the copy that disagrees with the changes view.
+
+**`src/admin/draft_changes.hpp` and `src/admin/live_payload.hpp` — the change model.** `admin::compare(kind, live,
+draft, listed)` is every difference between two payloads: `section_changes` (added, removed, moved, its fields),
+`field_change`s with their runs and format notes, `photo_change`s (Added, Removed, Replaced, Words changed, each with
+`before_words` / `after_words`) and `album_changes` (cards in album order, `moves`, `unchanged`, and `left_out`: keys
+the draft adds that the image list lacks, which Publish would leave out). Ids follow the header's table and never hold
+an image key (`album_photo_id` hashes it). `live_payload(ctx, kind, id, &draft)` is live in the editors' own payload
+form, loading every album the draft names; pass the draft, and a `listed` that counts the draft's tray photos, or the
+view disagrees with Publish. The changes view (`draft_changes_view.cpp`, `changes_for_view`) and the comment quotes
+read the same model.
+
+**`src/admin/review_flow.hpp` and `src/admin/review_comment.hpp` — a draft's review on the task board.** `submission_for`
+is the record Submit hands to `draft_db::save` (one transaction with the draft); `after_submit` makes or moves the
+review task (none for a coach's own submit), `send_back` marks the draft sent back first, then moves the task and posts
+the note as the coach, and `close` archives the task with `Published`, `Draft discarded` or `Deleted`; each looks for the
+draft again after its task write and closes the task when it has gone, so a review never outlives its draft. Only
+`send_back` re-checks the sign-in; the callers re-check before the others. `review_comment` is "Comment on this
+change": `comment_targets` (the ids the view hooks, each with its quote), `comment_path` and `review_comment_prefill`,
+a quote that names a photo only by position and writes every `@` followed by U+2060, so a quoted name mentions nobody.
 
 **`src/admin/album_state.hpp` — an album as a draft holds it.** `album_state` (`album`, `base`, `photos`, each
 `album_photo` a key, caption and words), its JSON (`{"albums": …}`) and the old array form

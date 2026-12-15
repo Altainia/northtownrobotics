@@ -17,6 +17,7 @@
 #include "actor.hpp"
 #include "claim_token.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/migrator.hpp"
 #include "db/shared_connection.hpp"
 #include "display_name.hpp"
 #include "password_rules.hpp"
@@ -26,6 +27,9 @@
 
 namespace auth
 {
+	// The auth domain's migrations (version 2: parents lose drafting).
+	std::vector<db::migrator::migration> auth_migrations();
+
 	// Absolute, with no sliding renewal. Deliberately shorter than the 30 days
 	// altinf uses: these are high-school students, frequently on shared school
 	// computers.
@@ -740,6 +744,10 @@ namespace auth
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
 		std::optional<user_entry> find_user_by_id(long long user_id);
+		// What a session of this account would hold now: its role's set plus
+		// each per-person grant it holds (as fill_session_locked builds it).
+		// nullopt when the account is gone or its role does not parse.
+		std::optional<capability_set> session_capabilities_of(long long user_id);
 		// Ordered by username. Reading the roster is an administrative act
 		// like any other, so it takes an actor and returns an empty vector
 		// for one who may not: a session whose authority was revoked while
@@ -852,8 +860,9 @@ namespace auth
 		// upload_photos and draft_content are per-person grants, not part of
 		// any role. True when it took effect. Unlike the attendance grant,
 		// the actor needs only manage_users (re-read from their row), and
-		// the target must be a student, mentor or parent
-		// (auth::may_hold_content_grant). Write lock first, refused inside a
+		// the target must hold the grant's role: a student, mentor or parent
+		// for uploading (auth::may_hold_upload_grant), a student or mentor
+		// for drafting (auth::may_hold_draft_grant). Write lock first, refused inside a
 		// caller's transaction, like set_attendance_editor. draft_content
 		// implies upload_photos in the session set; the two are stored apart.
 		bool set_photo_uploader(const actor& by, long long user_id, bool granted);

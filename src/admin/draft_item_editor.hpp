@@ -16,6 +16,7 @@
 #include "admin/draft_checks.hpp"
 #include "admin/draft_db.hpp"
 #include "admin/draft_editor_frame.hpp"
+#include "admin/draft_changes_view.hpp"
 #include "admin/draft_item.hpp"
 #include "admin/draft_publish.hpp"
 #include "admin/revision_db.hpp"
@@ -155,7 +156,9 @@ namespace admin
 		// over and rebuilt (true), or refused (nullopt, already reported, the
 		// typing kept), with valid()'s sentences led by `refused` and a
 		// failed write said as `failed`. The form must be stored first.
-		std::optional<bool> submit_typing(const std::string& refused, const std::string& failed);
+		// `record`: Submit for review's own hand-over, which records a
+		// submission (the payload and live as it is now) with the draft.
+		std::optional<bool> submit_typing(const std::string& refused, const std::string& failed, bool record = false);
 		// The copy's entry as it would be handed over now: not stale, and
 		// passing what the entry can hold and Submit's checks (completed as
 		// they complete it). nullopt: reported (with `refused` leading
@@ -180,6 +183,8 @@ namespace admin
 
 		// Submit for review.
 		void save_draft();
+		// Send back… answered: the draft back to its author, with `note`.
+		void send_back_now(const std::string& note);
 		void discard_draft(int version);
 		// Preview: stores the form, then opens the preview of this person's
 		// copy, or the draft's when there is none.
