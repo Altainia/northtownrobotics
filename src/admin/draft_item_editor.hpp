@@ -184,7 +184,7 @@ namespace admin
 		// Submit for review.
 		void save_draft();
 		// Send back… answered: the draft back to its author, with `note`.
-		void send_back_now(const std::string& note);
+		void send_back_now(const send_back_press& press);
 		void discard_draft(int version);
 		// Preview: stores the form, then opens the preview of this person's
 		// copy, or the draft's when there is none.

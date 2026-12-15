@@ -128,7 +128,7 @@ TEST_CASE("draft_migration: a version 1 draft database is migrated to 2, backed 
 		const auto kept = migrated.find(admin::entity_kind::page, 3);
 		REQUIRE(kept.has_value());
 		CHECK(kept->payload.snapshot_json == "kept");
-		CHECK(migrated.set_sent_back(admin::entity_kind::page, 3, 5));
+		CHECK(migrated.set_sent_back(admin::entity_kind::page, 3, 5, kept->version) == admin::sent_back_write::marked);
 		REQUIRE(migrated.save(admin::entity_kind::page, 3, kept->payload, 1, 7, 0, {},
 		                      admin::submission_record{.live = {}, .submitter = 7}) == admin::draft_save::saved);
 		CHECK(migrated.find_submission(admin::entity_kind::page, 3, 1).has_value());

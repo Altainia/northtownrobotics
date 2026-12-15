@@ -10,6 +10,11 @@
 #include "temp_path.hpp"
 #include "put_copy.hpp"
 
+#include <algorithm>
+#include <array>
+#include <latch>
+#include <thread>
+
 namespace
 {
 	admin::draft_db make_db()
@@ -315,7 +320,7 @@ TEST_CASE("two owners keep separate copies", "[draft_db][unsaved]")
 	CHECK(db.find_unsaved(8, admin::entity_kind::sponsor, 3)->payload.snapshot_json == "eight's");
 }
 
-TEST_CASE("discard_unsaved_for_item and _for_owner remove only theirs", "[draft_db][unsaved]")
+TEST_CASE("discard_unsaved_for_item removes only the item's copies", "[draft_db][unsaved]")
 {
 	auto db = make_db();
 	REQUIRE(test_support::put_copy(db, 7, admin::entity_kind::robot, 3, payload("7 robot 3")));
@@ -334,13 +339,8 @@ TEST_CASE("discard_unsaved_for_item and _for_owner remove only theirs", "[draft_
 	CHECK(db.find_unsaved(7, admin::entity_kind::robot, 4).has_value());
 	CHECK(db.find_unsaved(7, admin::entity_kind::event, 3).has_value());
 	CHECK(db.find(admin::entity_kind::robot, 3).has_value());
-
-	// The owner: every copy of 7's, nobody else's.
-	db.discard_unsaved_for_owner(7);
-	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::robot, 4).has_value());
-	CHECK_FALSE(db.find_unsaved(7, admin::entity_kind::event, 3).has_value());
-	CHECK(db.find_unsaved(9, admin::entity_kind::page, 1).has_value());
-	CHECK(db.all_unsaved().size() == 1);
+	// An account's copies go with the account, inside its removal
+	// (purge_unsaved_of, a removal hook: test_media_worklist.cpp).
 }
 
 TEST_CASE("a fresh draft domain is at its newest version with the unsaved_copy table and its photo flag",
@@ -478,9 +478,6 @@ TEST_CASE("the unsaved-copy discards log a failure, never throw, and leave the s
 	CHECK_FALSE(done);
 	done = true;
 	CHECK_NOTHROW(done = db.discard_unsaved_for_item(admin::entity_kind::page, 3));
-	CHECK_FALSE(done);
-	done = true;
-	CHECK_NOTHROW(done = db.discard_unsaved_for_owner(7));
 	CHECK_FALSE(done);
 	CHECK(db.find_unsaved(7, admin::entity_kind::page, 3).has_value());
 }
@@ -1071,18 +1068,18 @@ TEST_CASE("draft_db: sent back is set on a draft, kept by a plain save, cleared 
           "[draft_db][submission]")
 {
 	auto db = make_db();
-	CHECK_FALSE(db.set_sent_back(admin::entity_kind::event, 2, 5));
+	CHECK(db.set_sent_back(admin::entity_kind::event, 2, 5, 1) == admin::sent_back_write::no_draft);
 	CHECK_FALSE(db.sent_back_of(admin::entity_kind::event, 2).has_value());
 
 	REQUIRE(db.save(admin::entity_kind::event, 2, payload("e"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
 	        admin::draft_save::saved);
-	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 5));
+	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 5, 1) == admin::sent_back_write::marked);
 	const auto back = db.sent_back_of(admin::entity_kind::event, 2);
 	REQUIRE(back.has_value());
 	CHECK(back->by == 5);
 	CHECK(back->at.isValid());
 	// Sending back again moves it to the newer sender.
-	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 6));
+	REQUIRE(db.set_sent_back(admin::entity_kind::event, 2, 6, 1) == admin::sent_back_write::marked);
 	CHECK(db.sent_back_of(admin::entity_kind::event, 2)->by == 6);
 	CHECK_FALSE(db.sent_back_of(admin::entity_kind::event, 3).has_value());
 
@@ -1104,7 +1101,7 @@ TEST_CASE("draft_db: a discard clears sent back and keeps the submissions", "[dr
 	auto db = make_db();
 	REQUIRE(db.save(admin::entity_kind::page, 8, payload("p"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
 	        admin::draft_save::saved);
-	REQUIRE(db.set_sent_back(admin::entity_kind::page, 8, 5));
+	REQUIRE(db.set_sent_back(admin::entity_kind::page, 8, 5, 1) == admin::sent_back_write::marked);
 	// A discard of another version deletes nothing and keeps it.
 	CHECK_FALSE(db.discard(admin::entity_kind::page, 8, 9));
 	CHECK(db.sent_back_of(admin::entity_kind::page, 8).has_value());
@@ -1175,7 +1172,7 @@ TEST_CASE("draft_db: forget_item takes an item's submissions and sent-back row, 
 	{
 		REQUIRE(db.save(admin::entity_kind::sponsor, id, payload("s"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
 		        admin::draft_save::saved);
-		REQUIRE(db.set_sent_back(admin::entity_kind::sponsor, id, 5));
+		REQUIRE(db.set_sent_back(admin::entity_kind::sponsor, id, 5, 1) == admin::sent_back_write::marked);
 	}
 	REQUIRE(db.save(admin::entity_kind::page, 1, payload("p"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
 	        admin::draft_save::saved);
@@ -1189,4 +1186,117 @@ TEST_CASE("draft_db: forget_item takes an item's submissions and sent-back row, 
 	CHECK(db.submissions(admin::entity_kind::page, 1).size() == 1);
 	// Nothing to forget is not a failure.
 	CHECK(db.forget_item(admin::entity_kind::event, 99));
+}
+
+TEST_CASE("draft_db: two Submits of one draft at the same version: one saved, one refused, one submission added",
+          "[draft_db][submission]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-double-submit").string() + ".sqlite3";
+	admin::draft_db db{path};
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("first"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+
+	// Two sessions, each on its own thread and connection, press Submit over
+	// version 1 at once. The threads only record; Catch2 asserts after.
+	std::array<admin::draft_save, 2> results{admin::draft_save::failed, admin::draft_save::failed};
+	std::latch                       ready{2};
+	const auto                       submit = [&](int i) {
+    ready.arrive_and_wait();
+    results[static_cast<std::size_t>(i)] =
+      db.save(admin::entity_kind::robot, 4, payload("mine " + std::to_string(i)), 1, 8 + i, 0, {},
+		                                record_of("l" + std::to_string(i), 8 + i));
+	};
+	std::thread a{submit, 0};
+	std::thread b{submit, 1};
+	a.join();
+	b.join();
+
+	CHECK(std::ranges::count(results, admin::draft_save::saved) == 1);
+	CHECK(std::ranges::count(results, admin::draft_save::stale) == 1);
+	const auto subs = db.submissions(admin::entity_kind::robot, 4);
+	REQUIRE(subs.size() == 2);
+	CHECK(subs[1].number == 2);
+	const auto draft = db.find(admin::entity_kind::robot, 4);
+	REQUIRE(draft.has_value());
+	CHECK(draft->version == 2);
+	// The submission kept is the winner's.
+	CHECK(subs[1].submitted == draft->payload);
+	CHECK(subs[1].submitted_by == draft->saved_by);
+}
+
+TEST_CASE("draft_db: a takedown whose write rolls back leaves every submission as it was",
+          "[draft_db][submission]")
+{
+	const auto      path = test_support::unique_temp_path("draft-db-strip-rollback").string() + ".sqlite3";
+	admin::draft_db db{path};
+	const auto      naming = payload("robot", {{"robot-hero", "photo.x", "Names a student", "", "", false}});
+	for(const long long id: {1LL, 2LL})
+	{
+		REQUIRE(db.save(admin::entity_kind::robot, id, naming, std::nullopt, 7, 0, {},
+		                admin::submission_record{.live = naming, .submitter = 7}) == admin::draft_save::saved);
+		REQUIRE(db.save(admin::entity_kind::robot, id, payload("robot"), 1, 7, 0) == admin::draft_save::saved);
+	}
+	{
+		// The second item's update is refused by the database, after the
+		// first item's has been written.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("create trigger refuse_second before update on draft_submission when old.entity_id = 2 "
+		              "begin select raise(abort, 'refused'); end");
+		t.commit();
+	}
+
+	CHECK_FALSE(db.strip_key_from_drafts("photo.x"));
+
+	for(const long long id: {1LL, 2LL})
+	{
+		const auto kept = db.find_submission(admin::entity_kind::robot, id, 1);
+		REQUIRE(kept.has_value());
+		CHECK(kept->submitted == naming);
+		CHECK(kept->live == naming);
+	}
+}
+
+TEST_CASE("draft_db: a takedown finds a key with characters JSON may escape", "[draft_db][submission]")
+{
+	auto       db     = make_db();
+	const auto naming = payload("robot", {{"robot-hero", "odd/key\"x", "a", "", "", false}});
+	REQUIRE(db.save(admin::entity_kind::robot, 1, naming, std::nullopt, 7, 0, {},
+	                admin::submission_record{.live = payload("live"), .submitter = 7}) == admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 1, payload("robot"), 1, 7, 0) == admin::draft_save::saved);
+
+	REQUIRE(db.strip_key_from_drafts("odd/key\"x"));
+
+	const auto kept = db.find_submission(admin::entity_kind::robot, 1, 1);
+	REQUIRE(kept.has_value());
+	CHECK(kept->submitted.placements.empty());
+	CHECK(kept->live == payload("live"));
+}
+
+TEST_CASE("draft_db: sent back is written only over the draft version the coach read, at the time given",
+          "[draft_db][submission]")
+{
+	auto db = make_db();
+	CHECK(db.set_sent_back(admin::entity_kind::page, 2, 5, 1) == admin::sent_back_write::no_draft);
+	REQUIRE(db.save(admin::entity_kind::page, 2, payload("p"), std::nullopt, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::page, 2, payload("p2"), 1, 7, 0, {}, record_of("l", 7)) ==
+	        admin::draft_save::saved);
+
+	// The coach read version 1; the draft is at 2 now.
+	CHECK(db.set_sent_back(admin::entity_kind::page, 2, 5, 1) == admin::sent_back_write::changed);
+	CHECK_FALSE(db.sent_back_of(admin::entity_kind::page, 2).has_value());
+
+	REQUIRE(db.set_sent_back(admin::entity_kind::page, 2, 5, 2) == admin::sent_back_write::marked);
+	const auto first = db.sent_back_of(admin::entity_kind::page, 2);
+	REQUIRE(first.has_value());
+
+	// Put back as it was: the original sender and time.
+	const auto then = Wt::WDateTime::currentDateTime().addDays(-3);
+	REQUIRE(db.set_sent_back(admin::entity_kind::page, 2, 9, 2, then) == admin::sent_back_write::marked);
+	const auto back = db.sent_back_of(admin::entity_kind::page, 2);
+	REQUIRE(back.has_value());
+	CHECK(back->by == 9);
+	CHECK(back->at.toTime_t() == then.toTime_t());
 }

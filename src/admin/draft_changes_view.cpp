@@ -1127,6 +1127,40 @@ namespace admin
 		return compare(kind, live, draft, listed);
 	}
 
+	namespace
+	{
+		// A submission view's address written before the page's slug changed
+		// (an old review comment's "See this change"): the page whose
+		// submission `number` was submitted under `slug`, or compared with a
+		// live page of that slug, when exactly one page still there has one.
+		std::optional<page_entry> page_by_former_slug(const render_context& ctx, const std::string& slug, int number)
+		{
+			std::optional<page_entry> found;
+			for(const auto& sub: ctx.drafts.submissions_holding(entity_kind::page, number, "\"" + slug + "\""))
+			{
+				const auto named = [&](const draft_payload& side) {
+					const auto snap = page_from_json(side.snapshot_json);
+					return snap.has_value() && snap->page.slug == slug;
+				};
+				if(!named(sub.submitted) && !named(sub.live))
+				{
+					continue;
+				}
+				auto page = ctx.content.find_page_by_id(sub.entity_id);
+				if(!page.has_value())
+				{
+					continue;
+				}
+				if(found.has_value() && found->id != page->id)
+				{
+					return std::nullopt;
+				}
+				found = std::move(page);
+			}
+			return found;
+		}
+	} // namespace
+
 	std::unique_ptr<Wt::WWidget> make_page_changes(const std::string& slug, const render_context& ctx,
 	                                               changes_which which, const comment_link_hook& comment_link)
 	{
@@ -1134,7 +1168,11 @@ namespace admin
 		{
 			return nullptr;
 		}
-		const auto page = ctx.content.find_page(slug);
+		auto page = ctx.content.find_page(slug);
+		if(!page.has_value() && which.of == changes_of::submission)
+		{
+			page = page_by_former_slug(ctx, slug, which.number);
+		}
 		if(!page.has_value())
 		{
 			return nullptr;

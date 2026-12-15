@@ -764,7 +764,7 @@ namespace admin
 
 			void save_draft();
 			// Send back… answered: the draft back to its author, with `note`.
-			void send_back_now(const std::string& note);
+			void send_back_now(const send_back_press& press);
 			void add_section();
 			void remove_section(long long section_id);
 			// A move button's press: the move, then the focus on the pressed
@@ -1356,7 +1356,7 @@ namespace admin
 			m_frame->add_bar(
 			  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
 			  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
-			  [this] { discard_unsaved_now(); }, [this](const std::string& note) { send_back_now(note); });
+			  [this] { discard_unsaved_now(); }, [this](const send_back_press& press) { send_back_now(press); });
 			m_frame->add_this_block(
 			  m_body, state, [this] { unpublish_now(); }, [this] { remove_page(); },
 			  "Take " + m_live->title + " off the site? It stays here and can be published again.",
@@ -1412,6 +1412,7 @@ namespace admin
 			                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
 			                   .has_copy              = m_copy_found.has_value(),
 			                   .send_back_to          = review.send_back_to,
+			                   .cannot_send_back_to   = review.cannot_send_back_to,
 			                   .sent_back_by          = review.sent_back_by,
 			                   .review_task_id        = review.task_id};
 		}
@@ -2053,14 +2054,13 @@ namespace admin
 			announce("Submitted for review.", note.value_or(std::string{}));
 		}
 
-		void page_editor_screen::send_back_now(const std::string& note)
+		void page_editor_screen::send_back_now(const send_back_press& press)
 		{
 			if(!may_publish("sent back") || !stored_first("sent back"))
 			{
 				return;
 			}
-			const auto author  = frame_now().send_back_to;
-			const auto refusal = admin::send_back(m_ctx, entity_kind::page, m_page_id, note);
+			const auto refusal = admin::send_back(m_ctx, entity_kind::page, m_page_id, press.note, press.draft_version);
 			if(refusal.has_value())
 			{
 				// Empty: the sign-in ended, and the tab is already retired.
@@ -2072,7 +2072,7 @@ namespace admin
 				return;
 			}
 			rebuilt();
-			announce("Sent back to " + author.value_or(std::string{"its author"}) + ".");
+			announce("Sent back to " + press.author + ".");
 		}
 
 		void page_editor_screen::preview_now()

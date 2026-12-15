@@ -24,6 +24,12 @@ struct render_context; // widgets/render_context.hpp
 // words removed and added, cut at quote_limit code points.
 namespace admin
 {
+	// `path` on the site's own address (NORTHTOWN_SITE_URL, its trailing
+	// slashes dropped), for a link read away from the page it was made on (a
+	// comment, a task's description, a mail); `path` alone when `site_url` is
+	// empty.
+	std::string site_link(std::string_view site_url, std::string_view path);
+
 	// The longest quote, in code points, before "…".
 	inline constexpr std::size_t quote_limit = 300;
 

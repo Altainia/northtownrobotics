@@ -434,20 +434,30 @@ namespace admin
 			return p;
 		}
 
-		using submission_row =
-		  std::tuple<long long, std::string, long long, int, std::string, std::string, std::string, std::string,
-		             std::string, std::string, long long, Wt::WDateTime>;
+		// A submission_info's columns, in info_row's order: every submission
+		// query selects them first, so the full row and the info alone read
+		// one list and cannot drift apart.
+		using info_row                                     = std::tuple<int, long long, Wt::WDateTime>;
+		constexpr std::string_view submission_info_columns = "number, submitted_by, submitted_at";
 
-		constexpr const char* submission_columns =
-		  "select id, entity_kind, entity_id, number, submitted_snapshot_json, submitted_placements_json, "
-		  "submitted_album_changes_json, live_snapshot_json, live_placements_json, live_album_changes_json, "
-		  "submitted_by, submitted_at from draft_submission";
+		using submission_row =
+		  std::tuple<int, long long, Wt::WDateTime, long long, std::string, long long, std::string, std::string,
+		             std::string, std::string, std::string, std::string>;
+
+		const std::string submission_columns =
+		  "select " + std::string{submission_info_columns} +
+		  ", id, entity_kind, entity_id, submitted_snapshot_json, submitted_placements_json, "
+		  "submitted_album_changes_json, live_snapshot_json, live_placements_json, live_album_changes_json "
+		  "from draft_submission";
+
+		const std::string submission_info_query =
+		  "select " + std::string{submission_info_columns} + " from draft_submission";
 
 		std::optional<submission> to_submission(Wt::Dbo::Session& session, const submission_row& row)
 		{
-			const auto& [id, kind_name, entity_id, number, s_snap, s_places, s_albums, l_snap, l_places, l_albums, by,
-			             at] = row;
-			const auto kind  = entity_kind_from_string(kind_name);
+			const auto& [number, by, at, id, kind_name, entity_id, s_snap, s_places, s_albums, l_snap, l_places,
+			             l_albums] = row;
+			const auto kind        = entity_kind_from_string(kind_name);
 			if(!kind)
 			{
 				std::cerr << "draft_db: skipping submission " << id << " with unrecognized entity_kind '" << kind_name
@@ -493,6 +503,17 @@ namespace admin
 			  .bind(album_states_to_json(record.live.album_states))
 			  .bind(record.submitter)
 			  .bind(at);
+		}
+
+		// The text is written byte for byte inside a JSON string by any
+		// serializer: ASCII letters, digits and . _ - only (every image key
+		// the site makes). Anything else may come out escaped.
+		bool json_spells_as_is(std::string_view text)
+		{
+			return !text.empty() && std::ranges::all_of(text, [](char c) {
+				return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
+				       c == '_' || c == '-';
+			});
 		}
 
 		void clear_sent_back(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
@@ -808,12 +829,36 @@ namespace admin
 		return std::nullopt;
 	}
 
+	std::vector<submission> draft_db::submissions_holding(entity_kind kind, int number, const std::string& text)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo()
+		                    .query<submission_row>(submission_columns)
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("number = ?")
+		                    .bind(number)
+		                    .where("(instr(submitted_snapshot_json, ?) > 0 or instr(live_snapshot_json, ?) > 0)")
+		                    .bind(text)
+		                    .bind(text)
+		                    .orderBy("entity_id")
+		                    .resultList();
+		std::vector<submission> out;
+		for(const auto& row: rows)
+		{
+			if(auto s = to_submission(dbo(), row))
+			{
+				out.push_back(std::move(*s));
+			}
+		}
+		return out;
+	}
+
 	std::optional<submission_info> draft_db::latest_submission_info(entity_kind kind, long long entity_id)
 	{
 		Wt::Dbo::Transaction t{dbo()};
-		using info_row  = std::tuple<int, long long, Wt::WDateTime>;
-		const auto rows = dbo()
-		                    .query<info_row>("select number, submitted_by, submitted_at from draft_submission")
+		const auto           rows = dbo()
+		                    .query<info_row>(submission_info_query)
 		                    .where("entity_kind = ?")
 		                    .bind(std::string{to_string(kind)})
 		                    .where("entity_id = ?")
@@ -828,26 +873,33 @@ namespace admin
 		return std::nullopt;
 	}
 
-	bool draft_db::set_sent_back(entity_kind kind, long long entity_id, long long by)
+	sent_back_write draft_db::set_sent_back(entity_kind kind, long long entity_id, long long by, int draft_version,
+	                                        std::optional<Wt::WDateTime> at)
 	{
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
-			return false;
+			std::cerr << "draft_db: sending a draft back found a transaction already open\n";
+			return sent_back_write::failed;
 		}
 		try
 		{
 			const std::string kind_name{to_string(kind)};
-			const int         drafts = dbo()
-			                     .query<int>("select count(*) from content_draft where entity_kind = ? and "
-			                                 "entity_id = ?")
-			                     .bind(kind_name)
-			                     .bind(entity_id)
-			                     .resultValue();
-			if(drafts == 0)
+			const auto        versions = dbo()
+			                        .query<int>("select draft_version from content_draft where entity_kind = ? and "
+			                                    "entity_id = ?")
+			                        .bind(kind_name)
+			                        .bind(entity_id)
+			                        .resultList();
+			if(versions.empty())
 			{
 				guard->rollback();
-				return false;
+				return sent_back_write::no_draft;
+			}
+			if(*versions.begin() != draft_version)
+			{
+				guard->rollback();
+				return sent_back_write::changed;
 			}
 			dbo()
 			  .execute("insert into draft_sent_back (entity_kind, entity_id, sent_by, sent_at) values (?, ?, ?, ?) "
@@ -856,15 +908,15 @@ namespace admin
 			  .bind(kind_name)
 			  .bind(entity_id)
 			  .bind(by)
-			  .bind(Wt::WDateTime::currentDateTime());
+			  .bind(at.value_or(Wt::WDateTime::currentDateTime()));
 			guard->commit();
-			return true;
+			return sent_back_write::marked;
 		}
 		catch(const std::exception& e)
 		{
 			std::cerr << "draft_db: sending a draft back failed: " << e.what() << "\n";
 			guard->rollback();
-			return false;
+			return sent_back_write::failed;
 		}
 	}
 
@@ -911,22 +963,37 @@ namespace admin
 	{
 		try
 		{
-			Wt::Dbo::Transaction t{dbo()};
-			dbo()
-			  .execute("delete from draft_submission where entity_kind = ? and entity_id = ?")
-			  .bind(std::string{to_string(kind)})
-			  .bind(entity_id);
-			clear_sent_back(dbo(), kind, entity_id);
-			t.commit();
-			return true;
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "draft_db: forgetting a deleted item's submissions failed: " << e.what() << "\n";
-			forget_unflushed(dbo());
+			auto guard = db::begin_immediate(conn(), dbo());
+			if(!guard)
+			{
+				std::cerr << "draft_db: forgetting a deleted item's submissions found a transaction already open\n";
+				return false;
+			}
+			try
+			{
+				dbo()
+				  .execute("delete from draft_submission where entity_kind = ? and entity_id = ?")
+				  .bind(std::string{to_string(kind)})
+				  .bind(entity_id);
+				clear_sent_back(dbo(), kind, entity_id);
+				guard->commit();
+				return true;
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "draft_db: forgetting a deleted item's submissions failed: " << e.what() << "\n";
+				guard->rollback();
+			}
+			catch(...)
+			{
+				std::cerr << "draft_db: forgetting a deleted item's submissions failed\n";
+				guard->rollback();
+			}
 		}
 		catch(...)
 		{
+			// The guard's own end (a COMMIT on scope exit that failed) or a
+			// log line that threw: nothing more to undo here.
 			std::cerr << "draft_db: forgetting a deleted item's submissions failed\n";
 			forget_unflushed(dbo());
 		}
@@ -1231,23 +1298,6 @@ namespace admin
 		}
 	}
 
-	bool draft_db::discard_unsaved_for_owner(long long owner)
-	{
-		try
-		{
-			Wt::Dbo::Transaction t{dbo()};
-			purge_unsaved_of(owner, dbo());
-			t.commit();
-			return true;
-		}
-		catch(const std::exception& e)
-		{
-			std::cerr << "draft_db: discarding an account's unsaved copies failed: " << e.what() << "\n";
-			forget_unflushed(dbo());
-			return false;
-		}
-	}
-
 	bool draft_db::strip_key_from_unsaved(const std::string& key)
 	{
 		if(key.empty())
@@ -1327,14 +1377,26 @@ namespace admin
 			dbo().flush();
 			// Every submission's both sides too: a record, but it names a
 			// photo that is gone, and its words may name a student.
-			using side_row  = std::tuple<long long, std::string, std::string, std::string, std::string, std::string,
-			                             std::string, std::string>;
-			const auto rows = dbo()
-			                    .query<side_row>("select id, entity_kind, submitted_snapshot_json, "
-			                                     "submitted_placements_json, submitted_album_changes_json, "
-			                                     "live_snapshot_json, live_placements_json, live_album_changes_json "
-			                                     "from draft_submission")
-			                    .resultList();
+			using side_row = std::tuple<long long, std::string, std::string, std::string, std::string, std::string,
+			                            std::string, std::string>;
+			// Only the rows whose stored text holds the key are parsed, when
+			// the key is spelled the same inside a JSON string (no character
+			// a serializer may escape); any other key reads every row.
+			auto query = dbo().query<side_row>(
+			  "select id, entity_kind, submitted_snapshot_json, submitted_placements_json, "
+			  "submitted_album_changes_json, live_snapshot_json, live_placements_json, live_album_changes_json "
+			  "from draft_submission");
+			if(json_spells_as_is(key))
+			{
+				query.where("(instr(submitted_snapshot_json, ?) > 0 or instr(submitted_placements_json, ?) > 0 or "
+				            "instr(submitted_album_changes_json, ?) > 0 or instr(live_snapshot_json, ?) > 0 or "
+				            "instr(live_placements_json, ?) > 0 or instr(live_album_changes_json, ?) > 0)");
+				for(int i = 0; i < 6; ++i)
+				{
+					query.bind(key);
+				}
+			}
+			const auto rows = query.resultList();
 			for(const auto& [id, kind_name, s_snap, s_places, s_albums, l_snap, l_places, l_albums]: rows)
 			{
 				const auto kind = entity_kind_from_string(kind_name);

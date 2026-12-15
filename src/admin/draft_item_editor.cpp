@@ -349,7 +349,7 @@ namespace admin
 		m_frame->add_bar(
 		  m_body, state, [this] { save_draft(); }, [this] { start_publish(); },
 		  [this](int version) { discard_draft(version); }, [this] { preview_now(); },
-		  [this] { discard_unsaved_now(); }, [this](const std::string& note) { send_back_now(note); });
+		  [this] { discard_unsaved_now(); }, [this](const send_back_press& press) { send_back_now(press); });
 		const auto& name = traits::name(*m_live);
 		m_frame->add_this_block(
 		  m_body, state, [this] { unpublish_now(); }, [this] { remove_item(); },
@@ -378,6 +378,7 @@ namespace admin
 		                   .unsaved_photo_removed = m_copy.has_value() && m_copy->photo_removed,
 		                   .has_copy              = m_copy_found.has_value(),
 		                   .send_back_to          = review.send_back_to,
+		                   .cannot_send_back_to   = review.cannot_send_back_to,
 		                   .sent_back_by          = review.sent_back_by,
 		                   .review_task_id        = review.task_id};
 	}
@@ -490,14 +491,13 @@ namespace admin
 	}
 
 	template<typename Entry>
-	void draft_item_editor<Entry>::send_back_now(const std::string& note)
+	void draft_item_editor<Entry>::send_back_now(const send_back_press& press)
 	{
 		if(!may_publish("sent back") || !stored_first("sent back"))
 		{
 			return;
 		}
-		const auto author  = frame_now().send_back_to;
-		const auto refusal = admin::send_back(m_ctx, traits::kind, m_id, note);
+		const auto refusal = admin::send_back(m_ctx, traits::kind, m_id, press.note, press.draft_version);
 		if(refusal.has_value())
 		{
 			// Empty: the sign-in ended, and the tab is already retired.
@@ -509,7 +509,7 @@ namespace admin
 			return;
 		}
 		rebuilt();
-		announce("Sent back to " + author.value_or(std::string{"its author"}) + ".");
+		announce("Sent back to " + press.author + ".");
 	}
 
 	template<typename Entry>

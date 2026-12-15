@@ -234,8 +234,8 @@ namespace admin
 	void draft_editor_frame::add_bar(Wt::WContainerWidget* parent, const frame_state& state,
 	                                 std::function<void()> on_save, std::function<void()> on_publish,
 	                                 std::function<void(int)> on_discard, std::function<void()> on_preview,
-	                                 std::function<void()>                   on_discard_mine,
-	                                 std::function<void(const std::string&)> on_send_back)
+	                                 std::function<void()>                       on_discard_mine,
+	                                 std::function<void(const send_back_press&)> on_send_back)
 	{
 		m_save         = nullptr;
 		m_publish      = nullptr;
@@ -321,12 +321,20 @@ namespace admin
 		}
 		// A student's draft goes back to them with a coach's note, on the
 		// task board (review spec, call 5).
-		if(state.send_back_to.has_value() && on_send_back)
+		if(state.send_back_to.has_value() && state.draft.has_value() && on_send_back)
 		{
 			auto* const send = ui::add_button(actions, "Send back…", ui::button_kind::secondary, "send-back");
-			send->clicked().connect([this, send, author = *state.send_back_to, on_send_back = std::move(on_send_back)] {
-				ask_send_back(*send, author, on_send_back);
-			});
+			send->clicked().connect(
+			  [this, send, author = *state.send_back_to, version = state.draft->version,
+			   on_send_back = std::move(on_send_back)] { ask_send_back(*send, author, version, on_send_back); });
+		}
+		else if(state.cannot_send_back_to.has_value() && state.draft.has_value())
+		{
+			// Where Send back… would be, why it is not.
+			auto* const why = ui::add_text(
+			  actions, *state.cannot_send_back_to + " can no longer draft, so this draft cannot be sent back.",
+			  "editor-bar-note");
+			why->setId("send-back-unavailable");
 		}
 		// With a copy it publishes the copy; with a draft, the draft; Not on
 		// the site with neither, the item as it stands (how an Unpublish is
@@ -409,8 +417,8 @@ namespace admin
 		}
 	}
 
-	void draft_editor_frame::ask_send_back(const Wt::WWidget& opener, const std::string& author,
-	                                       std::function<void(const std::string&)> on_send_back)
+	void draft_editor_frame::ask_send_back(const Wt::WWidget& opener, const std::string& author, int draft_version,
+	                                       std::function<void(const send_back_press&)> on_send_back)
 	{
 		const bool in_popup = Wt::WApplication::instance()->environment().ajax() && m_send_back_popup != nullptr;
 		// The note field, drawn by the question in either form; read at the
@@ -438,14 +446,14 @@ namespace admin
 		                   }};
 		if(in_popup)
 		{
-			c.on_confirm = [this, note, on_send_back](const std::string&) {
+			c.on_confirm = [this, note, author, draft_version, on_send_back](const std::string&) {
 				const auto text = *note != nullptr ? (*note)->text().toUTF8() : std::string{};
 				// The bar is rebuilt by what follows: the focus goes to the title.
 				if(m_focus_target && m_send_back_popup != nullptr)
 				{
 					m_send_back_popup->return_focus_to(*m_focus_target);
 				}
-				on_send_back(text);
+				on_send_back({.note = text, .author = author, .draft_version = draft_version});
 			};
 			m_send_back_popup->ask(std::move(c), opener);
 			return;
@@ -464,13 +472,13 @@ namespace admin
 				m_confirm_host->clear();
 			}
 		};
-		c.on_confirm = [this, note, on_send_back](const std::string&) {
+		c.on_confirm = [this, note, author, draft_version, on_send_back](const std::string&) {
 			const auto text = *note != nullptr ? (*note)->text().toUTF8() : std::string{};
 			if(m_confirm_host)
 			{
 				m_confirm_host->clear();
 			}
-			on_send_back(text);
+			on_send_back({.note = text, .author = author, .draft_version = draft_version});
 		};
 		ui::add_inline_confirmation(m_confirm_host.get(), std::move(c), ui::inline_focus::safe);
 	}

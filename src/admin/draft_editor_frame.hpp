@@ -197,8 +197,21 @@ namespace admin
 		// offered, to this author; the draft was sent back by this person,
 		// and the review task to see.
 		std::optional<std::string> send_back_to;
+		// Not offered, because the draft's author (not a coach) can no
+		// longer take it up: their name, for the note that says so.
+		std::optional<std::string> cannot_send_back_to;
 		std::optional<std::string> sent_back_by;
 		std::optional<long long>   review_task_id;
+	};
+
+	// A confirmed Send back…: the coach's note, the author's name as the bar
+	// showed it, and the draft version the bar was built over (a Submit
+	// since is refused, review_flow.hpp's send_back).
+	struct send_back_press
+	{
+		std::string note;
+		std::string author;
+		int         draft_version{0};
 	};
 
 	// The parts every draft editor shares (drafts spec §7): the draft banner,
@@ -256,11 +269,14 @@ namespace admin
 		// offered it (frame_state::send_back_to), Send back… (#send-back,
 		// secondary) before Publish…: it asks "Send this draft back to
 		// <author>?" with an optional note (#send-back-note), then
-		// on_send_back with the note.
+		// on_send_back with the note, the author's name and the draft version
+		// the bar was built over. For a publisher whose draft's author can no
+		// longer take it up (frame_state::cannot_send_back_to), a note in its
+		// place (#send-back-unavailable).
 		void add_bar(Wt::WContainerWidget* parent, const frame_state& state, std::function<void()> on_save,
 		             std::function<void()> on_publish, std::function<void(int)> on_discard,
 		             std::function<void()> on_preview, std::function<void()> on_discard_mine = {},
-		             std::function<void(const std::string&)> on_send_back = {});
+		             std::function<void(const send_back_press&)> on_send_back = {});
 		// The "This <kind>" block (#<this_id>): the state, and for a
 		// publisher Unpublish… (when live) and Delete <kind>… (may_delete),
 		// each asking first with the question given.
@@ -334,8 +350,8 @@ namespace admin
 	private:
 		void fill_confirmation(Wt::WContainerWidget* host, bool in_popup);
 		// Send back…'s question, in the popup or in the confirm host.
-		void ask_send_back(const Wt::WWidget& opener, const std::string& author,
-		                   std::function<void(const std::string&)> on_send_back);
+		void ask_send_back(const Wt::WWidget& opener, const std::string& author, int draft_version,
+		                   std::function<void(const send_back_press&)> on_send_back);
 		// The browser's store request, from working_copy.js.
 		void store_from_browser(int seq);
 		// working_copy.js's state after a store: `seq` 0 for a press's.
