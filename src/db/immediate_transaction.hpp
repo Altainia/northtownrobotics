@@ -43,15 +43,27 @@ namespace db
 	// read again at the next access), so a C& or C* taken from a ptr before
 	// this call (operator*, operator->, modify()) dangles after it: hold
 	// ptrs, never references, across a rollback.
+	//
+	// A failed flush stops at the object that failed and leaves every object
+	// queued after it, which discardUnflushed() does not drop when it is a
+	// new add(): the flush is repeated, each failure taking its object out of
+	// the queue, until one goes through (or flush_passes have failed), so
+	// everything queued is inside the transaction its rollback undoes.
+	inline constexpr int flush_passes = 64;
+
 	inline void rollback_and_forget(Wt::Dbo::Transaction& transaction, Wt::Dbo::Session& session) noexcept
 	{
-		try
+		for(int pass = 0; pass < flush_passes; ++pass)
 		{
-			session.flush();
-		}
-		catch(...)
-		{
-			// What could not be flushed is dropped below with the rest.
+			try
+			{
+				session.flush();
+				break;
+			}
+			catch(...)
+			{
+				// That object is out of the queue; flush what follows it.
+			}
 		}
 		try
 		{

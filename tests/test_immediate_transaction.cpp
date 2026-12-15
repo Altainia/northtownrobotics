@@ -51,6 +51,9 @@ namespace
 			t.commit();
 		}
 
+		// The row count, inside whatever transaction is open.
+		int stored_in_transaction() { return session.query<int>("select count(*) from probe").resultValue(); }
+
 		// Read in a transaction of its own, after the one under test.
 		std::pair<int, int> stored()
 		{
@@ -139,4 +142,43 @@ TEST_CASE("a guard that runs no statement leaves no immediate request behind", "
 		guard->commit();
 	}
 	CHECK(f.conn->last_transaction_was_immediate());
+}
+
+TEST_CASE("rollback forgets every queued object when more than one refuses to flush", "[immediate_transaction]")
+{
+	fixture f;
+	{
+		Wt::Dbo::Transaction t{f.session};
+		f.session.execute("create trigger refuse_ten before insert on probe when new.value = 10 "
+		                  "begin select raise(abort, 'refused'); end");
+		f.session.execute("create trigger refuse_eleven before insert on probe when new.value = 11 "
+		                  "begin select raise(abort, 'refused'); end");
+		t.commit();
+	}
+	{
+		auto guard = db::begin_immediate(*f.conn, f.session);
+		REQUIRE(guard.has_value());
+		// A statement first, so the transaction has begun.
+		REQUIRE(f.stored_in_transaction() == 1);
+		for(const int value: {10, 11, 12})
+		{
+			auto fresh   = std::make_unique<probe>();
+			fresh->value = value;
+			f.session.add(std::move(fresh));
+		}
+		guard->rollback();
+	}
+	// The session's next transaction writes only its own row.
+	{
+		Wt::Dbo::Transaction t{f.session};
+		auto                 fresh = std::make_unique<probe>();
+		fresh->value               = 13;
+		f.session.add(std::move(fresh));
+		t.commit();
+	}
+	Wt::Dbo::Transaction t{f.session};
+	CHECK(f.session.query<int>("select count(*) from probe where value = 12").resultValue() == 0);
+	CHECK(f.session.query<int>("select count(*) from probe where value in (10, 11)").resultValue() == 0);
+	CHECK(f.session.query<int>("select count(*) from probe").resultValue() == 2);
+	t.commit();
 }

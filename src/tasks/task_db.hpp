@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "attachment_guard.hpp"
@@ -850,6 +851,11 @@ namespace tasks
 		// mentioned member's. Call after committing the transaction that
 		// post_comment_locked wrote into.
 		void engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted);
+		// A review write's watch work after its commit (consider_auto_watch,
+		// engage_watches_for_comment): a failure is logged and its queued
+		// changes forgotten, and the committed write still answers success.
+		void after_review_commit(std::string_view what, const std::function<void()>& work) noexcept;
+		void forget_queued() noexcept;
 
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.

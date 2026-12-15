@@ -1338,6 +1338,39 @@ namespace tasks
 		return entry;
 	}
 
+	void task_db::after_review_commit(std::string_view what, const std::function<void()>& work) noexcept
+	{
+		// The review write has committed: a failure here is logged, and what
+		// it queued forgotten, but never turns the committed write into a
+		// refusal.
+		try
+		{
+			work();
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "task_db: " << what << " failed after the write committed: " << e.what() << "\n";
+			forget_queued();
+		}
+		catch(...)
+		{
+			std::cerr << "task_db: " << what << " failed after the write committed\n";
+			forget_queued();
+		}
+	}
+
+	void task_db::forget_queued() noexcept
+	{
+		try
+		{
+			dbo().discardUnflushed();
+		}
+		catch(...)
+		{
+			// Nothing more to drop.
+		}
+	}
+
 	std::expected<task_entry, task_error> task_db::submit_review(const review_of& review, const std::string& title,
 	                                                             const std::string& description, long long actor,
 	                                                             const std::vector<long long>& watchers)
@@ -1422,10 +1455,12 @@ namespace tasks
 			auto after = entry_from_locked(row);
 			guard->commit();
 			after.version = row.version(); // see update_task
-			for(const auto user_id: newly_assigned)
-			{
-				consider_auto_watch(user_id, after.id, /*on_create=*/false);
-			}
+			after_review_commit("watching a review's assignees", [&] {
+				for(const auto user_id: newly_assigned)
+				{
+					consider_auto_watch(user_id, after.id, /*on_create=*/false);
+				}
+			});
 			return after;
 		}
 		catch(const Wt::Dbo::Exception& e)
@@ -1481,10 +1516,12 @@ namespace tasks
 			auto after = entry_from_locked(row);
 			guard->commit();
 			after.version = row.version(); // see update_task
-			for(const auto user_id: newly_assigned)
-			{
-				consider_auto_watch(user_id, after.id, /*on_create=*/false);
-			}
+			after_review_commit("watching a review's assignees", [&] {
+				for(const auto user_id: newly_assigned)
+				{
+					consider_auto_watch(user_id, after.id, /*on_create=*/false);
+				}
+			});
 			return after;
 		}
 		catch(const Wt::Dbo::Exception& e)
@@ -1524,8 +1561,9 @@ namespace tasks
 
 			auto after = entry_from_locked(row);
 			guard->commit();
-			engage_watches_for_comment(after.id, actor, posted);
 			after.version = row.version(); // see update_task
+			after_review_commit("watching a review's closing note",
+			                    [&] { engage_watches_for_comment(after.id, actor, posted); });
 			return after;
 		}
 		catch(const Wt::Dbo::Exception& e)
