@@ -330,7 +330,8 @@ std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& 
 	{
 		query.where("published = ?").bind(true);
 	}
-	const auto results = query.orderBy("sort_order, name").resultList();
+	// The id breaks a tie, so the Sponsors list and the page agree.
+	const auto results = query.orderBy("sort_order, name, id").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
@@ -458,11 +459,15 @@ bool content_db::update_sponsor(const sponsor_entry& e)
 		return false;
 	}
 
+	// The order is the Sponsors list's alone (reorder_sponsors): the stored
+	// one is kept, and a new tier puts the sponsor after its last.
+	const auto order = sponsor_order_locked(e.id, e.tier);
+
 	row.modify()->name           = e.name;
 	row.modify()->tier           = e.tier;
 	row.modify()->url            = e.url;
 	row.modify()->logo_asset_key = e.logo_asset_key;
-	row.modify()->sort_order     = e.sort_order;
+	row.modify()->sort_order     = order;
 	row.modify()->published      = e.published;
 
 	t.commit();
@@ -619,7 +624,7 @@ std::optional<event_entry> content_db::find_event_by_id(long long id)
 std::vector<sponsor_entry> content_db::load_sponsors_all()
 {
 	Wt::Dbo::Transaction t{dbo()};
-	const auto           results = dbo().find<sponsor_record>().orderBy("tier, sort_order, name").resultList();
+	const auto           results = dbo().find<sponsor_record>().orderBy("tier, sort_order, name, id").resultList();
 
 	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
@@ -892,6 +897,60 @@ bool content_db::reorder_pages(const std::vector<long long>& ids_in_order)
 	{
 		auto row                = dbo().find<page_record>().where("id = ?").bind(id).resultValue();
 		row.modify()->nav_order = ++order;
+	}
+	t.commit();
+	return true;
+}
+
+int content_db::sponsor_order_locked(long long sponsor_id, const std::string& tier)
+{
+	const auto row = dbo().find<sponsor_record>().where("id = ?").bind(sponsor_id).resultValue();
+	if(!row)
+	{
+		return 0;
+	}
+	if(row->tier == tier)
+	{
+		return row->sort_order;
+	}
+	const int highest = dbo()
+	                      .query<int>("select coalesce(max(sort_order), 0) from sponsor")
+	                      .where("tier = ?")
+	                      .bind(tier)
+	                      .where("id <> ?")
+	                      .bind(sponsor_id)
+	                      .resultValue();
+	return highest + 1;
+}
+
+int content_db::sponsor_order_for(long long sponsor_id, const std::string& tier)
+{
+	Wt::Dbo::Transaction t{dbo()};
+	return sponsor_order_locked(sponsor_id, tier);
+}
+
+bool content_db::reorder_sponsors(const std::string& tier, const std::vector<long long>& ids_in_order)
+{
+	db::read_then_write t{conn(), dbo()};
+
+	// Checked in full before anything is written, so a refusal leaves
+	// nothing queued for the session's next transaction.
+	auto                rows = dbo().find<sponsor_record>().where("tier = ?").bind(tier).resultList();
+	std::set<long long> stored;
+	for(const auto& row: rows)
+	{
+		stored.insert(row.id());
+	}
+	const std::set<long long> given{ids_in_order.begin(), ids_in_order.end()};
+	if(stored.empty() || given.size() != ids_in_order.size() || given != stored)
+	{
+		return false;
+	}
+	int order = 0;
+	for(const auto id: ids_in_order)
+	{
+		auto row                 = dbo().find<sponsor_record>().where("id = ?").bind(id).resultValue();
+		row.modify()->sort_order = ++order;
 	}
 	t.commit();
 	return true;

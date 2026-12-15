@@ -106,6 +106,97 @@ TEST_CASE("reorder_pages writes 1..N in the order given, and refuses a list that
 	CHECK(db.find_page_by_id(alumni)->nav_order == 3);
 }
 
+namespace
+{
+	sponsor_entry make_sponsor(const std::string& name, const std::string& tier, int order)
+	{
+		sponsor_entry s;
+		s.name       = name;
+		s.tier       = tier;
+		s.sort_order = order;
+		s.published  = true;
+		return s;
+	}
+
+	std::vector<long long> sponsor_ids_in(content_db& db, const std::string& tier)
+	{
+		std::vector<long long> ids;
+		for(const auto& sponsor: db.load_sponsors_by_tier(tier, false))
+		{
+			ids.push_back(sponsor.id);
+		}
+		return ids;
+	}
+} // namespace
+
+TEST_CASE("reorder_sponsors writes 1..N within one tier, and refuses a list that is not that tier's sponsors once")
+{
+	content_db db{":memory:"};
+	const auto atlas  = db.add_sponsor(make_sponsor("Atlas", "Business", 1));
+	const auto beacon = db.add_sponsor(make_sponsor("Beacon", "Business", 2));
+	const auto cobalt = db.add_sponsor(make_sponsor("Cobalt", "Business", 9));
+	const auto nasa   = db.add_sponsor(make_sponsor("NASA", "Foundations", 4));
+
+	REQUIRE(db.reorder_sponsors("Business", {cobalt, atlas, beacon}));
+	CHECK(sponsor_ids_in(db, "Business") == std::vector<long long>{cobalt, atlas, beacon});
+	CHECK(db.find_sponsor_by_id(cobalt)->sort_order == 1);
+	CHECK(db.find_sponsor_by_id(beacon)->sort_order == 3);
+	// Another tier is left alone.
+	CHECK(db.find_sponsor_by_id(nasa)->sort_order == 4);
+
+	// One left out, one twice, one from another tier, one that does not
+	// exist, an empty tier: nothing is written.
+	CHECK_FALSE(db.reorder_sponsors("Business", {atlas, beacon}));
+	CHECK_FALSE(db.reorder_sponsors("Business", {atlas, atlas, beacon, cobalt}));
+	CHECK_FALSE(db.reorder_sponsors("Business", {atlas, beacon, cobalt, nasa}));
+	CHECK_FALSE(db.reorder_sponsors("Business", {atlas, beacon, cobalt + 100}));
+	CHECK_FALSE(db.reorder_sponsors("Education", {}));
+	CHECK(sponsor_ids_in(db, "Business") == std::vector<long long>{cobalt, atlas, beacon});
+}
+
+TEST_CASE("update_sponsor keeps the stored order, and a new tier puts the sponsor at its end")
+{
+	content_db db{":memory:"};
+	const auto atlas  = db.add_sponsor(make_sponsor("Atlas", "Business", 1));
+	const auto beacon = db.add_sponsor(make_sponsor("Beacon", "Business", 2));
+	const auto nasa   = db.add_sponsor(make_sponsor("NASA", "Foundations", 1));
+	const auto navy   = db.add_sponsor(make_sponsor("Navy", "Foundations", 6));
+
+	// An order in what is written is ignored: only the list sets it.
+	auto edited       = *db.find_sponsor_by_id(atlas);
+	edited.name       = "Atlas Tube";
+	edited.sort_order = 99;
+	REQUIRE(db.update_sponsor(edited));
+	CHECK(db.find_sponsor_by_id(atlas)->name == "Atlas Tube");
+	CHECK(db.find_sponsor_by_id(atlas)->sort_order == 1);
+	CHECK(db.sponsor_order_for(atlas, "Business") == 1);
+
+	// A tier changed: after the last of the new tier.
+	CHECK(db.sponsor_order_for(beacon, "Foundations") == 7);
+	auto moved = *db.find_sponsor_by_id(beacon);
+	moved.tier = "Foundations";
+	REQUIRE(db.update_sponsor(moved));
+	CHECK(sponsor_ids_in(db, "Foundations") == std::vector<long long>{nasa, navy, beacon});
+	// Into a tier with no sponsor: first.
+	CHECK(db.sponsor_order_for(nasa, "Education") == 1);
+	CHECK(db.sponsor_order_for(atlas + 100, "Business") == 0);
+}
+
+TEST_CASE("a tier's sponsors are read in one order: sort_order, then name, then id")
+{
+	content_db db{":memory:"};
+	const auto second = db.add_sponsor(make_sponsor("Same", "Business", 1));
+	const auto first  = db.add_sponsor(make_sponsor("Apex", "Business", 1));
+	const auto third  = db.add_sponsor(make_sponsor("Same", "Business", 1));
+	CHECK(sponsor_ids_in(db, "Business") == std::vector<long long>{first, second, third});
+	std::vector<long long> all;
+	for(const auto& sponsor: db.load_sponsors_all())
+	{
+		all.push_back(sponsor.id);
+	}
+	CHECK(all == std::vector<long long>{first, second, third});
+}
+
 TEST_CASE("sections load for their page in ordinal order")
 {
 	content_db db{":memory:"};
