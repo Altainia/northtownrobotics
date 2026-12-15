@@ -1022,7 +1022,7 @@ namespace admin
 			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
-			    .announce     = [this](const std::string& message) { announce(message); }});
+			    .announce = [this](const std::string& message, const std::string& note) { announce(message, note); }});
 			// /open/<section>: that section drawn open, with or without
 			// JavaScript (an id the page does not have opens nothing).
 			if(open_section.has_value())
@@ -1646,7 +1646,7 @@ namespace admin
 						add_choose_image_button(
 						  block, *m_picker, m_ctx, fields.asset_key,
 						  "Image for section " + std::to_string(position + 1) + " of " + m_title_text->text().toUTF8(),
-						  [this](const std::string& message) { announce(message); },
+						  [this](const std::string& message, const std::string& note) { announce(message, note); },
 						  placement_hook{.where   = where,
 						                 .current = [this, where]() -> std::optional<placement> {
 							                 const auto found = std::ranges::find(m_placements, where, &placement::where);

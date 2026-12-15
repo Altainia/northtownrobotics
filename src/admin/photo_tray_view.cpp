@@ -33,6 +33,7 @@
 #include "display/date_format.hpp"
 #include "media/request_limit.hpp"
 #include "media/tray_store.hpp"
+#include "media/upload_guard.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
@@ -489,6 +490,9 @@ namespace admin
 
 			std::size_t              added = 0;
 			std::vector<std::string> refusals;
+			// What an SVG's cleaner removed, a line per file: a consequence,
+			// so it stays once the confirmation has faded.
+			std::vector<std::string> removals;
 			// A copy: the control that holds them is replaced below.
 			const auto files = m_file->uploadedFiles();
 			reset_file_control();
@@ -499,12 +503,18 @@ namespace admin
 			}
 			for(const auto& file: files)
 			{
-				const auto bytes = text::read_file(file.spoolFileName()).value_or(std::string{});
-				const auto error = media::accept_tray_upload(m_tray, m_media_dir, taken_keys(), bytes,
-				                                             file.clientFileName(), m_session.user_id, date);
+				const auto               bytes = text::read_file(file.spoolFileName()).value_or(std::string{});
+				std::vector<std::string> notes;
+				const auto               error =
+				  media::accept_tray_upload(m_tray, m_media_dir, taken_keys(), bytes, file.clientFileName(),
+				                            m_session.user_id, date, nullptr, &notes);
 				if(error.empty())
 				{
 					++added;
+					if(const auto removed = media::notes_sentence(notes); !removed.empty())
+					{
+						removals.push_back(file.clientFileName() + ": " + removed);
+					}
 				}
 				else
 				{
@@ -517,10 +527,14 @@ namespace admin
 			std::string message = added == 1 ? std::string{"Added 1 photo."} : std::format("Added {} photos.", added);
 			if(refusals.empty())
 			{
-				announce(message);
+				announce(message, text::join(removals, " "));
 				return;
 			}
 			for(const auto& line: refusals)
+			{
+				message += " " + line;
+			}
+			for(const auto& line: removals)
 			{
 				message += " " + line;
 			}

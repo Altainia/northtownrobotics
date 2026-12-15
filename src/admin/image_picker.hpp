@@ -186,8 +186,9 @@ namespace admin
 	//
 	// `announce` is the editor's own status announcement: an upload or an
 	// adopt whose SVG had something visible removed says so there, after the
-	// picker closes ("Added <key> to the image list. Removed from the SVG:
-	// …", picker_options::removed).
+	// picker closes: "Added <key> to the image list." (or "to the tray.") as
+	// the confirmation, and "Removed from the SVG: …" (picker_options::removed)
+	// as its note, which stays once the confirmation has faded.
 	//
 	// With `placements` (the page editor's image sections), a choice records
 	// where its image is used (drafts spec §4): the Choose tab offers the tray,
@@ -197,6 +198,9 @@ namespace admin
 	// set. The preview then shows the placement's alt text. For a drafter the
 	// preview names only drafter_visible_keys; any other key, listed or not,
 	// is "This key is not one you can preview."
+	// A confirmation and its note (status_region::announce).
+	using announce_hook = std::function<void(const std::string& message, const std::string& note)>;
+
 	struct placement_hook
 	{
 		// "section:<id>", "section:new-<n>" or "album:<name>".
@@ -225,7 +229,7 @@ namespace admin
 	// by the field's value alone.
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* parent, ui::modal_dialog& dialog,
 	                                         const render_context& ctx, const form_field& field, std::string title,
-	                                         std::function<void(const std::string&)> announce,
+	                                         announce_hook                           announce,
 	                                         std::optional<placement_hook>           placements  = std::nullopt,
 	                                         std::function<void()>                   on_picked   = {},
 	                                         std::function<void(const std::string&)> on_uploaded = {});

@@ -664,15 +664,17 @@ namespace admin
 					return;
 				}
 				const auto key     = text::trim_copy(form.key.control->valueText().toUTF8());
+				// What an SVG's cleaner removed is a note that stays; the
+				// confirmation is a toast that fades.
 				const auto removed = notes_sentence(notes);
-				const auto said    = "Uploaded the image for " + key + "." + (removed.empty() ? "" : " " + removed);
+				const auto said    = "Uploaded the image for " + key + ".";
 
 				read_library();
 				if(m_mode != library_mode::list)
 				{
 					// The page: a fresh, empty form for the next image. The one
 					// just used is still emitting, so it is kept until then.
-					announce(said);
+					announce(said, removed);
 					m_retired_upload = m_upload_parent->removeWidget(m_upload_box);
 					m_upload_box     = m_upload_parent->addNew<Wt::WContainerWidget>();
 					build_upload(m_upload_box);
@@ -681,7 +683,7 @@ namespace admin
 				}
 				rebuild_chips();
 				rebuild_grid(std::nullopt);
-				announce(said);
+				announce(said, removed);
 				const auto tile = m_tiles.find(key);
 				m_add_dialog->return_focus_to(tile != m_tiles.end() ? *tile->second : *settle_target());
 				m_add_dialog->close();
@@ -975,7 +977,7 @@ namespace admin
 					return;
 				}
 				const auto removed = notes_sentence(notes);
-				const auto said    = "Replaced the file for " + key + "." + (removed.empty() ? "" : " " + removed);
+				const auto said    = "Replaced the file for " + key + ".";
 				read_library();
 				const auto* const image = find_image(key);
 				if(m_mode == library_mode::list)
@@ -985,14 +987,14 @@ namespace admin
 					if(image != nullptr && m_image_dialog->is_open())
 					{
 						fill_popup(*image);
-						m_image_status.announce(said);
+						m_image_status.announce(said, removed);
 						ui::focus_in_place({"media-image-dialog-title"});
 						return;
 					}
-					announce(said);
+					announce(said, removed);
 					return;
 				}
-				announce(said);
+				announce(said, removed);
 			}
 
 			// ── Delete ───────────────────────────────────────────────────

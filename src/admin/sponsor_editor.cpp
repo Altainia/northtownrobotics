@@ -347,8 +347,8 @@ namespace admin
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor.logo_asset_key));
 			m_logo.build(
 			  logo, *m_picker, m_logo_asset_key, "Logo for " + sponsor.name,
-			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
-			  [this] { m_frame->mark_dirty(); });
+			  [this](const std::string& message, const std::string& note) { announce(message, note); },
+			  [this] { m_frame->recheck_dirty(); }, [this] { m_frame->mark_dirty(); });
 
 			m_sort_order =
 			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);

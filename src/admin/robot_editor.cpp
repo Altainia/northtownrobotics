@@ -286,7 +286,7 @@ namespace admin
 			    .rebuilt      = [this] { rebuilt(); },
 			    .report_stale = [this] { report(std::string{other_tab_words}); },
 			    .report       = [this](const std::string& message) { report(message); },
-			    .announce     = [this](const std::string& message) { announce(message); }});
+			    .announce = [this](const std::string& message, const std::string& note) { announce(message, note); }});
 			read_saved();
 			build();
 		}
@@ -376,8 +376,8 @@ namespace admin
 			m_hero.build(
 			  hero, *m_picker, m_hero_asset_key,
 			  "Hero image for " + robot.name + " (" + std::to_string(robot.year) + ")",
-			  [this](const std::string& message) { announce(message); }, [this] { m_frame->recheck_dirty(); },
-			  [this] { m_frame->mark_dirty(); });
+			  [this](const std::string& message, const std::string& note) { announce(message, note); },
+			  [this] { m_frame->recheck_dirty(); }, [this] { m_frame->mark_dirty(); });
 
 			build_gallery(parent);
 		}

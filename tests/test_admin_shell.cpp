@@ -1681,9 +1681,9 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	click(*screen, "review-confirm-action");
 
 	CHECK(text_of(*screen, "review-summary").empty());
-	CHECK((render(*screen) + test_support::toast_said())
-	        .find("Added img/drawing.svg to the image list as \"drawing\". Removed from the SVG: a "
-	              "link.") != std::string::npos);
+	// The confirmation is a toast; what the SVG lost is a note that stays.
+	CHECK(test_support::toast_said() == "Added img/drawing.svg to the image list as \"drawing\".");
+	CHECK(render(*screen).find("Removed from the SVG: a link.") != std::string::npos);
 }
 
 TEST_CASE("a refusal stays in the review popup", "[review]")

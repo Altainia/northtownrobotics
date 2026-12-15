@@ -112,6 +112,21 @@ TEST_CASE("no alt text is asked for, and a taken key is skipped", "[tray_store]"
 	CHECK(p.key == "photo.2026-12-01-1");
 }
 
+TEST_CASE("a tray upload hands back what an SVG's cleaner removed", "[tray_store]")
+{
+	env                      e{"tray-store-svg-notes"};
+	std::vector<std::string> notes{"left over"};
+	const std::string        svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"#x\"/>"
+	                               "<rect width=\"2\" height=\"2\"/></svg>";
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, svg, "a.svg", 5, "2026-12-01", nullptr, &notes).empty());
+	CHECK(media::notes_sentence(notes) == "Removed from the SVG: an embedded picture.");
+
+	// A raster has nothing to say, and what was there before is replaced.
+	REQUIRE(media::accept_tray_upload(e.db, e.root, {}, make_jpeg(20, 20), "b.jpg", 5, "2026-12-01", nullptr, &notes)
+	          .empty());
+	CHECK(notes.empty());
+}
+
 TEST_CASE("a refused upload leaves no file and no row", "[tray_store]")
 {
 	env        e{"tray-store-refused"};

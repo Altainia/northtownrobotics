@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "media/media_store.hpp"
 #include "media/tray_db.hpp"
@@ -20,11 +21,13 @@ namespace media
 	// the ORIGINAL bytes for a raster, then write media/tray/<date>-<n>.<ext>
 	// by temp file and rename, then the row. No alt text is asked for. `date`
 	// is the local date in the team's zone, YYYY-MM-DD. "" on success, else
-	// the refusal sentence; a refusal leaves no file and no row.
+	// the refusal sentence; a refusal leaves no file and no row. `notes_out`,
+	// when given, receives on success what an SVG's cleaner removed
+	// (strip_result::notes, for notes_sentence), empty for anything else.
 	std::string accept_tray_upload(tray_db& tray, const std::filesystem::path& media_dir,
 	                               const std::set<std::string>& taken_keys, const std::string& bytes,
 	                               const std::string& original_name, long long uploader, std::string_view date,
-	                               tray_photo* out = nullptr);
+	                               tray_photo* out = nullptr, std::vector<std::string>* notes_out = nullptr);
 
 	// Takes the tray's write lock, then asks `in_use` (when given), then
 	// removes the file (contained by resolve_within), then the row, and

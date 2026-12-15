@@ -1703,7 +1703,7 @@ namespace admin
 			// first) is what the chain hears.
 			add_choose_image_button(
 			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
-			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [this](const std::string& message, const std::string& note) { announce(message, note); }, std::nullopt,
 			  [form_id] { ui::mark_changed(form_id); }, uploaded);
 			// The photo's words on this person's form: the place is the
 			// person, so a change of name or role keeps them.
@@ -1750,7 +1750,7 @@ namespace admin
 			c.asset.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
 			add_choose_image_button(
 			  form, *m_picker, m_ctx, c.asset, naming.label("Photo"),
-			  [this](const std::string& message) { announce(message); }, std::nullopt,
+			  [this](const std::string& message, const std::string& note) { announce(message, note); }, std::nullopt,
 			  [form_id] { ui::mark_changed(form_id); }, uploaded);
 			c.place = add_photo_place(form, naming.photo_prefix(), c.asset.control, person.asset_key, person.words);
 			c.asset.control->changed().connect(this, [form_id] { ui::recheck_dirty(form_id); });

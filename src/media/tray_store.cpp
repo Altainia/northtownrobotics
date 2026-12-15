@@ -33,7 +33,7 @@ namespace media
 	std::string accept_tray_upload(tray_db& tray, const std::filesystem::path& media_dir,
 	                               const std::set<std::string>& taken_keys, const std::string& bytes,
 	                               const std::string& original_name, long long uploader, std::string_view date,
-	                               tray_photo* out)
+	                               tray_photo* out, std::vector<std::string>* notes_out)
 	{
 		auto prepared = prepare_upload(bytes);
 		if(!prepared.error.empty())
@@ -121,6 +121,10 @@ namespace media
 		if(out != nullptr)
 		{
 			*out = row;
+		}
+		if(notes_out != nullptr)
+		{
+			*notes_out = std::move(prepared.notes);
 		}
 		return {};
 	}

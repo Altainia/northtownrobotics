@@ -36,9 +36,11 @@ namespace admin
 	// `done` runs once, when the popup closes by any means: `resolved` is
 	// true when the row no longer belongs on its list, and `announcement`
 	// is what the dashboard's own status region should say (empty for a
-	// Cancel or an Escape). It runs inside the dialog's close, so it may call
-	// modal_dialog::return_focus_to for that close.
-	using review_done = std::function<void(bool resolved, const std::string& announcement)>;
+	// Cancel or an Escape), and `note` what stays after it fades (what an
+	// adopted SVG's cleaner removed; status_region::announce's note). It runs
+	// inside the dialog's close, so it may call modal_dialog::return_focus_to
+	// for that close.
+	using review_done = std::function<void(bool resolved, const std::string& announcement, const std::string& note)>;
 
 	void open_unlisted_review(ui::modal_dialog& dialog, ui::confirm_popup& confirm, const render_context& ctx,
 	                          const media::unlisted_file& file, review_done done);

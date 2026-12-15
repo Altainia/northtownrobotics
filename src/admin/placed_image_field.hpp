@@ -95,8 +95,8 @@ namespace admin
 		// form by its fields again; `on_picked` runs after a pick, for the
 		// editor to mark its form dirty whatever the field then holds.
 		void build(Wt::WContainerWidget* form, ui::modal_dialog& picker, const form_field& key, std::string title,
-		           std::function<void(const std::string&)> announce, std::function<void()> on_key_changed,
-		           std::function<void()> on_picked);
+		           std::function<void(const std::string& message, const std::string& note)> announce,
+		           std::function<void()> on_key_changed, std::function<void()> on_picked);
 		// Forgets the widgets, before the editor clears what build() made.
 		void reset();
 

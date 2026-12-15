@@ -820,17 +820,18 @@ namespace admin
 			m_status.report("No file was received. Nothing was uploaded.");
 			return;
 		}
-		media::tray_photo photo;
-		const auto        error = media::accept_tray_upload(
+		media::tray_photo        photo;
+		std::vector<std::string> notes;
+		const auto               error = media::accept_tray_upload(
       m_ctx.tray, m_ctx.media_dir, tray_taken_keys(m_ctx.manifest, m_ctx.drafts, m_ctx.content), *bytes,
-      original_name, m_ctx.session.user_id, tray_upload_date(), &photo);
+      original_name, m_ctx.session.user_id, tray_upload_date(), &photo, &notes);
 		if(!error.empty())
 		{
 			m_status.report(error);
 			return;
 		}
-		m_list_changed = true;
-		m_finished_removed.clear();
+		m_list_changed     = true;
+		m_finished_removed = notes_sentence(notes);
 		complete(photo.key, route::upload);
 	}
 
@@ -1059,8 +1060,7 @@ namespace admin
 
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const parent, ui::modal_dialog& dialog,
 	                                         const render_context& ctx, const form_field& field, std::string title,
-	                                         std::function<void(const std::string&)> announce,
-	                                         std::optional<placement_hook>           placements,
+	                                         announce_hook announce, std::optional<placement_hook> placements,
 	                                         std::function<void()>                   on_picked,
 	                                         std::function<void(const std::string&)> on_uploaded)
 	{
@@ -1127,33 +1127,37 @@ namespace admin
 						  build_placement_step(step, ctx, hook, key);
 					  };
 				  }
-				  open_image_picker(
-				    dialog, ctx, options,
-				    [&dialog, control, announce, removed, uploaded, on_picked, on_uploaded](const std::string& key) {
-					    // Either route put the image in the list, so one
-					    // wording fits both an upload and an adopt.
-					    if(!removed->empty() && announce)
-					    {
-						    announce("Added " + key + " to the image list. " + *removed);
-					    }
-					    // Only the field. The editor's own Save is what
-					    // stores it, so every other unsaved edit in the
-					    // form is exactly as it was.
-					    control->setValueText(Wt::WString::fromUTF8(key));
-					    control->changed().emit();
-					    // A pick is the host's server mark: it stays
-					    // a change whatever the field then holds, so
-					    // no press the browser missed can lose it.
-					    if(on_picked)
-					    {
-						    on_picked();
-					    }
-					    if(*uploaded && on_uploaded)
-					    {
-						    on_uploaded(key);
-					    }
-					    dialog.return_focus_to(*control);
-				    });
+				  open_image_picker(dialog, ctx, options,
+				                    [&dialog, control, announce, removed, uploaded, on_picked, on_uploaded,
+				                     tray = &ctx.tray](const std::string& key) {
+					                    // Either route put the image in the list, so one
+					                    // wording fits both an upload and an adopt.
+					                    if(!removed->empty() && announce)
+					                    {
+						                    // A tray photo is not in the image list until it
+						                    // is published.
+						                    const bool in_tray = tray->find_by_key(key).has_value();
+						                    announce("Added " + key + (in_tray ? " to the tray." : " to the image list."),
+						                             *removed);
+					                    }
+					                    // Only the field. The editor's own Save is what
+					                    // stores it, so every other unsaved edit in the
+					                    // form is exactly as it was.
+					                    control->setValueText(Wt::WString::fromUTF8(key));
+					                    control->changed().emit();
+					                    // A pick is the host's server mark: it stays
+					                    // a change whatever the field then holds, so
+					                    // no press the browser missed can lose it.
+					                    if(on_picked)
+					                    {
+						                    on_picked();
+					                    }
+					                    if(*uploaded && on_uploaded)
+					                    {
+						                    on_uploaded(key);
+					                    }
+					                    dialog.return_focus_to(*control);
+				                    });
 			  });
 		  },
 		  [](Wt::WContainerWidget* const host) {
