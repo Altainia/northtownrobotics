@@ -191,6 +191,25 @@ test.describe('The changes view', () => {
       await expect(folded.locator('summary')).toHaveText('1 section unchanged — Hide', { useInnerText: true });
       await expect(folded.locator('.changes-unchanged-section')).toContainText('These words stay as they are.');
 
+      // A centered column, like the site's form pages: at 1280 the heading and
+      // the boxes share one column centered in the window; at 390 both keep
+      // the page's gutters.
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const [title, box] = [await page.locator('#changes-heading').boundingBox(), await section.boundingBox()];
+        expect(title && box).toBeTruthy();
+        if (width === 1280) {
+          expect(Math.abs(box!.x + box!.width / 2 - width / 2)).toBeLessThanOrEqual(8);
+          expect(Math.abs(title!.x - box!.x)).toBeLessThanOrEqual(1);
+          const back = await page.locator('#changes-back').boundingBox();
+          expect(Math.abs(back!.x - box!.x)).toBeLessThanOrEqual(1);
+        }
+        expect(box!.x).toBeGreaterThanOrEqual(16);
+        expect(width - (box!.x + box!.width)).toBeGreaterThanOrEqual(16);
+        expect(title!.x).toBeGreaterThanOrEqual(16);
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+
       // A tail under /changes the view does not answer is the ordinary 404,
       // for a coach too.
       await gotoSettled(page, `/admin/pages/${slug}/changes/x`);

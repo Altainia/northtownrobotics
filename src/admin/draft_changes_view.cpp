@@ -976,13 +976,16 @@ namespace admin
 		                                                const std::string& editor, ui::modal_dialog*& viewer)
 		{
 			auto view = std::make_unique<Wt::WContainerWidget>();
-			view->setStyleClass("draft-changes");
+			view->setStyleClass("form-page draft-changes");
 			view->setId("draft-changes");
 			ui::add_heading(view.get(), "h1", heading)->setId("changes-heading");
 			ui::add_paragraph(view.get(), subject, "changes-subject")->setId("changes-subject");
-			auto* back = view->addNew<Wt::WAnchor>(ui::page_link(editor));
+			// In a paragraph, a block, so it takes the page's centered column.
+			auto* line = view->addNew<Wt::WContainerWidget>();
+			line->setHtmlTagName("p");
+			line->setStyleClass("changes-back");
+			auto* back = line->addNew<Wt::WAnchor>(ui::page_link(editor));
 			back->setId("changes-back");
-			back->setStyleClass("changes-back");
 			ui::add_text(back, "Back to the editor");
 			viewer = view->addNew<ui::modal_dialog>("changes-photo-dialog", "Photo");
 			return view;

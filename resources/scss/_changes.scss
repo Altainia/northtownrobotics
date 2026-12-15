@@ -6,8 +6,11 @@
 // underline carry the meaning; the tint repeats it), and unchanged sections
 // folded where they are.
 
+// A centered column, as every form page is (.form-page, _sections.scss): the
+// page's container and gutters, and the view's own column under them, wider
+// than the reading width so a Replaced card's two pictures sit side by side.
 .draft-changes {
-  max-width: 48rem;
+  --form-column: 48rem;
 }
 
 .changes-subject {
@@ -16,7 +19,7 @@
 }
 
 .changes-back {
-  display: inline-block;
+  margin-top: 0;
   margin-bottom: v.$space-md;
 }
 
