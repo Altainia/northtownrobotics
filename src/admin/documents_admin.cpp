@@ -1000,15 +1000,19 @@ namespace admin
 		// the heading in some browsers and be flattened by a screen reader.
 		auto* const bar = section->addNew<Wt::WContainerWidget>();
 		bar->setStyleClass("documents-admin-heading-bar");
-		bar->addNew<ui::scripted_slot>(
-		  [key, name = heading.title](Wt::WContainerWidget* slot) {
-			  slot->setStyleClass("documents-heading-grip-slot");
-			  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
-			  grip->setId("documents-heading-grip-" + key);
-			  grip->setAttributeValue("data-headings-grip", "true");
-			  grip->setAttributeValue("aria-describedby", "documents-grip-help");
-		  },
-		  [](Wt::WContainerWidget*) {});
+		// With nothing to pass, no grip: a control that does nothing.
+		if(count > 1)
+		{
+			bar->addNew<ui::scripted_slot>(
+			  [key, name = heading.title](Wt::WContainerWidget* slot) {
+				  slot->setStyleClass("documents-heading-grip-slot");
+				  auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + name);
+				  grip->setId("documents-heading-grip-" + key);
+				  grip->setAttributeValue("data-headings-grip", "true");
+				  grip->setAttributeValue("aria-describedby", "documents-grip-help");
+			  },
+			  [](Wt::WContainerWidget*) {});
+		}
 
 		auto* const actions = bar->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("documents-admin-heading-actions");

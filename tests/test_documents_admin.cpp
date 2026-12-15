@@ -1374,3 +1374,26 @@ TEST_CASE("a heading's drop is refused when the place drawn is gone, and re-chec
 	CHECK(f.fixture.signed_out);
 	CHECK(heading_ids(f.db) == std::vector<long long>{third, second, fourth});
 }
+
+TEST_CASE("a heading alone has no grip and is not marked for dragging", "[documents_admin]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+
+	const auto only   = f.heading("Only");
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+	CHECK_FALSE(has(html, "documents-heading-grip-"));
+	auto* const node = find_by_id<Wt::WContainerWidget>(*screen, "documents-heading-" + std::to_string(only));
+	REQUIRE(node != nullptr);
+	CHECK(node->attributeValue("data-drag") == "off");
+
+	// A second heading: both gain their grips.
+	const auto other = f.heading("Other");
+	click(*screen, "documents-heading-down-" + std::to_string(only));
+	const auto after = render(*screen);
+	CHECK(has(after, "id=\"documents-heading-grip-" + std::to_string(only) + "\""));
+	CHECK(has(after, "id=\"documents-heading-grip-" + std::to_string(other) + "\""));
+}
