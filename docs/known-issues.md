@@ -363,6 +363,19 @@ saved before it and published after it no longer changes the order it named. A s
 deletion comes back with the order its snapshot held, which may tie with another's (the name, then the
 id, breaks the tie) until the list next moves a sponsor in that tier.
 
+**A documents heading's fold is kept only for the open tab** (spec
+`2026-12-15-sponsors-drag-document-headings-design.md`, Part 2). Every heading on `/admin/documents`
+starts open; a heading folded in the browser is reported to the server and drawn folded by every
+rebuild of that screen, but a reload, another tab or the next visit opens them all again (a non-goal:
+nothing is stored). A heading added, moved by its Move up / Move down or receiving a document (a move,
+or an edit that changes its heading) is drawn open even when it was folded; a dragged heading keeps its
+fold. A folded heading takes no document dropped by a drag: the drag passes over it and the keyboard
+skips it, so a document goes into it once it is opened, or by Move up / Move down. A heading's drag is
+refused ("This list changed since it was shown. Nothing was moved.") only when the headings drawn either
+side of where it was dropped were deleted or reordered since; headings added since refuse nothing.
+Without JavaScript the folds still open and close (a native `<details>`), but nothing is reported, so a
+post draws every heading open again.
+
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
 pruning is deliberately all-or-nothing: a single error anywhere (one asset whose file is
@@ -681,6 +694,10 @@ What no automated test can show, checked by a person before a release.
   orange bar shows where it lands, a quick swipe still scrolls the page, and a tap still opens or
   closes the section. `section-drag.spec.ts` runs in Chromium and, as `webkit-iphone`, in WebKit with
   synthesised touch, which reaches `drag_gesture.js`'s logic but not iOS's own gestures.
+- **A real phone's long press on a documents heading's grip.** On a real iPhone and an Android phone:
+  a 450 ms hold on a heading's grip on `/admin/documents` lifts it, documents and all, with no callout,
+  and a tap on the heading's bar still folds and opens it. `documents-admin.spec.ts` drags it with a
+  mouse and the keyboard in Chromium only.
 - **A toast is heard, over a popup too.** With NVDA (Firefox or Chrome) and VoiceOver (Safari): a
   save's toast is read once; one raised while a popup is open (Manage's switches) is read and the popup
   stays open; its X returns the focus; and a note kept in place (a History revert that leaves images

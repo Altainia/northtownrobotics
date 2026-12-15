@@ -1245,7 +1245,9 @@ TEST_CASE("without scripts a heading still folds, with no grip", "[documents_adm
 	CHECK_FALSE(has(html, "documents-heading-grip-"));
 	auto* const node = find_by_id<Wt::WContainerWidget>(*screen, "documents-heading-" + std::to_string(forms));
 	REQUIRE(node != nullptr);
-	CHECK(node->attributeValue("data-drag") == "off");
+	// Marked on all the same: a page load renders without scripts first and
+	// gains its grips on the upgrade, and a heading with no grip is never lifted.
+	CHECK(node->attributeValue("data-drag") == "on");
 }
 
 TEST_CASE("a heading folded in the browser stays folded across a rebuild, and opens when something lands in it",

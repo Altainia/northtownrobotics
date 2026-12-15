@@ -37,6 +37,8 @@ let formCoach: { username: string; password: string } | undefined;
 let drafter: { username: string; password: string } | undefined;
 // The drag tests' coach: each sign-in counts against the first coach's hour.
 let dragCoach: { username: string; password: string } | undefined;
+// The heading fold and drag test's coach, for the same reason.
+let headingsCoach: { username: string; password: string } | undefined;
 // The layout tests' coach (tooltips, a long title's row), for the same reason.
 let layoutCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
@@ -92,6 +94,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   coach = await members.create(browser, 'coach', 'Coach');
   formCoach = await members.create(browser, 'formcoach', 'Coach');
   dragCoach = await members.create(browser, 'dragcoach', 'Coach');
+  headingsCoach = await members.create(browser, 'headcoach', 'Coach');
   layoutCoach = await members.create(browser, 'layoutcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
@@ -657,7 +660,12 @@ async function documentsUnder(page: Page, headingId: number): Promise<string[]> 
 }
 
 // A mouse drag of `grip` to `to`, held over it for the bar, then let go.
-async function mouseDrag(page: Page, grip: Locator, to: () => Promise<{ x: number; y: number }>) {
+async function mouseDrag(
+  page: Page,
+  grip: Locator,
+  to: () => Promise<{ x: number; y: number }>,
+  bar = 'body > .documents-drop-bar',
+) {
   await grip.scrollIntoViewIfNeeded();
   const box = await grip.boundingBox();
   expect(box, 'no grip').toBeTruthy();
@@ -666,7 +674,7 @@ async function mouseDrag(page: Page, grip: Locator, to: () => Promise<{ x: numbe
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2 + 10, { steps: 3 });
   const target = await to();
   await page.mouse.move(target.x, target.y, { steps: 12 });
-  await expect(page.locator('body > .documents-drop-bar')).toBeVisible();
+  await expect(page.locator(bar)).toBeVisible();
   await page.mouse.up();
 }
 
@@ -782,6 +790,130 @@ test('with scripts, a document is dragged to another heading, within it, into an
     await context.close();
     removeSeededDocument(one);
     removeSeededDocument(two);
+  }
+});
+
+// Headings that fold and drag (spec 2026-12-15-sponsors-drag-document-headings-design.md,
+// Part 2): three headings of this test's own, seeded with a document each.
+test('with scripts, headings fold, keep their fold across a document move, and drag and keyboard-move with their documents', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const seeded = ['one', 'two', 'three'].map((n) =>
+    seedDocument({
+      heading: `E2E tab fold ${n} ${stamp}`,
+      title: `E2E fold doc ${n} ${stamp}`,
+      roles: ['parent'],
+      bytes: pdfBytes(`fold ${n}`),
+    }),
+  );
+  const [one, two, three] = seeded;
+  const headingThree = `E2E tab fold three ${stamp}`;
+  const { context, page } = await signedIn(browser, headingsCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    const fold = (h: { headingId: number }) => page.locator(`#documents-heading-fold-${h.headingId} > details`);
+    const summary = (h: { headingId: number }) => fold(h).locator(':scope > summary');
+    const headingGrip = (h: { headingId: number }) => page.locator(`#documents-heading-grip-${h.headingId}`);
+
+    // All start open, each summary its heading and how many documents it holds.
+    for (const h of seeded) {
+      await expect(fold(h)).toHaveJSProperty('open', true);
+    }
+    await expect(summary(one)).toContainText('E2E tab fold one');
+    await expect(summary(one).locator('.visually-hidden')).toHaveText(', 1 document');
+    await expect(headingGrip(three)).toHaveAccessibleName(`Move ${headingThree}`);
+
+    // Folding hides the documents; the summary still names the heading.
+    await summary(three).click();
+    await expect(fold(three)).toHaveJSProperty('open', false);
+    await expect(page.locator(`#documents-row-${three.id}`)).toBeHidden();
+
+    // Rename… and the heading's Move buttons are beside the summary, not in
+    // it: pressing Rename… opens its popup and folds nothing.
+    await clickSettled(page, `#documents-heading-rename-${one.headingId}`);
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toBeVisible();
+    await expect(fold(one)).toHaveJSProperty('open', true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+    await clickSettled(page, `#documents-heading-rename-${three.headingId}`);
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+    await expect(fold(three)).toHaveJSProperty('open', false);
+    await expect(fold(one)).toHaveJSProperty('open', true);
+
+    // A document moved by its button redraws the list: the folded heading
+    // stays folded, and the heading the document lands in is drawn open even
+    // when it was folded.
+    await summary(two).click();
+    await expect(fold(two)).toHaveJSProperty('open', false);
+    await clickSettled(page, `#documents-down-${one.id}`);
+    await expectToastContaining(page, 'Moved E2E fold doc one');
+    const landed = page.locator(`#documents-admin-list > section:has(#documents-row-${one.id})`);
+    await expect(landed.locator(':scope > [data-documents-fold] > details')).toHaveJSProperty('open', true);
+    await expect(fold(three)).toHaveJSProperty('open', false);
+
+    // The folded heading dragged by its grip above the first: it takes its
+    // document with it, stays folded, and its grip keeps the focus.
+    await mouseDrag(
+      page,
+      headingGrip(three),
+      async () => {
+        const box = await page.locator(`#documents-heading-${one.headingId}`).boundingBox();
+        expect(box, 'no heading').toBeTruthy();
+        return { x: box!.x + box!.width / 2, y: box!.y + Math.min(10, box!.height * 0.2) };
+      },
+      'body > .documents-headings-drop-bar',
+    );
+    await expect
+      .poll(async () => {
+        const now = await headingOrder(page);
+        return now.indexOf(String(three.headingId)) === now.indexOf(String(one.headingId)) - 1;
+      })
+      .toBe(true);
+    let order = await headingOrder(page);
+    await expectToast(page, `Moved ${headingThree} to position ${order.indexOf(String(three.headingId)) + 1} of ${order.length}.`);
+    await expect(fold(three)).toHaveJSProperty('open', false);
+    await expect(page.locator(`#documents-heading-${three.headingId} #documents-row-${three.id}`)).toHaveCount(1);
+    await expect(headingGrip(three)).toBeFocused();
+
+    // From the keyboard: Space lifts, Down moves it past the first, Enter drops.
+    await page.keyboard.press('Space');
+    await expect(page.locator(`#documents-heading-${three.headingId}.is-drag-origin`)).toBeVisible();
+    await expect(page.locator('#drag-status')).toContainText(`Lifted ${headingThree}.`);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#drag-status')).toContainText('in the headings.');
+    await page.keyboard.press('Enter');
+    // The toast names its new place: one further down than the drag left it.
+    await expectToast(page, `Moved ${headingThree} to position ${order.indexOf(String(three.headingId)) + 2} of ${order.length}.`);
+    order = await headingOrder(page);
+    expect(order.indexOf(String(three.headingId))).toBe(order.indexOf(String(one.headingId)) + 1);
+    await expect(headingGrip(three)).toBeFocused();
+
+    // A grip's Space and Escape fold nothing.
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#drag-status')).toHaveText(`${headingThree} put back.`);
+    await expect(fold(three)).toHaveJSProperty('open', false);
+
+    // A document is never dropped into a folded heading: lifted from the
+    // heading below it, the keyboard passes over it.
+    const docGrip = page.locator(`#documents-grip-${one.id}`);
+    await docGrip.focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator(`#documents-row-${one.id}.is-drag-origin`)).toBeVisible();
+    for (let i = 0; i < 2; i += 1) {
+      await page.keyboard.press('ArrowUp');
+      await expect(page.locator('#drag-status')).toContainText('Position');
+      await expect(page.locator('#drag-status')).not.toContainText(headingThree);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#drag-status')).toHaveText(`E2E fold doc one ${stamp} put back.`);
+  } finally {
+    await context.close();
+    for (const h of seeded) removeSeededDocument(h);
   }
 });
 

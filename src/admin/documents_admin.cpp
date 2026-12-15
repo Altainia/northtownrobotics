@@ -989,10 +989,11 @@ namespace admin
 		section->setAttributeValue("data-documents-build", documents::list_stamp(ids));
 
 		section->setAttributeValue("aria-labelledby", "documents-heading-name-" + key);
-		const bool scripted = Wt::WApplication::instance()->environment().ajax();
-		// Lifted by its grip (document_headings_drag.js) with scripts and a
-		// heading to pass.
-		section->setAttributeValue("data-drag", scripted && count > 1 ? "on" : "off");
+		// Lifted by its grip (document_headings_drag.js) when there is a
+		// heading to pass. Not keyed on scripts: a page load's first render is
+		// plain HTML upgraded later, and only the grips are rebuilt then
+		// (ui::scripted_slot); without scripts there is no grip to lift by.
+		section->setAttributeValue("data-drag", count > 1 ? "on" : "off");
 
 		// The bar: the grip and the controls, drawn beside the fold's summary
 		// (_documents.scss) and never inside it, where a button would toggle
