@@ -1487,7 +1487,7 @@ people Save or Delete that kept a photo, a publish that left a robot's gallery b
 draft), until the screen next speaks. With JavaScript a note's words are not left to Wt's update: `set_note` has `toast.js` (`ntrToast.note`) empty it
 at once, kept drawn through `.is-note-pending`, and write the same words again once the response has settled and no open
 modal popup holds the page around it (at most 3 s), because the update may run while a popup it also closes still makes
-the page inert, or into a region that is itself new; words written since are never overwritten. **A consequence or an instruction is a note, never only a toast.**
+the page inert, or into a region that is itself new; words written since are never overwritten. A note emptied while its words wait (`report`, `clear`, a success with none) sends `ntrToast.unnote`, ending that rewrite, so Wt's empty note stays empty. **A consequence or an instruction is a note, never only a toast.**
 A no-JavaScript admin page carries both across its redirect (`render_context::carry_notice` takes an
 `admin::carried_notice` with its `note`; `carried_note`), and `publish_result::note` is a publish's.
 **The two clear each other**, and that is the whole point: `add_live_region` never hides its
