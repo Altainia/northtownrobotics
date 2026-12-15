@@ -113,6 +113,10 @@ const TIMELINE_WINDOW = '/tasks/timeline/from/2032-03-01';
 // A student account the fixture creates, so the admin-only number field has a
 // row to render on.
 const A11Y_STUDENT = 'e2e-a11y-student';
+// The student a review draft is credited to: holds the drafting grant, because
+// Send back is offered only to an author who can still draft. Its own account,
+// so the Manage states that look at A11Y_STUDENT's grants never change it.
+const A11Y_REVIEW_AUTHOR = 'e2e-a11y-review-author';
 // The password the bell state's student claims their account with.
 const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 
@@ -327,13 +331,13 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   await expectToast(page, 'Submitted for review.');
 }
 
-// A draft of ftc-1 submitted and sent back to the a11y student (so it has a
+// A draft of ftc-1 submitted and sent back to the a11y review author (so it has a
 // review task), then its submission's changes view opened from the task's
 // description: where "Comment on this change" is offered.
 async function openReviewChanges(page: Page, scheme: string) {
   await discardUnsavedCopy(page, 'ftc-1');
   await savePageDraft(page, 'ftc-1', `A11y review ${scheme}`);
-  expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+  expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
   await openPageEditorScripted(page, 'ftc-1');
   await clickSettled(page, '#send-back');
   await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
@@ -3752,7 +3756,7 @@ const states: PageState[] = [
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y send back ${scheme}`);
-      expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+      expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
       await openPageEditorScripted(page, 'ftc-1');
       await clickSettled(page, '#send-back');
       await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
@@ -3777,7 +3781,7 @@ const states: PageState[] = [
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y sent back ${scheme}`);
-      expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+      expect(attributePageDraftTo('ftc-1', A11Y_REVIEW_AUTHOR)).toBe(1);
       await openPageEditorScripted(page, 'ftc-1');
       await clickSettled(page, '#send-back');
       await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
@@ -7110,6 +7114,12 @@ test.describe('a11y state fixtures', () => {
       // states sign in as is left without it.
       await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
       await allowAttendanceEditing(page, a11yAdminCredentials.username);
+
+      // The review states' draft author, a student who drafts.
+      await createAccount(page, A11Y_REVIEW_AUTHOR, A11Y_REVIEW_AUTHOR, 'Student');
+      const authorId = await openManagePage(page, A11Y_REVIEW_AUTHOR);
+      await clickSettled(page, `#content-drafter-switch-${authorId}`);
+      await expect(manageStatus(page)).toContainText('can now draft site content.');
 
       // A parent, for the documents states: claimed and signed in in a
       // context of its own, and saved, so nothing after signs it in again.
