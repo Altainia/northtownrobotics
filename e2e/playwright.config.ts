@@ -620,7 +620,8 @@ export default defineConfig({
   // failed on a missing account.
   //
   // `long` and `main` are every spec in ./specs but those tagged groups, in
-  // parallel; `long` is only the files named in LONG_SPECS, queued first.
+  // parallel; `long` is only the files named in LONG_SPECS, queued first,
+  // then `webkit-iphone`, then `main`.
   // `serial-after-all` holds states that are global to the shared server (the
   // empty Inbox), which no spec can reach while other workers are filing
   // messages; it depends on `main`, so it runs only after every main test has
@@ -630,8 +631,6 @@ export default defineConfig({
   projects: dialogEngine() ? dialogEngineProjects() : [
     { name: 'setup', testDir: './specs', grep: SETUP_TAG },
     { name: 'long', testDir: './specs', testMatch: LONG_SPECS, grepInvert: SETUP_TAG, dependencies: ['setup'] },
-    { name: 'main', testDir: './specs', testIgnore: LONG_SPECS, grepInvert: SETUP_TAG, dependencies: ['setup'] },
-    { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['long', 'main'] },
     // board-drag.spec.ts (and the album, people and section drags) again in
     // WebKit, Safari's engine, as the nearest automatic stand-in for an iPhone
     // (no Safari or iOS runs here). Its touch is synthesised in the page (see that spec's `finger`), so it checks the
@@ -646,9 +645,13 @@ export default defineConfig({
       use: { browserName: 'webkit', launchOptions: { env: webkitEnv() } },
       // Not for any account `setup` makes: only so that it runs beside `main`
       // rather than in `setup`'s phase, which would hold `main` back until
-      // this project's three minutes had finished.
+      // this project's three minutes had finished. Listed before `main` so its
+      // files are handed out early: queued last, board-drag's three minutes
+      // were the run's tail.
       dependencies: ['setup'],
     },
+    { name: 'main', testDir: './specs', testIgnore: LONG_SPECS, grepInvert: SETUP_TAG, dependencies: ['setup'] },
+    { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['long', 'main'] },
   ],
   reporter: [['list'], ['html', { open: 'never' }]],
   webServer: [
