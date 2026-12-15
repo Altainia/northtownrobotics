@@ -4436,6 +4436,16 @@ and a full run would otherwise hit it.
   it is the ordinary 404 after the page's slug changes.
 - **The changes view works out which unchanged sections to fold itself**, apart from `compare`'s result; the
   two agree on the cases tested, and a change to one should check the other.
+- **After the auth v2 migration a parent's working copies are orphaned.** The migration takes drafting from
+  every parent (recording `content_drafter_revoked`, and `photo_uploader_granted` where uploading was not
+  held, by the system) and touches no draft or copy, so a copy a parent held stays: private, and no longer
+  openable by them, since the editors are a drafter's. It is still a use of its images, so the Photos tab
+  and the image list refuse to delete those photos ("Someone's unsaved changes use it…"). Nothing lets a
+  coach see or discard another person's copy: it goes only when the item is deleted (every copy of it),
+  when the parent's account is deleted, or, for one photo, by a person-photo takedown, which strips that
+  key from every copy. A draft a parent submitted is not sent back to them (Send back… is not offered,
+  and a forged press says "The person who submitted this draft can no longer draft."); a coach publishes
+  or discards it.
 
 ## Drafts for robots, sponsors and events (sub-project 14 Part B)
 

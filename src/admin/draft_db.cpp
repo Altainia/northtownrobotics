@@ -789,6 +789,45 @@ namespace admin
 		return std::nullopt;
 	}
 
+	std::optional<submission> draft_db::latest_submission(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           rows = dbo()
+		                    .query<submission_row>(submission_columns)
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("number desc")
+		                    .limit(1)
+		                    .resultList();
+		for(const auto& row: rows)
+		{
+			return to_submission(dbo(), row);
+		}
+		return std::nullopt;
+	}
+
+	std::optional<submission_info> draft_db::latest_submission_info(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		using info_row  = std::tuple<int, long long, Wt::WDateTime>;
+		const auto rows = dbo()
+		                    .query<info_row>("select number, submitted_by, submitted_at from draft_submission")
+		                    .where("entity_kind = ?")
+		                    .bind(std::string{to_string(kind)})
+		                    .where("entity_id = ?")
+		                    .bind(entity_id)
+		                    .orderBy("number desc")
+		                    .limit(1)
+		                    .resultList();
+		for(const auto& [number, by, at]: rows)
+		{
+			return submission_info{.number = number, .submitted_by = by, .submitted_at = at};
+		}
+		return std::nullopt;
+	}
+
 	bool draft_db::set_sent_back(entity_kind kind, long long entity_id, long long by)
 	{
 		auto guard = db::begin_immediate(conn(), dbo());

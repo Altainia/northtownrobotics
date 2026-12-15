@@ -384,6 +384,62 @@ TEST_CASE("Send back of a draft submitted before reviews existed makes its task 
 	CHECK_FALSE(refusal->empty());
 }
 
+TEST_CASE("Send back is offered and accepted only for an author who can still draft")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back-author"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	const auto parent = fx.users.create_user("pat", "Pat Parent", auth::role::parent, auth::actor::system());
+	REQUIRE(parent.has_value());
+	const auto other_coach = fx.users.create_user("lee", "Coach Lee", auth::role::coach, auth::actor::system());
+	REQUIRE(other_coach.has_value());
+	const auto former = fx.users.create_user("max", "Max Former", auth::role::student, auth::actor::system());
+	REQUIRE(former.has_value());
+
+	const std::string refused = "The person who submitted this draft can no longer draft.";
+
+	// A draft with no submission, saved by `author` (the author_of fallback).
+	const auto expect_refused = [&](long long author, const std::string& what) {
+		INFO(what);
+		fx.drafts.discard(page_kind, page);
+		save_page_draft(fx, page, [](admin::page_snapshot& s) { s.page.title = "FRC, old"; }, {}, {}, author);
+		sign_in(fx, who.coach);
+		{
+			auto ctx = fx.context();
+			auto ed  = admin::make_page_editor("frc", ctx);
+			CHECK(find_by_id<Wt::WWidget>(*ed, "send-back") == nullptr);
+			CHECK_FALSE(admin::review_state_of(ctx, page_kind, page, true).send_back_to.has_value());
+		}
+		auto       ctx     = fx.context();
+		const auto refusal = admin::send_back(ctx, page_kind, page, "a note");
+		REQUIRE(refusal.has_value());
+		CHECK(*refusal == refused);
+		CHECK_FALSE(fx.drafts.sent_back_of(page_kind, page).has_value());
+		CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(page)).has_value());
+	};
+
+	// A parent (after the auth v2 migration: no drafting, no task board).
+	expect_refused(parent->user_id, "a parent author");
+	// A coach: their own work is never sent back.
+	expect_refused(other_coach->user_id, "a coach author");
+	// A student whose drafting grant has been removed.
+	expect_refused(former->user_id, "a student without drafting");
+
+	// A student who drafts: offered, and sent back.
+	fx.drafts.discard(page_kind, page);
+	save_page_draft(fx, page, [](admin::page_snapshot& s) { s.page.title = "FRC, old"; }, {}, {}, who.student);
+	sign_in(fx, who.coach);
+	auto ctx = fx.context();
+	CHECK(admin::review_state_of(ctx, page_kind, page, true).send_back_to ==
+	      std::optional<std::string>{"Ava Quill"});
+	CHECK_FALSE(admin::send_back(ctx, page_kind, page, "").has_value());
+	CHECK(fx.drafts.sent_back_of(page_kind, page).has_value());
+}
+
 namespace
 {
 	// Sets the seam for one test and clears it however the test ends.

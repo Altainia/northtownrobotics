@@ -1077,10 +1077,10 @@ namespace admin
 			// stored submission to quote, and offers no comment link.
 			if(!hook)
 			{
-				if(const auto subs = ctx.drafts.submissions(kind, id);
-				   !subs.empty() && subs.back().submitted == *compared && subs.back().live == *live)
+				if(const auto latest = ctx.drafts.latest_submission(kind, id);
+				   latest.has_value() && latest->submitted == *compared && latest->live == *live)
 				{
-					hook = review_comment_links(ctx, kind, id, subs.back().number);
+					hook = review_comment_links(ctx, kind, id, latest->number);
 				}
 			}
 			draw_changes(root.get(), view, kind, *live, *compared);

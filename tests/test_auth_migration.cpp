@@ -148,6 +148,32 @@ TEST_CASE("auth_migration: version 2 takes drafting from parents, giving them up
 	CHECK(cell(backups.front().string(), "content_drafter", old.parent) == "1");
 }
 
+TEST_CASE("auth_migration: version 2 records each grant it changes, by the system", "[auth_migration]")
+{
+	const auto old = make_version_one("auth-migration-events");
+	open_on_own_thread(old.s.db);
+
+	const auto events = [&](long long id, const std::string& type) {
+		return raw_int(old.s.db, "select count(*) from auth_event where actor_id = 0 and subject_id = " +
+		                           std::to_string(id) + " and event_type = '" + type + "'");
+	};
+	// Drafting removed from both parents; uploading given only to the one
+	// who did not hold it.
+	CHECK(events(old.parent, "content_drafter_revoked") == 1);
+	CHECK(events(old.parent, "photo_uploader_granted") == 1);
+	CHECK(events(old.parent_both, "content_drafter_revoked") == 1);
+	CHECK(events(old.parent_both, "photo_uploader_granted") == 0);
+	// Nobody else's grants changed, so nobody else has a migration event.
+	CHECK(raw_int(old.s.db, "select count(*) from auth_event where event_type in ('content_drafter_revoked', "
+	                        "'photo_uploader_granted')") == 3);
+
+	// A second run flips nothing and records nothing.
+	raw_exec(old.s.db, {"update schema_version set version = 1 where domain = 'auth'"});
+	open_on_own_thread(old.s.db);
+	CHECK(raw_int(old.s.db, "select count(*) from auth_event where event_type in ('content_drafter_revoked', "
+	                        "'photo_uploader_granted')") == 3);
+}
+
 TEST_CASE("auth_migration: running it again changes nothing", "[auth_migration]")
 {
 	const auto old = make_version_one("auth-migration-again");

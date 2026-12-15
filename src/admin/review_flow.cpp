@@ -67,20 +67,36 @@ namespace admin
 				}
 				id_or_slug = page->slug;
 			}
-			const auto subs = ctx.drafts.submissions(kind, id);
+			const auto latest = ctx.drafts.latest_submission_info(kind, id);
 			return changes_path(kind, id_or_slug,
-			                    subs.empty()
-			                      ? changes_which{.of = changes_of::draft}
-			                      : changes_which{.of = changes_of::submission, .number = subs.back().number});
+			                    latest.has_value()
+			                      ? changes_which{.of = changes_of::submission, .number = latest->number}
+			                      : changes_which{.of = changes_of::draft});
 		}
 
 		// The draft's author: the latest submission's submitter, else whoever
 		// saved the draft (one submitted before submissions were kept).
 		long long author_of(const render_context& ctx, const draft_entry& draft)
 		{
-			const auto subs = ctx.drafts.submissions(draft.kind, draft.entity_id);
-			return subs.empty() ? draft.saved_by : subs.back().submitted_by;
+			const auto latest = ctx.drafts.latest_submission_info(draft.kind, draft.entity_id);
+			return latest.has_value() ? latest->submitted_by : draft.saved_by;
 		}
+
+		// A draft may be sent back only to someone who can take it up: an
+		// account whose session would hold use_task_board and draft_content
+		// now (the role's set with its grants OR-ed in, as a sign-in builds
+		// it), and not administer_site (a coach's own work is never sent
+		// back). A parent who drafted before the auth v2 migration, or a
+		// student whose grant or role was taken away, is not.
+		bool may_be_sent_back_to(auth::user_db& users, long long author)
+		{
+			const auto caps = users.session_capabilities_of(author);
+			return caps.has_value() && auth::can(*caps, auth::capability::use_task_board) &&
+			       auth::can(*caps, auth::capability::draft_content) &&
+			       !auth::can(*caps, auth::capability::administer_site);
+		}
+
+		constexpr std::string_view cannot_draft = "The person who submitted this draft can no longer draft.";
 
 		constexpr std::string_view task_failed =
 		  "The review task on the task board could not be updated. The draft is still in Drafts waiting for review.";
@@ -231,6 +247,10 @@ namespace admin
 				return std::string{"The person who submitted this draft no longer has an account, so it cannot be "
 				                   "sent back."};
 			}
+			if(!may_be_sent_back_to(ctx.users, author))
+			{
+				return std::string{cannot_draft};
+			}
 			const auto coach  = ctx.session.user_id;
 			const auto review = review_for(kind, id);
 			// The mark first: no draft to mark (gone since the check) touches
@@ -357,8 +377,7 @@ namespace admin
 				{
 					const auto author = author_of(ctx, *draft);
 					const auto user   = ctx.users.find_user_by_id(author);
-					if(author != ctx.session.user_id && user.has_value() &&
-					   !auth::can(auth::capabilities_for(user->user_role), auth::capability::administer_site))
+					if(author != ctx.session.user_id && user.has_value() && may_be_sent_back_to(ctx.users, author))
 					{
 						out.send_back_to = user->display_name;
 					}

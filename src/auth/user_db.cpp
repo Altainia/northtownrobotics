@@ -16,6 +16,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 #include "auth/auth_schema.hpp"
 #include "auth/display_name_change.hpp"
@@ -408,6 +410,41 @@ namespace auth
 		}
 	} // namespace
 
+	namespace
+	{
+		// The auth v2 step. The rows it flips are read first, so each gets the
+		// auth_event a set_person_grant would write, by the system: drafting
+		// removed, and uploading given only where it was not already held.
+		void take_drafting_from_parents(Wt::Dbo::Session& session)
+		{
+			using flipped   = std::tuple<long long, int>;
+			const auto rows = session
+			                    .query<flipped>("select id, photo_uploader from auth_user where role_name = "
+			                                    "'parent' and content_drafter = 1")
+			                    .resultList();
+			const std::vector<flipped> ids{rows.begin(), rows.end()};
+			session.execute("update auth_user set content_drafter = 0, photo_uploader = 1 "
+			                "where role_name = 'parent' and content_drafter = 1");
+			const auto now    = Wt::WDateTime::currentDateTime();
+			const auto record = [&](long long subject, const char* type) {
+				auto e         = std::make_unique<auth_event_record>();
+				e->actor_id    = actor::system().stored_id();
+				e->subject_id  = subject;
+				e->event_type  = type;
+				e->occurred_at = now;
+				session.add(std::move(e));
+			};
+			for(const auto& [id, uploader]: ids)
+			{
+				record(id, "content_drafter_revoked");
+				if(uploader == 0)
+				{
+					record(id, "photo_uploader_granted");
+				}
+			}
+		}
+	} // namespace
+
 	std::vector<db::migrator::migration> auth_migrations()
 	{
 		// The auth domain's first schema change, and a data one: drafting is a
@@ -415,13 +452,10 @@ namespace auth
 		// instead (which drafting included). A statement over rows, so a second
 		// run finds nothing to flip. Drafts and working copies are in another
 		// domain and are not touched.
-		return {db::migrator::migration{
-		  .version     = 2,
-		  .description = "a parent no longer holds the drafting grant; uploading photos instead",
-		  .apply       = [](Wt::Dbo::Session& session) {
-        session.execute("update auth_user set content_drafter = 0, photo_uploader = 1 "
-			                              "where role_name = 'parent' and content_drafter = 1");
-		  }}};
+		return {db::migrator::migration{.version = 2,
+		                                .description =
+		                                  "a parent no longer holds the drafting grant; uploading photos instead",
+		                                .apply = take_drafting_from_parents}};
 	}
 
 	user_db::user_db(const std::string& db_path): m_shared{db_path, "auth", open_auth} {}
@@ -640,6 +674,16 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{dbo()};
 		return entry_from_id_locked(user_id);
+	}
+
+	std::optional<capability_set> user_db::session_capabilities_of(long long user_id)
+	{
+		const auto entry = find_user_by_id(user_id);
+		if(!entry.has_value())
+		{
+			return std::nullopt;
+		}
+		return session_capabilities(*entry);
 	}
 
 	std::vector<user_entry> user_db::list_users(const actor& by)

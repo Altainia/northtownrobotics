@@ -190,6 +190,15 @@ namespace admin
 		Wt::WDateTime submitted_at;
 	};
 
+	// A submission's number and who submitted it when, without its payloads:
+	// what the review task's author and links need (latest_submission_info).
+	struct submission_info
+	{
+		int           number{0};
+		long long     submitted_by{0};
+		Wt::WDateTime submitted_at;
+	};
+
 	// What a Submit hands draft_db::save beside the draft: the live payload
 	// the submission was compared with, and who submitted it.
 	struct submission_record
@@ -280,6 +289,10 @@ namespace admin
 		// The item's submissions, oldest first.
 		std::vector<submission>   submissions(entity_kind kind, long long entity_id);
 		std::optional<submission> find_submission(entity_kind kind, long long entity_id, int number);
+		// The item's last submission alone (one row read, its payloads parsed),
+		// and the same row's number and submitter with no payload read at all.
+		std::optional<submission>      latest_submission(entity_kind kind, long long entity_id);
+		std::optional<submission_info> latest_submission_info(entity_kind kind, long long entity_id);
 		// Marks the item's draft sent back by `by`, now (again, when it already
 		// was). False when there is no draft, or the database refused (logged).
 		bool                     set_sent_back(entity_kind kind, long long entity_id, long long by);

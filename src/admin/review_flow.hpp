@@ -61,7 +61,9 @@ namespace admin
 	// that fails puts the mark back as it was; a draft gone once the task has
 	// moved archives it and is refused as no draft), and `note`, when not
 	// blank, posted as the coach's comment. nullopt when it was sent back;
-	// else the refusal's sentence ("There is no draft to send back.", …), or
+	// else the refusal's sentence ("There is no draft to send back.", "The
+	// person who submitted this draft can no longer draft." for an author
+	// without use_task_board or draft_content now, or with administer_site), or
 	// an empty one when the sign-in has ended (the tab already retired:
 	// return at once).
 	std::optional<std::string> send_back(const render_context& ctx, entity_kind kind, long long id,
@@ -77,7 +79,8 @@ namespace admin
 	struct review_state
 	{
 		// Send back… is offered (to a holder of administer_site, while a
-		// draft exists whose author is someone without it): the author's name.
+		// draft exists whose author may still take it up: use_task_board and
+		// draft_content held now, administer_site not): the author's name.
 		std::optional<std::string> send_back_to;
 		// The draft is sent back: who sent it, and the review task to see.
 		std::optional<std::string> sent_back_by;

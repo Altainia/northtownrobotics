@@ -744,6 +744,10 @@ namespace auth
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
 		std::optional<user_entry> find_user_by_id(long long user_id);
+		// What a session of this account would hold now: its role's set plus
+		// each per-person grant it holds (as fill_session_locked builds it).
+		// nullopt when the account is gone or its role does not parse.
+		std::optional<capability_set> session_capabilities_of(long long user_id);
 		// Ordered by username. Reading the roster is an administrative act
 		// like any other, so it takes an actor and returns an empty vector
 		// for one who may not: a session whose authority was revoked while

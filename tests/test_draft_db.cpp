@@ -1015,6 +1015,45 @@ TEST_CASE("draft_db: a save with a record keeps submission 1, the next 2, each a
 	CHECK(db.find_submission(admin::entity_kind::sponsor, 4, 1).has_value());
 }
 
+TEST_CASE("draft_db: the latest submission, and its number and submitter alone, read only the item's last",
+          "[draft_db][submission]")
+{
+	auto db = make_db();
+	CHECK_FALSE(db.latest_submission(admin::entity_kind::robot, 4).has_value());
+	CHECK_FALSE(db.latest_submission_info(admin::entity_kind::robot, 4).has_value());
+
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("first"), std::nullopt, 7, 0, {}, record_of("l1", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("second"), 1, 9, 0, {}, record_of("l2", 9)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::robot, 4, payload("third"), 2, 11, 0, {}, record_of("l3", 11)) ==
+	        admin::draft_save::saved);
+	// Another item's submissions are not this one's.
+	REQUIRE(db.save(admin::entity_kind::robot, 5, payload("other"), std::nullopt, 7, 0, {}, record_of("o", 7)) ==
+	        admin::draft_save::saved);
+	REQUIRE(db.save(admin::entity_kind::sponsor, 4, payload("s"), std::nullopt, 7, 0, {}, record_of("s", 7)) ==
+	        admin::draft_save::saved);
+
+	const auto latest = db.latest_submission(admin::entity_kind::robot, 4);
+	REQUIRE(latest.has_value());
+	CHECK(latest->number == 3);
+	CHECK(latest->submitted == payload("third"));
+	CHECK(latest->live == payload("l3"));
+	CHECK(latest->submitted_by == 11);
+	CHECK(latest->kind == admin::entity_kind::robot);
+	CHECK(latest->entity_id == 4);
+
+	const auto info = db.latest_submission_info(admin::entity_kind::robot, 4);
+	REQUIRE(info.has_value());
+	CHECK(info->number == 3);
+	CHECK(info->submitted_by == 11);
+	CHECK(info->submitted_at == latest->submitted_at);
+
+	CHECK(db.latest_submission_info(admin::entity_kind::robot, 5)->number == 1);
+	CHECK(db.latest_submission_info(admin::entity_kind::sponsor, 4)->submitted_by == 7);
+	CHECK_FALSE(db.latest_submission_info(admin::entity_kind::event, 4).has_value());
+}
+
 TEST_CASE("draft_db: a refused save, and a save without a record, keep no submission", "[draft_db][submission]")
 {
 	auto db = make_db();
