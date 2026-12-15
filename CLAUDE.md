@@ -799,7 +799,8 @@ photos at the press**, not with boxes on the form: Save, when its photo choices 
 for photos **uploaded** into the field during this edit and replaced before saving (never a library photo
 picked or a key typed: `picker_options::on_uploaded`), "Also delete the photo you replaced before saving
 (<key>)" or "… the N photos …" (`#person-save-photo-replaced`), asked even when the saved photo is put back;
-Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs.
+Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs. A Save in `#person-dialog` redraws only the person, keeping the popup's summary and its note, and a popup Delete
+puts the focus on a refusal's summary, else the kept photo's note, else the section's heading.
 Every box is decided again at the confirm, and the confirm re-runs the whole Save; without JavaScript both are
 `ui::add_inline_confirmation` with the same ids. **A page's sections are an accordion**: each is
 `section-<id>` (the anchor `editor_anchors.hpp` spells) holding a `<details>` from `ui::add_disclosure`, its
@@ -848,7 +849,8 @@ on the site appear in the main navigation in this order.", a page on the site th
 state pill (a page Not on site shows only its Not on site pill), and there is no Navigation order column or field. **`nav_order` is not in drafts or working copies** (an old payload's is read and
 ignored), so a reorder never makes a copy "changed since"; Publish and a History revert leave it, and the Publish
 question names the place ("It will appear in the menu after <label>" / "It will appear first in the menu"). A move
-records History ("Reordered the pages", `admin::reorder_summary`) before writing the order; such a row offers no Revert
+records History ("Reordered the pages", `admin::reorder_summary`) before writing the order, and withdraws that row when
+the order is then not written (`revision_db::withdraw_reorder`, which removes only a reorder's row); such a row offers no Revert
 ("The order is set on the Pages list.") and `latest_revision_id` skips it. **A drafter moves only pages Not on site**,
 placed among the others without changing their relative order (`admin::place_page`, which refuses a move whose
 neighbours drawn either side of the drop are gone or swapped); a forged move of a live page is refused. A drop back in
@@ -1738,9 +1740,11 @@ each place that shows it is described there, and `adopt_unlisted_file` asks none
 stripped) through
 `add_upload_rules` / `add_upload_form` /
 `submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
-lost to the cleaner reaches every success announcement through `notes_out` and
+lost to the cleaner reaches every success through `notes_out` and
 `media::notes_sentence` ("Removed from the SVG: an embedded picture."; `admin::notes_sentence` names it
-too, and a task attachment uses it) — an upload or adoption
+too, and a task attachment uses it) as its note (`status_region::announce(message, note)`), never only words in the
+toast; the Photos tab says a line per file (`media::accept_tray_upload`'s own `notes_out`), and the picker's announce is
+an `admin::announce_hook` (message, note) — an upload or adoption
 that announces without it is the silent loss the cleaner's notes exist to prevent. The preview of
 chosen files is `add_upload_preview` (one item per file, drawn by `resources/js/upload_preview.js`)
 and `clear_upload_preview`; the Photos tab is its third caller, and a fourth upload control uses it
