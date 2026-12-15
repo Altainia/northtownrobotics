@@ -2361,7 +2361,7 @@ namespace admin
 				return;
 			}
 			// Its review is over: the task archived, said there.
-			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_discarded);
+			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_discarded, m_session.user_id);
 			// This person's changes were over the draft just discarded: they
 			// go with it, rather than staying as a copy nothing could submit.
 			m_frame->end_copy();
@@ -2408,7 +2408,7 @@ namespace admin
 			// is gone. A failure is logged there and never undoes the delete.
 			m_drafts.forget_item(entity_kind::page, m_page_id);
 			// Its review task is archived: nothing is left to review.
-			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_deleted);
+			admin::close(m_ctx, entity_kind::page, m_page_id, review_reason_deleted, m_session.user_id);
 			// A deleted page leaves the public nav in this tab now.
 			nav_changed();
 			// Its sections' places go with it, words and all (alt text per

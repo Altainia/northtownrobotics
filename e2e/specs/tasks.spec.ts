@@ -141,6 +141,28 @@ async function bellCount(page: Page): Promise<number> {
   return m ? Number(m[1]) : 0;
 }
 
+// Review tasks notify every coach and admin of each drafter's Submit for
+// review (draft changes and review spec, "Review on the task board"), from
+// whichever spec submits alongside this file, at any moment. For an account
+// on no other task (the tasks admin), that is the whole of its bell: every
+// unread notification must be on a "Review: " task, and once those are
+// marked read it has none. Retried as a whole, so a review arriving between
+// the mark and the checks is marked too; a notification on any other task
+// fails it every time.
+async function expectNoUnreadButReviews(page: Page, checks: () => Promise<void>) {
+  await expect(async () => {
+    await gotoSettled(page, '/notifications');
+    for (const title of await page.locator('.notification-task-link').allTextContents()) {
+      expect(title).toMatch(/^Review: /);
+    }
+    const markAll = page.locator('#notifications-mark-all');
+    if ((await markAll.count()) > 0) {
+      await clickSettled(page, markAll);
+    }
+    await checks();
+  }).toPass({ timeout: 60_000 });
+}
+
 async function signIn(page: Page, who: Credentials) {
   await gotoSettled(page, '/members');
   await submitForm(
@@ -2404,8 +2426,13 @@ test.describe('the board, signed in as a coach', () => {
     await expectToast(page, 'Moved to Review.');
     await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
     await gotoSettled(page, '/tasks');
+    // A drafter's Submit for review (another spec's, at any moment) appends
+    // a "Site review" task to Review too: the last of the others is this one.
     const review = page.locator('.board-column').nth(2);
-    await expect(review.locator('.board-card').last()).toContainText('Task page status fixture');
+    const ours = review
+      .locator('.board-card')
+      .filter({ hasNot: page.locator('.card-type', { hasText: 'Site review' }) });
+    await expect(ours.last()).toContainText('Task page status fixture');
   });
 
   test('the save bar names what is unsaved, and Revert changes… asks in a popup before restoring it', async ({
@@ -3606,26 +3633,33 @@ test.describe('a student', () => {
 //
 // tasksAdminCredentials, saved by group 2 the moment it signed in. role
 // admin holds use_task_board, same as coach, so the badge appears for it —
-// but this account never creates, edits, moves, comments on, or is assigned
-// to a task anywhere in this suite, so it never becomes a watcher of one.
-// That makes it the "one with none" half of this task's own fixture
-// requirement, without depending on running before group 3's fixture work —
-// unlike the coach, who ends up with an assignee_purged notification of
-// their own by the end of that beforeAll (see its comment on why), this
-// account structurally cannot.
+// and this account never creates, edits, moves, comments on, or is assigned
+// to a task anywhere in this suite. It does watch every review task, as
+// every coach and admin does (a drafter's Submit for review makes one), and
+// another spec may submit at any moment; so its review notifications are
+// marked read first (expectNoUnreadButReviews), and anything unread on any
+// other task fails the test. That makes it the "one with none" half of this
+// task's own fixture requirement, without depending on running before group
+// 3's fixture work — unlike the coach, who ends up with an assignee_purged
+// notification of their own by the end of that beforeAll (see its comment
+// on why).
 test.describe('an account with no unread notifications', () => {
   test.use({ storageState: tasksAdminStateFile });
 
   test('the badge reports zero as text, and the empty notifications screen is accessible', async ({ page }) => {
-    await gotoSettled(page, '/notifications');
-
     // No task half: the exact zero-count sentence notification_badge.cpp's
     // notification_badge_name() produces — a real phrase, not "0" and not an
     // absent badge. This account is an admin, so it reads the inbox, but
     // contact messages are the mail icon's and never the bell's.
-    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
-    await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
-    await expect(page.locator('.notifications-view li')).toHaveCount(0);
+    await expectNoUnreadButReviews(page, async () => {
+      await expect(page.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications', {
+        timeout: 2_000,
+      });
+      await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.', {
+        timeout: 2_000,
+      });
+      await expect(page.locator('.notifications-view li')).toHaveCount(0, { timeout: 2_000 });
+    });
 
     await scanBothSchemes(page, 'the badge reports zero as text, and the empty notifications screen is accessible');
   });
@@ -3919,17 +3953,22 @@ test.describe('the mail icon beside the bell', () => {
   });
 
   // Counted once, by the mail icon: the tasks admin carries no task
-  // notifications for the whole run, so its bell's name is fixed.
+  // notifications for the whole run but review tasks' (which another spec's
+  // Submit for review may add at any moment, and which are marked read
+  // before each count: marking them read reads no contact message), so with
+  // those read its bell's name is fixed.
   test("a new message leaves the bell's count and panel alone", async ({ browser }) => {
     const b = await readerPage(browser, tasksAdminStateFile);
     const stamp = Date.now();
     const name = `E2E Mail Not Bell ${stamp}`;
     const subject = `Not in the bell ${stamp}`;
     try {
-      await gotoSettled(b.page, '/');
       const bell = b.page.locator('#notification-toggle');
-      await expect(bell).toHaveAccessibleName('No unread notifications');
-      await expect(bell.locator('.notification-count')).toHaveCount(0);
+      const bellIsEmpty = async () => {
+        await expect(bell).toHaveAccessibleName('No unread notifications', { timeout: 2_000 });
+        await expect(bell.locator('.notification-count')).toHaveCount(0, { timeout: 2_000 });
+      };
+      await expectNoUnreadButReviews(b.page, bellIsEmpty);
 
       await submitContactMessage(b.page, {
         name,
@@ -3942,8 +3981,7 @@ test.describe('the mail icon beside the bell', () => {
       await expect(mailRow(b.page, subject)).toHaveCount(1);
       await b.page.keyboard.press('Escape');
 
-      await expect(bell).toHaveAccessibleName('No unread notifications');
-      await expect(bell.locator('.notification-count')).toHaveCount(0);
+      await expectNoUnreadButReviews(b.page, bellIsEmpty);
       await clickSettled(b.page, bell);
       await expect(b.page.locator('#notification-panel')).toBeVisible();
       await expect(b.page.locator('#notification-panel')).not.toContainText(subject);

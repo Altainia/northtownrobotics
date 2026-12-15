@@ -535,7 +535,7 @@ namespace admin
 			return;
 		}
 		// Its review is over: the task archived, said there.
-		admin::close(m_ctx, traits::kind, m_id, review_reason_discarded);
+		admin::close(m_ctx, traits::kind, m_id, review_reason_discarded, m_session.user_id);
 		// This person's changes were over the draft just discarded: they go
 		// with it, rather than staying as a copy nothing could submit.
 		m_frame->end_copy();
@@ -761,7 +761,7 @@ namespace admin
 		// is gone. A failure is logged there and never undoes the delete.
 		m_drafts.forget_item(traits::kind, m_id);
 		// Its review task is archived: nothing is left to review.
-		admin::close(m_ctx, traits::kind, m_id, review_reason_deleted);
+		admin::close(m_ctx, traits::kind, m_id, review_reason_deleted, m_session.user_id);
 		// Its image's place goes with it, words and all (alt text per use),
 		// once the row is gone: a removal that fails leaves a stale place
 		// nothing draws, and is said here rather than on the list.

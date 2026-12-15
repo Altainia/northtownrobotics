@@ -747,7 +747,7 @@ namespace admin
 		// The draft is published and gone: its review is over (a draft with
 		// no review task, or none at all, closes nothing). Never blocks the
 		// publish: a failure is logged.
-		admin::close(ctx, kind, id, review_reason_published);
+		admin::close(ctx, kind, id, review_reason_published, ctx.session.user_id);
 		return {.outcome = publish_outcome::published,
 		        .message = with_note(ops.words.published),
 		        .note    = note,

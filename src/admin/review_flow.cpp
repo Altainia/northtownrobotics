@@ -84,6 +84,33 @@ namespace admin
 
 		constexpr std::string_view task_failed =
 		  "The review task on the task board could not be updated. The draft is still in Drafts waiting for review.";
+
+		constexpr std::string_view no_draft = "There is no draft to send back.";
+
+		// Asked after the review task was written: when the draft went
+		// meanwhile (a Publish, Discard draft or delete in another session,
+		// whose own close ran before the task existed or was moved), the
+		// task is archived here, so no live review outlives its draft.
+		// "Deleted" when the item went too; else "Draft discarded" (a publish
+		// cannot be told from a discard from here). True when it was gone.
+		bool close_if_draft_gone(const render_context& ctx, entity_kind kind, long long id, long long actor)
+		{
+			if(ctx.drafts.find(kind, id).has_value())
+			{
+				return false;
+			}
+			bool item_gone = false;
+			try
+			{
+				item_gone = !live_payload(ctx, kind, id).has_value();
+			}
+			catch(...)
+			{
+				item_gone = false;
+			}
+			close(ctx, kind, id, item_gone ? review_reason_deleted : review_reason_discarded, actor);
+			return true;
+		}
 	} // namespace
 
 	std::string review_title(std::string_view label)
@@ -126,10 +153,9 @@ namespace admin
 	{
 		try
 		{
-			if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
-			{
-				return std::nullopt;
-			}
+			// No re-check of the sign-in here: the caller ran one moments
+			// before its Submit, and a sign-out found here could not stop
+			// the caller's own announce (CLAUDE.md, "returns at once").
 			const auto draft = ctx.drafts.find(kind, id);
 			if(!draft.has_value())
 			{
@@ -148,6 +174,10 @@ namespace admin
 			{
 				return std::nullopt;
 			}
+			if(testing::review_before_task_write)
+			{
+				testing::review_before_task_write();
+			}
 			const auto made = ctx.tasks_store.submit_review(review, review_title(subject->label),
 			                                                review_description(changes_link(ctx, kind, id)), submitter,
 			                                                watchers_for(ctx.users, submitter));
@@ -157,6 +187,7 @@ namespace admin
 				          << " could not be updated (task_error " << static_cast<int>(made.error()) << ")\n";
 				return std::string{task_failed};
 			}
+			close_if_draft_gone(ctx, kind, id, submitter);
 			return std::nullopt;
 		}
 		catch(const std::exception& e)
@@ -187,12 +218,12 @@ namespace admin
 			const auto draft = ctx.drafts.find(kind, id);
 			if(!draft.has_value())
 			{
-				return std::string{"There is no draft to send back."};
+				return std::string{no_draft};
 			}
 			const auto subject = subject_of(*draft, ctx.content);
 			if(!subject.has_value())
 			{
-				return std::string{"There is no draft to send back."};
+				return std::string{no_draft};
 			}
 			const auto author = author_of(ctx, *draft);
 			if(!ctx.users.find_user_by_id(author).has_value())
@@ -202,6 +233,26 @@ namespace admin
 			}
 			const auto coach  = ctx.session.user_id;
 			const auto review = review_for(kind, id);
+			// The mark first: no draft to mark (gone since the check) touches
+			// no task. A task step that fails then puts the mark back.
+			const auto prior = ctx.drafts.sent_back_of(kind, id);
+			if(!ctx.drafts.set_sent_back(kind, id, coach))
+			{
+				return std::string{no_draft};
+			}
+			const auto put_mark_back = [&] {
+				const bool ok = prior.has_value() ? ctx.drafts.set_sent_back(kind, id, prior->by)
+				                                  : ctx.drafts.unmark_sent_back(kind, id);
+				if(!ok)
+				{
+					std::cerr << "admin: the sent-back mark of the " << to_string(kind) << " " << id
+					          << " could not be put back\n";
+				}
+			};
+			if(testing::review_before_task_write)
+			{
+				testing::review_before_task_write();
+			}
 			// A draft submitted before reviews existed has no task: it is made
 			// here, for its author.
 			if(!ctx.tasks_store.review_task_for(review).has_value())
@@ -213,6 +264,7 @@ namespace admin
 				{
 					std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
 					          << " could not be made (task_error " << static_cast<int>(made.error()) << ")\n";
+					put_mark_back();
 					return std::string{"The review task could not be made, so the draft was not sent back. Try "
 					                   "again in a moment."};
 				}
@@ -222,14 +274,15 @@ namespace admin
 			{
 				std::cerr << "admin: the review task for the " << to_string(kind) << " " << id
 				          << " could not be sent back (task_error " << static_cast<int>(moved.error()) << ")\n";
+				put_mark_back();
 				return std::string{"The review task could not be updated, so the draft was not sent back. Try "
 				                   "again in a moment."};
 			}
-			if(!ctx.drafts.set_sent_back(kind, id, coach))
+			// The draft went while the task moved: the task is archived rather
+			// than left In progress for nothing.
+			if(close_if_draft_gone(ctx, kind, id, coach))
 			{
-				// The draft went while this ran (a publish or a discard), whose
-				// close archives the task.
-				return std::string{"There is no draft to send back."};
+				return std::string{no_draft};
 			}
 			if(!text::is_blank(note))
 			{
@@ -252,20 +305,18 @@ namespace admin
 		return std::string{"The draft could not be sent back. Try again in a moment."};
 	}
 
-	void close(const render_context& ctx, entity_kind kind, long long id, std::string_view reason)
+	void close(const render_context& ctx, entity_kind kind, long long id, std::string_view reason, long long actor)
 	{
 		try
 		{
-			if(refresh_actor(ctx.users, ctx.session, ctx.on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
+			// No re-check of the sign-in: the caller's write has committed, and
+			// the task follows it whoever is signed in now.
 			const auto review = review_for(kind, id);
 			if(!ctx.tasks_store.review_task_for(review).has_value())
 			{
 				return;
 			}
-			const auto closed = ctx.tasks_store.close_review(review, std::string{reason}, ctx.session.user_id);
+			const auto closed = ctx.tasks_store.close_review(review, std::string{reason}, actor);
 			if(!closed.has_value() && closed.error() != tasks::task_error::not_found)
 			{
 				std::cerr << "admin: the review task for the " << to_string(kind) << " " << id

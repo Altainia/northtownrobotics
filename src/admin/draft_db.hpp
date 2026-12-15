@@ -284,6 +284,10 @@ namespace admin
 		// was). False when there is no draft, or the database refused (logged).
 		bool                     set_sent_back(entity_kind kind, long long entity_id, long long by);
 		std::optional<sent_back> sent_back_of(entity_kind kind, long long entity_id);
+		// Takes the sent-back mark away (a Send back whose task could not be
+		// moved puts the draft back as it was). False when the database
+		// refused (logged); nothing to take away is success.
+		bool unmark_sent_back(entity_kind kind, long long entity_id);
 		// The item was deleted: its submissions and its sent-back row go.
 		// Called after the item's delete has committed; never throws, and a
 		// failure is logged and answers false, never undoing the delete.

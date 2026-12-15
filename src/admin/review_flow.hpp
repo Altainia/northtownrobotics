@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -43,16 +44,22 @@ namespace admin
 	// submitter lacks administer_site, submit_review, its watchers the
 	// submitter and every account holding administer_site and use_task_board;
 	// a coach's Submit moves a review task already there back to Review and
-	// makes none. Nothing for a signed-out session, a draft gone or an item
-	// deleted. A review-task failure is logged and answered as the sentence for
-	// the editor's note (nullopt: nothing to say); the submit stands.
+	// makes none. Nothing for a draft gone or an item deleted. The sign-in is
+	// not re-checked: the caller's Submit just did, and the task follows the
+	// write it made. A draft gone by the time the task is written (a Publish
+	// or Discard draft elsewhere) archives the task at once, so no live review
+	// outlives its draft. A review-task failure is logged and answered as the
+	// sentence for the editor's note (nullopt: nothing to say); the submit
+	// stands.
 	std::optional<std::string> after_submit(const render_context& ctx, entity_kind kind, long long id,
 	                                        long long submitter);
 
 	// Send back (coach only): the review task, made here for a draft
 	// submitted before reviews existed, moved to In progress and assigned to
 	// the author (the latest submission's submitter, else the draft's
-	// saved_by), the draft marked sent back by the coach, and `note`, when not
+	// saved_by), the draft marked sent back by the coach (first: a task step
+	// that fails puts the mark back as it was; a draft gone once the task has
+	// moved archives it and is refused as no draft), and `note`, when not
 	// blank, posted as the coach's comment. nullopt when it was sent back;
 	// else the refusal's sentence ("There is no draft to send back.", …), or
 	// an empty one when the sign-in has ended (the tab already retired:
@@ -62,8 +69,9 @@ namespace admin
 
 	// Publish, Discard draft and Delete call this after their own write
 	// commits: the item's live review task, if any, Done and archived with
-	// `reason`. A draft with no review task: nothing. Never throws.
-	void close(const render_context& ctx, entity_kind kind, long long id, std::string_view reason);
+	// `reason` by `actor`. A draft with no review task: nothing. The sign-in
+	// is not re-checked (the write it follows has committed). Never throws.
+	void close(const render_context& ctx, entity_kind kind, long long id, std::string_view reason, long long actor);
 
 	// What an editor's frame shows of the review, read now for its viewer.
 	struct review_state
@@ -77,3 +85,12 @@ namespace admin
 	};
 	review_state review_state_of(const render_context& ctx, entity_kind kind, long long id, bool has_draft);
 } // namespace admin
+
+namespace admin::testing
+{
+	// A test seam: called, when set, by after_submit and send_back between
+	// their draft checks and the review task's first write, so a test can
+	// remove the draft in that window (a Publish or Discard draft in another
+	// session). Never set outside tests.
+	inline std::function<void()> review_before_task_write;
+} // namespace admin::testing

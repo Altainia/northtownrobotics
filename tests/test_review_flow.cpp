@@ -8,6 +8,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -282,7 +283,7 @@ TEST_CASE("Publish archives the review task with Published, and a later Send bac
 
 	// Review Focus 5: a Send back racing the publish (the publish's close
 	// first) leaves the task archived and is refused.
-	admin::close(ctx, page_kind, page, admin::review_reason_published);
+	admin::close(ctx, page_kind, page, admin::review_reason_published, who.coach);
 	const auto refusal = admin::send_back(ctx, page_kind, page, "Too late");
 	REQUIRE(refusal.has_value());
 	CHECK(*refusal == "There is no draft to send back.");
@@ -381,4 +382,126 @@ TEST_CASE("Send back of a draft submitted before reviews existed makes its task 
 	const auto refusal     = admin::send_back(student_ctx, page_kind, page, "");
 	REQUIRE(refusal.has_value());
 	CHECK_FALSE(refusal->empty());
+}
+
+namespace
+{
+	// Sets the seam for one test and clears it however the test ends.
+	struct seam_guard
+	{
+		explicit seam_guard(std::function<void()> f) { admin::testing::review_before_task_write = std::move(f); }
+		~seam_guard() { admin::testing::review_before_task_write = nullptr; }
+		seam_guard(const seam_guard&)            = delete;
+		seam_guard& operator=(const seam_guard&) = delete;
+	};
+
+	// Every task, archived ones included, whose title starts "Review:".
+	std::vector<tasks::task_entry> review_tasks(tasks::task_db& db)
+	{
+		std::vector<tasks::task_entry> out;
+		for(auto& t: db.list_tasks(true))
+		{
+			if(t.title.starts_with("Review:"))
+			{
+				out.push_back(std::move(t));
+			}
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a draft discarded while Submit writes its review task leaves no live review task")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-submit-race"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	{
+		// A coach's Discard draft lands between the checks and the task write:
+		// its close found no task to archive.
+		const seam_guard seam{[&] { REQUIRE(fx.drafts.discard(page_kind, page)); }};
+		auto             ctx = fx.context();
+		auto             ed  = admin::make_page_editor("frc", ctx);
+		type_into(*ed, "page-title", "FRC Team 5098");
+		click(*ed, "save-draft");
+	}
+	CHECK_FALSE(fx.drafts.find(page_kind, page).has_value());
+	CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(page)).has_value());
+	const auto all = review_tasks(fx.tasks_store);
+	REQUIRE(all.size() == 1);
+	CHECK(all.front().is_archived);
+	CHECK(has_comment(fx.tasks_store, all.front().id, who.student, "Draft discarded"));
+}
+
+TEST_CASE("a draft discarded while Send back moves its task leaves no live review task, and says so")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-send-back-race"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	sign_in(fx, who.student);
+	submit_title(fx, "FRC Team 5098");
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	sign_in(fx, who.coach);
+	auto ctx = fx.context();
+	{
+		const seam_guard seam{[&] { REQUIRE(fx.drafts.discard(page_kind, page)); }};
+		const auto       refusal = admin::send_back(ctx, page_kind, page, "Please fix the title.");
+		REQUIRE(refusal.has_value());
+		CHECK(*refusal == "There is no draft to send back.");
+	}
+	// Never left In progress for a draft that is gone: archived.
+	CHECK_FALSE(fx.tasks_store.review_task_for(review_of_page(page)).has_value());
+	const auto now = fx.tasks_store.find_task(task->id);
+	REQUIRE(now.has_value());
+	CHECK(now->is_archived);
+	CHECK_FALSE(fx.drafts.sent_back_of(page_kind, page).has_value());
+	CHECK_FALSE(has_comment(fx.tasks_store, task->id, who.coach, "Please fix the title."));
+}
+
+TEST_CASE("after_submit and close act for their caller's actor and never end the sign-in themselves")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	editor_fixture              fx{"review-no-recheck"};
+	const auto                  who  = make_people(fx);
+	const auto                  page = fx.add_page("frc", true);
+
+	// The submit was written while signed in; the sign-in ends before the
+	// review task is: the task is still made, and nothing is retired here.
+	sign_in(fx, who.student);
+	admin::draft_payload payload;
+	payload.snapshot_json = "{}";
+	REQUIRE(fx.drafts.save(page_kind, page, payload, std::nullopt, who.student, 0) == admin::draft_save::saved);
+	fx.session.token_hash = "ended-elsewhere";
+	{
+		auto ctx = fx.context();
+		CHECK_FALSE(admin::after_submit(ctx, page_kind, page, who.student).has_value());
+	}
+	CHECK_FALSE(fx.signed_out);
+	const auto task = fx.tasks_store.review_task_for(review_of_page(page));
+	REQUIRE(task.has_value());
+
+	// Discard draft committed while signed in; the close after it still
+	// archives the task, for the coach who discarded.
+	sign_in(fx, who.coach);
+	REQUIRE(fx.drafts.discard(page_kind, page));
+	fx.session.token_hash = "ended-elsewhere";
+	{
+		auto ctx = fx.context();
+		admin::close(ctx, page_kind, page, admin::review_reason_discarded, who.coach);
+	}
+	CHECK_FALSE(fx.signed_out);
+	CHECK(fx.tasks_store.find_task(task->id)->is_archived);
+	CHECK(has_comment(fx.tasks_store, task->id, who.coach, "Draft discarded"));
 }

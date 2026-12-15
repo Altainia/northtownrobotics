@@ -829,6 +829,27 @@ namespace admin
 		}
 	}
 
+	bool draft_db::unmark_sent_back(entity_kind kind, long long entity_id)
+	{
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return false;
+		}
+		try
+		{
+			clear_sent_back(dbo(), kind, entity_id);
+			guard->commit();
+			return true;
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "draft_db: taking a sent-back mark away failed: " << e.what() << "\n";
+			guard->rollback();
+			return false;
+		}
+	}
+
 	std::optional<sent_back> draft_db::sent_back_of(entity_kind kind, long long entity_id)
 	{
 		Wt::Dbo::Transaction t{dbo()};
