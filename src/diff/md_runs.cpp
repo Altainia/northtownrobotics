@@ -427,6 +427,9 @@ namespace diff
 
 		md_change out;
 		out.runs = word_diff(before_text, after_text);
+		// The notes walk the unfolded runs: a short shared word folded into the changes either side for
+		// display keeps its format change (nothing may be silent).
+		const auto shared = raw_word_diff(before_text, after_text);
 
 		// Compared byte by byte, so a style boundary inside a token is a boundary of its own.
 		std::size_t i = 0; // byte offset in before_text
@@ -447,7 +450,7 @@ namespace diff
       group.clear();
 		};
 
-		for(const auto& r: out.runs)
+		for(const auto& r: shared)
 		{
 			for(const auto& token: tokens(r.text))
 			{
