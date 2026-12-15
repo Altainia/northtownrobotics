@@ -1744,6 +1744,19 @@ task: restoring one has nothing to explain.
 code it covers and confirm the test fails before trusting it. This section is the traps that
 rule walks into.
 
+**A lane is a promise that nothing in another lane touches what its states touch.** The e2e run's
+wall time is its longest worker queue, not the server (README, "How a run is ordered"), so the
+accessibility state sweep runs in lanes (`a11y-states.spec.ts`, `Lane`) and two parts of
+`admin.spec.ts`'s editing cycle run in workers of their own. Lanes run at the same time, against
+one server, as the same coach: two states in different lanes that type into the coach's working
+copy of one item end with "You're editing this in another tab", two that upload to the coach's tray
+break `uploadTrayPhoto`'s "exactly one photo added", and a state that types `fixture.svg` into a
+copy takes it off the Unused list another lane is scanning. None of that fails every run; it fails
+when two states happen to overlap. So a new state joins the lane of the states that share its
+fixtures, and a test moved out of `admin.spec.ts`'s main queue must make everything it touches
+itself, as the pages, inbox and album parts do. Moving a state to a shorter lane to save time is the
+change to check against that list first.
+
 **`tests/CMakeLists.txt`'s per-target source lists were hand-copied, and three bugs came
 out of that before they were factored.** Recorded because the mechanism is not specific to
 this file: a target's source list is not covered by any test, so a wrong one either fails to
@@ -1973,9 +1986,12 @@ facts: the post reached no handler (the link is untouched), or it reached one an
 itself on the next attempt as `spent`, because *our own* submission consumed the single-use link.
 
 `e2e/specs/a11y-states.spec.ts`'s fixture is the suite's worst exposure to it — two single-use
-claims, two browser contexts and a dozen Wt round trips, against one server shared with two other
-workers — and when it loses, **all six accessibility sweeps in that file fail with it**. That is
-not a silently vanishing gate (they fail loudly, and `retries: 0` there is deliberate), but it used
+claims, two browser contexts and a dozen Wt round trips, against one server shared with every
+other worker. It now runs in the `setup` project (tagged `@setup`), before `long` and `main`, because the
+sweep's lanes run in other workers at once and all need its accounts; so when it loses, **the run
+stops there**: `long`, `main`, `webkit-iphone` and `serial-after-all` report as not run, within the first
+minute. Before that it was **every state in that file failing with it**. Neither is a silently
+vanishing gate (`retries: 0` there is deliberate), but the second used
 to be an hour of investigation each time, because the six failures surfaced as an `ENOENT` raised
 inside `browser.newContext()` for a missing storage-state file: a stack pointing at `openFor`,
 naming a path, and saying nothing about the fixture that was supposed to write it. `openFor` now

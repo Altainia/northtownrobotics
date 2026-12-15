@@ -131,6 +131,44 @@ const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 // only the documents a parent's role may open.
 type Session = 'signed out' | 'coach' | 'admin' | 'parent';
 
+// Which LANE a state runs in. The sweep is over five hundred scans and takes
+// about three quarters of an hour run one after another, which made it the
+// whole suite's critical path; so each lane is one worker's queue, run in
+// order, and the lanes run side by side (the sweep's describe below).
+//
+// The rule for choosing one: two states that touch the same mutable thing
+// share a lane, because two lanes run AT THE SAME TIME. "The same thing" is
+// anything the states below write, plant or read the exact state of: the
+// coach's working copy of one item (ftc-1, the Media page, the gallery page,
+// the seeded robot, King Scott, Gene Haas), the coach's tray (uploadTrayPhoto
+// counts it), whether fixture.svg is unused (a key typed into a working copy
+// puts it in use), the fixture task's unread notifications (viewing the task
+// reads them), the coach's own settings, the planted orphan and unlisted
+// files. A new state goes in the lane of the states it shares those with,
+// which is usually the lane of the states beside it in this file; one that
+// shares nothing may go in any lane, the shortest preferably.
+//
+//   accounts    /admin/accounts and its Manage popup, A11Y_STUDENT's grants
+//   attendance  the terminals and attendance screens (their own students)
+//   members     My account, the claim and verify pages, Google sign-in, the
+//               public gallery and /resources
+//   tasks       the board, the task page, the timeline, Board settings, the
+//               bell and /notifications, the coach's task preferences, the
+//               task attachments page
+//   drafts      ftc-1's and the gallery page's editor, King Scott, Gene Haas,
+//               the a11y events, the coach's tray
+//   media       the worklists, the review popups, the picker on the seeded
+//               robot, /admin/media, the Media page's album, fixture.svg
+//   people      /admin/media/people and the staff section
+//   site        the theme switch, the inbox and mail icon, documents, the
+//               Pages and Sponsors drags, toasts
+//
+// Listed longest first (by measured time), because Playwright hands out the
+// queues in this order. A lane exists only by being in this list, so no state
+// can name one that never runs.
+const LANES = ['drafts', 'members', 'tasks', 'attendance', 'media', 'accounts', 'site', 'people'] as const;
+type Lane = (typeof LANES)[number];
+
 // The document "documents page, with documents" seeds, per scheme, for its
 // cleanup().
 const seededDocuments = new Map<string, SeededDocument>();
@@ -165,6 +203,8 @@ interface PageState {
   /** Appears in the test name and in a failing scan's console line. */
   name: string;
   session: Session;
+  /** The worker queue it runs in: see Lane above. */
+  lane: Lane;
   /**
    * Put the page into the state. Must leave the state's controls on screen.
    * `scheme` is which colour-scheme run this is: every state is reached once
@@ -951,6 +991,7 @@ const states: PageState[] = [
     // saved: the field and its button are the state.
     name: '/admin/accounts, the Manage popup with an attendance number field',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
       `${ACCOUNT_DIALOG} input.attendance-number`,
@@ -965,6 +1006,7 @@ const states: PageState[] = [
     // numbered here; the fixture student's number is never changed.
     name: '/admin/accounts, the Manage popup with a number refused as already held',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const holder = attendanceStudent('number-holder', scheme);
       const number = scheme === 'light' ? '910010' : '910020';
@@ -985,6 +1027,7 @@ const states: PageState[] = [
     // the shared coach fixture may do for every later state.
     name: '/admin/accounts, the Manage popup with the attendance-editor control',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
     present: [`${ACCOUNT_DIALOG} [id^="attendance-editor-switch-"]`],
   },
@@ -994,6 +1037,7 @@ const states: PageState[] = [
     // pressed, so the shared student fixture keeps its grants.
     name: '/admin/accounts, the Manage popup with the photo and drafting grant rows',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
       `${ACCOUNT_DIALOG} [id^="content-drafter-switch-"]`,
@@ -1007,6 +1051,7 @@ const states: PageState[] = [
     // rows, with Yes/No values and the short buttons, all show).
     name: '/admin/accounts, the Manage popup with every permission row',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
       `${ACCOUNT_DIALOG} .account-manage-controls h3`,
@@ -1022,6 +1067,7 @@ const states: PageState[] = [
     // fixture keeps its grants.
     name: '/admin/accounts, the Manage popup showing both new permissions',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
       `${ACCOUNT_DIALOG} [id^="name-self-service-switch-"]`,
@@ -1033,6 +1079,7 @@ const states: PageState[] = [
     // checked and disabled, with its reason beside it.
     name: '/admin/accounts, Manage, drafting on and uploading included with it',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = draftingStudent(scheme);
       await deleteAccountIfPresent(page, username);
@@ -1056,6 +1103,7 @@ const states: PageState[] = [
     // (their own name) stand as stored.
     name: '/admin/accounts, Manage, a permission switch refused and put back',
     session: 'admin',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = permissionStudent(scheme);
       await deleteAccountIfPresent(page, username);
@@ -1082,6 +1130,7 @@ const states: PageState[] = [
     // enabled and its colours are measured. Never confirmed.
     name: '/admin/accounts, the delete confirmation over Manage, the username typed',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await openManagePopup(page, A11Y_STUDENT);
       // By its id: the popup's close question holds a destructive Discard too.
@@ -1105,6 +1154,7 @@ const states: PageState[] = [
     // manage and which is set up by this file's fixture.
     name: '/admin/accounts, the new claim link confirmation over Manage',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await openManagePopup(page, a11yAdminCredentials.username);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
@@ -1120,6 +1170,7 @@ const states: PageState[] = [
     // opened over Manage and left unsaved.
     name: '/admin/accounts, Manage with the name form open and a history',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = renamedStudent(scheme);
       await deleteAccountIfPresent(page, username);
@@ -1151,6 +1202,7 @@ const states: PageState[] = [
     // The name popup's refusal: a name another account holds. Never saved.
     name: '/admin/accounts, the name form over Manage refusing a name in use',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await openManagePopup(page, A11Y_STUDENT);
       await clickSettled(page, `${ACCOUNT_DIALOG} [id^="manage-name-open-"]`);
@@ -1167,6 +1219,7 @@ const states: PageState[] = [
     // Never saved.
     name: '/admin/accounts/<id>/name without JavaScript',
     session: 'coach',
+    lane: 'accounts',
     scripted: false,
     reach: async (page) => {
       const id = await openManagePage(page, A11Y_STUDENT);
@@ -1180,6 +1233,7 @@ const states: PageState[] = [
     // place, asking for the username. Never confirmed.
     name: '/admin/accounts/<id>/delete without JavaScript',
     session: 'coach',
+    lane: 'accounts',
     scripted: false,
     reach: async (page) => {
       const id = await openManagePage(page, A11Y_STUDENT);
@@ -1203,6 +1257,7 @@ const states: PageState[] = [
     // removed, as a hand-made post would arrive. The server refuses it.
     name: '/admin/accounts/<id>/delete, the username refused',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       const id = await openManagePage(page, A11Y_STUDENT);
       await gotoSettled(page, `/admin/accounts/${id}/delete`);
@@ -1226,6 +1281,7 @@ const states: PageState[] = [
     // already set up: the question in place. Never confirmed.
     name: '/admin/accounts/<id>/claim-link without JavaScript',
     session: 'coach',
+    lane: 'accounts',
     scripted: false,
     reach: async (page) => {
       const id = await openManagePage(page, a11yAdminCredentials.username);
@@ -1243,6 +1299,7 @@ const states: PageState[] = [
     // + Create account, submitted: the claim link and its QR in the popup.
     name: '/admin/accounts, the create popup with its claim link and QR',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = attendanceStudent('created', scheme);
       await gotoSettled(page, '/admin/accounts');
@@ -1270,6 +1327,7 @@ const states: PageState[] = [
     // The same popup after creating: the link with its Copy button.
     name: 'Accounts: claim link with Copy',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = attendanceStudent('copied', scheme);
       await gotoSettled(page, '/admin/accounts');
@@ -1293,6 +1351,7 @@ const states: PageState[] = [
     // After Create account: the result view in place of the form.
     name: 'Accounts: created account result',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page, scheme) => {
       const username = attendanceStudent('result', scheme);
       await gotoSettled(page, '/admin/accounts');
@@ -1316,6 +1375,7 @@ const states: PageState[] = [
     // The table narrowed by a role chip (its own address) and by typing.
     name: '/admin/accounts filtered to students and searched',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await gotoSettled(page, '/admin/accounts/role/student');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -1329,6 +1389,7 @@ const states: PageState[] = [
     // which exists only after a hover, a keyboard focus or a press.
     name: '/admin/accounts, the Set up help bubble pinned open',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await gotoSettled(page, '/admin/accounts');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -1341,6 +1402,7 @@ const states: PageState[] = [
     // A search nobody matches: the table goes and says so.
     name: '/admin/accounts with a search that matches nobody',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await gotoSettled(page, '/admin/accounts/find/nobody-by-this-name');
       await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
@@ -1353,6 +1415,7 @@ const states: PageState[] = [
     // terminal's row with its Revoke button only once one is registered.
     name: 'terminals screen with a freshly shown key',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       await registerTerminal(page, terminalFixtureName('key', scheme));
     },
@@ -1371,6 +1434,7 @@ const states: PageState[] = [
     // one an hour fast, posted with the fixture terminal's own key.
     name: 'terminals screen with refused entries',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const name = terminalFixtureName('refusals', scheme);
       const key = await registerTerminal(page, name);
@@ -1396,6 +1460,7 @@ const states: PageState[] = [
     // pressed.
     name: 'terminals screen asking to confirm a revoke',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const name = terminalFixtureName('confirm', scheme);
       await registerTerminal(page, name);
@@ -1416,6 +1481,7 @@ const states: PageState[] = [
     // screen's summary exist only after the refusal.
     name: 'terminals screen refusing a terminal with no name',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page) => {
       await gotoSettled(page, '/attendance/terminals');
       await clickSettled(page, '#terminal-register');
@@ -1429,6 +1495,7 @@ const states: PageState[] = [
     // not edit_attendance; planted by the admin.
     name: 'coach attendance table',
     session: 'coach',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await asAdmin(page, (admin) =>
         plantAttendanceRecord(admin, attendanceStudent('table', scheme)),
@@ -1454,6 +1521,7 @@ const states: PageState[] = [
     // opened. A bar is keyboard-focused so its tooltip shows.
     name: 'Team by day with the table open',
     session: 'coach',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await asAdmin(page, (admin) =>
         plantAttendanceRecord(admin, attendanceStudent('by-day', scheme)),
@@ -1488,6 +1556,7 @@ const states: PageState[] = [
     // Closed, every day in it is hidden and unscanned.
     name: "a student's record with Show each day open",
     session: 'coach',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await asAdmin(page, (admin) =>
         plantAttendanceRecord(admin, attendanceStudent('record', scheme)),
@@ -1519,6 +1588,7 @@ const states: PageState[] = [
     // student and adds an arrival a minute ago; the coach looks.
     name: 'the record of a student with a forgotten sign-out and an open visit today',
     session: 'coach',
+    lane: 'attendance',
     //
     // The arrival is "a minute ago, today" as the server reckons it, so it
     // is read off the clock AFTER the planting (an account and two
@@ -1561,6 +1631,7 @@ const states: PageState[] = [
     // coach without the grant is shown.
     name: 'correction controls',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('controls', scheme));
       await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
@@ -1581,6 +1652,7 @@ const states: PageState[] = [
     // its sign-ins and sign-outs with "Set aside…" on each, and the add form.
     name: 'the correction popup open on a day',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('popup', scheme));
       await openCorrection(page, planted, planted.forgotten);
@@ -1603,6 +1675,7 @@ const states: PageState[] = [
     // empty, so the field's error and the popup's own alert show too.
     name: 'the correction popup with a Set aside row open and refused without a reason',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('void-row', scheme));
       await openCorrection(page, planted, planted.forgotten);
@@ -1629,6 +1702,7 @@ const states: PageState[] = [
     // does.
     name: 'the correction popup previewing an addition, with its warning',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('preview', scheme));
       await openCorrection(page, planted, planted.setAside);
@@ -1652,6 +1726,7 @@ const states: PageState[] = [
     // and the popup's alert exist only after the press; nothing is added.
     name: 'the correction popup refusing an addition with no time',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('refused', scheme));
       await openCorrection(page, planted, planted.forgotten);
@@ -1670,6 +1745,7 @@ const states: PageState[] = [
     // "Add a missing day", pressed: the same popup with its date field first.
     name: 'the Add a missing day popup',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('missing-day', scheme));
       await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
@@ -1687,6 +1763,7 @@ const states: PageState[] = [
     // through, the add form, and the link back.
     name: 'the day page for correcting a day without JavaScript',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('day-page', scheme));
       // A second entry on the set-aside day, so the page has a row of each.
@@ -1711,6 +1788,7 @@ const states: PageState[] = [
     // sign-in open), and Confirm. Nothing is saved.
     name: "the day page's Add showing what the day becomes, before Confirm",
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('page-preview', scheme));
       await gotoSettled(page, `/attendance/student/${planted.id}/day/${planted.setAside}`);
@@ -1731,6 +1809,7 @@ const states: PageState[] = [
     // The day page without a day: its date field and Continue.
     name: 'the day page asking for a day',
     session: 'admin',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('ask-day', scheme));
       await gotoSettled(page, `/attendance/student/${planted.id}/day`);
@@ -1744,6 +1823,7 @@ const states: PageState[] = [
     // range shown does not change. Only after pressing Show.
     name: 'coach table range refused as ending before it starts',
     session: 'coach',
+    lane: 'attendance',
     reach: async (page) => {
       await gotoSettled(page, '/attendance/');
       const today = chicagoDay(new Date());
@@ -1765,6 +1845,7 @@ const states: PageState[] = [
     // current. The admin plants the student; they claim and sign in here.
     name: "a student's own record",
     session: 'signed out',
+    lane: 'attendance',
     reach: async (page, scheme) => {
       const username = attendanceStudent('own', scheme);
       const planted = await asAdmin(page, (admin) => plantAttendanceRecord(admin, username));
@@ -1802,6 +1883,7 @@ const states: PageState[] = [
     // the record (which would mark the day seen and empty the group).
     name: 'bell with an Attendance notice',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = attendanceStudent('bell', scheme);
       const planted = await asAdmin(page, (admin) => plantAttendanceRecord(admin, username));
@@ -1840,6 +1922,7 @@ const states: PageState[] = [
     // account.
     name: '/members with the signed-out notice',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = signedOutStudent('ended', scheme);
       await signedInOnMembers(page, username);
@@ -1876,6 +1959,7 @@ const states: PageState[] = [
     // open: the notice says so instead.
     name: '/members with the account-gone notice',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = signedOutStudent('gone', scheme);
       await signedInOnMembers(page, username);
@@ -1901,6 +1985,7 @@ const states: PageState[] = [
     // no image has. Typed and left, never saved.
     name: 'image-key preview with a missing key',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openRobotEditor(page);
       await page.locator('#robot-hero-asset-key').fill('e2e.no.such.key');
@@ -1918,6 +2003,7 @@ const states: PageState[] = [
     // The same preview for a key that names an image: thumbnail and caption.
     name: 'image-key preview with an image',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openRobotEditor(page);
       await page.locator('#robot-hero-asset-key').fill('fixture.svg');
@@ -1938,6 +2024,7 @@ const states: PageState[] = [
     // region named by its heading, with Previous and Next under it.
     name: 'the gallery page at phone width, its strips with Previous and Next',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await gotoSettled(page, GALLERY_PAGE);
@@ -1953,6 +2040,7 @@ const states: PageState[] = [
     // aria-disabled.
     name: 'a gallery strip moved on by Next',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, GALLERY_PAGE);
       const strip = page.locator('.gallery[data-display="strip"]').first();
@@ -1968,6 +2056,7 @@ const states: PageState[] = [
     // Without JavaScript a strip is the same region, and no Previous or Next.
     name: 'the gallery page without JavaScript',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, GALLERY_PAGE);
@@ -1979,6 +2068,7 @@ const states: PageState[] = [
     // A gallery section's Display select in the page editor, with its help.
     name: "page editor, a gallery section's Display select",
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
       await revealSection(page, 'select[id$="-display"][aria-describedby]');
@@ -1990,6 +2080,7 @@ const states: PageState[] = [
     // shows only on hover or keyboard focus, so a route scan never sees it.
     name: '/resources with an external link\'s tooltip showing',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/resources');
       const link = page.locator('a[href="https://www.firstinspires.org/"]').first();
@@ -2012,6 +2103,7 @@ const states: PageState[] = [
     // rendered this form. Its markup was checked by hand, once.
     name: '/members signed out, with the password-reset form rendered',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/members');
     },
@@ -2036,6 +2128,7 @@ const states: PageState[] = [
     // exists only after a press nobody else makes.
     name: '/members signed out, with the sign-in password shown by its toggle',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await clickSettled(page, '#signin-password-toggle');
@@ -2059,6 +2152,7 @@ const states: PageState[] = [
     // amount of route sweeping reaches them: a11y.spec.ts signs nobody in.
     name: '/members signed in, with the digest select and the email panel rendered',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await expect(page.locator('.account-panel')).toBeVisible();
@@ -2086,6 +2180,7 @@ const states: PageState[] = [
     // other state sees the coach with none, as before.
     name: '/members signed in, asking before removing the email address',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await expect(page.locator('.account-panel')).toBeVisible();
@@ -2123,6 +2218,7 @@ const states: PageState[] = [
     // to ask instead. A student of its own, made for this state.
     name: 'My account, as a student',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, `e2e-a11y-noemail-${scheme}`);
       await expect(page.locator('#signin-student-note')).toBeVisible();
@@ -2140,6 +2236,7 @@ const states: PageState[] = [
     // as every other state expects it.
     name: '/members, the Dates and times section after a save',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await expect(page.locator('.display-preferences')).toBeVisible();
@@ -2165,6 +2262,7 @@ const states: PageState[] = [
     // what every other state expects.
     name: '/members, a Task board notifications checkbox after it saved',
     session: 'coach',
+    lane: 'tasks',
     // The card saves on change, and only once Wt has upgraded the page: a
     // click in the plain-HTML window flips the native box with no listener
     // wired, so nothing is sent and "Saved." never comes. "Saved as you
@@ -2202,6 +2300,7 @@ const states: PageState[] = [
     (width): PageState => ({
       name: `/members signed in, My account at ${width}px`,
       session: 'coach',
+      lane: 'members',
       reach: async (page) => {
         await page.setViewportSize({ width, height: 900 });
         await gotoSettled(page, '/members');
@@ -2228,6 +2327,7 @@ const states: PageState[] = [
   {
     name: '/members, the Change password popup open',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await openChangePassword(page);
     },
@@ -2246,6 +2346,7 @@ const states: PageState[] = [
   {
     name: '/members, the Change password popup refusing new passwords that do not match',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await openChangePassword(page);
       await page.locator('#change-password-current').fill('not-checked-before-the-match');
@@ -2265,6 +2366,7 @@ const states: PageState[] = [
     // A student of its own, since a change signs out every other browser.
     name: '/members after a password change, the popup closed and the change confirmed',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = changePasswordStudent('popup', scheme);
       await signedInOnMembers(page, username);
@@ -2284,6 +2386,7 @@ const states: PageState[] = [
     // Without JavaScript the card links to /account/password instead.
     name: '/account/password without JavaScript',
     session: 'coach',
+    lane: 'members',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/members');
@@ -2308,6 +2411,7 @@ const states: PageState[] = [
     // meta-refresh violation. Same server markup for the error either way.
     name: '/account/password, refusing new passwords that do not match',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, '/account/password');
       await submitForm(
@@ -2330,6 +2434,7 @@ const states: PageState[] = [
   {
     name: "/members, My account's Change name popup",
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await openChangeName(page);
     },
@@ -2346,6 +2451,7 @@ const states: PageState[] = [
   {
     name: '/members, the Change name popup refusing a name with @',
     session: 'coach',
+    lane: 'members',
     reach: async (page) => {
       await openChangeName(page);
       await page.locator('#change-name-field').fill('coach@example.org');
@@ -2358,6 +2464,7 @@ const states: PageState[] = [
     // Without JavaScript the card links to /account/name instead.
     name: '/account/name without JavaScript',
     session: 'coach',
+    lane: 'members',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/members');
@@ -2372,6 +2479,7 @@ const states: PageState[] = [
     // removed before the claim: the page answers the sentence and no form.
     name: '/account/name without the permission',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = noNameStudent(scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2400,6 +2508,7 @@ const states: PageState[] = [
     // Google".
     name: 'the claim page with the name field',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = claimNameStudent('field', scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2426,6 +2535,7 @@ const states: PageState[] = [
     // its heading and the column under it.
     name: 'the verify page with an invalid link',
     session: 'signed out',
+    lane: 'members',
     reach: async (page) => {
       await gotoSettled(page, `/verify/${'0'.repeat(64)}`);
       await expect(page.locator('.verify-page h1')).toHaveText('That link is no longer valid');
@@ -2437,6 +2547,7 @@ const states: PageState[] = [
     // removed first: no field, only the name they will be called.
     name: 'the claim page without the name permission',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = claimNameStudent('none', scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2459,6 +2570,7 @@ const states: PageState[] = [
     // A repeated password that differs: refused on the repeat, the name kept.
     name: 'the claim page, repeated password not matching',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = claimNameStudent('mismatch', scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2487,6 +2599,7 @@ const states: PageState[] = [
     // summary says so, after the round trip to Google and back.
     name: '/members, Sign in with Google refused for an unlinked account',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await useGoogleIdentity(page.context(), {
         sub: `sub-a11y-unlinked-${scheme}-${randomUUID().slice(0, 8)}`,
@@ -2504,6 +2617,7 @@ const states: PageState[] = [
     // Wt's keep-alive refresh (posted).
     name: '/members without JavaScript, Sign in with Google refused for an unlinked account',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -2521,6 +2635,7 @@ const states: PageState[] = [
     // Cancel at Google: back on the sign-in page, which says so.
     name: '/members, Sign in with Google cancelled',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await useGoogleIdentity(page.context(), {
         sub: `sub-a11y-cancel-${scheme}-${randomUUID().slice(0, 8)}`,
@@ -2536,6 +2651,7 @@ const states: PageState[] = [
   {
     name: '/members without JavaScript, Sign in with Google cancelled',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -2556,6 +2672,7 @@ const states: PageState[] = [
     // its own, so nothing the coach holds changes.
     name: '/members, the Link Google sign-in popup',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkpopup', scheme));
       await clickSettled(page, '#google-link-open');
@@ -2574,6 +2691,7 @@ const states: PageState[] = [
     // The same popup refusing a wrong password, on its field.
     name: '/members, the Link Google sign-in popup refusing a wrong password',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkwrong', scheme));
       await clickSettled(page, '#google-link-open');
@@ -2590,6 +2708,7 @@ const states: PageState[] = [
     // Remove password; Unlink asked, its question stacked over the popup.
     name: '/members, the Remove Google sign-in question over its popup',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await linkedStudent(page, waysStudent('unlink', scheme), true);
       await expect(page.locator('#password-remove-open')).toBeVisible();
@@ -2611,6 +2730,7 @@ const states: PageState[] = [
     // line saying how to add a password, and the change announced.
     name: '/members after removing the password, the card Google-only',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       await linkedStudent(page, waysStudent('removed', scheme), true);
       await clickSettled(page, '#password-remove-open');
@@ -2630,6 +2750,7 @@ const states: PageState[] = [
     // card's summary says so, focused, and the card is as it was.
     name: '/members, a refused Link Google sign-in said on the card',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = waysStudent('linkrefused', scheme);
       await signedInOnMembers(page, username);
@@ -2652,6 +2773,7 @@ const states: PageState[] = [
     // link back.
     name: '/account/google/link without JavaScript, linked',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -2673,6 +2795,7 @@ const states: PageState[] = [
     // Without JavaScript the card links to /account/google/link.
     name: '/account/google/link without JavaScript',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     reach: async (page, scheme) => {
       await signedInOnMembers(page, waysStudent('linkpage', scheme));
@@ -2688,6 +2811,7 @@ const states: PageState[] = [
     // /account/password/remove without JavaScript, its question in place.
     name: '/account/password/remove without JavaScript, the question in place',
     session: 'signed out',
+    lane: 'members',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -2705,6 +2829,7 @@ const states: PageState[] = [
     // the typed name kept.
     name: 'the claim page, setting up with Google cancelled',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = googleClaimStudent('cancel', scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2725,6 +2850,7 @@ const states: PageState[] = [
     // refused in the summary, naming nobody, the typed name kept.
     name: 'the claim page refusing a Google account linked elsewhere',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const first = googleClaimStudent('first', scheme);
       const second = googleClaimStudent('second', scheme);
@@ -2764,6 +2890,7 @@ const states: PageState[] = [
     // which says so in a toast.
     name: 'My account just after setting up with Google',
     session: 'signed out',
+    lane: 'members',
     reach: async (page, scheme) => {
       const username = googleClaimStudent('done', scheme);
       const claim = await asAdmin(page, async (admin) => {
@@ -2800,6 +2927,7 @@ const states: PageState[] = [
     // mint one for their own account).
     name: '/admin/accounts signed in as a coach, with a claim link minted and its QR on screen',
     session: 'coach',
+    lane: 'accounts',
     reach: async (page) => {
       await openManagePopup(page, A11Y_STUDENT);
       await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
@@ -2821,6 +2949,7 @@ const states: PageState[] = [
     // by aria-describedby, none of which exist anywhere else in the app.
     name: 'the task board with a task editor open',
     session: 'coach',
+    lane: 'tasks',
     // Reached by a DIRECT LOAD, never by clicking the card.
     //
     // Measured, not preferred: reaching this editor by an internal-path click
@@ -2859,6 +2988,7 @@ const states: PageState[] = [
     // The task page's "⋯" pressed: its menu, holding "Archive this task…".
     name: 'the task page with its ⋯ menu open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await openTaskMenu(page);
@@ -2870,6 +3000,7 @@ const states: PageState[] = [
     // reason. Nothing is archived; the popup is closed by the sweep's reload.
     name: 'the task page with the archive popup open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await openTaskMenu(page);
@@ -2891,6 +3022,7 @@ const states: PageState[] = [
     // "Open full page" marked as opening a new tab.
     name: 'task quick look open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await openFixtureQuickLook(page);
     },
@@ -2912,6 +3044,7 @@ const states: PageState[] = [
     // reload closes both.
     name: 'task quick look with the archive confirmation',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await openFixtureQuickLook(page);
       await openTaskMenu(page);
@@ -2931,6 +3064,7 @@ const states: PageState[] = [
     // JavaScript (reachable with it too, by its URL).
     name: 'the archive page for a task',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, `${await fixtureTaskPath(page)}/archive`);
       await expect(page.locator('.archive-task-page')).toBeVisible();
@@ -2942,6 +3076,7 @@ const states: PageState[] = [
     // of the field and its toolbar (ui::md_editor).
     name: 'the task page with the description on Preview',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -2959,6 +3094,7 @@ const states: PageState[] = [
     // Preview of an empty field: words, not an empty box.
     name: 'the task page with an empty description on Preview',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -2972,6 +3108,7 @@ const states: PageState[] = [
     // The toolbar's Link: the popup, opened over the page.
     name: 'the link popup, open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -2985,6 +3122,7 @@ const states: PageState[] = [
     // The link popup refusing an address that is not one.
     name: 'the link popup, refusing an address',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -3000,6 +3138,7 @@ const states: PageState[] = [
     // Without scripts: the field's own Preview button, the rendering below.
     name: 'the task page without JavaScript, the description previewed below',
     session: 'coach',
+    lane: 'tasks',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -3014,6 +3153,7 @@ const states: PageState[] = [
     // button, and the count.
     name: 'the task page with Add a person… listing matches',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.locator('#task-editor-assignees-search').fill('e2e');
@@ -3029,6 +3169,7 @@ const states: PageState[] = [
     // "Move…", a link to the task page whose Status select moves it.
     name: 'the board without JavaScript, with each card offering Move…',
     session: 'coach',
+    lane: 'tasks',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
@@ -3042,6 +3183,7 @@ const states: PageState[] = [
   {
     name: 'the timeline filtered to a person',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, TIMELINE_WINDOW);
       await page.selectOption('#timeline-person', { label: a11yAdminCredentials.username });
@@ -3058,6 +3200,7 @@ const states: PageState[] = [
   {
     name: 'the timeline at 30 days',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       // Loaded, not pressed: see the person state just above.
       await gotoSettled(page, `${TIMELINE_WINDOW}/days/30`);
@@ -3070,6 +3213,7 @@ const states: PageState[] = [
     // whole width.
     name: 'the timeline at phone width',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await gotoSettled(page, TIMELINE_WINDOW);
@@ -3082,6 +3226,7 @@ const states: PageState[] = [
     // The 2032 window above never holds today.
     name: "the timeline at phone width with today's column",
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await gotoSettled(page, '/tasks/timeline');
@@ -3092,6 +3237,7 @@ const states: PageState[] = [
     // Without JavaScript the person select's Show posts the form.
     name: 'the timeline without JavaScript',
     session: 'coach',
+    lane: 'tasks',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, TIMELINE_WINDOW);
@@ -3102,6 +3248,7 @@ const states: PageState[] = [
     // A name, plainly clicked: the task's editor in the timeline's popup.
     name: "the timeline with a task's quick look open",
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, TIMELINE_WINDOW);
       await clickSettled(page, page.locator('a.timeline-task-link', { hasText: TIMELINE_TASK }));
@@ -3116,6 +3263,7 @@ const states: PageState[] = [
     // side). Closed, its checkboxes are hidden and unscanned; this opens it.
     name: "the task page's assignee list without JavaScript, opened",
     session: 'coach',
+    lane: 'tasks',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
@@ -3133,6 +3281,7 @@ const states: PageState[] = [
     // first, naming what is unsaved, Keep changes focused. Nothing is saved.
     name: 'the task page asking before it reverts unsaved changes',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.locator('#task-editor-end-date').fill('2026-12-18');
@@ -3154,6 +3303,7 @@ const states: PageState[] = [
     // dialog over it, the board's confirmation popup.
     name: 'the quick look asking before it reverts unsaved changes',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await openFixtureQuickLook(page);
       const look = page.locator('#board-dialog');
@@ -3173,6 +3323,7 @@ const states: PageState[] = [
     // script. Keep editing is focused. Nothing is saved or left.
     name: 'leave question open over a dirty editor',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -3194,6 +3345,7 @@ const states: PageState[] = [
     // of its own per scheme, so the fixture task's text is never touched.
     name: 'the task page with a save conflict',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const path = await createTask(page, `A11y-states conflict, ${scheme}`);
       await gotoSettled(page, path);
@@ -3216,6 +3368,7 @@ const states: PageState[] = [
     // A phone: the side panel collapsed under "Details", then opened.
     name: 'the task page on a phone with Details open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await gotoSettled(page, await fixtureTaskPath(page));
@@ -3230,6 +3383,7 @@ const states: PageState[] = [
     // the button is pressed.
     name: 'the task board with the New task popup open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
       await openNewTaskPopup(page);
@@ -3254,6 +3408,7 @@ const states: PageState[] = [
     // the popup's own alert.
     name: 'the New task popup refusing a blank title',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
       await openNewTaskPopup(page, '#board-add-review');
@@ -3270,6 +3425,7 @@ const states: PageState[] = [
     // /tasks/new: the same form as a page, for a browser without JavaScript.
     name: 'the New task page',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/new/review');
       await expect(page.locator('.new-task-page')).toBeVisible();
@@ -3281,6 +3437,7 @@ const states: PageState[] = [
     // hex code and the chip previewing them, in the screen's one popup.
     name: '/tasks/settings with the Add a type popup open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/settings');
       await clickSettled(page, '#tasks-settings-add-type');
@@ -3303,6 +3460,7 @@ const states: PageState[] = [
     // popup's own alert.
     name: '/tasks/settings with the Edit type popup refusing a blank name',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       const id = await settingsTypeId(page);
       await clickSettled(page, `#tasks-settings-edit-${id}`);
@@ -3317,6 +3475,7 @@ const states: PageState[] = [
     // how many tasks use the type, Cancel focused.
     name: '/tasks/settings with the Delete type confirmation open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       const id = await settingsTypeId(page);
       await clickSettled(page, `#tasks-settings-delete-${id}`);
@@ -3331,6 +3490,7 @@ const states: PageState[] = [
     // is saved, so the shared board's limit is left as it was).
     name: 'Board settings with the attachment limit',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/settings');
       await expect(page.locator('#tasks-settings-max-attachment-help')).toContainText("this server's limit");
@@ -3352,6 +3512,7 @@ const states: PageState[] = [
     // The change log opened, with at least one change in it.
     name: '/tasks/settings with the change log open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/settings');
       // Two saves that cancel out: the log has rows, the settings do not change.
@@ -3374,6 +3535,7 @@ const states: PageState[] = [
     // The Add and Edit popup as a page, for a browser without JavaScript.
     name: 'the Edit type page',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       const id = await settingsTypeId(page);
       await gotoSettled(page, `/tasks/settings/types/${id}`);
@@ -3385,6 +3547,7 @@ const states: PageState[] = [
     // The Delete confirmation as a page.
     name: 'the Delete type page',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       const id = await settingsTypeId(page);
       await gotoSettled(page, `/tasks/settings/types/${id}/delete`);
@@ -3403,6 +3566,7 @@ const states: PageState[] = [
     // select beside it.
     name: 'the task board filtered to Unassigned',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/unassigned');
       await expect(page.locator('.board-card').first()).toBeVisible();
@@ -3421,6 +3585,7 @@ const states: PageState[] = [
     // coach, so a card with initials is on the board whatever else is.
     name: "the task board with a card's initials hovered, showing their names",
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const title = `A11y-states initials card, ${scheme}`;
       await gotoSettled(page, '/tasks');
@@ -3442,6 +3607,7 @@ const states: PageState[] = [
     // A card's "⋯" pressed: the move menu open, in its new place on the card.
     name: 'the task board with a card\'s move menu open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
       await clickSettled(page, page.locator('.board-card').first().locator('.card-move-slot > button'));
@@ -3456,6 +3622,7 @@ const states: PageState[] = [
     // with Escape afterwards, so the card stays where it was.
     name: 'the task board mid-drag (desktop)',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
       const card = page.locator('.board-card').first();
@@ -3482,6 +3649,7 @@ const states: PageState[] = [
     // session kept for undo) and ends over "Drop here to cancel".
     name: 'the task board mid-drag, with the drop bar (phone)',
     session: 'coach',
+    lane: 'tasks',
     phone: true,
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
@@ -3521,6 +3689,7 @@ const states: PageState[] = [
     // id that names no type, so nothing else in this file can make it match.
     name: 'the task board with a filter nothing matches',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/tasks/mine/type/999999');
       await expect(page.locator('.board-no-match-text')).toBeVisible();
@@ -3533,6 +3702,7 @@ const states: PageState[] = [
     // exist until somebody presses Edit.
     name: 'a comment thread with its edit form open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       // A direct load, for the reason the task-editor state above gives.
       await gotoSettled(page, await fixtureTaskPath(page));
@@ -3558,6 +3728,7 @@ const states: PageState[] = [
     // account here is named e2e-…, so "@e2e" lists some.
     name: 'the comment box with the suggestion list open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await waitForDomQuiet(page);
@@ -3579,6 +3750,7 @@ const states: PageState[] = [
     // attachments, which the /admin/media/tasks states count on, are untouched.
     name: 'a new SVG attachment with the cleaner\'s notice',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const path = await createTask(page, `A11y-states SVG attachment, ${scheme}`);
       await gotoSettled(page, path);
@@ -3609,6 +3781,7 @@ const states: PageState[] = [
     // exists only after the press. Nothing is deleted.
     name: 'a comment asking to confirm its deletion',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, await fixtureTaskPath(page));
       await expect(page.locator('.comment-actions .activity-delete')).not.toHaveCount(0);
@@ -3626,6 +3799,7 @@ const states: PageState[] = [
     // confirmation popup, a second open dialog over it.
     name: 'the quick look asking to confirm a comment deletion',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await openFixtureQuickLook(page);
       const look = page.locator('#board-dialog');
@@ -3644,6 +3818,7 @@ const states: PageState[] = [
     // quick look over the page (its own dialog, built with the screen).
     name: '/admin/media/tasks with a task open in the quick look',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await reachAttachmentsPage(page);
       await clickSettled(page, page.locator('a[data-in-place][id^="attachment-task-"]').first());
@@ -3659,6 +3834,7 @@ const states: PageState[] = [
     // warning and the reason field.
     name: '/admin/media/tasks with the Remove question open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await reachAttachmentsPage(page);
       await clickSettled(page, page.locator('button[id^="attachment-remove-"]').first());
@@ -3680,6 +3856,7 @@ const states: PageState[] = [
     // undo(), because the tray is global to the shared server.
     name: 'photo tray with photos',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await uploadTrayPhoto(page);
     },
@@ -3700,6 +3877,7 @@ const states: PageState[] = [
     // "page preview of a draft" state.
     name: 'page preview with no draft',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/frc/preview');
     },
@@ -3713,6 +3891,7 @@ const states: PageState[] = [
     // a page load of an editor that has a draft.
     name: 'page editor with a draft banner',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y banner ${scheme}`);
@@ -3729,6 +3908,7 @@ const states: PageState[] = [
     // folded and opened to show it as it is.
     name: 'draft changes view',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y changes ${scheme}`);
@@ -3754,6 +3934,7 @@ const states: PageState[] = [
     // the student whose draft it is.
     name: 'send back question open',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y send back ${scheme}`);
@@ -3779,6 +3960,7 @@ const states: PageState[] = [
     // the review task (the discard in undo() archives it).
     name: 'editor banner sent back',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y sent back ${scheme}`);
@@ -3800,6 +3982,7 @@ const states: PageState[] = [
     // each change's "Comment on this change" link to the review task.
     name: 'draft changes: comment on this change links',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await openReviewChanges(page, scheme);
     },
@@ -3814,6 +3997,7 @@ const states: PageState[] = [
     // quote and the link, focused, with the team-wide note under it.
     name: 'review task page, comment prefilled',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await openReviewChanges(page, scheme);
       await clickSettled(page, '#change-item-description a.changes-comment');
@@ -3832,6 +4016,7 @@ const states: PageState[] = [
     // outlined and labelled.
     name: 'draft changes: album cards',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await replaceMediaAlbumPhoto(page);
       await gotoSettled(page, '/admin/pages/media/changes');
@@ -3853,6 +4038,7 @@ const states: PageState[] = [
     // pressed so the photo on the site shows.
     name: 'draft changes: photo viewer open',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await replaceMediaAlbumPhoto(page);
       await gotoSettled(page, '/admin/pages/media/changes');
@@ -3879,6 +4065,7 @@ const states: PageState[] = [
     // no draft anywhere the page is one sentence, so reach() saves one.
     name: 'drafts worklist',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y drafts list ${scheme}`);
@@ -3900,6 +4087,7 @@ const states: PageState[] = [
     // bar's plain-text status says so, and Discard my changes… is shown.
     name: 'page editor with a stored working copy',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -3918,6 +4106,7 @@ const states: PageState[] = [
     // discards whatever copy was stored.
     name: 'page editor after a failed store, with Try again',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -3936,6 +4125,7 @@ const states: PageState[] = [
     // words, "Your last changes aren't saved yet. Leave anyway?".
     name: 'leave question after a failed store',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -3959,6 +4149,7 @@ const states: PageState[] = [
     // and it stops, saying so in the bar and the summary.
     name: 'page editor in a second tab',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -3985,6 +4176,7 @@ const states: PageState[] = [
     // Right after Submit for review: the draft banner, no copy.
     name: 'page editor after Submit for review',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y saved ${scheme}`);
@@ -4000,6 +4192,7 @@ const states: PageState[] = [
     // section. On ftc-1; nothing is saved.
     name: 'page editor, a section open',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4021,6 +4214,7 @@ const states: PageState[] = [
     // screen, which exists only after a hover, a focus or a press.
     name: 'page editor, a field help bubble pinned open',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4040,6 +4234,7 @@ const states: PageState[] = [
     // moves.
     name: 'page editor, a section mid-drag (phone)',
     session: 'coach',
+    lane: 'drafts',
     phone: true,
     reach: async (page) => {
       await discardUnsavedCopy(page, GALLERY_SLUG);
@@ -4086,6 +4281,7 @@ const states: PageState[] = [
     // hint, then Credit. On ftc-1's seeded image section; nothing is saved.
     name: 'page editor, section image with Decorative only unticked',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4112,6 +4308,7 @@ const states: PageState[] = [
     // and Credit shown. On ftc-1's seeded image section; nothing is saved.
     name: 'page editor, section image with Decorative ticked',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4135,6 +4332,7 @@ const states: PageState[] = [
     // the refusal on Alt text and in the editor's summary. Nothing is saved.
     name: 'page editor, section image refused for a missing description',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4160,6 +4358,7 @@ const states: PageState[] = [
     // Discard draft…'s question, in the editor's popup.
     name: 'discard draft confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await savePageDraft(page, 'ftc-1', `A11y discard ${scheme}`);
@@ -4178,6 +4377,7 @@ const states: PageState[] = [
   {
     name: 'page editor with a working copy note',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unsaved copy ${scheme}`);
@@ -4191,6 +4391,7 @@ const states: PageState[] = [
     // Discard my changes…'s question, in the editor's popup.
     name: 'discard my changes confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y discard copy ${scheme}`);
@@ -4209,6 +4410,7 @@ const states: PageState[] = [
     // site" and Back to the editor. undo() discards the copy.
     name: 'preview of your changes',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4231,6 +4433,7 @@ const states: PageState[] = [
     // saved. undo() discards it from the editor's note.
     name: 'preview of your changes that could not be read',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await keepUnsavedCopy(page, 'ftc-1', `A11y unreadable copy ${scheme}`);
@@ -4250,6 +4453,7 @@ const states: PageState[] = [
     // with its alt text, drawn through /unlisted/tray/.
     name: 'page preview of a draft',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, in a preview', [
@@ -4278,6 +4482,7 @@ const states: PageState[] = [
     // discards the draft and empties the tray.
     name: 'picker placement step',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       const photo = await uploadTrayPhoto(page);
@@ -4311,6 +4516,7 @@ const states: PageState[] = [
     // published: undo keeps editing, discards the draft and empties the tray.
     name: 'publish confirmation with NEEDS-INPUT and new photos',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await draftWithTrayPhoto(page, 'ftc-1', 'A photo from the tray, going on the site', [
@@ -4341,6 +4547,7 @@ const states: PageState[] = [
     // with Discard draft…, the gallery and "This robot", on a page load.
     name: 'robot editor with a draft banner',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await saveRobotDraft(page, `A11y robot banner ${scheme}`);
       await openRobotDraftEditor(page);
@@ -4364,6 +4571,7 @@ const states: PageState[] = [
     // tray photo's key. Nothing is saved; undo empties the tray.
     name: 'robot editor hero placement fields',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       const photo = await uploadTrayPhoto(page);
       await openRobotDraftEditor(page);
@@ -4387,6 +4595,7 @@ const states: PageState[] = [
     // empties the tray.
     name: 'robot editor hero placement with Decorative ticked',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       const photo = await uploadTrayPhoto(page);
       await openRobotDraftEditor(page);
@@ -4412,6 +4621,7 @@ const states: PageState[] = [
     // Keep editing; the draft is discarded.
     name: 'robot publish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await saveRobotDraft(page, `NEEDS-INPUT: a11y robot ${scheme}`);
       await openRobotDraftEditor(page);
@@ -4435,6 +4645,7 @@ const states: PageState[] = [
     // editing: the robot stays.
     name: 'robot delete confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await openRobotDraftEditor(page);
       await clickSettled(page, '#delete-robot');
@@ -4451,6 +4662,7 @@ const states: PageState[] = [
     // bar with Discard draft… and "This sponsor", on a page load.
     name: 'sponsor editor with a draft banner',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await saveSponsorDraft(page, `Gene Haas Foundation (a11y ${scheme})`);
       await openSponsorDraftEditor(page);
@@ -4473,6 +4685,7 @@ const states: PageState[] = [
     // tray photo's key. Nothing is saved; undo empties the tray.
     name: 'sponsor editor logo placement fields',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       const photo = await uploadTrayPhoto(page);
       await openSponsorDraftEditor(page);
@@ -4494,6 +4707,7 @@ const states: PageState[] = [
     // NEEDS-INPUT list. Answered Keep editing; the draft is discarded.
     name: 'sponsor publish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await saveSponsorDraft(page, `NEEDS-INPUT: a11y sponsor ${scheme}`);
       await openSponsorDraftEditor(page);
@@ -4517,6 +4731,7 @@ const states: PageState[] = [
     // editing: the sponsor stays.
     name: 'sponsor delete confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await openSponsorDraftEditor(page);
       await clickSettled(page, '#delete-sponsor');
@@ -4533,6 +4748,7 @@ const states: PageState[] = [
     // Keep editing: the robot stays live.
     name: 'robot unpublish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await openRobotDraftEditor(page);
       await clickSettled(page, '#unpublish-robot');
@@ -4549,6 +4765,7 @@ const states: PageState[] = [
     // Keep editing: the sponsor stays live.
     name: 'sponsor unpublish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await openSponsorDraftEditor(page);
       await clickSettled(page, '#unpublish-sponsor');
@@ -4565,6 +4782,7 @@ const states: PageState[] = [
     // bar with Discard draft… and "This event", on a page load.
     name: 'event editor with a draft banner',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await createA11yEvent(page, a11yEventTitle('banner', scheme));
     },
@@ -4586,6 +4804,7 @@ const states: PageState[] = [
     // shown.
     name: 'event editor, all day',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('all day', scheme);
       await createA11yEvent(page, title);
@@ -4605,6 +4824,7 @@ const states: PageState[] = [
     // every box shown.
     name: 'event editor with end time and later day',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('end time', scheme);
       await createA11yEvent(page, title);
@@ -4631,6 +4851,7 @@ const states: PageState[] = [
     // summary says so. Never saved; undo deletes the event.
     name: 'event editor refusing an end date before the start',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('end date refused', scheme);
       await createA11yEvent(page, title);
@@ -4657,6 +4878,7 @@ const states: PageState[] = [
     // drawn under "Happening now" above "Coming up". Undo deletes it.
     name: 'Upcoming Events with an event happening now',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('happening now', scheme);
       const iso = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -4684,6 +4906,7 @@ const states: PageState[] = [
     // the event is deleted.
     name: 'event publish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('publish', scheme);
       await createA11yEvent(page, title);
@@ -4711,6 +4934,7 @@ const states: PageState[] = [
     // editing; undo then deletes the event for real.
     name: 'event delete confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       await createA11yEvent(page, a11yEventTitle('delete', scheme));
       await clickSettled(page, '#delete-event');
@@ -4729,6 +4953,7 @@ const states: PageState[] = [
     // Keep editing; undo deletes the event.
     name: 'event unpublish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page, scheme) => {
       const title = a11yEventTitle('unpublish', scheme);
       await createA11yEvent(page, title);
@@ -4751,6 +4976,7 @@ const states: PageState[] = [
     // Answered Keep editing: the page stays live.
     name: 'unpublish confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'ftc-1');
       await openPageEditorScripted(page, 'ftc-1');
@@ -4767,6 +4993,7 @@ const states: PageState[] = [
     // The Delete confirmation, the screen's ui::confirm_popup over the grid.
     name: 'photo tray delete confirmation',
     session: 'coach',
+    lane: 'drafts',
     reach: async (page) => {
       const photo = await uploadTrayPhoto(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -4804,6 +5031,7 @@ const states: PageState[] = [
     // docs/known-issues.md describes an operator having done.
     name: 'the task attachment review with orphan files reported',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       mkdirSync(path.join(mediaDir, 'tasks'), { recursive: true });
       // A name the serving route WOULD hand out, with no row behind it: the
@@ -4843,6 +5071,7 @@ const states: PageState[] = [
     // "changed on disk" — a failure in another worker's upload test, not here.
     name: '/admin/worklists/missing with its rows',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/missing');
     },
@@ -4857,6 +5086,7 @@ const states: PageState[] = [
   {
     name: '/admin/worklists/unlisted with its rows',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
       writeFileSync(unlistedImagePath(), 'not-really-a-png');
@@ -4877,6 +5107,7 @@ const states: PageState[] = [
   {
     name: '/admin/worklists/unused with its rows',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/unused');
     },
@@ -4892,6 +5123,7 @@ const states: PageState[] = [
     // The seeded content carries thirty-odd markers.
     name: '/admin/worklists/needs-input with its rows',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/needs-input');
     },
@@ -4908,6 +5140,7 @@ const states: PageState[] = [
     // scheme with a listed hero and no place, and removed again.
     name: '/admin/worklists/descriptions with its rows',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       undescribedRobots[scheme] = plantUndescribedRobot(
         `A11y undescribed robot ${scheme}`,
@@ -4937,6 +5170,7 @@ const states: PageState[] = [
     // measured, never a part of it.
     name: 'the admin tab bar at 390px with an unhandled message, scrolled to its end',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       await submitContactMessage(page, {
         name: inboxFixtureName('tab bar', scheme),
@@ -4964,6 +5198,7 @@ const states: PageState[] = [
     // No route outside Content draws the second row.
     name: 'the admin bar inside Content',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await expect(page.locator('#admin-tab-content')).toHaveAttribute('aria-current', 'true');
@@ -4980,6 +5215,7 @@ const states: PageState[] = [
     // seen it: it is display:none until a Review button is pressed.
     name: '/admin/worklists/unlisted with the review popup open on an unlisted image',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('open', scheme);
       await openUnlistedReview(page, reviewFile('open', scheme));
@@ -5000,6 +5236,7 @@ const states: PageState[] = [
     // sentence saying why. global-setup.ts's .DS_Store is that file.
     name: 'a worklist page with the review popup open on a file that can only be deleted',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openUnlistedReview(page, 'img/.DS_Store');
     },
@@ -5010,6 +5247,7 @@ const states: PageState[] = [
     // over the review, which stays open underneath: two dialogs at once.
     name: 'a worklist page with the review popup asking to confirm a delete',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('delete', scheme);
       await openUnlistedReview(page, reviewFile('delete', scheme));
@@ -5028,6 +5266,7 @@ const states: PageState[] = [
   {
     name: 'a worklist page with the review popup showing the Add to image list form',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('form', scheme);
       await openUnlistedReview(page, reviewFile('form', scheme));
@@ -5046,6 +5285,7 @@ const states: PageState[] = [
     // (admin/key_chooser.cpp) exists only after that choice.
     name: 'a worklist page with the review popup showing the key chooser with Another key revealed',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('chooser', scheme);
       await openUnlistedReview(page, reviewFile('chooser', scheme));
@@ -5066,6 +5306,7 @@ const states: PageState[] = [
     // written, so the refusal is reached without changing the manifest.
     name: 'a worklist page with the review popup asking to confirm an adoption',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('adopt', scheme);
       await openUnlistedReview(page, reviewFile('adopt', scheme));
@@ -5085,6 +5326,7 @@ const states: PageState[] = [
   {
     name: 'a worklist page with a refusal inside the review popup',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('refusal', scheme);
       await openUnlistedReview(page, reviewFile('refusal', scheme));
@@ -5109,6 +5351,7 @@ const states: PageState[] = [
     // state no click inside the popup reaches.
     name: 'a worklist page with the review popup opened on a file that is already gone',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('gone', scheme);
       const file = reviewFile('gone', scheme);
@@ -5127,6 +5370,7 @@ const states: PageState[] = [
     // which nothing uses. Never confirmed: the scan is of the question.
     name: 'a worklist page with the unused-image review asking to confirm a removal',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/unused');
       const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: 'fixture.svg' });
@@ -5141,6 +5385,7 @@ const states: PageState[] = [
     // state draws, with the heading and Close button squeezed to 320px.
     name: 'a worklist page with the review popup open at 320px, filling the viewport',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       await page.setViewportSize({ width: 320, height: 640 });
       plantReviewFile('narrow', scheme);
@@ -5162,6 +5407,7 @@ const states: PageState[] = [
     // pressed.
     name: 'a robot editor with the image picker open on Choose, a tile picked',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openRobotPicker(page);
       await clickSettled(page, page.locator('.picker-grid > li > button', { hasText: 'fixture.svg' }));
@@ -5184,6 +5430,7 @@ const states: PageState[] = [
     // is of the panel the tab pattern's keyboard path shows.
     name: 'a robot editor with the image picker on its Add tab',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openRobotPicker(page);
       await page.locator('#picker-tab-choose').focus();
@@ -5204,6 +5451,7 @@ const states: PageState[] = [
     // the browser draws from the local file, which only a choice makes.
     name: 'upload form with a preview',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
       await clickSettled(page, '#media-add');
@@ -5225,6 +5473,7 @@ const states: PageState[] = [
     // sentence replaces the picture.
     name: 'upload form with a preview that fell back to its sentence',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
       await clickSettled(page, '#media-add');
@@ -5243,6 +5492,7 @@ const states: PageState[] = [
     // per file, drawn by the browser, with nothing uploaded yet.
     name: '/admin/photos with two chosen photos previewed',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       const png = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -5267,6 +5517,7 @@ const states: PageState[] = [
     // place, which only typing makes.
     name: '/admin/media, a search that matches nothing',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -5280,6 +5531,7 @@ const states: PageState[] = [
     // in, Replace file… and Delete…, built only by the press.
     name: '/admin/media, an image open in its popup',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       // global-setup's fixture.svg, which no spec deletes or replaces: the
       // newest tile is another spec's upload, deleted at any moment on the
@@ -5301,6 +5553,7 @@ const states: PageState[] = [
     // given and read-only.
     name: '/admin/media, an image popup with Replace file open',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       // global-setup's fixture.svg, which no spec deletes or replaces: the
       // newest tile is another spec's upload, deleted at any moment on the
@@ -5319,6 +5572,7 @@ const states: PageState[] = [
     // stacked over the image's popup. Cancel is all the scan presses.
     name: '/admin/media, an image asking to confirm its deletion',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       // global-setup's fixture.svg, which no spec deletes or replaces: the
       // newest tile is another spec's upload, deleted at any moment on the
@@ -5342,6 +5596,7 @@ const states: PageState[] = [
     // (/admin/media/image/<key>): the same facts and Used in.
     name: "/admin/media without JavaScript, an image's own page",
     session: 'coach',
+    lane: 'media',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/admin/media');
@@ -5356,6 +5611,7 @@ const states: PageState[] = [
     // nothing is deleted.
     name: "/admin/media without JavaScript, an image's page asking in place",
     session: 'coach',
+    lane: 'media',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -5379,6 +5635,7 @@ const states: PageState[] = [
     // image, so a real PNG is planted for this scheme's run and removed again.
     name: 'a robot editor with the image picker showing its unlisted group',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('picker-group', scheme);
       await openRobotPicker(page);
@@ -5400,6 +5657,7 @@ const states: PageState[] = [
     // submitted, so nothing is adopted and the planted file is removed again.
     name: 'a robot editor with the image picker showing the adopt form',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('picker-adopt', scheme);
       await openRobotPicker(page);
@@ -5426,6 +5684,7 @@ const states: PageState[] = [
     // what carries the key's error. Refused, so nothing is adopted.
     name: 'a robot editor with the image picker\'s adopt form showing field errors',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('picker-adopt-errors', scheme);
       await openRobotPicker(page);
@@ -5454,6 +5713,7 @@ const states: PageState[] = [
     // image to this album. Rendered only for a section saved as a gallery.
     name: 'gallery photo list',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openAlbumSection(page);
     },
@@ -5471,6 +5731,7 @@ const states: PageState[] = [
     // are unit-tested). Nothing typed, so no copy.
     name: 'gallery photo popup with its position block',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
@@ -5495,6 +5756,7 @@ const states: PageState[] = [
     // Keep it first and focused. Never answered, so nothing is removed.
     name: 'gallery photo popup asking to remove the photo',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
@@ -5513,6 +5775,7 @@ const states: PageState[] = [
     // "1 photo removed, still on the site until published", with Undo.
     name: 'gallery photo list with a photo removed in the working copy',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await discardUnsavedCopy(page, 'media');
       await openPageEditorScripted(page, 'media');
@@ -5540,6 +5803,7 @@ const states: PageState[] = [
     // here, credit and caption. Never submitted, so the page has no draft.
     name: 'gallery album form without JavaScript',
     session: 'coach',
+    lane: 'media',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
@@ -5562,6 +5826,7 @@ const states: PageState[] = [
     // Remove from album and Back to the editor. Nothing pressed.
     name: 'gallery photo page without JavaScript',
     session: 'coach',
+    lane: 'media',
     scripted: false,
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/media');
@@ -5587,6 +5852,7 @@ const states: PageState[] = [
     // question in place, Keep it first. Never answered, so nothing is removed.
     name: 'gallery photo page asking to remove the photo, without JavaScript',
     session: 'coach',
+    lane: 'media',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -5606,6 +5872,7 @@ const states: PageState[] = [
     // so the page has no draft.
     name: 'add-to-album step',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       const section = await openAlbumSection(page);
       await clickSettled(page, section.locator('[id$="-album-add"]'));
@@ -5634,6 +5901,7 @@ const states: PageState[] = [
     // dashboard, which takes its file with it.
     name: 'add-to-album step after an adopt',
     session: 'coach',
+    lane: 'media',
     reach: async (page, scheme) => {
       plantReviewFile('album-adopt', scheme);
       const section = await openAlbumSection(page);
@@ -5669,6 +5937,7 @@ const states: PageState[] = [
     // uploaded here, so the row stays for every other state.
     name: 'a worklist page with Add image open on a missing key',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
@@ -5690,6 +5959,7 @@ const states: PageState[] = [
     // nothing changes.
     name: 'popup discard confirmation',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
@@ -5714,6 +5984,7 @@ const states: PageState[] = [
     // every place it changes. Never confirmed here, so the row stays.
     name: 'a worklist page with the re-point summary for a missing key',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
@@ -5743,6 +6014,7 @@ const states: PageState[] = [
     // polite live region says so.
     name: 'the image picker with a search that matches nothing',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await openRobotPicker(page);
       await page.locator('#picker-search').fill('no-image-is-called-this');
@@ -5756,6 +6028,7 @@ const states: PageState[] = [
     // reflow into 320px.
     name: 'the image picker open at 320px, filling the viewport',
     session: 'coach',
+    lane: 'media',
     reach: async (page) => {
       await page.setViewportSize({ width: 320, height: 640 });
       await openRobotPicker(page);
@@ -5777,6 +6050,7 @@ const states: PageState[] = [
     // nothing focused, never shows axe.
     name: '/frc with a staff email link focused',
     session: 'signed out',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/frc');
       await page.locator('.staff-email').first().focus();
@@ -5793,6 +6067,7 @@ const states: PageState[] = [
     // Fixture Assistant has a photo for the whole run; nothing is written.
     name: 'person popup with its position',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -5808,6 +6083,7 @@ const states: PageState[] = [
     // Nothing is written.
     name: 'person Add popup, open',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await clickSettled(page, '#staff-add');
@@ -5821,6 +6097,7 @@ const states: PageState[] = [
     // Nothing is written.
     name: 'person Add popup for an alumnus, open',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await clickSettled(page, '#alumni-add');
@@ -5838,6 +6115,7 @@ const states: PageState[] = [
     // said in the popup's summary. Nothing is written.
     name: 'person Add popup showing a refusal',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await clickSettled(page, '#alumni-add');
@@ -5859,6 +6137,7 @@ const states: PageState[] = [
     // summary and the Name field's error. Nothing is written.
     name: '/admin/media/people/staff/new without JavaScript, a refused Add',
     session: 'coach',
+    lane: 'people',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -5874,6 +6153,7 @@ const states: PageState[] = [
     // Assistant again; nothing is written.
     name: "person popup with its photo's words",
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -5896,6 +6176,7 @@ const states: PageState[] = [
     // nothing is written.
     name: "person popup, a photo-changing Save asks",
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -5925,6 +6206,7 @@ const states: PageState[] = [
     // again through the dashboard.
     name: 'person popup, a Save asks about a photo replaced before saving',
     session: 'coach',
+    lane: 'people',
     reach: async (page, scheme) => {
       const key = `a11y-person-replaced-${scheme}`;
       await gotoSettled(page, '/admin/media/people');
@@ -5968,6 +6250,7 @@ const states: PageState[] = [
     // again; never answered, so nothing is written.
     name: 'a person page without JavaScript, a photo-changing Save asks in place',
     session: 'coach',
+    lane: 'people',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -5992,6 +6275,7 @@ const states: PageState[] = [
     // again; never confirmed, so nothing is written.
     name: '/admin/media/people, deleting a person asks',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -6017,6 +6301,7 @@ const states: PageState[] = [
     // again; never answered, so nothing is written.
     name: 'a person page without JavaScript, deleting a person asks in place',
     session: 'coach',
+    lane: 'people',
     scripted: false,
     posted: true,
     reach: async (page) => {
@@ -6041,6 +6326,7 @@ const states: PageState[] = [
     // Graduate names the gallery's image; nothing is written.
     name: 'person popup with the used elsewhere sentence',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -6059,6 +6345,7 @@ const states: PageState[] = [
     // Move later, and Back to people. Fixture Assistant; nothing is written.
     name: 'a person page without JavaScript',
     session: 'coach',
+    lane: 'people',
     scripted: false,
     reach: async (page) => {
       await gotoPersonPage(page, 'staff', STAFF_WITH_PHOTO);
@@ -6078,6 +6365,7 @@ const states: PageState[] = [
     // a page loaded at that address ever shows it. Nothing is written.
     name: 'an editor scrolled to a highlighted use',
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages/frc');
       const anchor = await page.evaluate(() => {
@@ -6097,6 +6385,7 @@ const states: PageState[] = [
     // (tooltip.js, `.person-card-slot`); only a focus or a hover draws it.
     name: "a person card's tooltip, shown on focus",
     session: 'coach',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -6112,6 +6401,7 @@ const states: PageState[] = [
     // run, so this state is reached by visiting and writes nothing.
     name: 'staff section with a photo',
     session: 'signed out',
+    lane: 'people',
     reach: async (page) => {
       await gotoSettled(page, '/frc');
       const card = page.locator('.staff-card').filter({ has: page.getByRole('heading', { name: STAFF_WITH_PHOTO }) });
@@ -6128,6 +6418,7 @@ const states: PageState[] = [
     // exists only after a mark, so no route visit has either.
     name: '/notifications, Show read on with read and unread rows',
     session: 'signed out',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       test.setTimeout(120_000);
       const username = notificationsStudent('read', scheme);
@@ -6154,6 +6445,7 @@ const states: PageState[] = [
     // appends the next page in place. The 51st row exists only after it.
     name: '/notifications, after Show older notifications',
     session: 'signed out',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       test.setTimeout(240_000);
       const username = notificationsStudent('older', scheme);
@@ -6187,6 +6479,7 @@ const states: PageState[] = [
     // project has now recorded learning three times.
     name: 'the notification badge panel, open and populated',
     session: 'coach',
+    lane: 'tasks',
     // Its own unread row, written now: the fixture's comment is read by the
     // time this runs, because the task editor states above view the fixture
     // task as the coach, and viewing a task reads every row on it.
@@ -6217,6 +6510,7 @@ const states: PageState[] = [
     // reflow (resources/scss/_layout.scss) only happens after a click.
     name: 'the header\'s member area, signed in, at 320px with the menu open',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await page.setViewportSize({ width: 320, height: 640 });
       await gotoSettled(page, '/');
@@ -6236,6 +6530,7 @@ const states: PageState[] = [
     // keyboard-focused — so no other scan has ever seen its colours or box.
     name: 'the notification bell with its tooltip showing',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page) => {
       await gotoSettled(page, '/');
       await page.locator('#notification-toggle').focus();
@@ -6265,6 +6560,7 @@ const states: PageState[] = [
     // icon must not be announced a second time.
     name: 'the task board with a blocked card',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const blockedPath = await createTask(page, `A11y-states blocked-badge card, ${scheme}`);
       await createTask(page, `A11y-states blocked-badge blocker, ${scheme}`);
@@ -6319,6 +6615,7 @@ const states: PageState[] = [
     // blocked-badge state above gives.
     name: 'the task editor with a populated Blocked-by fieldset',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const blockedPath = await createTask(page, `A11y-states blockers-fieldset card, ${scheme}`);
       await createTask(page, `A11y-states blockers-fieldset blocker, ${scheme}`);
@@ -6361,6 +6658,7 @@ const states: PageState[] = [
     // depends on "second".
     name: 'the Blocked-by fieldset showing a cycle refusal',
     session: 'coach',
+    lane: 'tasks',
     reach: async (page, scheme) => {
       const firstPath = await createTask(page, `A11y-states cycle first, ${scheme}`);
       const secondPath = await createTask(page, `A11y-states cycle second, ${scheme}`);
@@ -6405,6 +6703,7 @@ const states: PageState[] = [
     // rather than by the device scheme, which no other scan here takes.
     name: 'the footer theme switch with Dark chosen',
     session: 'signed out',
+    lane: 'site',
     palette: 'dark',
     reach: async (page) => {
       await chooseTheme(page, 'dark');
@@ -6416,6 +6715,7 @@ const states: PageState[] = [
     // scheme: the explicit choice beating prefers-color-scheme.
     name: 'the footer theme switch with Light chosen',
     session: 'signed out',
+    lane: 'site',
     palette: 'light',
     reach: async (page) => {
       await chooseTheme(page, 'light');
@@ -6431,6 +6731,7 @@ const states: PageState[] = [
     // /contact; glance-empty.spec.ts scans it on its own.)
     name: 'the inbox with a New row',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const name = inboxFixtureName('New row', scheme);
       await submitContactMessage(page, {
@@ -6450,6 +6751,7 @@ const states: PageState[] = [
     // the scan's own and is deleted again in undo().
     name: 'an inbox message asking to confirm its deletion',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const name = inboxFixtureName('delete question', scheme);
       await submitContactMessage(page, {
@@ -6478,6 +6780,7 @@ const states: PageState[] = [
     // undo(), through the same question in place.
     name: 'an inbox message without JavaScript asking to confirm its deletion in place',
     session: 'coach',
+    lane: 'site',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -6511,6 +6814,7 @@ const states: PageState[] = [
     // serial-after-all/empty-inbox.spec.ts.
     name: 'the mail panel, open, with new messages',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const name = inboxFixtureName('mail panel', scheme);
       await submitContactMessage(page, {
@@ -6539,6 +6843,7 @@ const states: PageState[] = [
     // the "Show only unhandled messages" link exist only in this view.
     name: 'the inbox showing handled messages',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const name = inboxFixtureName('handled', scheme);
       await submitContactMessage(page, {
@@ -6562,6 +6867,7 @@ const states: PageState[] = [
     // Unhandled tag beside it (admin/inbox_view.cpp).
     name: 'inbox list with handled rows',
     session: 'admin',
+    lane: 'site',
     reach: async (page, scheme) => {
       const name = inboxFixtureName('handled rows', scheme);
       await submitContactMessage(page, {
@@ -6586,6 +6892,7 @@ const states: PageState[] = [
     // 204, which leaves the notice on screen to scan.
     name: 'a link from another site, the "Opening this page" notice',
     session: 'signed out',
+    lane: 'site',
     reach: async (page) => {
       const webmail = 'https://webmail.example.invalid/inbox';
       await page.route(webmail, (route) =>
@@ -6612,6 +6919,7 @@ const states: PageState[] = [
     // under a heading of its own, and removed again in cleanup().
     name: 'documents page, with documents',
     session: 'parent',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedDocument({
         heading: `E2E a11y documents (${scheme})`,
@@ -6636,6 +6944,7 @@ const states: PageState[] = [
   {
     name: 'documents admin, add dialog open',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('add', scheme);
       await gotoSettled(page, '/admin/documents');
@@ -6662,6 +6971,7 @@ const states: PageState[] = [
     // All pressed: the five switches ticked by the script, the focus on All.
     name: 'documents admin, add dialog with All pressed',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('all', scheme);
       await gotoSettled(page, '/admin/documents');
@@ -6676,6 +6986,7 @@ const states: PageState[] = [
   {
     name: 'documents admin, add dialog open with a refusal',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('refusal', scheme);
       await gotoSettled(page, '/admin/documents');
@@ -6690,6 +7001,7 @@ const states: PageState[] = [
   {
     name: 'documents admin, delete question open',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('delete', scheme);
       await gotoSettled(page, '/admin/documents');
@@ -6702,6 +7014,7 @@ const states: PageState[] = [
   {
     name: 'documents admin, heading rename dialog open',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('rename', scheme);
       await gotoSettled(page, '/admin/documents');
@@ -6714,6 +7027,7 @@ const states: PageState[] = [
   {
     name: 'documents admin, the add page without JavaScript',
     session: 'coach',
+    lane: 'site',
     scripted: false,
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('page', scheme);
@@ -6736,6 +7050,7 @@ const states: PageState[] = [
     // second seeded one. Escape puts it back, so nothing moves.
     name: 'documents drag bar shown',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const a = seedAdminDocument('drag-a', scheme);
       seedAdminDocument('drag-b', scheme);
@@ -6764,6 +7079,7 @@ const states: PageState[] = [
     // nothing moves.
     name: 'documents heading drag bar shown',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const a = seedAdminDocument('heading-drag-a', scheme);
       seedAdminDocument('heading-drag-b', scheme);
@@ -6795,6 +7111,7 @@ const states: PageState[] = [
     // so the grip is drawn).
     name: 'documents admin, a heading folded',
     session: 'coach',
+    lane: 'site',
     reach: async (page, scheme) => {
       const a = seedAdminDocument('folded', scheme);
       // A second heading: a heading alone has no grip.
@@ -6820,6 +7137,7 @@ const states: PageState[] = [
     // bar one place. Escape puts it back, so the menu's order never changes.
     name: 'pages drag bar shown',
     session: 'coach',
+    lane: 'site',
     reach: async (page) => {
       await gotoSettled(page, '/admin/pages');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -6843,6 +7161,7 @@ const states: PageState[] = [
     // the sponsors page never changes.
     name: 'sponsors drag bar shown',
     session: 'coach',
+    lane: 'site',
     reach: async (page) => {
       await gotoSettled(page, '/admin/sponsors');
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
@@ -6869,6 +7188,7 @@ const states: PageState[] = [
     // Raised in the browser (ntrToast.show), the same element the server draws.
     name: 'three toasts shown',
     session: 'signed out',
+    lane: 'site',
     reach: async (page) => {
       await gotoSettled(page, '/');
       for (const words of ['Saved.', 'Added Sam.', 'Published the page.']) await raiseToast(page, words);
@@ -6882,6 +7202,7 @@ const states: PageState[] = [
     // returns (the contact form's confirmation), its X a submit.
     name: 'a toast without JavaScript, after the contact form sends',
     session: 'signed out',
+    lane: 'site',
     scripted: false,
     posted: true,
     reach: async (page, scheme) => {
@@ -7069,7 +7390,11 @@ async function createTask(page: Page, title: string): Promise<string> {
 // serial + retries: 0. A claim link works exactly once, so a retry would
 // re-run the claim against an already-spent link and fail on a cause that has
 // nothing to do with the failure that triggered it.
-test.describe('a11y state fixtures', () => {
+//
+// Tagged @setup: playwright.config.ts runs it in the `setup` project, before
+// `main` starts, because the sweep's lanes run in other workers at once and
+// every one of them needs the accounts this writes. `main` leaves it out.
+test.describe('a11y state fixtures', { tag: '@setup' }, () => {
   test.describe.configure({ mode: 'serial', retries: 0 });
 
   test('provisions a coach, a task, and an unread notification', async ({ page, context }, testInfo) => {
@@ -7269,41 +7594,48 @@ async function readyToComment(page: Page) {
 // ── The sweep ────────────────────────────────────────────────────────────
 
 test.describe('accessibility, by page state', () => {
-  // retries: 0, and deliberately NOT serial. A retry restarts the worker,
-  // which re-runs the fixture group above against the same already-seeded
-  // server — a second claim of a spent link, and a second board card with the
-  // fixture title. Serial mode is the other half of that trade and is refused
-  // here: one flake would report every remaining scan as "did not run", and a
-  // run that silently skipped the accessibility gate looks almost exactly like
-  // a green one.
-  test.describe.configure({ retries: 0 });
+  // retries: 0, and deliberately NOT serial. A scan that fails is a finding,
+  // not a flake to be retried away: it is reported, and the lane carries on.
+  // (The fixture group above runs in the `setup` project, so a retry here no
+  // longer re-runs it; it once did, claiming a spent link a second time.)
+  // Serial mode is refused: one flake would report every remaining scan in its
+  // lane as "did not run", and a run that silently skipped the accessibility
+  // gate looks almost exactly like a green one.
+  //
+  // Parallel, by lane (see Lane above): each lane is a 'default' group, its
+  // states one after another in one worker (a failure restarts the worker and
+  // the lane carries on, as the whole sweep used to), and the lanes run side by
+  // side. Each state runs in both colour schemes, one after the other.
+  test.describe.configure({ mode: 'parallel', retries: 0 });
 
-  // Both colour schemes, as in a11y.spec.ts. test.use() alone would not reach these
+  // Both colour schemes, as in a11y.spec.ts. test.use() would not reach these
   // pages: openFor() builds its own context, and a context built by hand takes
   // none of the file's `use` options. So the scheme is passed to it, and
   // runState() checks it actually took before scanning.
-  for (const scheme of ['light', 'dark'] as const satisfies readonly Scheme[]) {
-    test.describe(`in the ${scheme} scheme`, () => {
-      test.use({ colorScheme: scheme });
+  for (const lane of LANES) {
+    test.describe(`${lane} lane`, () => {
+      test.describe.configure({ mode: 'default', retries: 0 });
 
-      for (const state of states) {
-        test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
-          const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true, state.phone ?? false);
+      for (const state of states.filter((s) => s.lane === lane)) {
+        for (const scheme of ['light', 'dark'] as const satisfies readonly Scheme[]) {
+          test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
+            const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true, state.phone ?? false);
 
-          try {
-            await runState(state, page, scheme);
-          } finally {
-            // Server-side fixtures come back out even when the scan failed: this
-            // suite shares one server across parallel workers, and a state left
-            // planted changes what every OTHER spec sees on that screen.
             try {
-              await state.undo?.(page, scheme);
+              await runState(state, page, scheme);
             } finally {
-              state.cleanup?.(scheme);
-              await context.close();
+              // Server-side fixtures come back out even when the scan failed: this
+              // suite shares one server across parallel workers, and a state left
+              // planted changes what every OTHER spec sees on that screen.
+              try {
+                await state.undo?.(page, scheme);
+              } finally {
+                state.cleanup?.(scheme);
+                await context.close();
+              }
             }
-          }
-        });
+          });
+        }
       }
     });
   }
