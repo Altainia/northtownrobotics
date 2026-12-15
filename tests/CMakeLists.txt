@@ -272,6 +272,8 @@ set(NTR_PUBLIC_RENDER_SRC
   # /admin/<item>/changes (draft_changes_view.cpp): the changes model over
   # live_payload, and the word and Markdown diffs under it.
   ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_view.cpp
+  # Its "Comment on this change" links and the review task's quotes.
+  ${CMAKE_SOURCE_DIR}/src/admin/review_comment.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/live_payload.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_changes.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/draft_changes_fields.cpp

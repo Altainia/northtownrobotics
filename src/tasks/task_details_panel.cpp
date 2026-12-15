@@ -148,11 +148,17 @@ namespace tasks
 		// A select only for a viewer who may move the task now: an archived
 		// task cannot be moved by anyone, and the board's Move needs
 		// move_cards. Everyone else reads the status.
-		if(!m_permissions.move_cards || m_loaded_archived)
+		if(!m_permissions.move_cards || m_loaded_archived || m_review_locked)
 		{
 			auto* const row = add_tag(parent, "div", "task-side-field");
 			ui::add_text(row, "Status", "task-side-label");
 			m_status_text = ui::add_text(row, status_label(m_loaded_status), "task-side-value");
+			if(m_review_locked)
+			{
+				// Beside Status, why it cannot be changed here.
+				ui::add_paragraph(row, std::string{review_locked_sentence}, "field-help task-review-locked")
+				  ->setId("task-review-locked");
+			}
 			return;
 		}
 
@@ -283,7 +289,7 @@ namespace tasks
 		// everyone else's. The freeze outranks all four. save() asks again,
 		// fresh, at the press.
 		const auto may_change = [&](long long id) {
-			if(m_loaded_archived)
+			if(m_loaded_archived || m_review_locked)
 			{
 				return false;
 			}

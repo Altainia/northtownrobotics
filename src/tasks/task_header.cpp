@@ -112,7 +112,9 @@ namespace tasks
 		// The menu exists only for a viewer it has something for: archiving
 		// is its one item, and only archive_tasks offers it. A press
 		// re-derives the permission anyway (toggle_archive).
-		if(!m_permissions.archive_tasks)
+		// A review task is archived only by its draft (Publish, Discard
+		// draft, Delete): no menu to offer.
+		if(!m_permissions.archive_tasks || m_review_locked)
 		{
 			return;
 		}

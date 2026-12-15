@@ -124,6 +124,12 @@ namespace tasks
 		// first enabled control; null when there is none.
 		Wt::WFormWidget* first_control() const;
 
+		// Puts `text` in the comment box and focuses it: the page drawn for
+		// "Comment on this change" (/tasks/<id>/comment/<n>/<change>). The
+		// box is data-dirty-ignore, so the text is no change to the task's
+		// form; a rebuild of the thread (a post) empties it as usual.
+		void prefill_comment(const std::string& text);
+
 		// The Activity section's body, in the main column: the feed. Rebuilt
 		// with the page (an archive or unarchive), and redrawn after each of
 		// this page's own writes.
@@ -200,8 +206,9 @@ namespace tasks
 		// The save bar's sentence (empty without JavaScript).
 		std::string unsaved_text_for_test() const;
 		// What the question's "Revert changes" does.
-		void revert_for_test() { revert(); }
-		void toggle_details_for_test();
+		void        revert_for_test() { revert(); }
+		std::string comment_body_for_test() const;
+		void        toggle_details_for_test();
 
 	private:
 		task_db&  m_db;
@@ -246,6 +253,10 @@ namespace tasks
 		std::vector<long long> m_loaded_assignee_ids;
 		status                 m_loaded_status{status::todo};
 		bool                   m_loaded_archived{false};
+		// A review task (task_entry::review): its status, fields, assignees
+		// and archiving move only with its draft, so the page offers none of
+		// them and says so beside Status. Comments and watching stay.
+		bool m_review_locked{false};
 
 		status_region m_status;
 

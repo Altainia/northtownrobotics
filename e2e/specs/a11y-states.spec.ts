@@ -327,6 +327,25 @@ async function savePageDraft(page: Page, slug: string, meta: string, title?: str
   await expectToast(page, 'Submitted for review.');
 }
 
+// A draft of ftc-1 submitted and sent back to the a11y student (so it has a
+// review task), then its submission's changes view opened from the task's
+// description: where "Comment on this change" is offered.
+async function openReviewChanges(page: Page, scheme: string) {
+  await discardUnsavedCopy(page, 'ftc-1');
+  await savePageDraft(page, 'ftc-1', `A11y review ${scheme}`);
+  expect(attributePageDraftTo('ftc-1', A11Y_STUDENT)).toBe(1);
+  await openPageEditorScripted(page, 'ftc-1');
+  await clickSettled(page, '#send-back');
+  await expect(page.locator('dialog#send-back-dialog[open]')).toBeVisible();
+  await clickSettled(page, '#send-back-confirm-action');
+  await expectToastContaining(page, 'Sent back to ');
+  const task = (await page.locator('#sent-back-task').getAttribute('href')) ?? '';
+  await gotoSettled(page, `/tasks/${task.match(/(\d+)$/)![1]}`);
+  const changes = (await page.getByRole('link', { name: 'See what this draft changes' }).getAttribute('href')) ?? '';
+  await gotoSettled(page, changes);
+  await expect(page.locator('#change-item-description a.changes-comment')).toBeVisible();
+}
+
 // Discards `slug`'s draft, if it has one.
 async function discardPageDraft(page: Page, slug: string) {
   await openPageEditorScripted(page, slug);
@@ -3767,6 +3786,36 @@ const states: PageState[] = [
       await expect(page.locator('#sent-back-note')).toBeVisible();
     },
     present: ['#draft-banner[role="status"] #sent-back-note', '#sent-back-task[href*="tasks/"]'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // A review's submission view (draft changes and review spec, call 3):
+    // each change's "Comment on this change" link to the review task.
+    name: 'draft changes: comment on this change links',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openReviewChanges(page, scheme);
+    },
+    present: ['#draft-changes', '#change-item-description a.changes-comment[href*="/comment/"]'],
+    undo: async (page) => {
+      await discardPageDraft(page, 'ftc-1');
+    },
+  },
+  {
+    // "Comment on this change" followed: the review task's page, locked to
+    // its draft (the reason beside Status), the comment box holding the
+    // quote and the link, focused, with the team-wide note under it.
+    name: 'review task page, comment prefilled',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await openReviewChanges(page, scheme);
+      await clickSettled(page, '#change-item-description a.changes-comment');
+      await expect(page.locator('#comment-body')).toBeFocused();
+      await expect(page.locator('#comment-body')).toHaveValue(/^> Description — /);
+    },
+    present: ['#task-review-locked', '#comment-review-note', '#comment-body', '.task-description-preview'],
     undo: async (page) => {
       await discardPageDraft(page, 'ftc-1');
     },

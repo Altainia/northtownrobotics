@@ -87,6 +87,12 @@ namespace tasks
 		// sign-out.
 		Wt::Signal<>& settled() { return m_settled; }
 
+		// The comment box holding `text`, focused: the task page drawn for
+		// "Comment on this change". Nothing without a comment box (an
+		// archived task).
+		void        prefill(const std::string& text);
+		std::string body_for_test() const;
+
 		void set_body_for_test(const std::string& body);
 		void post_for_test() { post(); }
 		void open_edit_for_test(long long comment_id);
@@ -156,6 +162,9 @@ namespace tasks
 		// (task_error::archived), which is what makes this a convenience
 		// rather than the guard.
 		bool m_archived{false};
+		// A review task (task_entry::review): its comment box says the board
+		// is team-wide. Read with m_archived, fresh on every rebuild.
+		bool m_review{false};
 
 		Wt::Signal<> m_settled;
 		bool         m_file_chosen{false};

@@ -3,14 +3,20 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
+#include "tasks/review_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/render_context.hpp"
 
 namespace tasks
 {
+	using comment_prefill =
+	  std::function<std::optional<std::string>(const review_of& review, int number, const std::string& change)>;
+
 	// The frame every tasks screen renders inside: the page's single <h1>,
 	// the sub-navigation, and an empty body the screen fills.
 	//
@@ -42,7 +48,14 @@ namespace tasks
 	// answers — which routing turns into the site's 404.
 	//
 	// Callers must already have checked use_task_board; this does not.
-	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx);
+	//
+	// `prefill` answers /tasks/<id>/comment/<n>/<change> for a review task:
+	// the comment box's text for change <change> of the draft's submission
+	// <n>, or nullopt (the 404). Empty, every such path is the 404. Injected,
+	// so the tasks screens hold nothing of admin/ (northtown_app passes
+	// admin::review_comment_prefill).
+	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx,
+	                                                 const comment_prefill& prefill = {});
 
 	// Resolves /notifications, or an older page of it without JavaScript
 	// (/notifications/before/<id>), to the notifications page: a page of its

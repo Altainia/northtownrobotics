@@ -9,6 +9,8 @@
 #include <string_view>
 
 #include "admin/admin_routes.hpp"
+#include "admin/draft_changes.hpp"
+#include "admin/draft_payload.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "widgets/render_context.hpp"
 
@@ -38,6 +40,14 @@ namespace admin
 	// Asked once per change the view draws, with the element holding it and
 	// the change's id (not its anchor): a review's "Comment on this change".
 	using comment_link_hook = std::function<void(Wt::WContainerWidget*, const std::string& change_id)>;
+
+	// What the view draws for `raw_draft` against `live`: compare over the
+	// draft as Publish would write it (its album states rebased on the live
+	// album), a key counted as listed when the image list has it or the draft
+	// places it from the tray. The review comment's quotes read it too, so a
+	// quote and the change it names are one model.
+	item_changes changes_for_view(const render_context& ctx, entity_kind kind, const draft_payload& live,
+	                              const draft_payload& raw_draft);
 
 	// The view of a page by slug, or of a robot, sponsor or event by row id.
 	// `mine`: the viewer's own working copy, else the draft, else live (which

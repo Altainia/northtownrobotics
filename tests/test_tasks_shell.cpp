@@ -4,6 +4,7 @@
 #include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
+#include <Wt/WTextArea.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +21,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "actor_check_fixture.hpp"
+#include "tasks_test_fixture.hpp"
 #include "md_toolbar_check.hpp"
 
 // render_tasks_screen's own coverage: routing (which /tasks paths answer,
@@ -746,4 +748,77 @@ TEST_CASE("a notifications-page mark refreshes the bell")
 
 	CHECK(fx.tasks_store.unread_count(viewer) == 2);
 	CHECK(fx.notification_refreshes == 1);
+}
+
+TEST_CASE("a comment path names a task, a submission and a change, and nothing else")
+{
+	const auto ok = tasks::task_comment_route_from("/tasks/12/comment/3/section-4-body");
+	REQUIRE(ok.has_value());
+	CHECK(ok->task_id == 12);
+	CHECK(ok->number == 3);
+	CHECK(ok->change == "section-4-body");
+	CHECK(tasks::task_comment_route_from("/tasks/12/comment/3/robot-gallery-album-0a1b_2f.x").has_value());
+	for(const auto* bad:
+	    {"/tasks/12/comment/3/", "/tasks/12/comment/3", "/tasks/12/comment//a", "/tasks/12/comment/0/a",
+	     "/tasks/12/comment/x/a", "/tasks/x/comment/3/a", "/tasks/0/comment/3/a", "/tasks/12/comment/3/a/b",
+	     "/tasks/12/comment/3/a%20b", "/tasks/12/comments/3/a", "/tasks/12/comment/-1/a", "/tasks/12/comment/3/a b"})
+	{
+		INFO(bad);
+		CHECK_FALSE(tasks::task_comment_route_from(bad).has_value());
+	}
+	CHECK(tasks::task_comment_path(12, 3, "section-4-body") == "/tasks/12/comment/3/section-4-body");
+}
+
+TEST_CASE("a review task's comment path draws the page with the quote in the box")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-comment-prefill"};
+	fx.sign_in_as(auth::role::coach, "coach", "Coach Rivera");
+	const auto review = tasks::review_of{"page", 12};
+	const auto made   = fx.tasks_store.submit_review(review, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+	const auto plain = fx.tasks_store.create_task(minimal_task("Mount the chassis"), 1);
+
+	std::vector<std::string>     asked;
+	const tasks::comment_prefill prefill = [&](const tasks::review_of& of, int number,
+	                                           const std::string& change) -> std::optional<std::string> {
+		asked.push_back(of.kind + ":" + std::to_string(of.entity_id) + ":" + std::to_string(number) + ":" + change);
+		if(number == 1 && change == "known")
+		{
+			return std::string{"> Photo 6 of 12, replaced\n\n[See this change](https://x.example/a#change-known)"};
+		}
+		return std::nullopt;
+	};
+	const auto base = "/tasks/" + std::to_string(made->id) + "/comment/";
+
+	SECTION("a known change: the task page, the box holding the quote")
+	{
+		const auto widget = tasks::render_tasks_screen(base + "1/known", fx.context(), prefill);
+		REQUIRE(widget != nullptr);
+		CHECK(asked == std::vector<std::string>{"page:12:1:known"});
+		auto* const box = dynamic_cast<Wt::WTextArea*>(widget->findById("comment-body"));
+		REQUIRE(box != nullptr);
+		CHECK(box->text().toUTF8() ==
+		      "> Photo 6 of 12, replaced\n\n[See this change](https://x.example/a#change-known)");
+		CHECK(app.focus() == "comment-body");
+		CHECK(render(*widget).find("Review: Draft of the FRC page") != std::string::npos);
+	}
+	SECTION("an unknown change or submission is the 404")
+	{
+		CHECK(tasks::render_tasks_screen(base + "1/unknown", fx.context(), prefill) == nullptr);
+		CHECK(tasks::render_tasks_screen(base + "2/known", fx.context(), prefill) == nullptr);
+	}
+	SECTION("a task that is not a review is the 404, never asked")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/" + std::to_string(plain) + "/comment/1/known", fx.context(),
+		                                 prefill) == nullptr);
+		CHECK(asked.empty());
+	}
+	SECTION("a task that does not exist, or no way to quote, is the 404")
+	{
+		CHECK(tasks::render_tasks_screen("/tasks/987654/comment/1/known", fx.context(), prefill) == nullptr);
+		CHECK(tasks::render_tasks_screen(base + "1/known", fx.context()) == nullptr);
+	}
 }

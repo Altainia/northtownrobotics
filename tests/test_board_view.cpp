@@ -466,6 +466,45 @@ TEST_CASE("a review task moved on the board is refused: it moves with its draft"
 	CHECK(db.find_task(made->id)->task_status == tasks::status::review);
 }
 
+TEST_CASE("a review task's card is marked locked and offers no moves")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"board-review-card"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	db.create_task(minimal_task("Ordinary work"), 1);
+	const auto made = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(made.has_value());
+
+	tasks::board_view board{db,
+	                        users,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1};
+	const auto        html = render(board);
+	INFO(html);
+	// The review's card says it is locked, for board_drag.js and the eye.
+	const auto card = html.find("data-task-id=\"" + std::to_string(made->id) + "\"");
+	REQUIRE(card != std::string::npos);
+	const auto open = html.rfind('<', card);
+	const auto tag  = html.substr(open, html.find('>', card) - open);
+	CHECK(tag.find("data-locked=\"review\"") != std::string::npos);
+	// Exactly one card offers a move: the ordinary one.
+	std::size_t slots = 0;
+	for(auto at = html.find("card-move-slot"); at != std::string::npos; at = html.find("card-move-slot", at + 1))
+	{
+		++slots;
+	}
+	CHECK(slots == 1);
+	CHECK(html.find("Move Review: Draft of the FRC page") == std::string::npos);
+	CHECK(html.find("Move… Review: Draft of the FRC page") == std::string::npos);
+	CHECK(html.find("data-locked=\"review\"") == html.rfind("data-locked="));
+}
+
 TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column change")
 {
 	Wt::Test::WTestEnvironment  env;

@@ -128,6 +128,63 @@ namespace tasks
 		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
 	}
 
+	// "Comment on this change" (draft changes and review spec): the task
+	// page with its comment box holding a quote of change <change> of
+	// submission <number> of the draft a review task reviews,
+	// "/tasks/<id>/comment/<number>/<change>". The change is one segment of
+	// [A-Za-z0-9._-] (admin::change_anchor's spelling less "change-"); any
+	// other spelling is nullopt, and routing the 404.
+	struct task_comment_route
+	{
+		long long   task_id{0};
+		int         number{0};
+		std::string change;
+	};
+
+	inline constexpr std::string_view comment_infix = "/comment/";
+
+	inline std::string task_comment_path(long long task_id, int number, std::string_view change)
+	{
+		return task_path(task_id) + std::string{comment_infix} + std::to_string(number) + "/" + std::string{change};
+	}
+
+	// The longest change segment accepted: far beyond any id the changes
+	// view spells, short enough that nothing unbounded is looked up.
+	inline constexpr std::size_t max_comment_change_size = 200;
+
+	inline std::optional<task_comment_route> task_comment_route_from(std::string_view path)
+	{
+		const auto infix = path.find(comment_infix);
+		if(infix == std::string_view::npos)
+		{
+			return std::nullopt;
+		}
+		const auto task_id = task_id_from_path(path.substr(0, infix));
+		const auto rest    = path.substr(infix + comment_infix.size());
+		const auto slash   = rest.find('/');
+		if(task_id == 0 || slash == std::string_view::npos)
+		{
+			return std::nullopt;
+		}
+		const auto number = detail::positive_id(rest.substr(0, slash));
+		const auto change = rest.substr(slash + 1);
+		if(number == 0 || number > 1'000'000 || change.empty() || change.size() > max_comment_change_size)
+		{
+			return std::nullopt;
+		}
+		for(const char c: change)
+		{
+			const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
+			                c == '.' || c == '_';
+			if(!ok)
+			{
+				return std::nullopt;
+			}
+		}
+		return task_comment_route{
+		  .task_id = task_id, .number = static_cast<int>(number), .change = std::string{change}};
+	}
+
 	// The notifications page, a page of its own outside the task board
 	// (paths::notifications_prefix is its claimed prefix). Its older pages
 	// without JavaScript are "/notifications/before/<id>", the rows older

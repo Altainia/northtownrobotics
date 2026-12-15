@@ -32,6 +32,7 @@
 #include "admin/image_picker.hpp"
 #include "admin/live_payload.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/review_comment.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
@@ -107,32 +108,6 @@ namespace admin
 		{
 			return auth::can(session.capabilities, auth::capability::draft_content) ||
 			       auth::can(session.capabilities, auth::capability::administer_site);
-		}
-
-		// A field's name as an id part: "Alt text" is "alt-text".
-		std::string slug_of(std::string_view name)
-		{
-			std::string out;
-			for(const char c: name)
-			{
-				if((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-				{
-					out += c;
-				}
-				else if(c >= 'A' && c <= 'Z')
-				{
-					out += static_cast<char>(c - 'A' + 'a');
-				}
-				else if(!out.empty() && out.back() != '-')
-				{
-					out += '-';
-				}
-			}
-			while(!out.empty() && out.back() == '-')
-			{
-				out.pop_back();
-			}
-			return out;
 		}
 
 		std::string kind_tag(change_kind kind)
@@ -252,7 +227,8 @@ namespace admin
 		void draw_field(Wt::WContainerWidget* parent, const view_state& view, const field_change& f,
 		                const std::string& owner_id, bool hook = true)
 		{
-			const auto id    = owner_id + "-" + slug_of(f.field);
+			// review_comment.hpp spells it: a quote finds its change by it.
+			const auto id    = field_change_id(owner_id, f.field);
 			auto*      field = parent->addNew<Wt::WContainerWidget>();
 			field->setStyleClass("changes-field");
 			field->setId(change_anchor(id));
@@ -940,17 +916,7 @@ namespace admin
 			{
 				view.images = &withholding.emplace(draft_source, *view.visible, std::string{not_shown_words});
 			}
-			const auto listed = [&](const std::string& key) {
-				if(view.ctx.media.find_asset(key).has_value())
-				{
-					return true;
-				}
-				// A tray photo this draft places: Publish lists it first.
-				const bool placed =
-				  std::ranges::any_of(draft.placements, [&](const placement& p) { return p.from_tray && p.key == key; });
-				return placed && view.ctx.tray.find_by_key(key).has_value();
-			};
-			const auto changes = compare(kind, live, draft, listed);
+			const auto changes = changes_for_view(view.ctx, kind, live, raw_draft);
 			if(changes.empty())
 			{
 				ui::add_paragraph(view_root, "This draft changes nothing.", "changes-none")->setId("changes-none");
@@ -1021,7 +987,10 @@ namespace admin
 		                                   const std::string& editor, const render_context& ctx, changes_which which,
 		                                   const comment_link_hook& comment_link)
 		{
-			view_state view{.ctx = ctx, .comment_link = comment_link, .visible = std::nullopt};
+			// "Comment on this change": the caller's hook, else the review
+			// task's links, made below once the submission is known.
+			comment_link_hook hook = comment_link;
+			view_state        view{.ctx = ctx, .comment_link = hook, .visible = std::nullopt};
 			if(!auth::can(ctx.session.capabilities, auth::capability::administer_site))
 			{
 				view.visible = drafter_visible_keys(ctx);
@@ -1035,9 +1004,13 @@ namespace admin
 					return nullptr;
 				}
 				const auto when = ui::full_when(sub->submitted_at, ctx.formats, attendance::team_zone().value_or(nullptr));
-				auto       root = make_view(
-          std::format("Changes submitted {} by {}", when, auth::display_name_for(ctx.users, sub->submitted_by)),
-          subject, editor, view.viewer);
+				if(!hook)
+				{
+					hook = review_comment_links(ctx, kind, id, which.number);
+				}
+				auto root = make_view(
+				  std::format("Changes submitted {} by {}", when, auth::display_name_for(ctx.users, sub->submitted_by)),
+				  subject, editor, view.viewer);
 				draw_changes(root.get(), view, kind, sub->live, sub->submitted);
 				return root;
 			}
@@ -1098,10 +1071,39 @@ namespace admin
 			{
 				return nullptr;
 			}
+			// What is drawn is the latest submission's view when it compares
+			// the same two payloads: its changes are that submission's, so
+			// a comment's quote and link name them. Anything else has no
+			// stored submission to quote, and offers no comment link.
+			if(!hook)
+			{
+				if(const auto subs = ctx.drafts.submissions(kind, id);
+				   !subs.empty() && subs.back().submitted == *compared && subs.back().live == *live)
+				{
+					hook = review_comment_links(ctx, kind, id, subs.back().number);
+				}
+			}
 			draw_changes(root.get(), view, kind, *live, *compared);
 			return root;
 		}
 	} // namespace
+
+	item_changes changes_for_view(const render_context& ctx, entity_kind kind, const draft_payload& live,
+	                              const draft_payload& raw_draft)
+	{
+		const auto draft  = as_published(raw_draft, live);
+		const auto listed = [&](const std::string& key) {
+			if(ctx.media.find_asset(key).has_value())
+			{
+				return true;
+			}
+			// A tray photo this draft places: Publish lists it first.
+			const bool placed =
+			  std::ranges::any_of(draft.placements, [&](const placement& p) { return p.from_tray && p.key == key; });
+			return placed && ctx.tray.find_by_key(key).has_value();
+		};
+		return compare(kind, live, draft, listed);
+	}
 
 	std::unique_ptr<Wt::WWidget> make_page_changes(const std::string& slug, const render_context& ctx,
 	                                               changes_which which, const comment_link_hook& comment_link)

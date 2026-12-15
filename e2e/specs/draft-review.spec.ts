@@ -254,4 +254,78 @@ test.describe('Review on the task board', () => {
       await context.close();
     }
   });
+
+  test('a review card cannot be dragged, and a change is commented on from its submission\'s view', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    await submitTitle(browser, slug, `Review ${stamp} commented`);
+    const title = `Review: Draft of the Review ${stamp} commented page`;
+    const coach = await as(browser, 'coach');
+    const page = coach.page;
+    try {
+      // The card: locked, no "⋯"; a drag is refused and leaves it in Review.
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const card = reviewCard(page, title);
+      await expect(card).toHaveCount(1);
+      await expect(card).toHaveAttribute('data-locked', 'review');
+      await expect(card.locator('.card-move-slot')).toHaveCount(0);
+      await card.scrollIntoViewIfNeeded();
+      const box = (await card.boundingBox())!;
+      await page.mouse.move(box.x + 6, box.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 18, box.y + 18, { steps: 3 });
+      const column = page.locator('.board-column[data-status="in_progress"]');
+      const target = (await column.boundingBox())!;
+      const viewport = page.viewportSize()!;
+      const y = Math.min(Math.max(box.y + 18, target.y + 10), viewport.height - 10);
+      await page.mouse.move(target.x + target.width / 2, y, { steps: 10 });
+      await page.mouse.up();
+      await expect(page.locator('#board-summary')).toContainText('This review moves with its draft.');
+      await expect(reviewCard(page, title)).toHaveCount(1);
+
+      // The task page: nothing the draft moves, the note under the box.
+      const href = (await reviewCard(page, title).locator('a.card-title').getAttribute('href')) ?? '';
+      const taskPath = `/tasks/${href.match(/tasks\/(\d+)/)![1]}`;
+      await gotoSettled(page, taskPath);
+      await expect(page.locator('#task-review-locked')).toHaveText('This review moves with its draft.');
+      await expect(page.locator('#task-status')).toHaveCount(0);
+      await expect(page.locator('#comment-review-note')).toHaveText(
+        "The task board is seen by the whole team. Keep students' names and photo descriptions out of comments.",
+      );
+      await expect(page.locator('main')).toContainText('Only coaches and site drafters can open the changes.');
+
+      // The description's link: the latest submission's view, its change's
+      // "Comment on this change".
+      const changes = (await page.getByRole('link', { name: 'See what this draft changes' }).getAttribute('href')) ?? '';
+      expect(changes).toMatch(/\/changes\/submission\/\d+$/);
+      await gotoSettled(page, changes);
+      const titleChange = page.locator('#change-item-title');
+      await expect(titleChange).toBeVisible();
+      await clickSettled(page, '#change-item-title a.changes-comment');
+      await expect(page).toHaveURL(new RegExp(`${taskPath}/comment/\\d+/item-title$`));
+      const box2 = page.locator('#comment-body');
+      await expect(box2).toBeFocused();
+      const prefilled = await box2.inputValue();
+      expect(prefilled).toMatch(/^> Title — /);
+      expect(prefilled).toContain('added “commented”');
+      expect(prefilled).toMatch(/\[See this change\]\(http[^)]*\/changes\/submission\/\d+#change-item-title\)$/);
+
+      // Posted, its link opens the change in the submission's view.
+      await clickSettled(page, '#comment-post');
+      const posted = page.locator('main a', { hasText: 'See this change' }).last();
+      await expect(posted).toBeVisible();
+      const link = (await posted.getAttribute('href')) ?? '';
+      expect(link).toMatch(/\/changes\/submission\/\d+#change-item-title$/);
+      await gotoSettled(page, new URL(link, page.url()).pathname + '#change-item-title');
+      await expect(page.locator('#change-item-title')).toBeVisible();
+
+      // Anything else under /comment/ is the 404.
+      await gotoSettled(page, `${taskPath}/comment/999/item-title`);
+      await expect(page.locator('h1')).toHaveText('Page not found');
+    } finally {
+      await coach.context.close();
+    }
+  });
 });

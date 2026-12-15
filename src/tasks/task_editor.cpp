@@ -201,6 +201,7 @@ namespace tasks
 		m_loaded_assignee_ids = loaded->assignee_ids;
 		m_loaded_status       = loaded->task_status;
 		m_loaded_archived     = loaded->is_archived;
+		m_review_locked       = loaded->review.has_value();
 
 		build_header(m_body);
 
@@ -220,7 +221,7 @@ namespace tasks
 		// The freeze outranks every permission: an archived task's details
 		// are read-only even for a coach. The data layer refuses the write
 		// regardless (task_error::archived); this is the form not offering it.
-		const bool editable = m_permissions.edit_details && !m_loaded_archived;
+		const bool editable = m_permissions.edit_details && !m_loaded_archived && !m_review_locked;
 
 		auto* const columns = m_body->addNew<Wt::WContainerWidget>();
 		columns->setStyleClass("task-page-columns");
@@ -245,7 +246,7 @@ namespace tasks
 		auto* const main = parent->addNew<Wt::WContainerWidget>();
 		main->setStyleClass("task-main");
 
-		if(!editable && !m_loaded_archived)
+		if(!editable && !m_loaded_archived && !m_review_locked)
 		{
 			ui::add_block(main, "You do not have permission to edit this task's details.", "field-help");
 		}
@@ -347,7 +348,7 @@ namespace tasks
 		const bool editable             = m_permissions.edit_details;
 		const bool can_change_assignees = m_permissions.self_assign_unassigned || m_permissions.self_assign_assigned ||
 		                                  m_permissions.abandon || m_permissions.reassign;
-		if(m_loaded_archived || !(editable || can_change_assignees))
+		if(m_loaded_archived || m_review_locked || !(editable || can_change_assignees))
 		{
 			return;
 		}
@@ -641,6 +642,19 @@ namespace tasks
 	{
 		m_end_date.control->setValueText(Wt::WString::fromUTF8(text));
 		refresh_unsaved();
+	}
+
+	void task_editor::prefill_comment(const std::string& text)
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->prefill(text);
+		}
+	}
+
+	std::string task_editor::comment_body_for_test() const
+	{
+		return m_feed != nullptr ? m_feed->body_for_test() : std::string{};
 	}
 
 	void task_editor::save_for_test()

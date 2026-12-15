@@ -30,6 +30,7 @@
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/md_editor.hpp"
+#include "tasks/review_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -153,6 +154,25 @@ namespace tasks
 		return m_file_chosen;
 	}
 
+	void comment_thread::prefill(const std::string& text)
+	{
+		if(m_body_input == nullptr)
+		{
+			return;
+		}
+		// Written before the page is first drawn, so it is the box's value
+		// as it arrives: no typing, and the box is data-dirty-ignore anyway.
+		m_body_input->setText(Wt::WString::fromUTF8(text));
+		// A page load, never a rebuild under the focus: Wt's own focus is
+		// the right one here (ui::focus_in_place is for a rebuilt control).
+		m_body_input->setFocus(true);
+	}
+
+	std::string comment_thread::body_for_test() const
+	{
+		return m_body_input != nullptr ? m_body_input->text().toUTF8() : std::string{};
+	}
+
 	void comment_thread::set_body_for_test(const std::string& body)
 	{
 		if(m_body_input != nullptr)
@@ -254,6 +274,7 @@ namespace tasks
 		// the data layer would refuse.
 		const auto task = m_db.find_task(m_task_id);
 		m_archived      = task.has_value() && task->is_archived;
+		m_review        = task.has_value() && task->review.has_value();
 
 		rebuild_feed();
 
@@ -1100,6 +1121,15 @@ namespace tasks
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
 		m_body_input->setPlaceholderText("Type @ and a name to mention someone");
+		if(m_review)
+		{
+			// The quote "Comment on this change" puts here is the draft's
+			// words, and the board is the whole team's: said where the
+			// comment is written, and read with the box.
+			ui::add_paragraph(form, std::string{review_comment_note}, "field-help comment-review-note")
+			  ->setId("comment-review-note");
+			m_body_input->setAttributeValue("aria-describedby", "comment-body-error comment-review-note");
+		}
 		ui::add_md_editor(m_body_input, "comment-body", m_site_url)->set_own_links(m_own_links);
 		// The names mention_suggest.js offers: the roster a post is parsed
 		// against, as it stands at this render, less the viewer.

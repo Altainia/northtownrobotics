@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <string>
@@ -225,6 +226,9 @@ namespace tasks
 		// -> its card's title, rebuilt with the cards, so focus returns to the
 		// card in its new column.
 		std::map<long long, Wt::WAnchor*> m_card_titles;
+		// The review tasks drawn (data-locked="review"): after a refused drop
+		// their title takes the focus, having no "⋯".
+		std::set<long long> m_locked_cards;
 
 		std::chrono::year_month_day                today() const;
 		std::optional<std::chrono::year_month_day> local_day(const Wt::WDateTime& at) const;

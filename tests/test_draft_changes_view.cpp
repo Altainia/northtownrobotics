@@ -8,6 +8,7 @@
 #include "admin/draft_changes.hpp"
 #include "admin/draft_changes_view.hpp"
 #include "admin/live_payload.hpp"
+#include "admin/review_comment.hpp"
 #include "admin_test_fixture.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
@@ -608,72 +609,84 @@ TEST_CASE("changes view: a drafter sees a withheld image as the stand-in on both
 	CHECK(html.find("Old hero words") == std::string::npos);
 }
 
+namespace
+{
+	// A gallery section (the first) whose album "build" a draft changes:
+	// Live:  s1 b rm c s2 w rp u1 u2
+	// Draft: s2 b c s1 w' rp2 u1 u2 ad
+	// Answers the gallery section.
+	section_entry seed_album_draft(changes_fixture& fx)
+	{
+		const std::vector<admin::album_photo> live{album_photo("s1", "Kickoff"),
+		                                           album_photo("b"),
+		                                           album_photo("rm", "Gone"),
+		                                           album_photo("c"),
+		                                           album_photo("s2", "Robot reveal"),
+		                                           album_photo("w", "Old words"),
+		                                           album_photo("rp"),
+		                                           album_photo("u1"),
+		                                           album_photo("u2")};
+		const std::vector<admin::album_photo> drafted{album_photo("s2", "Robot reveal"),
+		                                              album_photo("b"),
+		                                              album_photo("c"),
+		                                              album_photo("s1", "Kickoff"),
+		                                              album_photo("w", "New words"),
+		                                              album_photo("rp2", "Fresh"),
+		                                              album_photo("u1"),
+		                                              album_photo("u2"),
+		                                              album_photo("ad", "Added", "An added photo")};
+
+		media::manifest_document doc;
+		for(const auto* key: {"s1", "b", "rm", "c", "s2", "w", "rp", "rp2", "u1", "u2", "ad"})
+		{
+			fx.write_media_file(std::string{"img/"} + key + ".png");
+			doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = std::string{"img/"} + key + ".png"});
+		}
+		int ordinal = 0;
+		for(const auto& p: live)
+		{
+			doc.media_items.push_back(media_item_entry{.id        = 0,
+			                                           .year      = 2025,
+			                                           .album     = "build",
+			                                           .caption   = p.caption,
+			                                           .asset_key = p.key,
+			                                           .ordinal   = ++ordinal,
+			                                           .words     = {.decorative = true}});
+		}
+		REQUIRE(fx.seed_manifest(doc).ok);
+		const auto sections = fx.content.load_sections(fx.page_id);
+		auto       gallery  = sections[0];
+		gallery.type        = "gallery";
+		gallery.heading     = "Build season";
+		gallery.asset_key   = "build";
+		REQUIRE(fx.content.update_section(gallery));
+		auto live_state = live;
+		for(auto& p: live_state)
+		{
+			p.words.decorative = true;
+		}
+		auto draft_state = drafted;
+		for(auto& p: draft_state)
+		{
+			if(p.words.alt_text.empty())
+			{
+				p.words.decorative = true;
+			}
+		}
+		save_page_draft(fx, fx.page_id, {}, {},
+		                {admin::album_state{.album = "build", .base = live_state, .photos = draft_state}});
+
+		return gallery;
+	}
+} // namespace
+
 TEST_CASE("changes view: an album's changes as cards in album order, the moves, and the whole album",
           "[draft_changes_view]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 	changes_fixture            fx;
-	// Live:  s1 b rm c s2 w rp u1 u2
-	// Draft: s2 b c s1 w' rp2 u1 u2 ad
-	const std::vector<admin::album_photo> live{album_photo("s1", "Kickoff"),
-	                                           album_photo("b"),
-	                                           album_photo("rm", "Gone"),
-	                                           album_photo("c"),
-	                                           album_photo("s2", "Robot reveal"),
-	                                           album_photo("w", "Old words"),
-	                                           album_photo("rp"),
-	                                           album_photo("u1"),
-	                                           album_photo("u2")};
-	const std::vector<admin::album_photo> drafted{album_photo("s2", "Robot reveal"),
-	                                              album_photo("b"),
-	                                              album_photo("c"),
-	                                              album_photo("s1", "Kickoff"),
-	                                              album_photo("w", "New words"),
-	                                              album_photo("rp2", "Fresh"),
-	                                              album_photo("u1"),
-	                                              album_photo("u2"),
-	                                              album_photo("ad", "Added", "An added photo")};
-
-	media::manifest_document doc;
-	for(const auto* key: {"s1", "b", "rm", "c", "s2", "w", "rp", "rp2", "u1", "u2", "ad"})
-	{
-		fx.write_media_file(std::string{"img/"} + key + ".png");
-		doc.assets.push_back(asset_entry{.id = 0, .key = key, .path = std::string{"img/"} + key + ".png"});
-	}
-	int ordinal = 0;
-	for(const auto& p: live)
-	{
-		doc.media_items.push_back(media_item_entry{.id        = 0,
-		                                           .year      = 2025,
-		                                           .album     = "build",
-		                                           .caption   = p.caption,
-		                                           .asset_key = p.key,
-		                                           .ordinal   = ++ordinal,
-		                                           .words     = {.decorative = true}});
-	}
-	REQUIRE(fx.seed_manifest(doc).ok);
-	const auto sections = fx.content.load_sections(fx.page_id);
-	auto       gallery  = sections[0];
-	gallery.type        = "gallery";
-	gallery.heading     = "Build season";
-	gallery.asset_key   = "build";
-	REQUIRE(fx.content.update_section(gallery));
-	auto live_state = live;
-	for(auto& p: live_state)
-	{
-		p.words.decorative = true;
-	}
-	auto draft_state = drafted;
-	for(auto& p: draft_state)
-	{
-		if(p.words.alt_text.empty())
-		{
-			p.words.decorative = true;
-		}
-	}
-	save_page_draft(fx, fx.page_id, {}, {},
-	                {admin::album_state{.album = "build", .base = live_state, .photos = draft_state}});
+	const auto                 gallery = seed_album_draft(fx);
 
 	std::vector<std::string> asked;
 	const auto               widget = admin::make_page_changes(
@@ -785,4 +798,213 @@ TEST_CASE("changes view: a drafter's album card never names a withheld key, and 
 	const auto coach        = admin::make_page_changes("frc", fx.context(), draft_view());
 	REQUIRE(coach != nullptr);
 	CHECK(render(*coach).find("secret.unlisted") != std::string::npos);
+}
+
+// ── "Comment on this change" (Task 11) ──────────────────────────────────────
+
+namespace
+{
+	// The item's draft submitted as Submit for review does: a submission
+	// numbered after the last, with the live payload it was compared with.
+	int submit_draft(changes_fixture& fx, admin::entity_kind kind, long long id)
+	{
+		const auto ctx   = fx.context();
+		const auto draft = fx.drafts.find(kind, id);
+		REQUIRE(draft.has_value());
+		const auto live = admin::live_payload(ctx, kind, id, &draft->payload);
+		REQUIRE(live.has_value());
+		REQUIRE(fx.drafts.save(kind, id, draft->payload, draft->version, fx.user_id, 0, {},
+		                       admin::submission_record{.live = *live, .submitter = fx.user_id}) ==
+		        admin::draft_save::saved);
+		return fx.drafts.submissions(kind, id).back().number;
+	}
+
+	// The path segment /tasks/<id>/comment/<n>/<segment> names a change by.
+	std::string segment_of(const std::string& change_id)
+	{
+		return admin::change_anchor(change_id).substr(std::string_view{"change-"}.size());
+	}
+
+	tasks::review_of page_review(const changes_fixture& fx)
+	{
+		return tasks::review_of{"page", fx.page_id};
+	}
+} // namespace
+
+TEST_CASE("review comment: the view asks about exactly the changes a quote is made for", "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const auto                 sections = fx.content.load_sections(fx.page_id);
+	seed_section_image(fx, sections[1].id, {"photo.a", "photo.b"}, "photo.a");
+	admin::placement place;
+	place.where    = "section:" + std::to_string(sections[1].id);
+	place.key      = "photo.b";
+	place.alt_text = "New words";
+	save_page_draft(fx, fx.page_id,
+	                [&](admin::page_snapshot& snap) {
+		                for(auto& s: snap.sections)
+		                {
+			                if(s.id == sections[2].id)
+			                {
+				                s.ordinal = -1;
+				                s.body    = "Body 3, edited.";
+			                }
+			                if(s.id == sections[1].id)
+			                {
+				                s.asset_key = "photo.b";
+			                }
+		                }
+		                std::ranges::sort(snap.sections, {}, &section_entry::ordinal);
+		                snap.page.title = "A new title";
+	                },
+	                {place});
+
+	auto                     ctx = fx.context();
+	std::vector<std::string> asked;
+	REQUIRE(admin::make_page_changes("frc", ctx, draft_view(), [&](Wt::WContainerWidget*, const std::string& id) {
+		        asked.push_back(id);
+	        }) != nullptr);
+	const auto draft = fx.drafts.find(admin::entity_kind::page, fx.page_id);
+	REQUIRE(draft.has_value());
+	const auto live = admin::live_payload(ctx, admin::entity_kind::page, fx.page_id, &draft->payload);
+	REQUIRE(live.has_value());
+	std::vector<std::string> targets;
+	for(const auto& t:
+	    admin::comment_targets(admin::changes_for_view(ctx, admin::entity_kind::page, *live, draft->payload)))
+	{
+		targets.push_back(t.id);
+		CHECK_FALSE(t.quote.empty());
+		// No photo's words, ever.
+		CHECK(t.quote.find("New words") == std::string::npos);
+	}
+	std::ranges::sort(asked);
+	std::ranges::sort(targets);
+	CHECK(asked == targets);
+	CHECK(asked.size() == 4);
+}
+
+TEST_CASE("review comment: a text change is quoted by its field and words, linked into its submission's view",
+          "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	fx.draft_third_place();
+	const auto number = submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	REQUIRE(number == 1);
+	auto       ctx  = fx.context();
+	const auto body = "section-" + std::to_string(fx.content.load_sections(fx.page_id)[1].id) + "-body";
+
+	const auto prefill = admin::review_comment_prefill(ctx, page_review(fx), 1, segment_of(body));
+	REQUIRE(prefill.has_value());
+	CHECK(*prefill == "> Section 2, Body — removed “fourth”, added “third”\n\n[See this change]"
+	                  "(https://northtownrobotics.com/admin/pages/frc/changes/submission/1#" +
+	                    admin::change_anchor(body) + ")");
+
+	// Anything else is the 404: a submission the page has not had, a change
+	// it does not have, a kind that does not read, another item.
+	CHECK_FALSE(admin::review_comment_prefill(ctx, page_review(fx), 2, segment_of(body)).has_value());
+	CHECK_FALSE(admin::review_comment_prefill(ctx, page_review(fx), 1, "section-999-body").has_value());
+	CHECK_FALSE(admin::review_comment_prefill(ctx, page_review(fx), 1, "").has_value());
+	CHECK_FALSE(admin::review_comment_prefill(ctx, {"nonsense", fx.page_id}, 1, segment_of(body)).has_value());
+	CHECK_FALSE(admin::review_comment_prefill(ctx, {"page", fx.page_id + 50}, 1, segment_of(body)).has_value());
+
+	// Someone on the board who may not open the changes is not quoted them.
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+	CHECK_FALSE(admin::review_comment_prefill(fx.context(), page_review(fx), 1, segment_of(body)).has_value());
+}
+
+TEST_CASE("review comment: a long text change is cut, and Markdown in it is quoted as typed", "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	std::string                longer;
+	for(int i = 0; i < 80; ++i)
+	{
+		longer += "word" + std::to_string(i) + " ";
+	}
+	save_page_draft(fx, fx.page_id, [&](admin::page_snapshot& snap) {
+		snap.sections[1].body = longer + "*not* [a](link)\nsecond line";
+	});
+	submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	const auto body    = "section-" + std::to_string(fx.content.load_sections(fx.page_id)[1].id) + "-body";
+	const auto prefill = admin::review_comment_prefill(fx.context(), page_review(fx), 1, segment_of(body));
+	REQUIRE(prefill.has_value());
+	const auto quote = prefill->substr(0, prefill->find("\n\n"));
+	INFO(quote);
+	CHECK(quote.starts_with("> Section 2, Body — "));
+	CHECK(quote.ends_with("…"));
+	CHECK(quote.find('\n') == std::string::npos);
+}
+
+TEST_CASE("review comment: a photo is quoted by its position, never by its caption or description",
+          "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	const auto                 gallery = seed_album_draft(fx);
+	submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	auto       ctx      = fx.context();
+	const auto album_id = "section-" + std::to_string(gallery.id) + "-album";
+
+	const auto quote = [&](const std::string& id) {
+		const auto prefill = admin::review_comment_prefill(ctx, page_review(fx), 1, segment_of(id));
+		REQUIRE(prefill.has_value());
+		return prefill->substr(0, prefill->find("\n\n"));
+	};
+	const auto replaced = quote(admin::album_photo_id(album_id, "rp2", 1));
+	CHECK(replaced == "> Photo 6 of 9, replaced");
+	CHECK(quote(admin::album_photo_id(album_id, "w", 1)) == "> Photo 5 of 9, words changed");
+	CHECK(quote(admin::album_photo_id(album_id, "ad", 1)) == "> Photo 9 of 9, added");
+	CHECK(quote(admin::album_photo_id(album_id, "rm", 1)) == "> Photo 3 of 9, removed");
+	const auto moves = quote(album_id + "-moves");
+	CHECK(moves == "> Photos moved: 5 → 1, 1 → 4");
+	for(const auto& q: {replaced, moves})
+	{
+		for(const auto* words: {"Fresh", "New words", "Old words", "An added photo", "Kickoff", "Robot reveal", "rp2"})
+		{
+			CHECK(q.find(words) == std::string::npos);
+		}
+	}
+}
+
+TEST_CASE("review comment: the view links each change to the review task's comment box", "[review_comment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	changes_fixture            fx;
+	fx.draft_third_place();
+	submit_draft(fx, admin::entity_kind::page, fx.page_id);
+	const auto body     = "section-" + std::to_string(fx.content.load_sections(fx.page_id)[1].id) + "-body";
+	const auto sub_view = admin::changes_which{.of = admin::changes_of::submission, .number = 1};
+
+	// No review task: nothing to comment on.
+	CHECK(render(*admin::make_page_changes("frc", fx.context(), sub_view)).find("Comment on this change") ==
+	      std::string::npos);
+
+	const auto task =
+	  fx.tasks_store.submit_review(page_review(fx), "Review: Draft of the FRC page", "", fx.user_id, {fx.user_id});
+	REQUIRE(task.has_value());
+	const auto path = admin::comment_path(task->id, 1, body);
+	CHECK(path == "/tasks/" + std::to_string(task->id) + "/comment/1/" + segment_of(body));
+	// A page link, as the test environment spells one: relative.
+	const auto href = "href=\"" + path.substr(1) + "\"";
+
+	const auto submission_html = render(*admin::make_page_changes("frc", fx.context(), sub_view));
+	CHECK(submission_html.find("Comment on this change") != std::string::npos);
+	CHECK(submission_html.find(href) != std::string::npos);
+
+	// The draft view is the latest submission while the draft equals it.
+	const auto draft_html = render(*admin::make_page_changes("frc", fx.context(), draft_view()));
+	CHECK(draft_html.find(href) != std::string::npos);
+
+	// Once the draft differs, its view has nothing a submission can quote.
+	save_page_draft(fx, fx.page_id, [](admin::page_snapshot& snap) { snap.sections[0].body = "Body 1, changed."; });
+	CHECK(render(*admin::make_page_changes("frc", fx.context(), draft_view())).find("Comment on this change") ==
+	      std::string::npos);
+	CHECK(render(*admin::make_page_changes("frc", fx.context(), sub_view)).find(href) != std::string::npos);
 }
