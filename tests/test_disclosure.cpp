@@ -79,3 +79,25 @@ TEST_CASE("a disclosure drawn open later keeps its summary and content", "[discl
 	ui::set_disclosure_open(body, false);
 	CHECK(render(root).find(R"(<details class="section-block">)") != std::string::npos);
 }
+
+TEST_CASE("a disclosure's summary words can be a heading with an id of its own", "[disclosure]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto* const body = ui::add_disclosure(&root, "headed", "documents-heading-fold", "Forms", true, ", 2 documents");
+	auto* const words = ui::disclosure_summary(body);
+	REQUIRE(words != nullptr);
+	words->setHtmlTagName("h2");
+	words->setInline(false);
+	words->setId("headed-name");
+	const auto html    = render(root);
+	const auto summary = html.substr(html.find("<summary"), html.find("</summary>") - html.find("<summary"));
+	CHECK(summary.find(R"(<h2 id="headed-name")") != std::string::npos);
+	CHECK(summary.find("Forms</h2>") != std::string::npos);
+	CHECK(summary.find("Forms") < summary.find(", 2 documents"));
+
+	// Not a disclosure's content: none.
+	Wt::WContainerWidget other;
+	CHECK(ui::disclosure_summary(&other) == nullptr);
+}

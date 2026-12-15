@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -139,19 +140,30 @@ namespace admin
 		std::vector<std::pair<auth::role, Wt::WCheckBox*>> m_role_boxes;
 	};
 
-	// Where a document's drag reaches the server (resources/js/documents_drag.js):
+	// Where the Documents tab's list reaches the server from the browser:
 	// built once in the screen's constructor, outside the list reload()
-	// clears. The browser calls window.ntrDocumentsDrop(docId, headingId,
-	// index, build), which this defines in its constructor (a session already
-	// running scripts) and again in enableAjax() (a page load's upgrade), never
-	// through a JSlot; `dropped` carries the document's id, the heading's, the
-	// 0-based place it takes there and the build the list was drawn in.
+	// replaces. The browser calls window.ntrDocumentsDrop(docId, headingId,
+	// index, build) (resources/js/documents_drag.js),
+	// window.ntrHeadingsDrop(headingId, index, build)
+	// (resources/js/document_headings_drag.js) and
+	// window.ntrHeadingToggle(foldId, open) (section_drag.js's one toggle
+	// listener), which this defines in its constructor (a session already
+	// running scripts) and again in enableAjax() (a page load's upgrade), then
+	// flushes the toggles made before (window.ntrToggleFlush), never through a
+	// JSlot. `dropped` carries the document's id, the heading's, the 0-based
+	// place it takes there and the build the list was drawn in;
+	// `headings_dropped` the heading's id, the 0-based place it takes among
+	// the headings (counted with it taken out) and the headings as drawn
+	// (data-headings-build); `heading_toggled` a fold's id
+	// (documents-heading-fold-<id>) and 1 when it opened, 0 when it closed.
 	class documents_drop_bridge: public Wt::WContainerWidget
 	{
 	public:
 		documents_drop_bridge();
 
 		Wt::JSignal<std::string, std::string, int, std::string>& dropped() { return m_drop; }
+		Wt::JSignal<std::string, int, std::string>&              headings_dropped() { return m_headings_drop; }
+		Wt::JSignal<std::string, int>&                           heading_toggled() { return m_toggle; }
 
 	protected:
 		void enableAjax() override;
@@ -160,12 +172,16 @@ namespace admin
 		void define_drop_function();
 
 		Wt::JSignal<std::string, std::string, int, std::string> m_drop{this, "documentsDrop"};
+		Wt::JSignal<std::string, int, std::string>              m_headings_drop{this, "headingsDrop"};
+		Wt::JSignal<std::string, int>                           m_toggle{this, "headingToggle"};
 	};
 
 	// /admin/documents (spec 2026-12-07-team-documents-design.md, "The Site
 	// admin tab"), administer_site's alone: a section per heading
-	// (#documents-heading-<id>: its h2, Move up, Move down, Rename…, Delete…,
-	// ids documents-heading-up-/-down-/-rename-/-delete-<id>), each with a
+	// (#documents-heading-<id>: with scripts a grip, #documents-heading-grip-<id>,
+	// "Move <title>"; Rename…, Delete…, Move up, Move down, ids
+	// documents-heading-up-/-down-/-rename-/-delete-<id>; then the fold,
+	// below), each with a
 	// captioned table of its documents (#documents-row-<id>: with scripts a
 	// grip, #documents-grip-<id>, "Move <title>"; title, type and size, the
 	// roles as labels, Edit…, Delete…, then Move up and Move down stacked as
@@ -192,6 +208,21 @@ namespace admin
 	// section's data-documents-build, a documents::list_stamp) are still as
 	// drawn; other headings may change freely. The check is made under the
 	// move's own write lock (document_db::move_document).
+	//
+	// Each heading folds (spec 2026-12-15-sponsors-drag-document-headings-
+	// design.md, Part 2): its documents, the empty line and "+ Add document"
+	// are in a ui::add_disclosure, #documents-heading-fold-<id>, whose summary
+	// is the heading's h2 (#documents-heading-name-<id>) and a hidden ", 3
+	// documents"; the grip and the controls come before it, beside the
+	// summary and never in it. All start open; a fold or an opening in the
+	// browser is reported (documents_drop_bridge::heading_toggled) and kept
+	// for the screen's life, so every rebuild draws it the same, except that
+	// a heading added, moved by its buttons or receiving a document is drawn
+	// open. The headings drag by their grips (document_headings_drag.js,
+	// documents_drop_bridge::headings_dropped), each heading taking its
+	// documents, refused with the stale sentence only when the place drawn is
+	// gone (document_db::move_heading_to). reload() draws the whole list in a
+	// new container, because Wt cannot create a <details> in an Ajax update.
 	class documents_admin: public Wt::WContainerWidget
 	{
 	public:
@@ -207,6 +238,8 @@ namespace admin
 		bool may_act(const std::string& what_did_not_happen);
 
 		void move_heading(long long id, documents::move m);
+		void drop_heading(const std::string& heading, int index, const std::string& build);
+		void heading_toggled(const std::string& fold_id, int open);
 		void move_document(long long id, documents::move m);
 		void drop_document(const std::string& doc, const std::string& heading, int index, const std::string& build);
 		void open_heading_form(std::optional<long long> id);
@@ -244,6 +277,9 @@ namespace admin
 		std::vector<long long> m_document_order;
 		// Rename… buttons by heading id, for the popup's return focus.
 		std::map<long long, Wt::WWidget*> m_rename_buttons;
+		// The headings folded in the browser, as last reported; every other
+		// heading is drawn open.
+		std::set<long long> m_folded;
 
 		// Built once in the constructor: a <dialog> cannot be made in an Ajax
 		// update. Refilled for each use.

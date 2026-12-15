@@ -6758,6 +6758,63 @@ const states: PageState[] = [
     },
   },
   {
+    // A heading lifted by its grip from the keyboard
+    // (document_headings_drag.js): Space lifts it and Down moves the orange
+    // bar past the next heading, a second seeded one. Escape puts it back, so
+    // nothing moves.
+    name: 'documents heading drag bar shown',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const a = seedAdminDocument('heading-drag-a', scheme);
+      seedAdminDocument('heading-drag-b', scheme);
+      await gotoSettled(page, '/admin/documents');
+      const grip = page.locator(`#documents-heading-grip-${a.headingId}`);
+      await grip.focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator(`#documents-heading-${a.headingId}.is-drag-origin`)).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator('body > .documents-headings-drop-bar')).toBeVisible();
+    },
+    present: [
+      'body > .documents-headings-drop-bar',
+      '#documents-admin-list > section.is-drag-origin',
+      '[data-headings-grip]',
+    ],
+    undo: async (page) => {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('body > .documents-headings-drop-bar')).toHaveCount(0);
+    },
+    cleanup: (scheme) => {
+      removeAdminDocument('heading-drag-a', scheme);
+      removeAdminDocument('heading-drag-b', scheme);
+    },
+  },
+  {
+    // A heading folded by its summary: only its bar shows, the grip and the
+    // controls beside the summary, its documents hidden (two seeded headings,
+    // so the grip is drawn).
+    name: 'documents admin, a heading folded',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const a = seedAdminDocument('folded', scheme);
+      // A second heading: a heading alone has no grip.
+      seedAdminDocument('folded-other', scheme);
+      await gotoSettled(page, '/admin/documents');
+      const details = page.locator(`#documents-heading-fold-${a.headingId} > details`);
+      await details.locator(':scope > summary').click();
+      await expect(details).toHaveJSProperty('open', false);
+    },
+    present: [
+      '[data-documents-fold] > details:not([open]) > summary h2',
+      '[data-headings-grip]',
+      '[id^="documents-heading-rename-"]',
+    ],
+    cleanup: (scheme) => {
+      removeAdminDocument('folded', scheme);
+      removeAdminDocument('folded-other', scheme);
+    },
+  },
+  {
     // A page lifted by its grip on the Pages list from the keyboard
     // (pages_drag.js): Space lifts the first page and Down moves the orange
     // bar one place. Escape puts it back, so the menu's order never changes.

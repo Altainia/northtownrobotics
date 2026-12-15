@@ -247,6 +247,7 @@ html[data-scripted] :is(.placement-fields, .placement-form):has(.place-decorativ
 // the pointer and the orange bar across the list; while it is lifted, a
 // heading with no document shows its line as a drop zone.
 #documents-admin-list tr.is-drag-origin,
+#documents-admin-list > .is-drag-origin,
 #pages-admin-list tr.is-drag-origin,
 .sponsors-admin-list tr.is-drag-origin {
   outline: 2px dashed v.role(border);
@@ -275,6 +276,7 @@ html.documents-drag-active [data-documents-zone] {
   vertical-align: middle;
 }
 
+.documents-heading-grip-slot > button,
 .documents-grip-slot > button,
 .pages-grip-slot > button,
 .sponsors-grip-slot > button {
@@ -295,6 +297,7 @@ html.documents-drag-active [data-documents-zone] {
 
 .section-drag-copy,
 .documents-drag-copy,
+.documents-headings-drag-copy,
 .pages-drag-copy,
 .sponsors-drag-copy {
   position: fixed;
@@ -318,6 +321,7 @@ html.documents-drag-active [data-documents-zone] {
 @media (prefers-reduced-motion: no-preference) {
   .section-drag-copy,
   .documents-drag-copy,
+  .documents-headings-drag-copy,
   .pages-drag-copy,
   .sponsors-drag-copy {
     transform: rotate(-1deg);
@@ -326,6 +330,7 @@ html.documents-drag-active [data-documents-zone] {
 
 .section-drop-bar,
 .documents-drop-bar,
+.documents-headings-drop-bar,
 .pages-drop-bar,
 .sponsors-drop-bar {
   position: fixed;
@@ -341,6 +346,8 @@ html.section-drag-active,
 html.section-drag-active *,
 html.documents-drag-active,
 html.documents-drag-active *,
+html.documents-headings-drag-active,
+html.documents-headings-drag-active *,
 html.pages-drag-active,
 html.pages-drag-active *,
 html.sponsors-drag-active,

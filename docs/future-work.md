@@ -26,16 +26,6 @@ have signatures). The type a browser sends is the client's word, never the bound
 kind must still decide what the file is served as, and the download keeps `Content-Disposition:
 attachment` and `media::private_file_headers()`. Task attachments share the rule.
 
-## Dragging, after the draft changes work (2026-12-14)
-
-Asked for on 2026-12-14, to be built once the draft changes and review work (spec
-`2026-12-14-draft-changes-review-design.md`) has shipped.
-
-**Document headings collapsible and draggable.** On `/admin/documents`, each heading's section collapses
-and opens as a page's sections do in the page editor (`ui::add_disclosure`, its state kept across a
-rebuild), and headings are reordered by dragging their bar (another `drag_gesture.js` configuration) as
-well as by Move up / Move down.
-
 ## Backups of the live site
 
 Everything the team adds lives only in the server's `~/northtown/data` (`northtown.db`, `content/`,

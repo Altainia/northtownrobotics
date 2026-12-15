@@ -129,6 +129,38 @@ const d2 = details(wrapper('section-2', '0'), true);
 fire('toggle', d2);
 check(reported[2], ['section-2', 1], 'a closed section opened is reported');
 
+// The same listener reports a heading's fold on /admin/documents to
+// window.ntrHeadingToggle, never to ntrSectionToggle, holding a toggle made
+// before that function exists until window.ntrToggleFlush.
+const fold = (id, drawnOpen) => {
+  const attrs = { 'data-documents-fold': '', 'data-documents-fold-open': drawnOpen };
+  return {
+    id,
+    hasAttribute: (n) => n in attrs,
+    getAttribute: (n) => (n in attrs ? attrs[n] : null),
+  };
+};
+const headingReports = [];
+const h1 = details(fold('documents-heading-fold-7', '1'), true);
+fire('toggle', h1);
+h1.open = false;
+fire('toggle', h1);
+check(headingReports, [], 'nothing sent before ntrHeadingToggle exists');
+window.ntrHeadingToggle = (id, open) => headingReports.push([id, open]);
+window.ntrToggleFlush();
+check(headingReports, [['documents-heading-fold-7', 0]], 'the held fold is sent by ntrToggleFlush');
+window.ntrToggleFlush();
+check(headingReports.length, 1, 'and sent once');
+h1.open = true;
+fire('toggle', h1);
+check(headingReports[1], ['documents-heading-fold-7', 1], 'an opening is sent at once');
+check(reported.length, 3, 'no heading reaches ntrSectionToggle');
+check(window.ntrSectionFlush === window.ntrToggleFlush, true, 'ntrSectionFlush is the same flush');
+// A <details> whose parent is neither kind is not reported.
+const stray = details({ id: 'x', hasAttribute: () => false, getAttribute: () => null }, true);
+fire('toggle', stray);
+check(headingReports.length + reported.length, 5, 'a stray details is not reported');
+
 // A Type change: the suffix and the untitled words follow the label.
 const typeWrapper = (() => {
   const w = wrapper('section-3', '1');
