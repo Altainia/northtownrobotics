@@ -17,6 +17,7 @@
 
 #include "media/file_types.hpp"
 #include "media/request_limit.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/upload_send.hpp"
 #include "media/upload_guard.hpp"
 #include "tasks/activity_feed.hpp"
@@ -759,16 +760,28 @@ namespace tasks
 		form->setHtmlTagName("fieldset");
 		form->setStyleClass("attachment-form comment-attach");
 		ui::add_tagged(form, "legend", "Attach a file");
-		// What may be attached, and how large, before anything is chosen.
-		ui::add_paragraph(form, "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
-		                          media::request_limit_text(media::stated_upload_limit_bytes()) +
-		                          ", resized and stripped of camera details. "
-		                          "Other files (" +
-		                          media::kind_list(media::file_kinds, " or ") + ") up to " +
-		                          std::to_string(board_limit_mb(m_db)) + " MB.")
-		  ->setStyleClass("field-help attachment-limits");
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
+
+		// What may be attached, and how large: the File field's help, its
+		// circled "?" beside the field's words (ui::add_help_button), read
+		// with the button and never a paragraph under the field. The words
+		// and the "?" are a row above the <label> holding the control, never
+		// inside it (a button in a <label> would be what it labels); the
+		// label names the control with the same word, hidden, and the shown
+		// one is aria-hidden so it is not heard twice.
+		const std::string limits = "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
+		                           media::request_limit_text(media::stated_upload_limit_bytes()) +
+		                           ", resized and stripped of camera details. Other files (" +
+		                           media::kind_list(media::file_kinds, " or ") + ") up to " +
+		                           std::to_string(board_limit_mb(m_db)) + " MB.";
+		auto* const file_field = form->addNew<Wt::WContainerWidget>();
+		file_field->setStyleClass("field attachment-file-field");
+		auto* const file_head = file_field->addNew<Wt::WContainerWidget>();
+		file_head->setStyleClass("attachment-file-head");
+		auto* const shown_name = file_head->addNew<Wt::WText>("File");
+		shown_name->setAttributeValue("aria-hidden", "true");
+		ui::add_help_button(file_head, "attachment-file", "File", limits);
 
 		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
 		// through add_form_field's setBuddy() wiring — the same wall
@@ -776,10 +789,10 @@ namespace tasks
 		// Wrapping it in its own <label> associates the control implicitly,
 		// which holds regardless of what element WFileUpload's Ajax
 		// upgrade renders its real <input> inside.
-		auto* const file_group = form->addNew<Wt::WContainerWidget>();
+		auto* const file_group = file_field->addNew<Wt::WContainerWidget>();
 		file_group->setHtmlTagName("label");
-		file_group->setStyleClass("field");
-		file_group->addNew<Wt::WText>("File");
+		file_group->setStyleClass("attachment-file-label");
+		file_group->addNew<Wt::WText>("File")->setStyleClass("visually-hidden");
 		m_attachment_upload = file_group->addNew<Wt::WFileUpload>();
 		m_attachment_upload->setId("attachment-file");
 

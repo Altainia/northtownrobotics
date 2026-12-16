@@ -1390,9 +1390,23 @@ test.describe('the board, signed in as a coach', () => {
   // what the cleaner removed, as /admin/media's upload does.
   test('a WebP and an SVG attach as images, and both appear', async ({ page }) => {
     await openTaskByTitle(page, 'Comment and notification fixture');
-    await expect(page.locator('.attachment-limits')).toContainText(
-      'Images (JPEG, PNG, WebP or SVG) up to 40 MB',
-    );
+    // What may be attached is the File field's help, a circled "?", never a
+    // paragraph under the field.
+    await expect(page.locator('.attachment-limits')).toHaveCount(0);
+    const help = page.getByRole('button', { name: 'About File' });
+    await expect(help).toBeVisible();
+    await expect(help).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+    await expect(page.locator('.attachment-form input[type="file"]')).toHaveAccessibleName('File');
+    // The File label sits apart from its box as the comment box's label does
+    // from what follows it.
+    const gapBelow = (label: string) =>
+      page.locator(label).evaluate((el, which) => {
+        const next = which === 'file' ? document.querySelector('.attachment-form input[type="file"]')! : el.nextElementSibling!;
+        return Math.round(next.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+      }, label === '.attachment-file-head' ? 'file' : 'next');
+    const fileGap = await gapBelow('.attachment-file-head');
+    expect(fileGap).toBeGreaterThan(0);
+    expect(Math.abs(fileGap - (await gapBelow('label[for="comment-body"]')))).toBeLessThanOrEqual(1);
 
     const stamp = Date.now();
     const attach = async (name: string, mimeType: string, buffer: Buffer) => {
