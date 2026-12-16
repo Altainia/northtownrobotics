@@ -415,6 +415,46 @@ TEST_CASE("a parent's unseen highlight: the section first and open, a dot in bot
 	CHECK(again_html.find("document-unseen-dot") == std::string::npos);
 }
 
+TEST_CASE("handed the event's reads, the page draws from them, records the visit and says so, never re-reading",
+          "[documents]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture         fixture{"documents-view-shared-reads"};
+	const auto             parent = fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto trips = add_heading(db, "Field trips");
+	const auto slip  = add_document(db, trips, "Permission slip", role_bit(auth::role::parent));
+	highlight(db, slip);
+	const auto reads = documents::read_documents(db, parent);
+	REQUIRE(reads.documents.size() == 1);
+	REQUIRE_FALSE(reads.seen_at.has_value());
+
+	// Added after the reads: the page shows what it was handed, so it read
+	// no documents of its own.
+	const auto later = add_document(db, trips, "Packing list", role_bit(auth::role::parent));
+
+	std::optional<bool> told;
+	bool                seen_when_told = false;
+	auto                ctx            = fixture.context();
+	auto* const         view           = app.root()->addNew<documents::documents_view>(ctx, db, reads, [&](bool r) {
+    told           = r;
+    seen_when_told = db.seen_at(parent).has_value();
+  });
+	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(slip)) != nullptr);
+	CHECK(find_by_id<Wt::WAnchor>(*view, "highlighted-document-link-" + std::to_string(slip)) != nullptr);
+	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(later)) == nullptr);
+	CHECK(render(*view).find("document-unseen-dot") != std::string::npos);
+
+	// Recorded, then the caller told (rather than the bell asked to read again).
+	REQUIRE(told.has_value());
+	CHECK(*told);
+	CHECK(seen_when_told);
+	CHECK(fixture.notification_refreshes == 0);
+}
+
 TEST_CASE("a coach's Students-only highlight is listed with no dot", "[documents]")
 {
 	Wt::Test::WTestEnvironment environment;

@@ -147,15 +147,21 @@ private:
 	// for; forgotten at the start of each event, at every refresh_badge (a
 	// screen just wrote, a visit to /documents among them) and at every
 	// member-area rebuild.
+	// The reads it was counted from are kept for the event too, so /documents
+	// draws from the same ones (try_documents_path).
 	struct document_counts
 	{
-		long long   user_id{0};
-		auth::role  role{};
-		std::size_t counted{0};
-		std::size_t unseen{0};
+		long long                  user_id{0};
+		auth::role                 role{};
+		std::size_t                counted{0};
+		std::size_t                unseen{0};
+		documents::documents_reads reads;
 	};
 	std::optional<document_counts> m_document_counts;
 	const document_counts&         document_counts_now();
+	// refresh_badge after a write that changed nothing the counts above hold
+	// (or that set them itself): the counts are kept.
+	void refresh_header_keeping_counts();
 	// Whether the bell is still this session's: signed in as the member it
 	// was built for (handle_path, refresh_badge and a tick all ask it).
 	bool bell_is_this_members() const;

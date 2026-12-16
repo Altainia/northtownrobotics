@@ -129,18 +129,29 @@ namespace documents
 		}
 	} // namespace
 
-	documents_view::documents_view(const render_context& ctx, document_db& db)
+	documents_reads read_documents(document_db& db, long long user_id)
+	{
+		return {.documents = db.documents(), .roles = db.highlight_roles(), .seen_at = db.seen_at(user_id)};
+	}
+
+	documents_view::documents_view(const render_context& ctx, document_db& db):
+	  documents_view(ctx, db, read_documents(db, ctx.session.user_id), {})
+	{
+	}
+
+	documents_view::documents_view(const render_context& ctx, document_db& db, const documents_reads& reads,
+	                               std::function<void(bool recorded)> seen)
 	{
 		setStyleClass("documents-page");
 		ui::add_heading(this, "h1", "Documents")->setId("documents-heading");
 
 		const auto& session  = ctx.session;
 		const auto  now      = Wt::WDateTime::currentDateTime();
-		auto        all      = db.documents();
+		auto        all      = reads.documents;
 		const auto  headings = db.headings();
 		// Read before the page records this visit: the dots are what reached
 		// the viewer since the last one.
-		const auto highlights = highlights_for(session, all, db.highlight_roles(), db.seen_at(session.user_id), now);
+		const auto highlights = highlights_for(session, all, reads.roles, reads.seen_at, now);
 
 		if(!highlights.listed.empty())
 		{
@@ -208,8 +219,12 @@ namespace documents
 		// Opening the page sees everything at once. A failed write is logged
 		// by mark_seen and the page stands; then the bell and the Documents
 		// link are drawn again, so the count drops as the page opens.
-		db.mark_seen(session.user_id, now);
-		if(ctx.refresh_notifications)
+		const bool recorded = db.mark_seen(session.user_id, now);
+		if(seen)
+		{
+			seen(recorded);
+		}
+		else if(ctx.refresh_notifications)
 		{
 			ctx.refresh_notifications();
 		}

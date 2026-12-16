@@ -103,6 +103,18 @@ namespace documents
 		}
 	};
 
+	// What /documents, the Documents link and the bell's document notice read:
+	// every document, every highlight role and the viewer's last visit.
+	// northtown_app reads them once per event (document_counts_now) and hands
+	// the same to the page (documents::read_documents reads them for a
+	// caller with none).
+	struct documents_reads
+	{
+		std::vector<document_entry>       documents;
+		std::vector<highlight_role_entry> roles;
+		std::optional<Wt::WDateTime>      seen_at;
+	};
+
 	// The only class that touches document_heading, document,
 	// document_highlight_role and document_seen (domain "documents", at
 	// version 2: the highlight columns and tables). Every
