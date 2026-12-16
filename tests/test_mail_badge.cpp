@@ -526,6 +526,40 @@ TEST_CASE("a tick with the mail panel open renames the icon and keeps its rows u
 	CHECK(render(badge).find("Sponsorship question") != std::string::npos);
 }
 
+TEST_CASE("a Dates and times change saved elsewhere reaches the mail panel's rows at a tick", "[mail_badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	// 09:01 UTC on 20 November (no team zone: UTC).
+	add_message(store, 1, "First");
+
+	display::date_format live{display::date_order::day_first, true};
+	contact::mail_badge  badge{store, viewer, live, live_actor(), always()};
+	auto* const          toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	SECTION("closed at the tick") {}
+	SECTION("open at the tick, drawn at the next open")
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(badge.is_open());
+		CHECK(render(badge).find("20 Nov") != std::string::npos);
+	}
+
+	// The session's format, as a tick leaves it after another tab's save.
+	live = display::date_format{display::date_order::month_first, false};
+	badge.live_refresh();
+	if(badge.is_open())
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+	}
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+	const auto after = render(badge);
+	CHECK(after.find("Nov 20, 9:01 am") != std::string::npos);
+	CHECK(after.find("20 Nov") == std::string::npos);
+}
+
 TEST_CASE("a tick with nothing new changes nothing in the mail icon", "[mail_badge][live]")
 {
 	Wt::Test::WTestEnvironment env;
