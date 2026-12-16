@@ -371,19 +371,22 @@ for (const how of ARRIVALS) {
       await expect(column(page, 'Review').locator('.board-card', { hasText: title }).locator(':focus')).toHaveCount(1);
 
       // A refused drop keeps the page in place too. The card is moved to Done
-      // in another browser first, so this board's drop is stale: the refusal
-      // rebuilds the board under the pressed title, and without a focus of
-      // its own Wt.js focuses the last thing it saw focused, at the top.
+      // in another browser while this one holds it, so this board's drop is
+      // stale: the refusal rebuilds the board under the pressed title, and
+      // without a focus of its own Wt.js focuses the last thing it saw
+      // focused, at the top. While the card is held: a board left open draws
+      // another browser's move within one tick (live_updates.js), and sends
+      // no tick while a drag is under way.
       const other = await browser.newContext({ storageState: accounts().state });
       const otherPage = await other.newPage();
       await gotoSettled(otherPage, '/tasks');
-      await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
-      await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
-      await other.close();
 
       await letScrollSettle(page);
       let columnAt = 0;
       await mouseDrag(page, cardTitle(page, title), column(page, 'In progress'), async () => {
+        await mouseDrag(otherPage, edgeOf(otherPage, title), column(otherPage, 'Done'));
+        await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
+        await other.close();
         await letScrollSettle(page);
         columnAt = (await column(page, 'In progress').boundingBox())?.y ?? Number.NaN;
         await watchScroll(page);
@@ -791,19 +794,13 @@ test.describe('on a phone', () => {
     await waitForDomQuiet(page);
     expect(await page.locator('.board-drop-strip').count(), 'a strip for a move').toBe(0);
 
-    // Moved to Done in another browser, so this board's next drop is stale.
+    // Moved to Done in another browser while this one holds the card (below),
+    // so this board's drop is stale: a board left open draws another
+    // browser's move within one tick (live_updates.js), and sends no tick
+    // while a drag is under way.
     const other = await browser.newContext({ storageState: accounts().state });
-    try {
-      const otherPage = await other.newPage();
-      await gotoSettled(otherPage, '/tasks');
-      // The other browser is at phone width too (the context takes this
-      // describe's viewport), so its card goes to Done through the bar: a
-      // drag onto the Done column would let go wherever the bar then covers.
-      await mouseBarDrop(otherPage, edgeOf(otherPage, title), 'done');
-      await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
-    } finally {
-      await other.close();
-    }
+    const otherPage = await other.newPage();
+    await gotoSettled(otherPage, '/tasks');
 
     from = await placeCard(page, title);
     // The summary is hidden until the refusal, so it is the board's top that
@@ -818,6 +815,15 @@ test.describe('on a phone', () => {
     // the machine), and that scroll is the drag's, not the refusal's.
     let columnAt = Number.NaN;
     await touchDrag(page, from, page.locator('.board-drop-bar-target[data-status="in_progress"]'), 600, async () => {
+      try {
+        // The other browser is at phone width too (the context takes this
+        // describe's viewport), so its card goes to Done through the bar: a
+        // drag onto the Done column would let go wherever the bar then covers.
+        await mouseBarDrop(otherPage, edgeOf(otherPage, title), 'done');
+        await expect(liveRegion(otherPage)).toHaveText(`${title} moved to Done.`);
+      } finally {
+        await other.close();
+      }
       await letScrollSettle(page);
       columnAt = (await column(page, 'Review').boundingBox())?.y ?? Number.NaN;
       await watchScroll(page);

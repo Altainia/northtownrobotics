@@ -453,6 +453,7 @@ namespace tasks
 		Wt::Dbo::Transaction t{dbo()};
 		const auto           id = create_task_locked(fields, actor_id);
 		t.commit();
+		raise_board_revision();
 
 		// Auto-watch, after the commit rather than inside it: consider_auto_watch
 		// opens its own Wt::Dbo::Transaction. Running it inside this transaction
@@ -553,6 +554,7 @@ namespace tasks
 		auto after = entry_from_locked(row);
 
 		guard->commit();
+		raise_board_revision();
 
 		// After the commit, because engage_watch opens its own transaction.
 		// A no-op when no note was written (a zero id), which covers a blank
@@ -678,6 +680,7 @@ namespace tasks
 		dbo().flush();
 		const auto id = p.id();
 		t.commit();
+		raise_board_revision();
 		return id;
 	}
 
@@ -712,6 +715,7 @@ namespace tasks
 		row.modify()->name  = name;
 		row.modify()->color = color;
 		t.commit();
+		raise_board_revision();
 		return {};
 	}
 
@@ -741,6 +745,7 @@ namespace tasks
 		row.remove();
 
 		guard->commit();
+		raise_board_revision();
 		return true;
 	}
 
@@ -755,6 +760,7 @@ namespace tasks
 			++removed;
 		}
 		t.commit();
+		raise_board_revision();
 		return removed;
 	}
 
@@ -831,6 +837,11 @@ namespace tasks
 		// event write a notification row for an account that is gone.
 		session.execute("delete from task_watch where user_id = ?").bind(user_id);
 		session.execute("delete from task_user_prefs where user_id = ?").bind(user_id);
+
+		// Inside the caller's transaction, so a board that loads before it
+		// commits still draws the assignment: the caller raises it again once
+		// the removal has committed (account_manage's delete).
+		raise_board_revision();
 	}
 
 	namespace
@@ -964,7 +975,8 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
-		const auto newly_assigned = apply_update_locked(row, fields, actor_id);
+		bool       card_changed   = false;
+		const auto newly_assigned = apply_update_locked(row, fields, actor_id, &card_changed);
 		if(!newly_assigned.has_value())
 		{
 			auto unchanged = entry_from_locked(row);
@@ -981,6 +993,11 @@ namespace tasks
 		auto after = entry_from_locked(row);
 
 		guard->commit();
+		// The description and the start date are not on the card.
+		if(card_changed)
+		{
+			raise_board_revision();
+		}
 
 		// Wt::Dbo bumps a dbo's in-memory version from
 		// Transaction::Impl::commit()'s post-commit transactionDone(true)
@@ -1001,7 +1018,7 @@ namespace tasks
 
 	std::optional<std::vector<long long>> task_db::apply_update_locked(Wt::Dbo::ptr<task_record>& row,
 	                                                                   const update_fields&       fields,
-	                                                                   long long                  actor_id)
+	                                                                   long long actor_id, bool* card_changed)
 	{
 		const long long id     = row.id();
 		const auto      before = entry_from_locked(row);
@@ -1043,6 +1060,15 @@ namespace tasks
 		if(changes.empty())
 		{
 			return std::nullopt;
+		}
+		if(card_changed != nullptr)
+		{
+			// What a board card draws of these: its title, its type, its due
+			// date and its people.
+			*card_changed = std::ranges::any_of(changes, [](const field_change_entry& c) {
+				return c.field_name == "title" || c.field_name == "type_id" || c.field_name == "end_date" ||
+				       c.field_name == "assignees";
+			});
 		}
 
 		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
@@ -1148,6 +1174,7 @@ namespace tasks
 		auto after = entry_from_locked(row);
 
 		guard->commit();
+		raise_board_revision();
 
 		// See the matching comment in update_task: row.version() only
 		// reflects the post-write value once the transaction that saved it
@@ -1449,6 +1476,7 @@ namespace tasks
 			dbo().flush();
 			auto after = entry_from_locked(row);
 			guard->commit();
+			raise_board_revision();
 			after.version = row.version(); // see update_task
 			after_review_commit("watching a review's assignees", [&] {
 				for(const auto user_id: newly_assigned)
@@ -1510,6 +1538,7 @@ namespace tasks
 			dbo().flush();
 			auto after = entry_from_locked(row);
 			guard->commit();
+			raise_board_revision();
 			after.version = row.version(); // see update_task
 			after_review_commit("watching a review's assignees", [&] {
 				for(const auto user_id: newly_assigned)
@@ -1556,6 +1585,7 @@ namespace tasks
 
 			auto after = entry_from_locked(row);
 			guard->commit();
+			raise_board_revision();
 			after.version = row.version(); // see update_task
 			after_review_commit("watching a review's closing note",
 			                    [&] { engage_watches_for_comment(after.id, actor, posted); });
@@ -1878,6 +1908,7 @@ namespace tasks
 		record_blocking_transitions_locked({blocked_id}, before, actor_id, blocker->title);
 
 		guard->commit();
+		raise_board_revision();
 		return {};
 	}
 
@@ -1922,6 +1953,7 @@ namespace tasks
 		record_blocking_transitions_locked({blocked_id}, before, actor_id, title);
 
 		guard->commit();
+		raise_board_revision();
 		return {};
 	}
 

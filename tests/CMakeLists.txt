@@ -1933,6 +1933,13 @@ target_link_libraries(test_task_people PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_task_people)
 
+# test_board_diff — what changed on the board between a drawing and a fresh
+# load (moved, added, removed, changed), pure: the live board's diff.
+add_executable(test_board_diff test_board_diff.cpp ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp)
+target_include_directories(test_board_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_board_diff PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_board_diff)
+
 # test_board_view — column semantics, the move menu, the live region, and
 # focus restoration after the board re-renders. The focus assertion covers the
 # one failure axe cannot see.
@@ -1946,6 +1953,7 @@ catch_discover_tests(test_task_people)
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
   ${NTR_TASK_PAGE_SRC}
@@ -2308,6 +2316,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp

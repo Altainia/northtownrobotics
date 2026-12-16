@@ -438,3 +438,114 @@ TEST_CASE("the moved task's own version still increments, and a stale move of it
 	REQUIRE_FALSE(stale.has_value());
 	CHECK(stale.error() == tasks::task_error::stale);
 }
+
+// ── The board revision (dynamic updates spec, "The board") ──────────────
+//
+// Every write that changes what a card or a column shows raises it, so a
+// board that drew at one revision and sees another reloads; a write the board
+// does not show (a comment, a watch, a description, a notification read)
+// leaves it, so a board left open reloads nothing for it.
+
+namespace
+{
+	tasks::update_fields fields_of(const tasks::task_entry& t)
+	{
+		return tasks::update_fields{.title        = t.title,
+		                            .description  = t.description,
+		                            .type_id      = t.type_id,
+		                            .start_date   = t.start_date,
+		                            .end_date     = t.end_date,
+		                            .assignee_ids = t.assignee_ids};
+	}
+
+	// Whether `write` raised the revision.
+	template<class Write>
+	bool raises(tasks::task_db& db, Write&& write)
+	{
+		const auto before = db.board_revision();
+		write();
+		return db.board_revision() != before;
+	}
+} // namespace
+
+TEST_CASE("the board revision moves for every write a card or a column shows")
+{
+	temp_db        file{"tasks-board-revision"};
+	tasks::task_db db{file.path()};
+
+	long long id = 0;
+	CHECK(raises(db, [&] { id = db.create_task(minimal_task("Mount"), 1); }));
+	const auto other = db.create_task(minimal_task("Wire"), 1);
+	const auto edit  = [&](auto&& change) {
+    auto f = fields_of(db.find_task(id).value());
+    change(f);
+    REQUIRE(db.update_task(id, f, db.find_task(id)->version, 1).has_value());
+	};
+
+	CHECK(raises(db, [&] { edit([](tasks::update_fields& f) { f.title = "Mount the chassis"; }); }));
+	CHECK(raises(db, [&] { edit([](tasks::update_fields& f) { f.end_date = Wt::WDate{2026, 12, 4}; }); }));
+	CHECK(raises(db, [&] { edit([](tasks::update_fields& f) { f.assignee_ids = {7}; }); }));
+	CHECK(raises(db, [&] { edit([](tasks::update_fields& f) { f.assignee_ids = {}; }); }));
+	const auto type = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(type.has_value());
+	CHECK(raises(db, [&] { edit([&](tasks::update_fields& f) { f.type_id = *type; }); }));
+	CHECK(raises(
+	  db, [&] { REQUIRE(db.move_task(id, tasks::status::review, 0, db.find_task(id)->version, 1).has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.add_blocker(id, other, 1).has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.remove_blocker(id, other, 1).has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.update_type(*type, "Mech", "#c8102e").has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.update_type(*type, "Mech", "#0b4f6c").has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.delete_type(*type)); }));
+	CHECK(raises(db, [&] { REQUIRE(db.archive_task(id, db.find_task(id)->version, 1).has_value()); }));
+	CHECK(raises(db, [&] { REQUIRE(db.unarchive_task(id, db.find_task(id)->version, 1).has_value()); }));
+	edit([](tasks::update_fields& f) { f.assignee_ids = {9}; });
+	CHECK(raises(db, [&] { CHECK(db.purge_assignments_for_user(9) == 1); }));
+}
+
+TEST_CASE("an account's removal raises the board revision with its purge")
+{
+	temp_db        file{"tasks-board-revision-purge"};
+	tasks::task_db db{file.path()};
+	auto           f = minimal_task("Mount");
+	f.assignee_ids   = {9};
+	db.create_task(f, 1);
+
+	// The removal hook's own form, on another session in the caller's
+	// transaction (northtown_app installs it on auth::user_db's).
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+	const auto before = db.board_revision();
+	{
+		Wt::Dbo::Transaction t{session};
+		tasks::purge_assignments_on(session, 9);
+	}
+	CHECK(db.board_revision() != before);
+}
+
+TEST_CASE("the board revision stays for what no card shows")
+{
+	temp_db        file{"tasks-board-revision-quiet"};
+	tasks::task_db db{file.path()};
+	const auto     id = db.create_task(minimal_task("Mount"), 1);
+
+	CHECK_FALSE(raises(db, [&] {
+		auto f        = fields_of(db.find_task(id).value());
+		f.description = "Use the 4-40 screws.";
+		REQUIRE(db.update_task(id, f, db.find_task(id)->version, 1).has_value());
+	}));
+	CHECK_FALSE(raises(db, [&] {
+		auto f       = fields_of(db.find_task(id).value());
+		f.start_date = Wt::WDate{2026, 11, 30};
+		REQUIRE(db.update_task(id, f, db.find_task(id)->version, 1).has_value());
+	}));
+	CHECK_FALSE(raises(db, [&] { REQUIRE(db.post_comment(id, 2, "Looks good", {}) > 0); }));
+	CHECK_FALSE(raises(db, [&] { db.set_watching(3, id, true); }));
+	CHECK_FALSE(raises(db, [&] { db.mark_all_read(1); }));
+	CHECK_FALSE(raises(db, [&] { db.mark_task_viewed(1, id); }));
+	// Saving an untouched form writes nothing.
+	CHECK_FALSE(raises(db, [&] {
+		REQUIRE(db.update_task(id, fields_of(db.find_task(id).value()), db.find_task(id)->version, 1).has_value());
+	}));
+	// A refused write changes nothing either.
+	CHECK_FALSE(raises(db, [&] { CHECK_FALSE(db.move_task(id, tasks::status::done, 0, 999, 1).has_value()); }));
+}

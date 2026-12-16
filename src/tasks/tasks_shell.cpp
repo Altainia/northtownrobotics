@@ -144,8 +144,13 @@ namespace tasks
 			// ctx.users itself: the board keeps the reference to name the
 			// people on its cards, and ctx is the stack local that dies when
 			// this render returns.
-			shell->body()->addNew<board_view>(ctx.tasks_store, ctx.users, perms, ctx.session.capabilities, check,
-			                                  ctx.session.user_id, options);
+			auto* const board = shell->body()->addNew<board_view>(
+			  ctx.tasks_store, ctx.users, perms, ctx.session.capabilities, check, ctx.session.user_id, options);
+			// Updated in place on each tick (the dynamic updates spec).
+			if(ctx.show_live)
+			{
+				ctx.show_live(board);
+			}
 			return shell;
 		}
 

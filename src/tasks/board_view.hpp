@@ -6,6 +6,7 @@
 #include <Wt/WText.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -18,11 +19,13 @@
 
 #include "auth/capability.hpp"
 #include "display/date_format.hpp"
+#include "tasks/board_diff.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/quick_look.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
@@ -107,7 +110,9 @@ namespace tasks
 		drag
 	};
 
-	class board_view: public Wt::WContainerWidget
+	// The board updates in place on a tick (ui::live_screen; spec
+	// 2026-12-15-dynamic-updates-design.md, "The board, updating in place").
+	class board_view: public Wt::WContainerWidget, public ui::live_screen
 	{
 	public:
 		// Write-time re-derivation of permissions (perform_move, and the
@@ -120,6 +125,17 @@ namespace tasks
 		           auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		           board_options options = {});
 
+		// A tick: when the board revision (or the day) moved since this board
+		// drew, the cards that differ from a fresh load under the board's own
+		// filter are redrawn where they are (diff_board), tinted for about
+		// two seconds, the column counts follow, and a focused card's control
+		// follows it (its column's heading when it left the board), with the
+		// one sentence that says so. Waits, changing nothing, while a "⋯"
+		// menu is open or the New task popup holds typing; the next tick
+		// after the wait redraws. Assumes the permissions it drew with:
+		// northtown_app navigates when the board's own grants change.
+		void live_update() override;
+
 		// ── Test seams ────────────────────────────────────────────────────
 		// These exist because the behaviours they expose — what was announced,
 		// and where focus went — have no other observable form. A rendered
@@ -128,6 +144,8 @@ namespace tasks
 		void        move_for_test(long long task_id, status destination);
 		std::string focus_target_id() const;
 		std::string move_button_id_for(long long task_id) const;
+		std::string card_title_id_for(long long task_id) const;
+		std::string column_heading_id_for(status column) const;
 		// As pressing "+ New task" (nullopt) or a column's "+ Add".
 		void open_new_task_for_test(std::optional<status> column) { open_new_task(column); }
 		bool dialog_open_for_test() const;
@@ -238,12 +256,71 @@ namespace tasks
 		void build_create_control(Wt::WContainerWidget* parent);
 		void build_filters();
 		void rebuild();
-		void build_column(status column, const std::vector<task_entry>& shown,
-		                  const std::map<long long, task_type_entry>& types);
+		// Everything a card draws but its column and place, read once per
+		// load; its fingerprint is what the live diff compares.
+		struct card_face
+		{
+			std::string    title;
+			std::string    type_name; // empty: no type drawn
+			std::string    type_color;
+			int            blockers{0};
+			int            holding_up{0};
+			task_card_meta meta;
+			bool           locked{false};
+		};
+		card_face          face_of(const task_entry& task, const std::map<long long, task_type_entry>& types);
+		static std::string fingerprint_of(const card_face& face);
+		// A fresh read of the board as its filter shows it: m_rendered,
+		// the blockers, holding-up and finish maps, and each shown card's
+		// face, with the revision read before any of it.
+		struct board_load
+		{
+			std::int64_t                   revision{0};
+			std::vector<task_entry>        shown;
+			std::map<long long, card_face> faces;
+		};
+		board_load              read_board();
+		std::vector<drawn_card> drawn_of(const board_load& loaded) const;
+
+		void build_column(status column, const board_load& loaded);
 		void build_add_control(Wt::WContainerWidget* section, status column);
-		void build_card(Wt::WContainerWidget* list, const task_entry& task,
-		                const std::map<long long, task_type_entry>& types);
-		void open_new_task(std::optional<status> column);
+		// Builds the card at `index` in `list` (at the end for -1).
+		Wt::WContainerWidget* build_card(Wt::WContainerWidget* list, int index, const task_entry& task,
+		                                 const card_face& face);
+		void                  draw_no_match(bool none);
+		// Takes a card off the board and out of every map naming it.
+		void forget_card(long long task_id);
+
+		// What the live update compares with and finds: what this board drew
+		// (each shown card, the revision and the day it drew them on), each
+		// column's heading and list, each card's <li>, and which card each
+		// focusable card control belongs to (the browser reports the focus by
+		// id with the tick).
+		enum class card_control
+		{
+			title,
+			move,
+			people
+		};
+		struct column_parts
+		{
+			Wt::WText*            heading{nullptr};
+			Wt::WContainerWidget* list{nullptr};
+		};
+		std::vector<drawn_card>                                   m_drawn;
+		std::int64_t                                              m_drawn_revision{0};
+		std::optional<std::chrono::year_month_day>                m_drawn_day;
+		bool                                                      m_no_match_shown{false};
+		std::map<status, column_parts>                            m_column_parts;
+		std::map<long long, Wt::WContainerWidget*>                m_card_items;
+		std::map<std::string, std::pair<long long, card_control>> m_card_controls;
+		std::map<long long, std::string>                          m_card_people;
+		// The cards the last update tinted, and when: untinted by the first
+		// tick after the tint has lasted.
+		std::vector<long long>                m_tinted;
+		std::chrono::steady_clock::time_point m_tinted_at;
+		bool                                  live_waits() const;
+		void                                  open_new_task(std::optional<status> column);
 		// A press on "+ New task" or "+ Add" by someone who may no longer
 		// create tasks: says so, and redraws the board without them.
 		void refuse_create(const permissions& fresh);

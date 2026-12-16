@@ -22,6 +22,7 @@
 #include "auth/display_name.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
+#include "tasks/board_revision.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/focus.hpp"
@@ -1456,6 +1457,10 @@ namespace admin
 		{
 		case auth::admin_error::none:
 		{
+			// Its task assignments went with it (tasks::purge_assignments_on,
+			// in the removal's transaction): now that it has committed, a board
+			// open elsewhere draws them gone.
+			tasks::raise_board_revision();
 			const auto message = "Deleted the account '" + m_label + "'.";
 			if(m_mode == account_mode::popup && m_on.deleted)
 			{

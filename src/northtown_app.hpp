@@ -348,15 +348,17 @@ private:
 
 	// The tick (spec 2026-12-15-dynamic-updates-design.md): emitted by
 	// resources/js/live_updates.js through window.ntrLiveTick, defined like
-	// window.ntrInSession, on the period <html data-live-period> names.
-	Wt::JSignal<> m_live_tick{this, "liveTick"};
-	void          define_live_tick();
+	// window.ntrInSession, on the period <html data-live-period> names. It
+	// carries the focused element's id and the open popups holding work
+	// (ui::live_facts), which the live screen is handed before live_update.
+	Wt::JSignal<std::string, std::string> m_live_tick{this, "liveTick"};
+	void                                  define_live_tick();
 	// The handler: re-checks the sign-in (a tick finding it ended retires the
 	// tab as a press does), then, when the viewer is still whom and what the
 	// member area was drawn for (ui::live_tick_step_for), refreshes the
 	// header and asks the current live screen for live_update(); otherwise it
 	// is handle_path for the same path, as a navigation.
-	void live_tick();
+	void live_tick(const std::string& focused_id, const std::string& dirty_dialogs);
 	// The header's icons and the Documents link on a tick, never collapsing
 	// an open panel or moving the focus.
 	void live_refresh_header();

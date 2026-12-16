@@ -477,7 +477,13 @@ void northtown_app::enableAjax()
 
 void northtown_app::define_live_tick()
 {
-	doJavaScript("window.ntrLiveTick=function(){" + m_live_tick.createCall({}) + "};");
+	// The focused element's id (none for <body>) and the open popups holding
+	// work, by dialog.js's own rule: what a live screen's update must not
+	// disturb (ui::live_facts).
+	doJavaScript("window.ntrLiveTick=function(){var a=document.activeElement;"
+	             "var f=(a&&a!==document.body&&a.id)||'';"
+	             "var d=(window.ntrDialog&&window.ntrDialog.dirtyOpen)?window.ntrDialog.dirtyOpen():'';" +
+	             m_live_tick.createCall({"f", "d"}) + "};");
 }
 
 void northtown_app::update_live_period()
@@ -498,7 +504,7 @@ void northtown_app::show_live(ui::live_screen* screen)
 	m_live_screen_owner = owner;
 }
 
-void northtown_app::live_tick()
+void northtown_app::live_tick(const std::string& focused_id, const std::string& dirty_dialogs)
 {
 	// First, whatever follows: this answer lets live_updates.js send the
 	// next tick. Before the re-check, because nothing app-level may follow a
@@ -563,6 +569,7 @@ void northtown_app::live_tick()
 	live_refresh_header();
 	if(m_live_screen != nullptr && m_live_screen_owner)
 	{
+		m_live_screen->set_live_facts({.focused_id = focused_id, .dirty_dialogs = ui::split_ids(dirty_dialogs)});
 		m_live_screen->live_update();
 	}
 }
