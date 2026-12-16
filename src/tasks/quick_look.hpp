@@ -171,13 +171,13 @@ namespace tasks
 		task_editor*      m_editor{nullptr};
 		long long         m_task_id{0};
 		// The use's holder (note and editor), and the note's parts.
-		Wt::WContainerWidget*      m_holder{nullptr};
-		Wt::WContainerWidget*      m_note{nullptr};
-		Wt::WText*                 m_changed_text{nullptr};
-		Wt::WText*                 m_archived_text{nullptr};
-		Wt::WContainerWidget*      m_note_actions{nullptr};
-		note_kind                  m_note_kind{note_kind::none};
-		int                        m_notes_drawn{0};
+		Wt::WContainerWidget* m_holder{nullptr};
+		Wt::WContainerWidget* m_note{nullptr};
+		Wt::WText*            m_changed_text{nullptr};
+		Wt::WText*            m_archived_text{nullptr};
+		Wt::WContainerWidget* m_note_actions{nullptr};
+		note_kind             m_note_kind{note_kind::none};
+		int                   m_notes_drawn{0};
 		// Reload's "Discard what you've entered?" is open.
 		bool                       m_asking_reload{false};
 		std::string                m_title;
