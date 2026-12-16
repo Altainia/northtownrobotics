@@ -89,9 +89,9 @@ namespace contact
 		// constructed (notification_badge::config_for's reason).
 		static ui::header_panel_config config_for(mail_badge* self, ui::actor_check check);
 
-		// header_panel_config::load: asks `shown`, then the count and the
+		// header_panel_config::load (never Wt's virtual load()): asks `shown`, then the count and the
 		// newest rows, or blanks them.
-		void load();
+		void read_mail();
 
 		void build_panel(Wt::WContainerWidget* panel);
 	};

@@ -150,6 +150,21 @@ TEST_CASE("named 'Contact messages' at 0", "[mail_badge]")
 	CHECK_FALSE(badge.isHidden());
 }
 
+TEST_CASE("the mail icon is loaded like any widget once it is on the page", "[mail_badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+
+	// Its own reading of the counts must never be Wt's virtual load(): one that
+	// hid it left the icon never marked loaded, and Wt logged "improper load()
+	// implementation" on every page a coach opened.
+	auto* const badge =
+	  app.root()->addNew<contact::mail_badge>(store, viewer, default_formats, live_actor(), always());
+	app.root()->load();
+	CHECK(badge->loaded());
+}
+
 TEST_CASE("'Contact messages: 2 new' at 2", "[mail_badge]")
 {
 	Wt::Test::WTestEnvironment env;
