@@ -215,6 +215,10 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// placed would stay pinned for good. The same session and transaction.
 	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { admin::draft_db::purge_unsaved_of(user_id, session); });
+	// A removed account's last visit to /documents (document highlights):
+	// the same session and transaction.
+	m_users->add_removal_hook(
+	  [](long long user_id, Wt::Dbo::Session& session) { documents::document_db::purge_seen_of(user_id, session); });
 
 	// Attendance, the same way and for the same reasons: a removed account's
 	// attendance rows go with it, and one leaving the student role loses its

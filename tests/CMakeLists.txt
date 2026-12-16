@@ -1629,6 +1629,16 @@ target_include_directories(test_document_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_document_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_document_db)
 
+# test_document_highlight — a highlight's end, and what a viewer is listed,
+# counted and not yet shown (pure).
+add_executable(test_document_highlight test_document_highlight.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/highlight.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_document_highlight PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_highlight PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_document_highlight)
+
 # test_document_store — accept_document, and a document's row and file together.
 add_executable(test_document_store test_document_store.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document.cpp

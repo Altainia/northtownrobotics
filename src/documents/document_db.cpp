@@ -18,6 +18,7 @@
 #include "db/immediate_transaction.hpp"
 #include "db/lock_fault.hpp"
 #include "db/open.hpp"
+#include "documents/highlight.hpp"
 #include "text.hpp"
 
 namespace documents
@@ -32,18 +33,45 @@ namespace documents
 		document_entry to_document(const Wt::Dbo::ptr<document_record>& row)
 		{
 			document_entry d;
-			d.id           = row.id();
-			d.heading_id   = row->heading_id;
-			d.title        = row->title;
-			d.description  = row->description;
-			d.display_name = row->display_name;
-			d.kind         = row->kind;
-			d.size_bytes   = row->size_bytes;
-			d.roles        = static_cast<role_set>(row->roles & all_roles_mask);
-			d.position     = row->position;
-			d.uploaded_at  = row->uploaded_at;
-			d.uploaded_by  = row->uploaded_by;
+			d.id              = row.id();
+			d.heading_id      = row->heading_id;
+			d.title           = row->title;
+			d.description     = row->description;
+			d.display_name    = row->display_name;
+			d.kind            = row->kind;
+			d.size_bytes      = row->size_bytes;
+			d.roles           = static_cast<role_set>(row->roles & all_roles_mask);
+			d.position        = row->position;
+			d.uploaded_at     = row->uploaded_at;
+			d.uploaded_by     = row->uploaded_by;
+			d.highlighted_at  = row->highlighted_at;
+			d.highlight_until = row->highlight_until;
 			return d;
+		}
+
+		highlight_role_entry to_role_entry(const Wt::Dbo::ptr<highlight_role_record>& row)
+		{
+			return {.document_id = row->document_id,
+			        .role        = static_cast<auth::role>(row->role),
+			        .since       = row->since,
+			        .by_user_id  = row->by_user_id};
+		}
+
+		// Inside a write: a role row for `role` on `document_id`.
+		void add_role_row(Wt::Dbo::Session& session, long long document_id, auth::role role,
+		                  const Wt::WDateTime& since, long long by)
+		{
+			auto row         = std::make_unique<highlight_role_record>();
+			row->document_id = document_id;
+			row->role        = static_cast<int>(role);
+			row->since       = since;
+			row->by_user_id  = by;
+			session.add(std::move(row));
+		}
+
+		void delete_role_rows(Wt::Dbo::Session& session, long long document_id)
+		{
+			session.execute("delete from document_highlight_role where document_id = ?").bind(document_id);
 		}
 
 		// The fields' own refusals, before any heading is looked up.
@@ -104,13 +132,87 @@ namespace documents
 
 	namespace
 	{
+		void map_documents(Wt::Dbo::Session& session)
+		{
+			session.mapClass<heading_record>("document_heading");
+			session.mapClass<document_record>("document");
+			session.mapClass<highlight_role_record>("document_highlight_role");
+			session.mapClass<seen_record>("document_seen");
+		}
+
+		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
+		{
+			return session.query<int>("select count(*) from sqlite_master where type = 'table' and name = ?")
+			         .bind(table)
+			         .resultValue() > 0;
+		}
+
+		bool column_exists(Wt::Dbo::Session& session, const std::string& table, const std::string& column)
+		{
+			return session.query<int>("select count(*) from pragma_table_info(?) where name = ?")
+			         .bind(table)
+			         .bind(column)
+			         .resultValue() > 0;
+		}
+
+		// What createTables() writes for the two new rows and columns, which
+		// the migration test compares with a fresh database column by column.
+		constexpr const char* create_role_table = "create table \"document_highlight_role\" ("
+		                                          "\"id\" integer primary key autoincrement, "
+		                                          "\"document_id\" bigint not null, "
+		                                          "\"role\" integer not null, "
+		                                          "\"since\" text, "
+		                                          "\"by_user_id\" bigint not null)";
+		constexpr const char* create_seen_table = "create table \"document_seen\" ("
+		                                          "\"id\" integer primary key autoincrement, "
+		                                          "\"user_id\" bigint not null, "
+		                                          "\"seen_at\" text)";
+
+		// Additive, and guarded: each column and table is made only when it
+		// is not there, so a database that already has them (a fresh one,
+		// whose createTables() made them, or one a concurrent first open
+		// migrated) is only stamped. Every document keeps its row and values;
+		// none starts highlighted.
+		void add_highlights(Wt::Dbo::Session& session)
+		{
+			for(const char* column: {"highlighted_at", "highlight_until"})
+			{
+				if(!column_exists(session, "document", column))
+				{
+					session.execute(std::string{"alter table \"document\" add column \""} + column + "\" text");
+				}
+			}
+			if(!table_exists(session, "document_highlight_role"))
+			{
+				session.execute(create_role_table);
+			}
+			if(!table_exists(session, "document_seen"))
+			{
+				session.execute(create_seen_table);
+			}
+		}
+
+		std::vector<db::migrator::migration> documents_migrations()
+		{
+			// The documents domain's first schema change.
+			return {db::migrator::migration{
+			  .version     = 2,
+			  .description = "document highlights: highlighted_at and highlight_until, document_highlight_role and "
+			                 "document_seen",
+			  .apply       = add_highlights}};
+		}
+
 		// Once per thread for each database (db/shared_connection.hpp).
 		void open_documents(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
-			db::open_domain(session, std::move(conn), "documents", [](Wt::Dbo::Session& session) {
-				session.mapClass<heading_record>("document_heading");
-				session.mapClass<document_record>("document");
-			});
+			db::open_domain(session, std::move(conn), "documents", map_documents, documents_migrations());
+			// createTables() makes no index: one role row per document and
+			// role, and one last-seen row per person, which the writes rely on.
+			Wt::Dbo::Transaction t{session};
+			session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_document_highlight_role_doc_role ON "
+			                "document_highlight_role (document_id, role)");
+			session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_document_seen_user ON document_seen (user_id)");
+			t.commit();
 		}
 	} // namespace
 
@@ -123,8 +225,7 @@ namespace documents
 		{
 			// NOT db::open_domain: this overload never migrates (see the header).
 			session.setConnection(std::move(conn));
-			session.mapClass<heading_record>("document_heading");
-			session.mapClass<document_record>("document");
+			map_documents(session);
 		}
 	} // namespace
 
@@ -290,7 +391,8 @@ namespace documents
 		});
 	}
 
-	std::expected<void, document_error> document_db::update_document(long long id, const document_fields& f)
+	std::expected<void, document_error> document_db::update_document(long long id, const document_fields& f,
+	                                                                 long long actor, const Wt::WDateTime& now)
 	{
 		auto title = text::trim_copy(f.title);
 		return write_under_lock(conn(), dbo(), "saving a document", [&]() -> std::expected<void, document_error> {
@@ -330,6 +432,31 @@ namespace documents
 				r->description = f.description;
 				r->roles       = f.roles & all_roles_mask;
 				r->position    = position;
+			}
+			if(highlighted_now(to_document(row), now))
+			{
+				const auto ticked = static_cast<role_set>(f.roles & all_roles_mask);
+				for(const auto role: auth::all_roles)
+				{
+					const bool on   = (ticked & role_bit(role)) != 0;
+					const int  held = dbo()
+					                   .query<int>("select count(*) from document_highlight_role")
+					                   .where("document_id = ? and role = ?")
+					                   .bind(id)
+					                   .bind(static_cast<int>(role))
+					                   .resultValue();
+					if(on && held == 0)
+					{
+						add_role_row(dbo(), id, role, now, actor);
+					}
+					else if(!on && held > 0)
+					{
+						dbo()
+						  .execute("delete from document_highlight_role where document_id = ? and role = ?")
+						  .bind(id)
+						  .bind(static_cast<int>(role));
+					}
+				}
 			}
 			return {};
 		});
@@ -530,7 +657,109 @@ namespace documents
 			}
 			auto removed = to_document(row);
 			row.remove();
+			delete_role_rows(dbo(), id);
 			return removed;
 		});
+	}
+
+	std::expected<void, document_error> document_db::set_highlight(long long id, std::optional<Wt::WDateTime> until,
+	                                                               long long actor, const Wt::WDateTime& now)
+	{
+		return write_under_lock(conn(), dbo(), "highlighting a document",
+		                        [&]() -> std::expected<void, document_error> {
+			                        auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
+			                        if(!row)
+			                        {
+				                        return std::unexpected{document_error::not_found};
+			                        }
+			                        const bool already = highlighted_now(to_document(row), now);
+			                        const auto roles   = static_cast<role_set>(row->roles & all_roles_mask);
+			                        {
+				                        // Scoped: see update_document.
+				                        auto r             = row.modify();
+				                        r->highlight_until = until.value_or(Wt::WDateTime{});
+				                        if(!already)
+				                        {
+					                        r->highlighted_at = now;
+				                        }
+			                        }
+			                        if(!already)
+			                        {
+				                        delete_role_rows(dbo(), id);
+				                        for(const auto role: auth::all_roles)
+				                        {
+					                        if((roles & role_bit(role)) != 0)
+					                        {
+						                        add_role_row(dbo(), id, role, now, actor);
+					                        }
+				                        }
+			                        }
+			                        return {};
+		                        });
+	}
+
+	std::expected<void, document_error> document_db::stop_highlight(long long id)
+	{
+		return write_under_lock(conn(), dbo(), "stopping a highlight", [&]() -> std::expected<void, document_error> {
+			auto row = dbo().find<document_record>().where("id = ?").bind(id).resultValue();
+			if(!row)
+			{
+				return std::unexpected{document_error::not_found};
+			}
+			{
+				// Scoped: see update_document.
+				auto r             = row.modify();
+				r->highlighted_at  = Wt::WDateTime{};
+				r->highlight_until = Wt::WDateTime{};
+			}
+			delete_role_rows(dbo(), id);
+			return {};
+		});
+	}
+
+	std::vector<highlight_role_entry> document_db::highlight_roles()
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		return db::collect(dbo().find<highlight_role_record>().orderBy("document_id, role").resultList(),
+		                   to_role_entry);
+	}
+
+	std::optional<Wt::WDateTime> document_db::seen_at(long long user_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row = dbo().find<seen_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return row->seen_at;
+	}
+
+	bool document_db::mark_seen(long long user_id, const Wt::WDateTime& now)
+	{
+		const auto written =
+		  write_under_lock(conn(), dbo(), "marking documents seen", [&]() -> std::expected<void, document_error> {
+			  auto row = dbo().find<seen_record>().where("user_id = ?").bind(user_id).resultValue();
+			  if(row)
+			  {
+				  // Scoped: see update_document.
+				  row.modify()->seen_at = now;
+				  return {};
+			  }
+			  auto added     = std::make_unique<seen_record>();
+			  added->user_id = user_id;
+			  added->seen_at = now;
+			  dbo().add(std::move(added));
+			  return {};
+		  });
+		return written.has_value();
+	}
+
+	void document_db::purge_seen_of(long long user_id, Wt::Dbo::Session& session)
+	{
+		if(table_exists(session, "document_seen"))
+		{
+			session.execute("delete from document_seen where user_id = ?").bind(user_id);
+		}
 	}
 } // namespace documents

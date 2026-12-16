@@ -766,7 +766,8 @@ namespace admin
 		else
 		{
 			const auto id = *m_options.editing;
-			result        = m_deps.db.update_document(id, fields).transform([id] { return id; });
+			result = m_deps.db.update_document(id, fields, m_deps.session.user_id, Wt::WDateTime::currentDateTime())
+			           .transform([id] { return id; });
 		}
 
 		if(!result)

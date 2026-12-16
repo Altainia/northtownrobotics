@@ -66,6 +66,24 @@ namespace documents
 		int           position{0};
 		Wt::WDateTime uploaded_at;
 		long long     uploaded_by{0};
+		// When the document became highlighted, and when that ends (UTC);
+		// invalid for unset: not highlighted, and highlighted indefinitely.
+		// Whether it is highlighted now is documents::highlighted_now
+		// (highlight.hpp), never these read alone.
+		Wt::WDateTime highlighted_at;
+		Wt::WDateTime highlight_until;
+	};
+
+	// When a highlight reached one role ticked on its document, and who
+	// caused it (a coach's highlight, or an edit ticking the role while
+	// highlighted): what "highlighted since your last visit" is measured
+	// against. One per document and role.
+	struct highlight_role_entry
+	{
+		long long     document_id{0};
+		auth::role    role{};
+		Wt::WDateTime since;
+		long long     by_user_id{0};
 	};
 
 	// "PDF, 820.0 KB": the type a member will open, and how large it is,

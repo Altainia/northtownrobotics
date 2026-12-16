@@ -45,6 +45,9 @@ namespace documents
 		int           position{0};
 		Wt::WDateTime uploaded_at;
 		long long     uploaded_by{0};
+		// v2: null when unset (see document_entry).
+		Wt::WDateTime highlighted_at;
+		Wt::WDateTime highlight_until;
 
 		template<class Action>
 		void persist(Action& a)
@@ -59,6 +62,44 @@ namespace documents
 			Wt::Dbo::field(a, position, "position");
 			Wt::Dbo::field(a, uploaded_at, "uploaded_at");
 			Wt::Dbo::field(a, uploaded_by, "uploaded_by");
+			// Last, so a database migrated to v2 (ALTER TABLE appends) has
+			// its columns in the order createTables() gives a fresh one.
+			Wt::Dbo::field(a, highlighted_at, "highlighted_at");
+			Wt::Dbo::field(a, highlight_until, "highlight_until");
+		}
+	};
+
+	// When a highlight reached one role ticked on a document (v2): one per
+	// (document_id, role), the unique index idx_document_highlight_role_doc_role.
+	struct highlight_role_record
+	{
+		long long     document_id{0};
+		int           role{0}; // auth::role
+		Wt::WDateTime since;
+		long long     by_user_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, document_id, "document_id");
+			Wt::Dbo::field(a, role, "role");
+			Wt::Dbo::field(a, since, "since");
+			Wt::Dbo::field(a, by_user_id, "by_user_id");
+		}
+	};
+
+	// When a person last opened /documents (v2): one per user_id, the unique
+	// index idx_document_seen_user.
+	struct seen_record
+	{
+		long long     user_id{0};
+		Wt::WDateTime seen_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, seen_at, "seen_at");
 		}
 	};
 
@@ -119,8 +160,13 @@ namespace documents
 		// heading_not_empty while any document remains under it.
 		std::expected<void, document_error> delete_heading(long long id);
 
-		// A new heading appends it last there.
-		std::expected<void, document_error> update_document(long long id, const document_fields& f);
+		// A new heading appends it last there. On a document highlighted now
+		// (highlight.hpp, at `now`), in the same transaction: a role row for
+		// each role newly ticked (since `now`, by `actor`) and the rows of
+		// the roles unticked deleted; the roles kept keep theirs. A document
+		// not highlighted now gets no role rows.
+		std::expected<void, document_error> update_document(long long id, const document_fields& f, long long actor,
+		                                                    const Wt::WDateTime& now);
 		// One place: within its heading, or from a heading's first document
 		// up to the end of the heading above and from its last down to the
 		// start of the heading below (empty or not). At the very top and the
@@ -156,6 +202,34 @@ namespace documents
 		// gone). not_found when there is no row.
 		std::expected<document_entry, document_error> remove_row(long long id);
 
+		// Highlighting (spec 2026-12-15-document-highlights-design.md).
+		// On a document not highlighted now: becomes highlighted at `now`,
+		// ending at `until` (nullopt: indefinitely), its role rows replaced by
+		// one per role ticked on it (since `now`, by `actor`). On one
+		// highlighted now: only the end changes, so nobody is told again.
+		// not_found for no row.
+		std::expected<void, document_error> set_highlight(long long id, std::optional<Wt::WDateTime> until,
+		                                                  long long actor, const Wt::WDateTime& now);
+		// Not highlighted: both columns null and the role rows deleted.
+		// not_found for no row.
+		std::expected<void, document_error> stop_highlight(long long id);
+		// Every document's role rows.
+		std::vector<highlight_role_entry> highlight_roles();
+
+		// When `user_id` last opened /documents; nullopt for never.
+		std::optional<Wt::WDateTime> seen_at(long long user_id);
+		// Records that `user_id` opened /documents at `now`. False on a
+		// failure, which is logged and rolled back; never throws.
+		bool mark_seen(long long user_id, const Wt::WDateTime& now);
+
+		// A removed account's last-seen row, deleted on the session handed
+		// in: auth::user_db's own, inside remove_user's transaction, holding
+		// the write lock. Installed through user_db::add_removal_hook (see
+		// its comment for why the session must be that one). Raw SQL, so the
+		// caller's session need not map document_seen; nothing when the
+		// table is not there (a database the documents domain never opened).
+		static void purge_seen_of(long long user_id, Wt::Dbo::Session& session);
+
 	private:
 		// This thread's connection for the documents domain, shared with every other
 		// document_db on the same file (db/shared_connection.hpp); this object opens
@@ -167,3 +241,20 @@ namespace documents
 		db::immediate_sqlite3& conn() const { return m_shared.conn(); }
 	};
 } // namespace documents
+
+namespace Wt::Dbo
+{
+	// No optimistic-locking version column: each is written only under the
+	// write lock, by this store.
+	template<>
+	struct dbo_traits<documents::highlight_role_record>: public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+
+	template<>
+	struct dbo_traits<documents::seen_record>: public dbo_default_traits
+	{
+		static const char* versionField() { return nullptr; }
+	};
+} // namespace Wt::Dbo

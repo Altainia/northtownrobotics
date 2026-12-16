@@ -295,10 +295,12 @@ TEST_CASE("a role taken away drops its documents at the next load", "[documents]
 	}
 
 	// The document's set no longer holds students.
-	REQUIRE(db.update_document(list, documents::document_fields{.heading_id  = trips,
-	                                                            .title       = "Packing list",
-	                                                            .description = {},
-	                                                            .roles       = role_bit(auth::role::parent)})
+	REQUIRE(db.update_document(list,
+	                           documents::document_fields{.heading_id  = trips,
+	                                                      .title       = "Packing list",
+	                                                      .description = {},
+	                                                      .roles       = role_bit(auth::role::parent)},
+	                           1, Wt::WDateTime::currentDateTime())
 	          .has_value());
 
 	auto        ctx  = fixture.context();
