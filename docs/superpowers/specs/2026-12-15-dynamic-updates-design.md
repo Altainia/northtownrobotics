@@ -113,7 +113,7 @@ the drawn card set — id, column, position, and the card's drawn fields — wit
   (its version moved) since it was drawn, the popup shows a note at its top, once, in a polite live region: "This task
   was changed since you opened it. Reload it to see the change." with a "Reload" button that redraws the quick look (asking
   "Discard what you've entered?" first when it holds unsaved work, through the existing rule). If the task was
-  archived, the note says "Someone else archived this task." and offers Close.
+  archived, the note says "This task was archived since you opened it." and offers Close.
 - The live region: the board's existing `status_region` says nothing for a tick, except a polite sentence when the
   focused card moved ("<title> moved to <column>.") or was removed ("<title> was archived.").
 - Filters (`/tasks/mine`, `/type/<id>`…) are applied to the fresh load exactly as the board's own render applies them.
