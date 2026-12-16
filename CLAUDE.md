@@ -357,7 +357,8 @@ keeps), served to tray users at `/unlisted/tray/<file>`. **A page's edits are th
 below); **a submitted draft** is one
 `content_draft` row per page (`admin::draft_db`, domain `draft`), holding the page in `to_json`'s
 format with section ids, its placements (the alt text, credit, Decorative tick and caption written
-for the place a photo is used, `admin::placement`) and its album states; version-checked, so a second save over a newer one is refused and keeps
+for the place a photo is used, `admin::placement`) and its album states; version-checked (a draft's version is the item's revision, `item_revision`, raised by every save and
+discard and never lowered, so a version never comes back after a discard and a new draft), so a second save over a newer one is refused and keeps
 the typing, and a drafter's save re-checks, under its lock, that each tray photo Submit's checks accepted
 is still in the tray (`draft_db::save`'s `tray_keys`, refusing `draft_save::photo_gone`: "That photo is no longer
 in the tray. Choose it again."; an album add from the tray is not re-checked). Public renderers read only the live tables. **The editor saves as you go** (spec
@@ -800,7 +801,9 @@ for photos **uploaded** into the field during this edit and replaced before savi
 picked or a key typed: `picker_options::on_uploaded`), "Also delete the photo you replaced before saving
 (<key>)" or "… the N photos …" (`#person-save-photo-replaced`), asked even when the saved photo is put back;
 Delete asks with "Also delete their photo" (`#person-delete-photo`) when the photo is listed and only theirs. A Save in `#person-dialog` redraws only the person, keeping the popup's summary and its note, and a popup Delete
-puts the focus on a refusal's summary, else the kept photo's note, else the section's heading.
+puts the focus on a refusal's summary, else the section's heading, never the kept photo's note (`toast.js` empties it a
+moment before writing it again, so the focus would land on an empty element; the rewrite is heard politely wherever the
+focus is).
 Every box is decided again at the confirm, and the confirm re-runs the whole Save; without JavaScript both are
 `ui::add_inline_confirmation` with the same ids. **A page's sections are an accordion**: each is
 `section-<id>` (the anchor `editor_anchors.hpp` spells) holding a `<details>` from `ui::add_disclosure`, its
@@ -989,7 +992,10 @@ an uncleaned SVG included, as `Content-Disposition: attachment` with `media::pri
 filename rule. **`/documents` is `northtown_app::try_documents_path`**, dispatched before page lookup beside
 `try_notifications_path`: signed in, any role, `documents::documents_view` (`src/documents/documents_view.cpp`:
 one `h1` "Documents", `#documents-heading`; an `h2` per heading holding anything `documents::may_open`
-lets the viewer open, `#documents-group-<id>`; each document its title as a `ui::page_link` to
+lets the viewer open, `#documents-group-<id>`, each heading a `ui::add_disclosure` (`#documents-group-fold-<id>`), closed
+at first, its summary that `h2` and the visible count of what the viewer may open (`#documents-group-count-<id>`,
+" (3 documents)", through `ui::disclosure_suffix`), with a rule in the `border` role between one heading and the next (as on
+`/admin/documents`); each document its title as a `ui::page_link` to
 `/document/<id>` (a download, never a new tab), its description, "<type label>, <size>" through
 `media::type_label` and `text::human_size`, and for an `administer_site` holder whose own role is not
 ticked, `documents::visible_to_line`; nothing to open, `#documents-empty` "There are no documents for you
@@ -1307,7 +1313,9 @@ was attached." (`media::server_refused_sentence`, `src/media/request_limit.hpp`,
 screen's `fileTooLarge` handler uses: "N MB" rounded down, "N KB" below 1 MB; the recorded size is
 `media::set_max_request_bytes`, which tests set through `test_support::request_limit_guard`). The
 help texts' image limits are `tasks::image_received_mb` and
-`image_stored_mb`, from `media::max_received_bytes` and `max_upload_bytes`. Alt text stays optional.
+`image_stored_mb`, from `media::max_received_bytes` and `max_upload_bytes`; the comment box's Attach a file states
+them in the File field's circled "?" (`#attachment-file-help-button`, its words in the input's `aria-describedby`), never a
+paragraph, and "File" is a `<label for>` beside it. Alt text stays optional.
 **`/admin/media/tasks` is the only screen that removes one**
 (`src/admin/attachment_review.cpp`, reached from `/admin/media`, not from the sub-nav): it lists
 every attachment on the board newest first, archived tasks included, and a confirmed Remove takes
@@ -1642,8 +1650,10 @@ per thread by the store's opener and kept for the thread's life, so connections 
 never sessions (the live site ran out of open files with one set per session). Use `dbo()` / `conn()`,
 never a member session. **Nothing (a `Dbo::ptr`, a query, a collection, an open `Transaction`) may
 outlive the call it was made in**: the next event on that thread may be another visitor's.
-**`db::settle_this_thread()`** discards what a failed write left unflushed and any unused immediate
-request; it runs at the start of `northtown_app::notify` (and its constructor), at the top of every
+**`db::settle_this_thread()`** discards what a failed write left unflushed (through `rollback_and_forget`: a new object a
+failed flush queued behind the failing one is in the session's dirty set, where `discardUnflushed()` alone never reaches
+it) and any unused immediate request; a store's own catch drops a failed write's queue through `db::forget_failed_write`
+(`immediate_transaction.hpp`), never a bare `discardUnflushed()`; it runs at the start of `northtown_app::notify` (and its constructor), at the top of every
 mounted resource's `handleRequest` that reaches a store, and before each mail thread tick. A new entry
 point that reaches a store calls it first; never call it from `get()` (Dbo transactions begin lazily). A
 read-only store has its own key and never migrates; `":memory:"` stays private to its object. A new
@@ -1877,7 +1887,7 @@ words that are not a link or control is `ui::add_tooltip_beside`, and help for a
 (Accounts' "Set up") is the circled "?" of `ui::add_help_button` / `add_field_help`, both in `icons.hpp`.
 `add_disclosure` takes an optional `hidden_suffix`, plain text in a `.visually-hidden` span in the summary
 (the page editor's ", Text, section 1 of 3"). `ui::disclosure_summary(body)` is the summary's words, for a heading with an id
-(a document heading's `h2`); a control never goes inside a summary.
+(a document heading's `h2`), and `ui::disclosure_suffix(body)` the suffix shown rather than hidden (`/documents`' count); a control never goes inside a summary.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
 `WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
@@ -2204,7 +2214,8 @@ few common words is one removal and one addition while a one- or two-word edit s
 counts 2 and a space 1; `md_diff` takes its format notes from it and shows `word_diff`'s folded runs, so a fold never
 hides a link's new target or a word made bold); `whitespace_only` is "Spacing changed". `diff::md_diff` reads both sides through
 cmark and compares the words a reader sees, each with its styles, so a word made bold is `made bold` and a link's
-target change is `link changed from X to Y`, with a catch-all "formatting changed" when the sources differ and no word
+target change is `link changed from X to Y`, a list whose items hold only another list is named by the words inside it
+(`the list around “b” made a numbered list`), with a catch-all "formatting changed" when the sources differ and no word
 did, and always when a thematic break, an HTML block, a list's start or spacing, or an image with no alt text differs
 (an image with no alt text whose address changed says `image changed from X to Y`). Pure, no Wt. A second diff is the copy that disagrees with the changes view.
 
@@ -2486,6 +2497,9 @@ Widgets *can* be unit-tested despite needing an application context — use
 `Wt::Test::WTestEnvironment`, as `tests/test_staff_section.cpp` does. Several rounds of this
 project shipped tests that passed against broken code; when adding one, delete the code it
 covers and confirm the test fails before trusting it.
+
+**`data-scripted` is set by `nav.js` as a page loads, before Wt's upgrade**: before pressing a scripted control, wait for
+the control itself (a `scripted_slot`'s button), not that attribute.
 
 **Two e2e races that look like flakes.** Wt's `setFocus` runs on a 10 ms timer after the response,
 so after an action whose response focuses something (a popup's first field) wait for that focus
