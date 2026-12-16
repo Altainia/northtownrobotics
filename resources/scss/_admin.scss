@@ -661,6 +661,16 @@ html.board-pen-near .section-list > [data-drag='on'] > details > summary {
   text-align: right;
 }
 
+// A row another tab's change has just redrawn here (accounts_view's live
+// update): an outline in its own colour, inside the row so the scroll region
+// does not clip it, for about two seconds, then the browser takes the class
+// off. Static: no transition and no animation. Never a fill, so no colour in
+// the row needs a second pair.
+.accounts-table .account-row.account-row-updated {
+  outline: 3px solid v.role(account-updated);
+  outline-offset: -3px;
+}
+
 // The role, in words; the fill only reinforces it.
 .role-badge {
   display: inline-block;

@@ -120,6 +120,8 @@ const LIGHT_PAIRS = [
   'ui-use-highlight-surface',
   // A board card another tab just changed: its outline on the column's surface.
   'ui-board-updated-surface',
+  // An account row another tab just changed: its outline on the page.
+  'ui-account-updated',
   // The switch: its off edge and on fill against the surface, its mark on its knob.
   'ui-switch-off-edge',
   'ui-switch-on-fill',

@@ -54,4 +54,8 @@ namespace admin
 	// for anything else (the site's 404). Callers must already have checked
 	// manage_users.
 	std::unique_ptr<Wt::WWidget> make_accounts_screen(const std::string& path, const render_context& ctx);
+
+	// Test seam: where the account list's last tick sent the focus ("" for
+	// nowhere, or for any other screen).
+	std::string accounts_live_focus_target(Wt::WWidget& screen);
 } // namespace admin

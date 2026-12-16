@@ -1,6 +1,8 @@
 #pragma once
 
+#include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WText.h>
 
 #include <chrono>
@@ -12,6 +14,7 @@
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/status_region.hpp"
 
 namespace attendance
@@ -154,6 +157,25 @@ namespace admin
 
 		long long user_id() const { return m_user_id; }
 
+		// A tick reached the open popup (spec 2026-12-15-dynamic-updates-design.md,
+		// "Accounts, updating in place"), with what the browser said (`facts`):
+		// when anything Manage shows has changed since it was drawn, every part
+		// that holds no typing is drawn again as the account is now (the facts,
+		// Signs in with, Set up, the name and its history, the permission
+		// switches as the role now allows, Change role's value, the attendance
+		// number's presence and value, the claim-link offer). A part holding
+		// typing is left exactly as it is: Change role moved but not saved, the
+		// attendance number typed or focused. The focus stays on the same
+		// control by id, else goes to the popup's heading. An account deleted
+		// says "This account was deleted." with Close, once. Nothing at all
+		// while a question or the name form is asked over Manage: it is drawn
+		// at the first tick after. Popup only; a page has no ticks. Nobody
+		// pressed, so it says nothing and calls no hook.
+		void live_update(const ui::live_facts& facts);
+
+		// Test seam: where the last tick sent the focus ("" for nowhere).
+		const std::string& live_focus_target() const { return m_live_focus; }
+
 		status_region& status() { return m_status; }
 
 		// Test seam: run once by the constructor straight after it reads the
@@ -167,6 +189,15 @@ namespace admin
 		// The sections for an entry already read; never reads it again, so
 		// it never finds the account gone.
 		void build_from(const auth::user_entry& entry);
+		// build_from, leaving the role's row and the number's row in the page
+		// as they are when asked (a tick with typing in them).
+		void build_keeping(const auth::user_entry& entry, bool keep_role, bool keep_number);
+		// Empties the body and forgets what was drawn in it.
+		void clear_body();
+		// Everything a build draws, as one string (live_update's comparison).
+		std::string print_of(const auth::user_entry& user);
+		// "This account was deleted." with Close, in place of the sections.
+		void show_deleted();
 		void build_header(const auth::user_entry& user);
 		// "Display name": the name, and Change… for a manage_users holder on
 		// any account but their own.
@@ -249,6 +280,19 @@ namespace admin
 		// re-mint that failed, so a dead link never sits under a failure.
 		// A fresh Manage (a new popup or page) starts without one.
 		std::string m_last_claim_path;
+
+		// What the last build drew, for live_update: the account's facts as one
+		// string (drawn_print), and the two parts that can hold typing with the
+		// value each was drawn with. Null when not drawn.
+		std::string           m_drawn_print;
+		Wt::WContainerWidget* m_controls{nullptr};
+		Wt::WWidget*          m_role_row{nullptr};
+		Wt::WComboBox*        m_role_picker{nullptr};
+		int                   m_role_drawn{-1};
+		Wt::WWidget*          m_number_row{nullptr};
+		Wt::WLineEdit*        m_number_edit{nullptr};
+		std::string           m_number_drawn;
+		std::string           m_live_focus;
 	};
 
 	// The create form, shared by the popup and /admin/accounts/new. The

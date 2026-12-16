@@ -5,6 +5,7 @@
 #include <Wt/WDateTime.h>
 
 #include <chrono>
+#include <cstdint>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -774,6 +775,12 @@ namespace auth
 		std::size_t                    user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t manager_count();
+
+		// The accounts revision (auth/accounts_revision.hpp): read before the
+		// list loads, and compared at each tick to see whether anything the
+		// list or an open Manage shows was written since. Never a read of the
+		// database.
+		std::int64_t accounts_revision();
 
 		int schema_version();
 

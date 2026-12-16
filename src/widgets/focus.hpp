@@ -20,6 +20,10 @@ namespace ui
 		// tabindex -1 first. A <summary> is a disclosure's own button.
 		inline constexpr std::string_view focusable_selector =
 		  "a[href],button,input,select,textarea,summary,[tabindex]";
+		// The guard of an update nobody pressed for: returns while the focus
+		// is on an element still in the page, anything but <body>.
+		inline constexpr std::string_view focus_still_lost = "var a=document.activeElement;"
+		                                                     "if(a&&a!==document.body&&a.isConnected){return;}";
 		// focus_in_place's script, after `guard` (a statement that may return).
 		inline void focus_first(std::initializer_list<std::string_view> ids, std::string_view guard)
 		{
@@ -73,8 +77,7 @@ namespace ui
 	// focused while the tick was on its way keeps it.
 	inline void focus_in_place_if_lost(std::initializer_list<std::string_view> ids)
 	{
-		detail::focus_first(ids, "var a=document.activeElement;"
-		                         "if(a&&a!==document.body&&a.isConnected){return;}");
+		detail::focus_first(ids, detail::focus_still_lost);
 	}
 
 	// focus_in_place's rule for a page's own heading, when the control that
@@ -85,15 +88,23 @@ namespace ui
 	// focusable with tabindex -1. Never <body>. Looked up in the browser,
 	// after the update has drawn the screen, so it finds the heading of the
 	// page this response shows.
-	inline void focus_heading_in_place(std::string_view container_id)
+	inline void focus_heading_in_place(std::string_view container_id, std::string_view guard = "")
 	{
-		Wt::WApplication::instance()->doJavaScript("(function(){var c=document.getElementById(" +
+		Wt::WApplication::instance()->doJavaScript("(function(){" + std::string{guard} +
+		                                           "var c=document.getElementById(" +
 		                                           Wt::WWebWidget::jsStringLiteral(std::string{container_id}) +
 		                                           ");if(!c){return;}var e=c.querySelector('h1')||c;"
 		                                           "if(!e.matches('" +
 		                                           std::string{detail::focusable_selector} +
 		                                           "')){e.setAttribute('tabindex','-1');}"
 		                                           "e.focus({preventScroll:true});})();");
+	}
+
+	// focus_heading_in_place for an update nobody pressed for: only while the
+	// focus is still lost, as focus_in_place_if_lost.
+	inline void focus_heading_in_place_if_lost(std::string_view container_id)
+	{
+		focus_heading_in_place(container_id, detail::focus_still_lost);
 	}
 
 	// focus_in_place's rule for an element no id names: the first that

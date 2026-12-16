@@ -14,6 +14,7 @@
 #include "mail/mail_queue.hpp"
 #include "mail/sign_in_changed_mail.hpp"
 #include "sign_in_fixture.hpp"
+#include "tasks/board_revision.hpp"
 #include "temp_path.hpp"
 
 // Signing in with Google, the data layer: each account's Google link and the
@@ -894,4 +895,112 @@ TEST_CASE("a proved link whose sign-in has ended since is refused, and links not
 		      auth::credential_error::signed_out);
 		CHECK_FALSE(f.db.find_by_google("sub-alice").has_value());
 	}
+}
+
+// ── The accounts revision ──────────────────────────────────────────────────
+// (spec 2026-12-15-dynamic-updates-design.md, "Accounts, updating in place")
+// /admin/accounts draws again only when it moved, so every write the list or
+// an open Manage shows moves it, and a sign-in or a token refresh does not.
+
+namespace
+{
+	// Whether `write` moved the revision.
+	template<typename Write>
+	bool moves(auth::user_db& db, Write write)
+	{
+		const auto before = db.accounts_revision();
+		write();
+		return db.accounts_revision() != before;
+	}
+} // namespace
+
+TEST_CASE("the accounts revision moves for every write the list or Manage shows")
+{
+	fixture     f;
+	const auto  boss = f.db.create_user("boss", "Boss", auth::role::admin, auth::actor::system())->user_id;
+	const auto  by   = auth::actor::user(boss);
+	long long   made = 0;
+	std::string token;
+
+	CHECK(moves(f.db, [&] {
+		const auto created = f.db.create_user("ava", "Ava", auth::role::student, by);
+		REQUIRE(created.has_value());
+		made  = created->user_id;
+		token = created->claim_token;
+	}));
+	// A new claim link changes Set up's "link created <date>".
+	CHECK(moves(f.db, [&] { token = f.db.mint_claim_token(made, by).value(); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.redeem_claim(token, password).error == auth::claim_error::none); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.change_role(made, auth::role::mentor, by) == auth::admin_error::none); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_display_name(by, made, "Ava Q").has_value()); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_photo_uploader(by, made, true)); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_content_drafter(by, made, true)); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_name_self_service(by, made, false)); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_task_creator(by, made, true)); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.change_role(made, auth::role::coach, by) == auth::admin_error::none); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_attendance_editor(by, made, true)); }));
+	// Manage's line says whether an address is set and confirmed.
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.set_email(made, "ava@school.example", by) == auth::email_error::none); }));
+	const auto verification = f.db.mint_verification_token(made, auth::actor::user(made), "ava@school.example");
+	REQUIRE(verification.has_value());
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.redeem_verification(*verification)); }));
+	CHECK(
+	  moves(f.db, [&] { REQUIRE(f.db.remove_email(made, auth::actor::user(made)) == auth::email_error::none); }));
+	CHECK(moves(f.db, [&] { REQUIRE(f.db.remove_user(made, by) == auth::admin_error::none); }));
+}
+
+TEST_CASE("the accounts revision moves for a claim with Google and each change to the ways in")
+{
+	fixture f;
+	// Created, then claimed with Google: Not set up becomes Google.
+	const auto created = f.db.create_user("alice", "Alice", auth::role::mentor, auth::actor::system());
+	REQUIRE(created.has_value());
+	CHECK(moves(f.db, [&] {
+		REQUIRE(
+		  f.db.redeem_claim_with_google(created->claim_token, {"sub-alice", "alice@school.example"}, std::nullopt)
+		    .error == auth::claim_error::none);
+	}));
+
+	const auto id   = f.password_user("bob", "Bob");
+	auto       keep = f.signed_in(id, "browser-1");
+	CHECK(moves(f.db, [&] {
+		REQUIRE(f.db.link_google(id, password, {"sub-bob", "bob@school.example"}).error ==
+		        auth::credential_error::none);
+	}));
+	CHECK(moves(f.db, [&] {
+		REQUIRE(f.db.remove_password(id, keep.token_hash, keep.browser_id, password).error ==
+		        auth::credential_error::none);
+	}));
+
+	const auto carol      = f.both_user("carol", "Carol", "sub-carol");
+	auto       carol_keep = f.signed_in(carol, "browser-1");
+	CHECK(moves(f.db, [&] {
+		REQUIRE(f.db.unlink_google(carol, carol_keep.token_hash, carol_keep.browser_id, password).error ==
+		        auth::credential_error::none);
+	}));
+}
+
+TEST_CASE("the accounts revision stays for a sign-in and a token refresh")
+{
+	fixture    f;
+	const auto id = f.both_user("alice", "Alice", "sub-alice");
+
+	auth::session_data out;
+	CHECK_FALSE(moves(f.db, [&] { REQUIRE(f.db.authenticate("alice", password, out)); }));
+	CHECK_FALSE(moves(f.db, [&] {
+		auth::session_data google;
+		REQUIRE(f.db.sign_in_google({"sub-alice", "alice@school.example"}, google));
+	}));
+	auto session = f.signed_in(id, "browser-1");
+	CHECK_FALSE(moves(f.db, [&] { CHECK(f.db.refresh_session(session) == auth::refresh_result::refreshed); }));
+	CHECK_FALSE(moves(f.db, [&] { f.db.find_user_by_id(id); }));
+}
+
+TEST_CASE("a display name changed moves the board's revision too: cards draw an assignee's initials")
+{
+	fixture    f;
+	const auto id     = f.password_user("alice", "Alice");
+	const auto before = tasks::board_revision_now();
+	REQUIRE(f.db.set_display_name(auth::actor::system(), id, "Alice Smith").has_value());
+	CHECK(tasks::board_revision_now() != before);
 }

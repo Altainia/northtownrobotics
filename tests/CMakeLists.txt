@@ -228,6 +228,7 @@ set(NTR_ADMIN_CORE_SRC
   # /admin/accounts: the table and its Manage and Create bodies, the record
   # link (attendance::record_path) and the claim link's QR.
   ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/accounts_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_QR_SRC}
@@ -1939,6 +1940,13 @@ add_executable(test_board_diff test_board_diff.cpp ${CMAKE_SOURCE_DIR}/src/tasks
 target_include_directories(test_board_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_diff PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_board_diff)
+
+# test_accounts_diff — what changed in /admin/accounts' table between a
+# drawing and a fresh load (added, removed, changed), pure: the live list's diff.
+add_executable(test_accounts_diff test_accounts_diff.cpp ${CMAKE_SOURCE_DIR}/src/admin/accounts_diff.cpp)
+target_include_directories(test_accounts_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_accounts_diff PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_accounts_diff)
 
 # test_board_view — column semantics, the move menu, the live region, and
 # focus restoration after the board re-renders. The focus assertion covers the

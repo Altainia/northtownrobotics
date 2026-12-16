@@ -11,14 +11,18 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "admin/account_manage.hpp"
 #include "admin/accounts_view.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "toast_capture.hpp"
 
@@ -737,4 +741,220 @@ TEST_CASE("/admin/accounts/<id>/name is the name form in place")
 	CHECK(text_of(*page, "account-manage-heading") == "Ava Q. Quill");
 
 	CHECK(f.screen("/admin/accounts/" + std::to_string(f.ava_id) + "/name/x") == nullptr);
+}
+
+// ── The list in place (spec 2026-12-15-dynamic-updates-design.md) ────────
+//
+// A tick's live_update() draws another writer's change where it happened:
+// only the rows that differ are drawn again, each tinted for a moment, the
+// search, the chips and the scroll kept, and an open Manage brought up to
+// date. Another writer here is the same store written while the screen is
+// open, as another coach's tab would.
+
+namespace
+{
+	void tick(Wt::WWidget& screen, std::string focused = {})
+	{
+		auto* const live = dynamic_cast<ui::live_screen*>(&screen);
+		REQUIRE(live != nullptr);
+		live->set_live_facts({.focused_id = std::move(focused), .dirty_dialogs = {}});
+		live->live_update();
+	}
+
+	Wt::WWidget* row_of(Wt::WWidget& root, long long id)
+	{
+		return find_by_id<Wt::WWidget>(root, "account-row-" + std::to_string(id));
+	}
+
+	bool tinted(Wt::WWidget& root, long long id)
+	{
+		auto* const row = row_of(root, id);
+		return row != nullptr && row->hasStyleClass("account-row-updated");
+	}
+
+	// The order the rows are drawn in, by the ids their markup carries.
+	std::vector<long long> drawn_order(Wt::WWidget& root, const std::vector<long long>& ids)
+	{
+		const auto                                     html = render(root);
+		std::vector<std::pair<std::size_t, long long>> at;
+		for(const auto id: ids)
+		{
+			const auto where = html.find("id=\"account-row-" + std::to_string(id) + "\"");
+			if(where != std::string::npos)
+			{
+				at.emplace_back(where, id);
+			}
+		}
+		std::ranges::sort(at);
+		std::vector<long long> out;
+		for(const auto& [where, id]: at)
+		{
+			out.push_back(id);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("live: a claim elsewhere redraws only that row, tinted, and nothing on the next tick")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	auto* const      ben    = row_of(*screen, f.ben_id);
+	REQUIRE(ben != nullptr);
+	CHECK(row_text(*screen, f.ava_id).find("Not yet") != std::string::npos);
+
+	const auto token = f.fixture.users.mint_claim_token(f.ava_id, auth::actor::user(f.admin_id));
+	REQUIRE(token.has_value());
+	REQUIRE(f.fixture.users.redeem_claim(*token, "a-perfectly-fine-passphrase").error == auth::claim_error::none);
+	tick(*screen);
+
+	CHECK(row_text(*screen, f.ava_id).find(">Yes<") != std::string::npos);
+	CHECK(tinted(*screen, f.ava_id));
+	// The row beside it is the same widget, untinted.
+	CHECK(row_of(*screen, f.ben_id) == ben);
+	CHECK_FALSE(tinted(*screen, f.ben_id));
+	// Silent, and the focus was nowhere in the table.
+	CHECK(test_support::toast_said().empty());
+	CHECK(admin::accounts_live_focus_target(*screen).empty());
+
+	auto* const ava = row_of(*screen, f.ava_id);
+	tick(*screen);
+	CHECK(row_of(*screen, f.ava_id) == ava);
+}
+
+TEST_CASE("live: an account created appears at its place, and one deleted goes, the chips counting both")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	const auto       made =
+	  f.fixture.users.create_user("bea.n", "Bea Noor", auth::role::student, auth::actor::system())->user_id;
+	f.fixture.remove_account(f.ben_id);
+	tick(*screen);
+
+	CHECK(has_row(*screen, made));
+	CHECK(tinted(*screen, made));
+	CHECK_FALSE(has_row(*screen, f.ben_id));
+	// The list's own order, by username: ava.q, bea.n, then coach.rivera.
+	const auto order = drawn_order(*screen, {f.ava_id, made, f.coach_id});
+	CHECK(order == std::vector<long long>{f.ava_id, made, f.coach_id});
+	CHECK(render(*find_by_id<Wt::WAnchor>(*screen, "accounts-chip-student")).find(">2<") != std::string::npos);
+}
+
+TEST_CASE("live: the search and the chip in force are kept, and a row they do not match stays out")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	type_search(*screen, "av");
+	f.fixture.users.create_user("avery", "Avery Lund", auth::role::mentor, auth::actor::system());
+	f.fixture.users.create_user("zed", "Zed Moss", auth::role::mentor, auth::actor::system());
+	tick(*screen);
+
+	CHECK(find_by_id<Wt::WLineEdit>(*screen, "accounts-search")->text().toUTF8() == "av");
+	CHECK(f.fixture.users.find_user("avery").has_value());
+	CHECK(has_row(*screen, f.fixture.users.find_user("avery")->id));
+	CHECK_FALSE(has_row(*screen, f.fixture.users.find_user("zed")->id));
+	CHECK(has_row(*screen, f.ava_id));
+	CHECK_FALSE(has_row(*screen, f.ben_id));
+}
+
+TEST_CASE("live: a renamed account is drawn again in its place, which its username keeps")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	REQUIRE(f.fixture.users.set_display_name(auth::actor::system(), f.ava_id, "Zoe Quill").has_value());
+	tick(*screen);
+	CHECK(row_text(*screen, f.ava_id).find("Zoe Quill") != std::string::npos);
+	const auto order = drawn_order(*screen, {f.ava_id, f.ben_id, f.mona_id});
+	CHECK(order == std::vector<long long>{f.ava_id, f.ben_id, f.mona_id});
+	CHECK(tinted(*screen, f.ava_id));
+	CHECK_FALSE(tinted(*screen, f.ben_id));
+}
+
+TEST_CASE("live: a focused Manage button follows its row, and one whose row went sends the focus to the caption")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	const auto       ava    = "manage-" + std::to_string(f.ava_id);
+	REQUIRE(f.fixture.users.set_display_name(auth::actor::system(), f.ava_id, "Ava Q").has_value());
+	tick(*screen, ava);
+	CHECK(admin::accounts_live_focus_target(*screen) == ava);
+
+	f.fixture.remove_account(f.ava_id);
+	tick(*screen, ava);
+	CHECK(admin::accounts_live_focus_target(*screen) == "accounts-caption");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "accounts-caption") != nullptr);
+	// In place: never setFocus, which scrolls.
+	CHECK(f.app.focus().empty());
+}
+
+TEST_CASE("live: this tab's own change tints nothing at the next tick")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	click(*screen, "manage-" + std::to_string(f.ava_id));
+	find_by_id<Wt::WComboBox>(*screen, "role-select-" + std::to_string(f.ava_id))->setCurrentIndex(2); // mentor
+	click(*screen, "apply-role-" + std::to_string(f.ava_id));
+	auto* const ava = row_of(*screen, f.ava_id);
+	tick(*screen);
+	CHECK(row_of(*screen, f.ava_id) == ava);
+	CHECK_FALSE(tinted(*screen, f.ava_id));
+}
+
+TEST_CASE("live: an open Manage shows a claim made elsewhere, and the row behind it too")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	click(*screen, "manage-" + std::to_string(f.ben_id));
+	REQUIRE(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "manage-signs-in-value-" + std::to_string(f.ben_id)) == "Not set up");
+
+	const auto token = f.fixture.users.mint_claim_token(f.ben_id, auth::actor::user(f.admin_id));
+	REQUIRE(f.fixture.users.redeem_claim(token.value(), "a-perfectly-fine-passphrase").error ==
+	        auth::claim_error::none);
+	tick(*screen);
+
+	CHECK(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "manage-signs-in-value-" + std::to_string(f.ben_id)) == "Password");
+	CHECK(row_text(*screen, f.ben_id).find(">Yes<") != std::string::npos);
+}
+
+TEST_CASE("live: Manage open on an account deleted elsewhere says so and stays open; its close goes to the search")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	click(*screen, "manage-" + std::to_string(f.ben_id));
+	f.fixture.remove_account(f.ben_id);
+	tick(*screen);
+
+	CHECK(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "account-manage-deleted") == "This account was deleted.");
+	CHECK_FALSE(has_row(*screen, f.ben_id));
+}
+
+TEST_CASE("live: the Create result is never redrawn")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	click(*screen, "accounts-create");
+	type_into(*screen, "new-user-username", "newbie");
+	type_into(*screen, "new-user-display-name", "Newbie");
+	click(*screen, "new-user-submit");
+	auto* const created = find_by_id<Wt::WWidget>(*screen, "account-created");
+	REQUIRE(created != nullptr);
+	f.fixture.users.create_user("other", "Other", auth::role::mentor, auth::actor::system());
+	tick(*screen);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "account-created") == created);
+}
+
+TEST_CASE("live: the last row a search shows going sends the focus to the page's heading")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	type_search(*screen, "ben");
+	const auto ben = "manage-" + std::to_string(f.ben_id);
+	f.fixture.remove_account(f.ben_id);
+	tick(*screen, ben);
+	CHECK_FALSE(has_row(*screen, f.ben_id));
+	CHECK(text_of(*screen, "accounts-matches") == "No accounts match.");
+	CHECK(admin::accounts_live_focus_target(*screen) == "main-content");
 }

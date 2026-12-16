@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "attendance/records.hpp"
+#include "auth/accounts_revision.hpp"
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "db/collect.hpp"
@@ -429,6 +430,9 @@ namespace attendance
 	std::optional<std::string> attendance_db::assign_number_checked(std::optional<long long> actor,
 	                                                                long long user_id, const std::string& number)
 	{
+		// After the commit: /admin/accounts draws the number (auth/accounts_revision.hpp).
+		const auth::raise_accounts_revision_on_exit raise_after;
+
 		if(!valid_number(number))
 		{
 			return "An attendance number is the student's 6-digit school ID, with nothing else in it.";
@@ -491,6 +495,9 @@ namespace attendance
 
 	void attendance_db::remove_number(long long user_id)
 	{
+		// After the commit: /admin/accounts draws the number (auth/accounts_revision.hpp).
+		const auth::raise_accounts_revision_on_exit raise_after;
+
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
@@ -502,6 +509,9 @@ namespace attendance
 
 	std::optional<std::string> attendance_db::remove_number_as(long long actor, long long user_id)
 	{
+		// After the commit: /admin/accounts draws the number (auth/accounts_revision.hpp).
+		const auth::raise_accounts_revision_on_exit raise_after;
+
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
