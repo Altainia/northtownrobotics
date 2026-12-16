@@ -49,6 +49,14 @@ function withDatabase<T>(work: (db: InstanceType<Sqlite['DatabaseSync']>) => T):
 export type DocumentRole = 'student' | 'parent' | 'mentor' | 'coach' | 'admin';
 const ROLE_BITS: Record<DocumentRole, number> = { student: 1, parent: 2, mentor: 4, coach: 8, admin: 16 };
 
+// auth::role's order, as document_highlight_role.role stores it.
+const ROLE_INDEX: Record<DocumentRole, number> = { student: 0, parent: 1, mentor: 2, coach: 3, admin: 4 };
+
+// A time as Wt stores a WDateTime here (UTC, ISO 8601 without the zone).
+export function storedTime(at: Date): string {
+  return at.toISOString().replace('Z', '');
+}
+
 export interface SeededDocument {
   id: number;
   headingId: number;
@@ -69,6 +77,13 @@ export function seedDocument(opts: {
   kind?: string;
   displayName?: string;
   description?: string;
+  // Highlighted now (spec 2026-12-15-document-highlights-design.md):
+  // highlighted_at and each ticked role's row at `since` (default now), by
+  // `by` (default 0, nobody), ending at `until` (default never). A `since`
+  // in the past is a highlight that reaches only a reader who has never
+  // opened /documents: anyone who has looked since has seen it, so it rings
+  // no other spec's parent's bell.
+  highlight?: { since?: Date; until?: Date; by?: number };
 }): SeededDocument {
   const kind = opts.kind ?? 'pdf';
   const roles = opts.roles.reduce((set, r) => set | ROLE_BITS[r], 0);
@@ -97,6 +112,19 @@ export function seedDocument(opts: {
           roles,
         );
       const id = Number(row.lastInsertRowid);
+      if (opts.highlight !== undefined) {
+        const since = storedTime(opts.highlight.since ?? new Date());
+        db.prepare('update "document" set highlighted_at = ?, highlight_until = ? where id = ?').run(
+          since,
+          opts.highlight.until === undefined ? null : storedTime(opts.highlight.until),
+          id,
+        );
+        for (const role of opts.roles) {
+          db.prepare(
+            'insert into document_highlight_role (document_id, role, since, by_user_id) values (?, ?, ?, ?)',
+          ).run(id, ROLE_INDEX[role], since, opts.highlight.by ?? 0);
+        }
+      }
       const file = path.join(documentsDir(), `${id}.${kind}`);
       mkdirSync(documentsDir(), { recursive: true });
       writeFileSync(file, opts.bytes);
@@ -140,6 +168,7 @@ export function removeSuiteDocuments(): string[] {
       )
       .all() as { id: number; kind: string; heading: number }[];
     for (const row of ours) {
+      db.prepare('delete from document_highlight_role where document_id = ?').run(row.id);
       db.prepare('delete from "document" where id = ?').run(row.id);
       rmSync(path.join(documentsDir(), `${Number(row.id)}.${row.kind}`), { force: true });
     }

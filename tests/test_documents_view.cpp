@@ -480,9 +480,12 @@ TEST_CASE("the Documents link's class and name follow how many highlights count 
 	auto* const                link = app.root()->addNew<Wt::WAnchor>(Wt::WLink{"/documents"}, "Documents");
 	documents::show_documents_link(link, 2);
 	CHECK(link->hasStyleClass("member-link-highlighted"));
-	CHECK(link->text().toUTF8().find("visually-hidden") != std::string::npos);
-	CHECK(link->text().toUTF8().find(", 2 highlighted") != std::string::npos);
+	// The name exactly, as an aria-label: never words in a visually hidden
+	// span, which a browser names "Documents , 2 highlighted".
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents, 2 highlighted");
+	CHECK(link->text().toUTF8() == "Documents");
 	documents::show_documents_link(link, 0);
 	CHECK_FALSE(link->hasStyleClass("member-link-highlighted"));
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents");
 	CHECK(link->text().toUTF8() == "Documents");
 }

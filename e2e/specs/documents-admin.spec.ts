@@ -1123,9 +1123,11 @@ function dayFromToday(days: number): string {
 }
 
 // Highlighting (spec 2026-12-15-document-highlights-design.md, "The coach's
-// side"). Each document is ticked for Parents only, its own, and removed at the
-// end: a highlight reaches the bell of everyone it counts for, and no other spec
-// reads a parent's bell.
+// side"). Each document is its own, ticked for no role (only coaches and
+// admins may open it, and a highlight counts only for a role ticked), and
+// removed at the end: a highlight reaches the bell and the Documents link of
+// everyone it counts for, and document-highlights.spec.ts reads its parents'
+// bells exactly.
 test('with scripts, a coach highlights a document indefinitely, until a date, and stops', async ({ browser }) => {
   test.setTimeout(120_000);
   const stamp = Date.now().toString(36);
@@ -1133,7 +1135,7 @@ test('with scripts, a coach highlights a document indefinitely, until a date, an
   const doc = seedDocument({
     heading: `E2E tab highlight ${stamp}`,
     title,
-    roles: ['parent'],
+    roles: [],
     bytes: pdfBytes('highlight'),
   });
   const { context, page } = await signedIn(browser, highlightCoach!);
@@ -1204,7 +1206,7 @@ test('a document deleted while its highlight popup is open says so', async ({ br
   const doc = seedDocument({
     heading: `E2E tab highlight gone ${stamp}`,
     title: `E2E highlight gone ${stamp}`,
-    roles: ['parent'],
+    roles: [],
     bytes: pdfBytes('highlight gone'),
   });
   const { context, page } = await signedIn(browser, highlightCoach!);
@@ -1232,7 +1234,7 @@ test('without scripts, the highlight page saves Until, ignores For, and returns 
   const doc = seedDocument({
     heading: `E2E tab highlight plain ${stamp}`,
     title,
-    roles: ['parent'],
+    roles: [],
     bytes: pdfBytes('highlight plain'),
   });
   const { context, page } = await signedIn(browser, highlightCoach!, false);

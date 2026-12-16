@@ -445,6 +445,16 @@ export const documentsTabAdminCredentials = {
 };
 export const documentsTabAdminClaimLinkFile = path.join(TEST_DIR, 'documents-tab-admin-claim.txt');
 export const documentsTabAdminStateFile = path.join(TEST_DIR, 'documents-tab-admin-storage-state.json');
+// document-highlights.spec.ts's own: it makes a coach, two parents and a
+// mentor, which needs manage_users, for the reason documentsAdminCredentials
+// gives.
+const DOCUMENT_HIGHLIGHTS_ADMIN_USERNAME = 'e2e-document-highlights-admin';
+export const documentHighlightsAdminCredentials = {
+  username: DOCUMENT_HIGHLIGHTS_ADMIN_USERNAME,
+  password: 'e2e-document-highlights-passphrase',
+};
+export const documentHighlightsAdminClaimLinkFile = path.join(TEST_DIR, 'document-highlights-admin-claim.txt');
+export const documentHighlightsAdminStateFile = path.join(TEST_DIR, 'document-highlights-admin-storage-state.json');
 // photo-tray.spec.ts's own: it makes uploaders and grants them the photo grant,
 // which needs manage_users, and every other bootstrap admin's single-use link
 // is claimed by another file, in another worker.
@@ -718,6 +728,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PHOTO_TRAY_ADMIN_USERNAME} > ${TEST_DIR}/photo-tray-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DOCUMENTS_ADMIN_USERNAME} > ${TEST_DIR}/documents-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DOCUMENTS_TAB_ADMIN_USERNAME} > ${TEST_DIR}/documents-tab-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${DOCUMENT_HIGHLIGHTS_ADMIN_USERNAME} > ${TEST_DIR}/document-highlights-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PAGE_DRAFTS_ADMIN_USERNAME} > ${TEST_DIR}/page-drafts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAFTS_VISITOR_ADMIN_USERNAME} > ${TEST_DIR}/drafts-visitor-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${PUBLIC_ADMIN_USERNAME} > ${TEST_DIR}/public-admin-claim.txt &&`,

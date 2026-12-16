@@ -11,7 +11,6 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "documents/highlight.hpp"
-#include "widgets/button.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/page_link.hpp"
@@ -220,13 +219,13 @@ namespace documents
 	{
 		const auto state = documents_link_for(counted);
 		link->toggleStyleClass("member-link-highlighted", !state.style_class.empty());
-		if(state.hidden_rest.empty())
-		{
-			ui::set_plain_text(link, state.name);
-		}
-		else
-		{
-			ui::set_link_label(link, "Documents", state.hidden_rest);
-		}
+		// The word stays the link's only text; the name is its aria-label,
+		// set every time (Wt cannot remove an attribute), so it is "Documents"
+		// or "Documents, N highlighted" exactly. Visually hidden words would
+		// not do: a browser names an absolutely positioned span as a block of
+		// its own, so "Documents" and ", N highlighted" read "Documents , N
+		// highlighted".
+		ui::set_plain_text(link, "Documents");
+		link->setAttributeValue("aria-label", Wt::WString::fromUTF8(state.name));
 	}
 } // namespace documents
