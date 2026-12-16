@@ -1,6 +1,7 @@
 #include "confirm_popup.hpp"
 
 #include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
@@ -404,6 +405,14 @@ namespace ui
 		});
 		if(focus == inline_focus::safe)
 		{
+			// Without JavaScript the page is plain HTML, where setFocus writes
+			// nothing: autofocus is what the browser reads on load, and the
+			// focus scrolls the button into view (clear of a sticky bar,
+			// whose scroll-padding-bottom the scroll keeps).
+			if(!Wt::WApplication::instance()->environment().ajax())
+			{
+				built.safe->setAttributeValue("autofocus", "autofocus");
+			}
 			built.safe->setFocus();
 		}
 		require_confirm_script();

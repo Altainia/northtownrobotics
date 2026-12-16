@@ -209,6 +209,9 @@ TEST_CASE("ask without Ajax fills #editor-confirm with the question, Keep editin
 	auto* const yes = find_by_id<Wt::WPushButton>(*box, "delete-thing-confirm");
 	REQUIRE(yes != nullptr);
 	CHECK(yes->text().toUTF8() == "Delete thing");
+	// The page is plain HTML: Keep editing takes the focus as it loads.
+	CHECK(keep->attributeValue("autofocus") == "autofocus");
+	CHECK(yes->attributeValue("autofocus").empty());
 
 	click(*host, "delete-thing-confirm");
 	CHECK(confirmed == 1);

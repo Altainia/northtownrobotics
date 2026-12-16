@@ -101,6 +101,19 @@ namespace
 
 		fixture() { opener->setId("opener"); }
 	};
+
+	struct plain_environment: Wt::Test::WTestEnvironment
+	{
+		plain_environment() { setAjax(false); }
+	};
+
+	// A page without JavaScript.
+	struct plain_fixture
+	{
+		plain_environment    environment;
+		Wt::WApplication     app{environment};
+		Wt::WContainerWidget root;
+	};
 } // namespace
 
 TEST_CASE("ask fills the question, explanation and both buttons, safe first", "[confirm_popup]")
@@ -517,6 +530,22 @@ TEST_CASE("an in-place question focuses its safe button when asked to, and nothi
 	host->clear();
 	ui::add_inline_confirmation(host, delete_bob(r), ui::inline_focus::safe);
 	CHECK(find<Wt::WPushButton>(*host, "delete-bob-safe")->hasFocus());
+}
+
+// Without JavaScript the page is plain HTML, where setFocus writes nothing:
+// the safe button carries autofocus, which the browser reads on load.
+TEST_CASE("an in-place question's safe button is autofocused on a page without scripts", "[confirm_popup]")
+{
+	plain_fixture f;
+	REQUIRE_FALSE(f.environment.ajax());
+	record      r;
+	auto* const host = f.root.addNew<Wt::WContainerWidget>();
+	ui::add_inline_confirmation(host, delete_bob(r));
+	CHECK(find<Wt::WPushButton>(*host, "delete-bob-safe")->attributeValue("autofocus").empty());
+	host->clear();
+	ui::add_inline_confirmation(host, delete_bob(r), ui::inline_focus::safe);
+	CHECK(find<Wt::WPushButton>(*host, "delete-bob-safe")->attributeValue("autofocus") == "autofocus");
+	CHECK(find<Wt::WPushButton>(*host, "delete-bob-action")->attributeValue("autofocus").empty());
 }
 
 // A question the browser asks alone (site_shell's #leave-dialog, which

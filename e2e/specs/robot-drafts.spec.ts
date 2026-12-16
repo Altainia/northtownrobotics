@@ -1,3 +1,4 @@
+import { expectClearOfEditorBar } from '../editor-bar';
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -640,8 +641,11 @@ test.describe('Robot drafts', () => {
       );
       await expectToast(page, 'Submitted for review.');
 
+      await page.setViewportSize({ width: 1280, height: 720 });
       await clickSettled(page, '#publish-robot');
       await expect(page.locator('#editor-confirm #publish-confirm')).toBeVisible();
+      await expect(page.locator('#confirm-keep')).toBeFocused();
+      await expectClearOfEditorBar(page, ['#editor-confirm-question', '#confirm-keep', '#publish-confirm']);
       await clickSettled(page, '#publish-confirm');
       await expectToastContaining(page, 'Published.');
       const seen = await visit(browser, slug);
@@ -653,6 +657,8 @@ test.describe('Robot drafts', () => {
 
       await clickSettled(page, '#delete-robot');
       await expect(page.locator('#editor-confirm #delete-robot-confirm')).toBeVisible();
+      await expect(page.locator('#confirm-keep')).toBeFocused();
+      await expectClearOfEditorBar(page, ['#editor-confirm-question', '#confirm-keep', '#delete-robot-confirm']);
       await clickSettled(page, '#delete-robot-confirm');
       // The robots list, drawn in the post's own answer (without scripts the
       // address stays the form's).
