@@ -51,17 +51,24 @@ namespace documents
 		bad_date,
 		// Until: a day before today in the team's zone.
 		past_date,
+		// Until: more than 365 days after today in the team's zone (For's
+		// own bound), so no far date can overflow into "no end".
+		far_date,
+		// `how` is none of the three kinds (a value cast from outside).
+		unknown_choice,
 	};
 
 	// "Enter a whole number from 1 to 365." (days) / "… 1 to 52." (weeks),
-	// "Enter a date.", "Choose today or a later date.".
+	// "Enter a date.", "Choose today or a later date.", "Choose a date within
+	// a year.", "Choose how long to highlight it.".
 	std::string_view highlight_refusal_sentence(highlight_refusal r, span_unit unit);
 
 	// When `c` ends, as an instant: nullopt for Indefinitely; For N days the
 	// end (the next local midnight) of the day N days after today in `zone`,
 	// a week seven days; Until D the end of local day D, today included. A
 	// day's end is its next local midnight, so a day with a DST change is 23
-	// or 25 hours long. A null `zone` (no team zone set) is UTC.
+	// or 25 hours long; D at most 365 days after today. A null `zone` (no
+	// team zone set) is UTC.
 	std::expected<std::optional<std::chrono::sys_seconds>, highlight_refusal> highlight_end(
 	  const highlight_choice& c, std::chrono::sys_seconds now, const std::chrono::time_zone* zone);
 

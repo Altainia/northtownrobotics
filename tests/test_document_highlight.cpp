@@ -166,6 +166,42 @@ TEST_CASE("document_highlight: Until yesterday is refused as past", "[document_h
 	      "Choose today or a later date.");
 }
 
+TEST_CASE("document_highlight: Until is at most a year ahead, never saved as no end", "[document_highlight]")
+{
+	// 2027-03-10 in Chicago: 365 days ahead is 2028-03-09 (2028 is a leap year).
+	const auto year = documents::highlight_end(until("2028-03-09"), now_utc, chicago());
+	REQUIRE(year.has_value());
+	REQUIRE(year->has_value());
+	CHECK(**year == day_start(2028, 3, 10) + 6h);
+
+	for(const std::string text: {"2028-03-10", "9999-12-31", "2100-01-01"})
+	{
+		INFO(text);
+		const auto end = documents::highlight_end(until(text), now_utc, chicago());
+		REQUIRE_FALSE(end.has_value());
+		CHECK(end.error() == highlight_refusal::far_date);
+	}
+	CHECK(documents::highlight_refusal_sentence(highlight_refusal::far_date, span_unit::days) ==
+	      "Choose a date within a year.");
+
+	// With no team zone the bound is UTC's day.
+	CHECK(documents::highlight_end(until("2028-03-09"), now_utc, nullptr).has_value());
+	CHECK_FALSE(documents::highlight_end(until("2028-03-10"), now_utc, nullptr).has_value());
+}
+
+TEST_CASE("document_highlight: a choice outside the three kinds is refused as no choice, never a bad date",
+          "[document_highlight]")
+{
+	highlight_choice odd;
+	odd.how        = static_cast<highlight_choice::kind>(7);
+	odd.until_date = "2027-03-14";
+	const auto end = documents::highlight_end(odd, now_utc, chicago());
+	REQUIRE_FALSE(end.has_value());
+	CHECK(end.error() == highlight_refusal::unknown_choice);
+	CHECK(documents::highlight_refusal_sentence(highlight_refusal::unknown_choice, span_unit::days) ==
+	      "Choose how long to highlight it.");
+}
+
 TEST_CASE("document_highlight: a blank or impossible date is refused", "[document_highlight]")
 {
 	for(const std::string text: {"2027-02-30", "", "tomorrow", "2027-3-14", " 2027-03-14"})

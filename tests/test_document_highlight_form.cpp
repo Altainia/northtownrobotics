@@ -299,6 +299,16 @@ TEST_CASE("document_highlight_form: each refusal is said on its field, marked in
 	CHECK(value_of(*screen, "documents-highlight-date") == yesterday);
 	CHECK(value_of(*screen, "documents-highlight-count") == "53");
 
+	// More than a year ahead: refused on the date, the typing kept.
+	const auto far = day_from_today(366);
+	type_into(*screen, "documents-highlight-date", far);
+	click(*screen, "documents-highlight-save");
+	CHECK(text_of(*screen, "documents-highlight-date-error") == "Choose a date within a year.");
+	CHECK(value_of(*screen, "documents-highlight-date") == far);
+	type_into(*screen, "documents-highlight-date", "9999-12-31");
+	click(*screen, "documents-highlight-save");
+	CHECK(text_of(*screen, "documents-highlight-date-error") == "Choose a date within a year.");
+
 	CHECK_FALSE(f.db.find(f.slip)->highlighted_at.isValid());
 	CHECK(dialog(*screen).is_open());
 }
