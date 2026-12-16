@@ -138,6 +138,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-15-document-highlights-design.md` — highlighting a team document (Indefinitely,
   For, Until), the Highlighted section on `/documents` with its dots, the Documents link's steady glow, and the bell for
   every role
+- `docs/superpowers/specs/2026-12-15-dynamic-updates-design.md` — open tabs catching up by themselves: a tick
+  from each visible tab, the header icons within a minute, the task board and Accounts in place within five seconds,
+  and why it polls rather than pushes
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -949,6 +952,59 @@ member-area refresh); its text stays "Documents", and the `aria-label` is always
 colour roles are `highlight-surface`, `highlight-link` and `highlight-glow` (the glow and the section's gold edge are
 decoration, with no pair; the words carry the state), with the pairs `*-highlight` and `ui-brand-highlight`. **Every
 signed-in role has the bell** (the header_panel paragraph, below).
+
+Dynamic updates (spec `2026-12-15-dynamic-updates-design.md`) is complete. **Every signed-in tab with scripts ticks**
+(`resources/js/live_updates.js`, `window.ntrLiveTick`, `northtown_app`'s `liveTick` `JSignal<std::string, std::string>`
+carrying `document.activeElement.id` and `ntrDialog.dirtyOpen()`, defined in the constructor and again in
+`enableAjax()`, never a `JSlot`) on the period `<html data-live-period>` names (`ui::live_period_ms`,
+`src/widgets/live_period.hpp`: 5000 on every board path `tasks::board_filter_from` accepts and on the account list,
+60000 on every other signed-in page, 0 signed out and before the upgrade, a new period counted from its change), only
+while the page is visible (a tab shown again past its due time sends one tick, never a burst), and never while a tick is
+in flight, any request of the tab's own is pending (a count over `XMLHttpRequest.prototype.send`, Wt's server-push long
+poll included) or a drag is active; a skipped tick is tried again a second later. **A tick is an event**: `live_tick`
+re-checks the sign-in first (ended: retired, as a press), then `ui::live_tick_step_for` (`live_tick.hpp`) decides: the
+current route's verdict changed for this viewer (`ui::route_verdict_for`, `src/widgets/live_access.{hpp,cpp}`: the route's
+gates and an access variant — `admin::access_of` on every `/admin` path, the board's own `tasks::permissions_for` bits on
+`/tasks`, `may_view_changes` (`src/admin/review_access.hpp`) only on the comment route — the check `try_admin_path`,
+`try_tasks_path` and `try_notifications_path` start from) or another user: `navigate` (`handle_path` for the same path);
+only the member area's shape changed (`ui::member_area_shape_of`, which `populate_member_area` and `refresh_badge` draw
+every link and the bell's task half from): rebuild the member area alone, never the content; anything else (a grant the
+screen does not draw, such as "Changing their own name"): record it, redraw nothing. Then `live_refresh_header()` (the
+bell's and the mail icon's `header_panel::live_refresh()`, and the Documents link, each only when its counters moved) and
+the current `ui::live_screen`'s `live_update()` (a screen registers with `render_context::show_live(this)`, must be a
+`Wt::WObject`, reads the tick's facts through `current_live_facts()`, and is forgotten by `retire_content`). **What a tick
+never does**: move the focus (except a focused card's or row's control following it, through
+`ui::focus_in_place_if_lost`, or to its column heading or the table caption when it left), scroll, close a popup, panel
+or menu, or touch typing. **The board in place** (`board_view`): `tasks::board_revision_now()`
+(`src/tasks/board_revision.hpp`, in memory, one per process, raised after the commit of every write a card or column
+shows — create, a title, type, end date or assignee edit, move, archive, unarchive, blockers, type create, rename,
+recolor and delete, an assignment purge, a review's moves, a display name — never a description, start date, comment,
+watch or notification; read **before** the load) against what it drew; it reloads under its own filter and redraws only
+what `tasks::diff_board` (`board_diff.hpp`, pure: removed, moved by the fewest cards, added, changed by the card's
+fingerprint) finds, each redrawn card `.board-card-updated` (an outline in the `board-updated` role, no transition, taken
+off by the browser after 2 s); the tab that made a change tints nothing; a focused card that changed column is said as a
+toast, "<title> moved to <column>.", one that went "<title> was archived." (one only filtered out says nothing); it waits
+while a "⋯" menu is open or the New task popup holds typing. **The quick look is told, never redrawn**
+(`quick_look::live_check()`, from the board only; the timeline has no ticks): a task version past the editor's
+`loaded_version()` shows "This task was changed since you opened it. Reload it to see the change." once in
+`#quick-look-changed` with `#quick-look-reload` (asking "Discard what you've entered?" first when there is unsaved work,
+then drawing the task again in the open popup, the old holder retired into `m_retired`); archived or gone, "This task was
+archived since you opened it." in `#quick-look-archived` with a Close that is a close request. **Accounts in place**
+(`accounts_view`): `auth::accounts_revision_now()` (`src/auth/accounts_revision.hpp`, in memory, raised after the commit of
+every write the list or Manage shows — create, delete, role, a claim with a password or Google, a Google link or unlink,
+a password removed, a claim or reset link, a display name, an email set, confirmed or removed, an attendance number, each
+per-person grant — never a sign-in or token refresh), redrawing only what `admin::diff_accounts` (`accounts_diff.hpp`)
+finds under the search and chip in force, each row's cells tinted `.account-row-updated` (an inset shadow in the
+`account-updated` role) for 2 s; a focused Manage button follows its row, else `#accounts-caption`. **An open Manage**
+(`account_manage::live_update`) redraws every part that holds no typing (the role row with Change role moved and the
+number row typed in or focused are kept), keeps the focus by id, else its heading, and points its close back at the
+redrawn row; it waits while its confirm or name popup is over it and catches up at the first tick after
+(`live_pending()`); a deleted account says "This account was deleted." with a Close; a claim link still shown once the
+account is set up elsewhere says "This link has been used." (`#claim-link-used`). **`NORTHTOWN_E2E_LIVE_PERIOD_MS`** is
+test-only, like `NORTHTOWN_E2E_GOOGLE_BASE`: a ceiling (500–600000 ms) on both periods, honored only alongside
+`NORTHTOWN_SIGNIN_MAX_PER_HOUR`, said on stderr; the e2e suite does not set it. `docs/known-issues.md`, "Dynamic updates",
+has the limits (a visible tab keeps its Wt session, the XHR wrapper to re-check on a Wt upgrade, the in-memory revisions,
+a navigating tick on a redirecting route pushing a history entry, the per-tick reads).
 
 ## Project-specific hazards
 
@@ -1967,7 +2023,8 @@ inside the update; `ui::focus_heading_in_place(container_id)` focuses the first 
 element (the site's `main-content`), or the element itself, made focusable with `tabindex="-1"`, never
 `<body>`, for a control that has gone with nothing standing in for it; and
 `ui::focus_selector_in_place(selector)` focuses an element that cannot keep an id (a `<summary>` drawn in
-template markup). Never Wt's `setFocus` for
+template markup). `ui::focus_in_place_if_lost` and `ui::focus_heading_in_place_if_lost` do the same only while the
+focus is lost (on `<body>`), for a tick, which must never take a focus the person has moved since. Never Wt's `setFocus` for
 any (see the `page_link` entry above). The member area's choice between them is
 `src/widgets/member_area_focus.hpp` (`move_focus`).
 
@@ -2025,7 +2082,12 @@ close it and return focus to the button; `refresh()` closes it **without** movin
 The constructor asks the host nothing (a subclass's members are what the callbacks read), so the host
 calls `refresh()` once its sources are ready. `refresh()` overrides `Wt::WWidget::refresh()`, which Wt
 itself calls on a page reload of a live session or a locale change, so it must stay cheap and must not
-move focus. `tasks::notification_badge` is built on it (prefix
+move focus. **`live_refresh()` is a tick's**: it asks the config's `fingerprint` (a few counters, never rows) and, only
+when it differs from what was drawn, calls `load` and redraws the numeral and name where they changed; **it never
+collapses an open panel or moves the focus** (an open panel's rows are redrawn at its next open, a closed one's at once;
+a renamed task or actor reaches the rows at the next navigation). Both read the fingerprint before the load. The
+Documents link is written only when its count moved, and the highlights are read once per event for the link and the
+bell (`northtown_app::document_counts_now`). `tasks::notification_badge` is built on it (prefix
 `notification`, `ntNotifOutside`), **for every signed-in role**: its sources are the task notifications (read only
 for a `use_task_board` holder; without it `task_db` is never asked and `#notifications-view-all` is not drawn, since
 `/notifications` is their 404), the attendance notice (a student's) and the **document notice** (`documents_source`, the
@@ -2551,6 +2613,12 @@ covers and confirm the test fails before trusting it.
 
 **`data-scripted` is set by `nav.js` as a page loads, before Wt's upgrade**: before pressing a scripted control, wait for
 the control itself (a `scripted_slot`'s button), not that attribute.
+
+**Every signed-in page ticks** (dynamic updates), the board and Accounts every 5 s: a test that needs a page to stay
+stale against another browser's write calls `holdLiveTicks(page)` (`e2e/wt-helpers.ts`), or makes the other write while
+this page holds a drag (no tick is sent during one); a test of the catch-up calls `hurryLiveTicks(page, ms)` for its own
+page only. Cross-context writes go through the server, never into the database: the board and accounts revisions are in
+memory.
 
 **Two e2e races that look like flakes.** Wt's `setFocus` runs on a 10 ms timer after the response,
 so after an action whose response focuses something (a popup's first field) wait for that focus

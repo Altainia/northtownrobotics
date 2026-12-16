@@ -616,7 +616,7 @@ const SETUP_TAG = /@setup\b/;
 // One expression for both projects, so a spec is in exactly one of them; a
 // file not named here is in `main`, which is always correct, only perhaps
 // slower. By measured time, a file over about three minutes belongs here.
-const LONG_SPECS = /\/(a11y-states|admin|tasks|google-sign-in|no-sideways-scroll|page-drafts|sign-out-elsewhere|accounts)\.spec\.ts$/;
+const LONG_SPECS = /\/(a11y-states|admin|tasks|google-sign-in|no-sideways-scroll|page-drafts|sign-out-elsewhere|accounts|live-updates)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './specs',
