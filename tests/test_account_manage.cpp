@@ -2693,7 +2693,20 @@ TEST_CASE("live: a claim link shown is said to have been used once the account i
 	auto* const note = find_by_id<Wt::WWidget>(*f.widget, "claim-link-used");
 	REQUIRE(note != nullptr);
 	CHECK(text_of(*f.widget, "claim-link-used") == "This link has been used.");
-	CHECK(note->attributeValue("aria-live").toUTF8() == "polite");
+	// Static text, drawn with the section: a live region arriving with its
+	// words is often not read, so the toast says it, once.
+	CHECK(note->attributeValue("aria-live").empty());
+	CHECK(test_support::toast_said() == "This link has been used.");
+	const auto used_toasts = [&f] {
+		return std::ranges::count(f.toasts.shown(), std::string{"This link has been used."});
+	};
+	CHECK(used_toasts() == 1);
+	// Drawn again (a rename elsewhere): still there, and not said again.
+	f.toasts.clear();
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.member_id, "Ada Q").has_value());
+	tick(*f.widget);
+	CHECK(text_of(*f.widget, "claim-link-used") == "This link has been used.");
+	CHECK(used_toasts() == 0);
 }
 
 TEST_CASE("live: Manage holding a focused number field stays pending, and draws the number once it is let go")
@@ -2727,4 +2740,24 @@ TEST_CASE("live: Manage waiting beneath a question is pending until it has caugh
 	tick(*f.widget);
 	CHECK_FALSE(f.widget->live_pending());
 	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Password");
+}
+
+TEST_CASE("live: a rebuild of Manage after waiting beneath the name popup is no longer pending")
+{
+	name_fixture f;
+	click(*f.widget, "manage-name-open-" + f.id());
+	REQUIRE(f.name_dialog->is_open());
+	// A change elsewhere while the name popup is over Manage: Manage waits.
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.coach_id), f.student_id, true));
+	f.widget->live_update(ui::live_facts{.focused_id = "manage-name-field", .dirty_dialogs = {}});
+	REQUIRE(f.widget->live_pending());
+
+	// The save redraws Manage from a fresh read: nothing is left to catch up.
+	auto* const field = find_by_id<Wt::WLineEdit>(*f.name_dialog, "manage-name-field");
+	REQUIRE(field != nullptr);
+	field->setText(Wt::WString::fromUTF8("Samwise"));
+	click(*f.name_dialog, "manage-name-save");
+	REQUIRE_FALSE(f.name_dialog->is_open());
+	CHECK(text_of(*f.widget, "manage-name-value-" + f.id()) == "Samwise");
+	CHECK_FALSE(f.widget->live_pending());
 }

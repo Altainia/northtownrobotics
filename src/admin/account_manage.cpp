@@ -37,6 +37,7 @@
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -415,7 +416,8 @@ namespace admin
 		m_number_edit = nullptr;
 		m_number_drawn.clear();
 		m_drawn_print.clear();
-		m_held_stale = false;
+		m_held_stale  = false;
+		m_live_waited = false;
 	}
 
 	void account_manage::build_from(const auth::user_entry& entry)
@@ -1346,9 +1348,16 @@ namespace admin
 			const auto token = m_last_claim_path.substr(paths::claim_prefix.size());
 			if(m_deps.users.has_usable_credential(m_user_id) && !m_deps.users.claim_token_user(token).has_value())
 			{
+				// Static text: the section is drawn afresh with it, and a live
+				// region that arrives holding its words is often not read. The
+				// toast says it, once per link.
 				auto* const used = ui::add_paragraph(parent, "This link has been used.", "claim-link-used");
 				used->setId("claim-link-used");
-				used->setAttributeValue("aria-live", "polite");
+				if(m_claim_used_told != m_last_claim_path)
+				{
+					m_claim_used_told = m_last_claim_path;
+					ui::toast("This link has been used.");
+				}
 			}
 		}
 	}
