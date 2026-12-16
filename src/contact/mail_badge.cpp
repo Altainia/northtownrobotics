@@ -76,11 +76,11 @@ namespace contact
 			           std::to_string(summary.id_sum) + ":" + std::to_string(static_cast<int>(self->m_formats.order)) +
 			           (self->m_formats.clock_24h ? "h24" : "h12");
 		    },
-		  .load = [self] { self->load(); },
+		  .load = [self] { self->read_mail(); },
 		};
 	}
 
-	void mail_badge::load()
+	void mail_badge::read_mail()
 	{
 		// Asked every time, never cached: whether contact is in use, and
 		// whether this session may still read the inbox, can both change
@@ -108,7 +108,7 @@ namespace contact
 		// visible icon can hold it.
 		const auto focus_id = Wt::WApplication::instance()->focus();
 		const bool focused  = !isHidden() && !focus_id.empty() && findById(focus_id) != nullptr;
-		ui::header_panel::refresh(); // load() above, then the redraw
+		ui::header_panel::refresh(); // read_mail() above, then the redraw
 		const bool shown = m_loaded_shown;
 		if(!shown)
 		{
