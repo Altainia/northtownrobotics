@@ -494,6 +494,46 @@ test('a coach demoted elsewhere while on Accounts is drawn the ordinary 404 at t
   }
 });
 
+// A demotion that leaves the page's own route open (every signed-in role may
+// open /documents) rebuilds only the member area at the tick: the bell stays,
+// for the document notice, but its task half goes, "View all notifications"
+// with it (/notifications is a parent's 404). Nobody presses anything.
+test('a coach made a parent elsewhere keeps the bell without View all notifications, at the next tick', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const coach = await members.create(browser, 'to-parent', 'Coach');
+  const context = await newContext(browser);
+  const a = await adminContext(browser);
+  try {
+    const page = await context.newPage();
+    await signIn(page, coach);
+    await gotoSettled(page, '/documents');
+    await expect(page.locator('#member-tasks')).toBeVisible();
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notifications-view-all')).toBeVisible();
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notification-panel')).toBeHidden();
+    await page.evaluate(() => ((window as unknown as { __sentinel?: string }).__sentinel = 'live'));
+    await hurryLiveTicks(page, 1_000);
+
+    const id = await openManagePage(a.page, coach.username);
+    await setForm(a.page, [[`#role-select-${id}`, { option: 'Parent' }]]);
+    await clickSettled(a.page, `#apply-role-${id}`);
+    await expect(manageStatus(a.page)).toContainText('to Parent.');
+
+    await expect(page.locator('#member-tasks')).toHaveCount(0, WITHIN_A_TICK);
+    await expect(page.locator('#documents-heading')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __sentinel?: string }).__sentinel)).toBe('live');
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notification-panel')).toBeVisible();
+    await expect(page.locator('#notifications-view-all')).toHaveCount(0);
+  } finally {
+    await a.context.close();
+    await context.close();
+  }
+});
+
 test('a tab whose sign-in ended elsewhere is signed out at its next tick', async ({ browser }) => {
   test.setTimeout(150_000);
   const member = await members.create(browser, 'ended', 'Coach');
