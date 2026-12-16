@@ -2934,3 +2934,27 @@ TEST_CASE("live: a card still tinted can change again or leave at the next tick"
 	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
 	CHECK(b.card(wire) == nullptr);
 }
+
+TEST_CASE("live: an open quick look gets its note from the board's tick, even for a change no card draws")
+{
+	live_board b{"board-live-quick-look-note"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->open_quick_look_for_test(mount);
+	auto* const editor = b.board->quick_look_for_test();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Mount, typed");
+
+	auto t = b.db.find_task(mount).value();
+	REQUIRE(
+	  b.db
+	    .update_task(mount, tasks::update_fields{.title = t.title, .description = "Use 4-40 screws."}, t.version, 2)
+	    .has_value());
+	b.tick({}, {"board-dialog"});
+
+	auto* const note = dynamic_cast<Wt::WText*>(b.board->findById("quick-look-changed"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "This task was changed since you opened it. Reload it to see the change.");
+	CHECK(b.board->quick_look_for_test() == editor);
+	CHECK(editor->title_value() == "Mount, typed");
+}

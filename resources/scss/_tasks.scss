@@ -2352,3 +2352,25 @@ html:has(.task-save-bar) {
   border: 2px solid v.role(border);
   border-radius: 4px;
 }
+
+// The quick look's note (a tick found the task changed or archived since the
+// popup was drawn): the editors' unsaved-copy look, above the task. Its two
+// polite regions are on the page, empty and drawn (never display: none, which
+// some screen readers do not announce out of), from the open; an empty one
+// takes no room.
+.quick-look-note.is-shown {
+  padding: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+}
+
+.quick-look-note-text {
+  margin: 0;
+  font-weight: 600;
+}
+
+.quick-look-note-actions {
+  margin-top: v.$space-sm;
+}
