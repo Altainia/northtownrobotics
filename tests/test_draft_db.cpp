@@ -132,6 +132,41 @@ TEST_CASE("a draft started after a discard never takes a version the discarded o
 	CHECK_FALSE(seen.contains(db.find(admin::entity_kind::robot, 1)->version));
 }
 
+TEST_CASE("a draft older than the item's revision never lets its version come back", "[draft_db]")
+{
+	// A draft saved before item_revision existed: its version is above the
+	// revision the item has now.
+	const auto      path = test_support::unique_temp_path("draft-db-legacy").string() + ".sqlite3";
+	admin::draft_db db{path};
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("legacy"), std::nullopt, 7, 4) == admin::draft_save::saved);
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("update content_draft set draft_version = 5");
+		other.execute("update item_revision set revision = 1");
+		t.commit();
+	}
+	const int held = db.find(admin::entity_kind::page, 3)->version;
+	REQUIRE(held == 5);
+
+	std::set<int> seen{held};
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("tab b"), held, 7, 4) == admin::draft_save::saved);
+	seen.insert(db.find(admin::entity_kind::page, 3)->version);
+	REQUIRE(db.discard(admin::entity_kind::page, 3));
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("new"), std::nullopt, 8, 4) == admin::draft_save::saved);
+	int now = db.find(admin::entity_kind::page, 3)->version;
+	CHECK_FALSE(seen.contains(now));
+	seen.insert(now);
+	REQUIRE(db.save(admin::entity_kind::page, 3, payload("new again"), now, 8, 4) == admin::draft_save::saved);
+	now = db.find(admin::entity_kind::page, 3)->version;
+	CHECK_FALSE(seen.contains(now));
+
+	// The first tab, still holding version 5, cannot overwrite the new draft.
+	CHECK(db.save(admin::entity_kind::page, 3, payload("from the old tab"), held, 7, 4) == admin::draft_save::stale);
+	CHECK(db.find(admin::entity_kind::page, 3)->payload.snapshot_json == "new again");
+}
+
 TEST_CASE("all lists newest saved first", "[draft_db]")
 {
 	auto db = make_db();

@@ -308,6 +308,19 @@ namespace admin
 			return next;
 		}
 
+		// Raises the item's revision to at least `at_least`, inside the
+		// caller's transaction: a draft whose version came from a draft
+		// older than the revision leaves the revision no lower than it.
+		void raise_item_revision_to_locked(Wt::Dbo::Session& session, entity_kind kind, long long entity_id,
+		                                   long long at_least)
+		{
+			session
+			  .execute("update item_revision set revision = max(revision, ?) where entity_kind = ? and entity_id = ?")
+			  .bind(at_least)
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
+		}
+
 		// The item's revision, read on `session` inside the caller's
 		// transaction: 0 for an item never raised.
 		long long revision_of(Wt::Dbo::Session& session, entity_kind kind, long long entity_id)
@@ -691,10 +704,12 @@ namespace admin
 			// draft too (a discard raises it as well), so a tab still holding a
 			// discarded draft's version cannot pass the check against a later
 			// draft. Never below the old rule's, for a draft older than the
-			// revision.
+			// revision; and then the revision is raised to the version, in
+			// this transaction, so a later draft starts above it.
 			raise_item_revision_locked(dbo(), kind, entity_id);
 			const int version = static_cast<int>(
 			  std::max<long long>(revision_of(dbo(), kind, entity_id), expected_version ? *expected_version + 1 : 1));
+			raise_item_revision_to_locked(dbo(), kind, entity_id, version);
 
 			if(!expected_version)
 			{
