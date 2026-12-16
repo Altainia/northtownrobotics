@@ -1247,8 +1247,9 @@ namespace tasks
 	void board_view::live_update()
 	{
 		// A drag in progress needs no wait here: live_updates.js sends no
-		// tick while html.board-drag-active is set, and the server holds no
-		// drag of its own until the drop.
+		// tick while html.board-drag-active is set, board_drag.js lifts no
+		// card while a tick is in flight (so this answer never lands under a
+		// drag), and the server holds no drag of its own until the drop.
 		if(live_waits())
 		{
 			return;
