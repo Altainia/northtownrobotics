@@ -115,6 +115,13 @@ namespace documents
 		std::optional<Wt::WDateTime>      seen_at;
 	};
 
+	// Selects document_db's read-only constructor: find() only, no
+	// migration. A tag a call site must name, as auth::read_only_session_lookup.
+	struct read_only_lookup_t
+	{
+	};
+	inline constexpr read_only_lookup_t read_only_lookup{};
+
 	// The only class that touches document_heading, document,
 	// document_highlight_role and document_seen (domain "documents", at
 	// version 2: the highlight columns and tables). Every
@@ -128,13 +135,6 @@ namespace documents
 	// by the next transaction on this thread's shared session. Positions are
 	// unique within their scope (the headings; a heading's documents) and may
 	// have gaps.
-	// Selects document_db's read-only constructor: find() only, no
-	// migration. A tag a call site must name, as auth::read_only_session_lookup.
-	struct read_only_lookup_t
-	{
-	};
-	inline constexpr read_only_lookup_t read_only_lookup{};
-
 	class document_db
 	{
 	public:
