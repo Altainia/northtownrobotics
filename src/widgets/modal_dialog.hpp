@@ -94,6 +94,8 @@ namespace ui
 		// before close(), or from inside a closed() handler — for either kind
 		// of close.
 		void return_focus_to(const Wt::WWidget& target);
+		// The DOM id return_focus_to() named for the next close, or empty.
+		const std::string& focus_after_for_test() const { return m_focus_after; }
 
 		// dialog.js's report that the browser closed the dialog itself,
 		// carrying the open_serial() of the open it closed. A report for an

@@ -102,6 +102,7 @@ namespace tasks
 		m_task_id          = task_id;
 		m_title            = task.title;
 		m_note_kind        = note_kind::none;
+		m_asking_reload    = false;
 		m_notes_drawn      = 0;
 		m_note_actions     = nullptr;
 
@@ -156,6 +157,9 @@ namespace tasks
 			{
 				m_dialog.mark_clean();
 			}
+			// A save refused as stale adopts the task as it is now: the
+			// changed note has nothing left to say.
+			clear_caught_up_note();
 		});
 		m_dialog.on_next_close([this, task_id, holder] { closed(task_id, holder); });
 	}
@@ -179,7 +183,38 @@ namespace tasks
 		if(m_note_kind == note_kind::none && task->version != m_editor->loaded_version())
 		{
 			show_note(note_kind::changed);
+			return;
 		}
+		if(m_note_kind == note_kind::changed && task->version == m_editor->loaded_version())
+		{
+			clear_note();
+		}
+	}
+
+	void quick_look::clear_caught_up_note()
+	{
+		if(m_note_kind != note_kind::changed || m_editor == nullptr || !m_dialog.is_open())
+		{
+			return;
+		}
+		const auto task = m_deps.db.find_task(m_task_id);
+		if(task.has_value() && !task->is_archived && task->version == m_editor->loaded_version())
+		{
+			clear_note();
+		}
+	}
+
+	void quick_look::clear_note()
+	{
+		// Retired, not destroyed, as show_note's.
+		if(m_note_actions != nullptr)
+		{
+			m_retired_actions = m_note->removeWidget(m_note_actions);
+			m_note_actions    = nullptr;
+		}
+		m_note->removeStyleClass("is-shown");
+		m_changed_text->setText("");
+		m_note_kind = note_kind::none;
 	}
 
 	void quick_look::show_note(note_kind kind)
@@ -215,6 +250,12 @@ namespace tasks
 		}
 		m_note_kind = kind;
 		++m_notes_drawn;
+		// Archived while Reload's question is open: Reload is gone, so
+		// whichever way the question is answered the focus comes here.
+		if(kind == note_kind::archived && m_asking_reload && m_deps.confirm != nullptr && m_deps.confirm->is_open())
+		{
+			m_deps.confirm->return_focus_to(*m_note_actions->widget(0));
+		}
 	}
 
 	void quick_look::reload_pressed()
@@ -236,7 +277,12 @@ namespace tasks
 				return;
 			}
 			auto* const holder = m_holder;
+			if(m_note_actions == nullptr || m_note_actions->count() == 0)
+			{
+				return;
+			}
 			const auto& opener = *m_note_actions->widget(0);
+			m_asking_reload    = true;
 			m_deps.confirm->ask(
 			  ui::confirmation{
 			    .question     = "Discard what you've entered?",
@@ -248,6 +294,7 @@ namespace tasks
 			    .must_type    = std::nullopt,
 			    .on_confirm =
 			      [this, holder](const std::string&) {
+				      m_asking_reload = false;
 				      // The same use, still open: a question answered late
 				      // reloads nothing else.
 				      if(m_holder != holder || !m_dialog.is_open())
@@ -259,7 +306,7 @@ namespace tasks
 					      m_deps.confirm->return_focus_to(*target);
 				      }
 			      },
-			    .on_cancel = {},
+			    .on_cancel = [this] { m_asking_reload = false; },
 			    .details   = {},
 			  },
 			  opener);
@@ -285,9 +332,17 @@ namespace tasks
 		const auto task = m_deps.db.find_task(m_task_id);
 		if(!task.has_value() || task->is_archived)
 		{
-			// Archived since the note was drawn: the archived note says so,
-			// and the typing stays.
-			show_note(note_kind::archived);
+			// Archived since the note was drawn: the archived note says so
+			// (once: a tick may have drawn it while Reload's question was
+			// open), and the typing stays. The focus goes to its Close.
+			if(m_note_kind != note_kind::archived)
+			{
+				show_note(note_kind::archived);
+			}
+			if(m_note_actions == nullptr || m_note_actions->count() == 0)
+			{
+				return nullptr;
+			}
 			return m_note_actions->widget(0);
 		}
 		m_deps.db.mark_task_viewed(m_deps.viewer_id, m_task_id);

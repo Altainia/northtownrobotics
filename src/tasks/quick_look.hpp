@@ -153,6 +153,12 @@ namespace tasks
 		void closed(long long task_id, Wt::WWidget* holder);
 		void return_focus_to(const Wt::WWidget& target);
 		void show_note(note_kind kind);
+		// Takes the changed note away (the editor has caught up with the
+		// row: a stale save's adopt).
+		void clear_note();
+		// clear_note when the changed note shows and the editor's
+		// loaded_version() is the row's.
+		void clear_caught_up_note();
 		void reload_pressed();
 		// Draws the task again in the open popup, retiring the current
 		// holder (the press may be running inside it). Returns the control
@@ -172,6 +178,8 @@ namespace tasks
 		Wt::WContainerWidget*      m_note_actions{nullptr};
 		note_kind                  m_note_kind{note_kind::none};
 		int                        m_notes_drawn{0};
+		// Reload's "Discard what you've entered?" is open.
+		bool                       m_asking_reload{false};
 		std::string                m_title;
 		std::optional<std::string> m_archived_title;
 		std::string                m_returned_focus;

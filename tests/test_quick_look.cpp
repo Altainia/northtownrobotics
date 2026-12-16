@@ -468,6 +468,101 @@ TEST_CASE("live: Reload with something typed asks first", "[quick_look][live]")
 	CHECK(db.find_task(id)->title == "Fix the intake");
 }
 
+TEST_CASE("live: archived while Reload's question is open, the note is drawn once and the focus goes to Close",
+          "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-archived-asking"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Half typed");
+
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	auto* const reload = button_in(host.root, "quick-look-reload");
+	REQUIRE(reload != nullptr);
+	reload->clicked().emit(Wt::WMouseEvent{});
+	auto* const question = dynamic_cast<ui::modal_dialog*>(host.confirm->findById("timeline-confirm"));
+	REQUIRE(question != nullptr);
+	REQUIRE(question->is_open());
+
+	// A tick while the question is open finds the task archived.
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+	host.look->live_check();
+	REQUIRE(host.look->notes_drawn_for_test() == 2);
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+	REQUIRE(button_in(host.root, "quick-look-archived-close") != nullptr);
+	// Reload is gone: either answer's close focuses Close.
+	CHECK(question->focus_after_for_test() == "quick-look-archived-close");
+
+	SECTION("Discard")
+	{
+		auto* const discard = button_in(*host.confirm, "quick-look-reload-confirm-action");
+		REQUIRE(discard != nullptr);
+		discard->clicked().emit(Wt::WMouseEvent{});
+	}
+	SECTION("Keep editing")
+	{
+		auto* const keep = button_in(*host.confirm, "quick-look-reload-confirm-safe");
+		REQUIRE(keep != nullptr);
+		keep->clicked().emit(Wt::WMouseEvent{});
+	}
+	CHECK_FALSE(question->is_open());
+	// Drawn once: the answer drew no second archived note.
+	CHECK(host.look->notes_drawn_for_test() == 2);
+	CHECK(text_of(host.root, "quick-look-archived") == "This task was archived since you opened it.");
+	CHECK(button_in(host.root, "quick-look-archived-close") != nullptr);
+	CHECK(host.look->editor() == editor);
+	CHECK(editor->title_value() == "Half typed");
+	CHECK(host.dialog->is_open());
+}
+
+TEST_CASE("live: the changed note goes once a save refused as stale has adopted the task", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-stale-adopt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	REQUIRE(button_in(host.root, "quick-look-reload") != nullptr);
+
+	// Saved over the newer row: refused, and the editor adopts it.
+	editor->set_title_for_test("Fix the intake now");
+	editor->save_for_test();
+	REQUIRE(editor->loaded_version() == db.find_task(id)->version);
+
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+
+	// And a tick after says nothing; the next change elsewhere is said again.
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	edit_elsewhere(db, id, "Use the newest roller.");
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed") ==
+	      "This task was changed since you opened it. Reload it to see the change.");
+}
+
 TEST_CASE("live: a closed quick look checks nothing", "[quick_look][live]")
 {
 	Wt::Test::WTestEnvironment  env;
