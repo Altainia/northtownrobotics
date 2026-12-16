@@ -670,6 +670,11 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
   "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
   same either way). It stays until Wt exposes the SQLite result code.
+- **A highlight saved with an end more than a year away cannot be saved again unchanged.** Until now refuses a
+  day past a year from today ("Choose a date within a year."), and a span reopens as Until its last day, so a
+  highlight whose end was already that far (saved before the limit, or by a hand-written row) is refused
+  when Highlighted… is saved as it opened. Indefinitely, a nearer end or Stop highlighting still save, and
+  the highlight stays as it was until then. No such highlight can be made now, so it is left.
 
 ### Alt text per use
 
