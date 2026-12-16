@@ -123,7 +123,11 @@ export async function gotoSettled(page: Page, url: string) {
 // browser changed something since the page was drawn, which a tick would
 // otherwise draw first. live_updates.js watches the attribute; the next
 // navigation's response sets it again.
+//
+// It waits for the page's own period first: the Ajax upgrade's response sets
+// it, and a hold written before that response would be overwritten by it.
 export async function holdLiveTicks(page: Page) {
+  await page.waitForFunction(() => /^[1-9][0-9]*$/.test(document.documentElement.getAttribute('data-live-period') ?? ''));
   await page.evaluate(() => document.documentElement.setAttribute('data-live-period', '0'));
 }
 

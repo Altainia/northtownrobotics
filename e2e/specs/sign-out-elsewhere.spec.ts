@@ -12,7 +12,7 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { workingCopyOf } from '../draft-fixtures';
 import { loadSqlite, mailedLink } from '../mail-outbox';
-import { clickSettled, gotoSettled, reloadSettled, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, reloadSettled, submitForm } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A tab whose sign-in has been ended somewhere else (a claim link redeemed, a
@@ -146,6 +146,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, member);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);
@@ -222,6 +223,7 @@ test.describe('sign out elsewhere', () => {
       }
 
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // Elsewhere, signed out: "Forgot your password?", then the mailed link.
@@ -254,8 +256,10 @@ test.describe('sign out elsewhere', () => {
       await signIn(tab1, member);
       await expect(tab1.locator('.account-panel')).toBeVisible();
       await gotoSettled(tab1, '/tasks');
+      await holdLiveTicks(tab1);
       const tab2 = await a.newPage();
       await gotoSettled(tab2, '/tasks');
+      await holdLiveTicks(tab2);
       await expect(archiveTab(tab2)).toBeVisible();
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);
@@ -314,6 +318,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, first);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       await claimElsewhere(browser, first.username, SECOND_PASSWORD);
@@ -341,6 +346,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, member);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       const admin = await adminPage(browser);
@@ -413,6 +419,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, member);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await expect(page.locator('#notification-toggle')).toBeVisible();
 
@@ -448,6 +455,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, member);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await expect(page.locator('#mail-toggle')).toBeVisible();
 
@@ -594,6 +602,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(b1, member);
       await expect(b1.locator('.account-panel')).toBeVisible();
       await gotoSettled(b1, '/tasks');
+      await holdLiveTicks(b1);
       await b1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // The popup, from the Signing in card (built on the Ajax upgrade).
@@ -642,6 +651,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(b1, member);
       await expect(b1.locator('.account-panel')).toBeVisible();
       await gotoSettled(b1, '/tasks');
+      await holdLiveTicks(b1);
       await b1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // No popup without scripts: the card links to the page instead.
@@ -707,6 +717,7 @@ test.describe('sign out elsewhere', () => {
       await expect(tab1.locator('.account-panel')).toBeVisible();
       const tab2 = await a.newPage();
       await gotoSettled(tab2, '/tasks');
+      await holdLiveTicks(tab2);
       await expect(archiveTab(tab2)).toBeVisible();
 
       await clickSettled(tab1, '.account-sign-out');
@@ -741,9 +752,11 @@ test.describe('sign out elsewhere', () => {
       expect(browserCookie?.httpOnly).toBe(true);
       expect(browserCookie?.sameSite).toBe('Lax');
       await gotoSettled(tab1, '/tasks');
+      await holdLiveTicks(tab1);
       await tab1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const tab2 = await a.newPage();
       await gotoSettled(tab2, '/tasks');
+      await holdLiveTicks(tab2);
       await expect(archiveTab(tab2)).toBeVisible();
       await tab2.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
@@ -767,6 +780,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(other, { username: member.username, password: SECOND_PASSWORD });
       await expect(other.locator('.account-panel')).toBeVisible();
       await gotoSettled(other, '/tasks');
+      await holdLiveTicks(other);
       await other.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // A password change in tab 1, reached by the main navigation's link
@@ -788,6 +802,7 @@ test.describe('sign out elsewhere', () => {
       await clickSettled(tab2, '#tasks-tab-board');
       await expect(tab2).toHaveURL(/\/tasks$/);
       await expect(tab2.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+      await holdLiveTicks(tab2);
       // ...and a page load in this browser, which carries the cookie: tab 2's
       // sign-in, not tab 1's. A new tab rather than a reload of tab 1, so tab 1
       // keeps its own sign-in for the Sign out below: a reloaded tab 1 would

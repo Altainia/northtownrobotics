@@ -10,7 +10,7 @@ import { CLAIM_LINK } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import { freshMembers, newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, reloadSettled, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, reloadSettled, submitForm } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // Highlighted documents as their readers meet them (spec
@@ -281,6 +281,8 @@ test('ticking Mentors on the highlighted document reaches the mentor, and no par
     // The mentor, at the next navigation: the glow and the bell row, exactly
     // this one document (no other worker ticks Mentors on a highlight).
     await gotoSettled(m.page, '/');
+    // Held: the page must keep what it drew until its next navigation, below.
+    await holdLiveTicks(m.page);
     const link = m.page.locator('#member-documents');
     await expect(link).toHaveClass(/(^|\s)member-link-highlighted(\s|$)/);
     await expect(link).toHaveAccessibleName('Documents, 1 highlighted');

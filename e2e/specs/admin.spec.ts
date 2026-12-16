@@ -19,6 +19,7 @@ import {
   clickSettled,
   expectFormValues,
   gotoSettled,
+  holdLiveTicks,
   markUnscripted,
   reloadSettled,
   setForm,
@@ -1013,6 +1014,8 @@ test.describe('the header rebuilt under the focus', () => {
       expect(await sentinel(), 'the navigation must be an internal path change').toBe('live');
       await expect(victimPage.locator('#member-admin')).toHaveCount(0);
       await expect(victimPage.locator('#member-tasks')).toBeFocused();
+      // The board ticks: held, so Back (not a tick) is what finds the next demotion.
+      await holdLiveTicks(victimPage);
 
       // ── Mentor to Parent, with the focus on Tasks: Back to / finds it and
       // rebuilds a header with no Tasks, so the focus goes to the heading.
