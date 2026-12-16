@@ -465,8 +465,9 @@ namespace admin
 			void move_person(move_to move, const std::string& pressed_id);
 			// A drag's drop (people_drop_bridge): the card at `from` in the
 			// grid `grid_id` as last drawn (m_drawn) taken to `to`, in one
-			// manifest save, refused unless that grid is still exactly as
-			// drawn on a fresh read.
+			// manifest save, refused only when the person or the people drawn
+			// either side of `to` are gone from that grid on a fresh read, or
+			// swapped (people_order.hpp's place_drop).
 			void drop_person(const std::string& grid_id, int from, int to, int build);
 			// A card's press: the person popup, filled for the person at
 			// `index` as the grid was drawn.
@@ -2959,47 +2960,69 @@ namespace admin
 			{
 				return;
 			}
-			const auto  ref = expected[static_cast<std::size_t>(from)];
+			const auto ref = expected[static_cast<std::size_t>(from)];
+			// What tells the people of one grid apart (people_order.hpp).
+			const auto keys_of = [](const std::vector<person_ref>& refs) {
+				std::vector<person_key> keys;
+				for(const auto& person: refs)
+				{
+					keys.push_back(person.kind == person_kind::staff ? staff_key(person.name, person.role)
+					                                                 : alumni_key(person.name, person.grad_year));
+				}
+				return keys;
+			};
 			std::string sentence;
 			std::string card;
+			bool        in_place = false;
 
 			const auto mutate = [&](media::manifest_document& document) -> bool {
-				const auto check = ref.kind == person_kind::staff
-				                     ? staff_identity_check(m_document, document, ref.index, ref.name, ref.role)
-				                     : alumni_identity_check(m_document, document, ref.index, ref.name, ref.grad_year);
-				if(check == identity_check::ambiguous)
+				const bool staff     = ref.kind == person_kind::staff;
+				const bool ambiguous = staff ? staff_identity_count(m_document, ref.name, ref.role) > 1 ||
+				                                 staff_identity_count(document, ref.name, ref.role) > 1
+				                             : alumni_identity_count(m_document, ref.name, ref.grad_year) > 1 ||
+				                                 alumni_identity_count(document, ref.name, ref.grad_year) > 1;
+				if(ambiguous)
 				{
-					report(ref.kind == person_kind::staff ? staff_ambiguous_message() : alumni_ambiguous_message());
+					report(staff ? staff_ambiguous_message() : alumni_ambiguous_message());
 					return false;
 				}
-				// The person where the drag saw them, and their grid holding
-				// the same rows by index and name in the same order: else
-				// `to` means another place now. (A coach's role edited
-				// meanwhile changes no place.)
-				const auto same_places = [](const std::vector<person_ref>& a, const std::vector<person_ref>& b) {
-					return std::ranges::equal(
-					  a, b, [](const person_ref& x, const person_ref& y) { return x.index == y.index && x.name == y.name; });
-				};
-				if(check == identity_check::mismatch || !same_places(grid_refs(document, grid_id), expected))
+				// The place is the people drawn either side of it (the Pages
+				// list's rule, place_drop): refused only when the person, or
+				// those neighbours, are gone from the grid or swapped. Someone
+				// added or removed elsewhere in it moves nothing; an alumnus
+				// whose year changed is gone from this year's grid.
+				const auto current = grid_refs(document, grid_id);
+				const auto place   = place_drop(keys_of(expected), keys_of(current), static_cast<std::size_t>(from),
+				                                static_cast<std::size_t>(to));
+				if(!place.has_value())
 				{
 					report(popup_stale_move_sentence);
 					return false;
 				}
-				const auto position = static_cast<std::size_t>(to);
-				sentence            = "Moved " + ref.name + " to position " + std::to_string(position + 1) + " of " +
-				           std::to_string(count) + ".";
-				if(ref.kind == person_kind::staff)
+				const auto index = current[place->from].index;
+				// Back in its own place (someone made the same move first):
+				// nothing to write or say, and the focus kept on their card
+				// through the redraw.
+				if(place->from == place->to)
 				{
-					move_staff(document.staff, ref.index, position);
-					card = person_card_anchor(true, ref.index);
+					card     = person_card_anchor(staff, index);
+					in_place = true;
+					return false;
+				}
+				sentence = "Moved " + ref.name + " to position " + std::to_string(place->to + 1) + " of " +
+				           std::to_string(place->count) + ".";
+				if(staff)
+				{
+					move_staff(document.staff, index, place->to);
+					card = person_card_anchor(true, index);
 				}
 				else
 				{
-					card = person_card_anchor(false, move_alumnus(document.alumni, ref.index, position));
+					card = person_card_anchor(false, move_alumnus(document.alumni, index, place->to));
 				}
 				return true;
 			};
-			if(apply(mutate, [&sentence] { return sentence; }).saved)
+			if(apply(mutate, [&sentence] { return sentence; }).saved || in_place)
 			{
 				ui::focus_in_place({card});
 			}

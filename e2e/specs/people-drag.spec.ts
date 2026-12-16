@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -10,7 +10,8 @@ import {
   peopleDragWebkitAdminStateFile,
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { gotoPersonPage, personCard } from '../people';
 import { expectToast } from '../toasts';
 
 // Dragging a person's card to a new place in its grid on /admin/media/people
@@ -45,6 +46,32 @@ function coachPrefix(): string {
 
 function graduatePrefix(): string {
   return onWebkit() ? 'E2E WebKit Drag Graduate' : 'E2E Drag Graduate';
+}
+
+// A coach a test adds for itself: this spec's, never read by ownOrder.
+function addedPrefix(): string {
+  return onWebkit() ? 'E2E WebKit Drag Added' : 'E2E Drag Added';
+}
+
+// The admin in a second browser without scripts.
+async function unscriptedAdmin(browser: Browser): Promise<BrowserContext> {
+  const context = await browser.newContext({ storageState: accounts().state, javaScriptEnabled: false });
+  markUnscripted(context);
+  return context;
+}
+
+// Deletes every coach this spec added, a leftover of an aborted run included.
+async function removeAdded(page: Page): Promise<void> {
+  for (let tries = 0; tries < 10; tries += 1) {
+    await gotoSettled(page, '/admin/media/people');
+    const leftover = page.locator(`[id^="staff-card-"][aria-label^="${addedPrefix()} "]`).first();
+    if ((await leftover.count()) === 0) return;
+    const i = Number((await leftover.getAttribute('id'))!.slice('staff-card-'.length));
+    await gotoSettled(page, `/admin/media/people/staff/${i}`);
+    await clickSettled(page, `#staff-delete-${i}`);
+    await clickSettled(page, `#staff-delete-confirm-${i}-action`);
+  }
+  throw new Error('could not remove the coaches this spec added');
 }
 
 function ownYear(): number {
@@ -169,6 +196,83 @@ test.describe('dragging a card', () => {
     await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
 
     expect(await publicOrder(page, '/frc', '.staff-card h3', prefix)).toEqual(after);
+  });
+
+  // A drop is refused only when the people drawn either side of it are gone or
+  // swapped (list_order::place_in_list, as on the Pages list): a coach added
+  // to the shared staff list after this page drew it, by another browser,
+  // refuses nothing. The drop lands between two of this spec's own coaches,
+  // so no other worker's coach is a neighbour of it.
+  test('a drop lands when someone was added to the grid since it was drawn', async ({ page, browser }) => {
+    test.skip(onWebkit(), 'the mouse path is Chromium’s; WebKit runs the touch test');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openPeople(page);
+    const grid = page.locator('#people-staff-grid');
+    const prefix = coachPrefix();
+    const before = await ownOrder(grid, prefix);
+    expect(before).toHaveLength(3);
+
+    // Another browser, without scripts, adds a coach (last in the list). The
+    // name is this spec's own and this run's, never one ownOrder reads.
+    const added = `${addedPrefix()} ${Date.now().toString(36)}`;
+    const other = await unscriptedAdmin(browser);
+    const otherPage = await other.newPage();
+    try {
+      await gotoSettled(otherPage, '/admin/media/people/staff/new');
+      await otherPage.locator('#staff-add-name').fill(added);
+      await clickSettled(otherPage, '#staff-add-save');
+      await expectToast(otherPage, `Added ${added}. They are not on the site until you publish them.`);
+      // Not yet on the page that drags.
+      await expect(personCard(page, 'staff', added)).toHaveCount(0);
+
+      await card(grid, before[0]).scrollIntoViewIfNeeded();
+      await mouseDrag(page, card(grid, before[0]), await afterCard(card(grid, before[1])));
+      await waitForDomQuiet(page);
+
+      const after = moved(before, 0, 1);
+      await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
+      await expectToast(page, new RegExp(`^Moved ${before[0]} to position \\d+ of \\d+\\.$`));
+      await expect(card(grid, before[0])).toBeFocused();
+      // The redraw shows the coach added meanwhile.
+      await expect(personCard(page, 'staff', added)).toHaveCount(1);
+    } finally {
+      await removeAdded(otherPage);
+      await other.close();
+    }
+  });
+
+  // Someone else made the same move first: the drop lands where the person
+  // already is, writes and says nothing, and the focus stays on their card.
+  test('a drop where someone else already put them keeps the focus on the card', async ({ page, browser }) => {
+    test.skip(onWebkit(), 'the mouse path is Chromium’s; WebKit runs the touch test');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openPeople(page);
+    const grid = page.locator('#people-staff-grid');
+    const prefix = coachPrefix();
+    const before = await ownOrder(grid, prefix);
+    expect(before).toHaveLength(3);
+
+    // Another browser, without scripts, moves the first one after the second.
+    const other = await unscriptedAdmin(browser);
+    try {
+      const otherPage = await other.newPage();
+      await gotoPersonPage(otherPage, 'staff', before[0]);
+      await clickSettled(otherPage, '#person-later');
+      await expect(otherPage.locator('#person-position')).toHaveText(/^Position \d+ of \d+ — after “/);
+    } finally {
+      await other.close();
+    }
+
+    // The same move here, from the order as drawn.
+    await card(grid, before[0]).scrollIntoViewIfNeeded();
+    await mouseDrag(page, card(grid, before[0]), await afterCard(card(grid, before[1])));
+    await waitForDomQuiet(page);
+
+    const after = moved(before, 0, 1);
+    await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
+    await expect(card(grid, before[0])).toBeFocused();
+    await expect(page.locator('#people-editor-summary')).not.toContainText('Nothing was moved.');
+    await expect(page.locator(LEFTOVERS)).toHaveCount(0);
   });
 
   test('Escape, and a drop where it already is, leave the order as it was', async ({ page }) => {

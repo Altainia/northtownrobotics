@@ -19,6 +19,7 @@
 #include "admin/image_picker.hpp"
 #include "admin/people_cards.hpp"
 #include "admin/people_editor.hpp"
+#include "admin/people_order.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
 #include "widgets/form_checkbox.hpp"
@@ -5382,7 +5383,53 @@ TEST_CASE("a drop inside a year reorders only that year", "[people_editor][peopl
 	CHECK(attribute_of(*widget, "alumni-card-3", "data-person-index") == "2");
 }
 
-TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][people_drag]")
+TEST_CASE("a drop lands when someone was added to the grid since", "[people_editor][people_drag]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+
+	editor_fixture fixture{"people-drop-added"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	staff_entry dana;
+	dana.name    = "Dana New";
+	dana.role    = "Mentor";
+	dana.ordinal = 4;
+
+	SECTION("someone added before them in the array")
+	{
+		auto changed = seeded;
+		changed.staff.insert(changed.staff.begin(), dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+	SECTION("someone added after them")
+	{
+		auto changed = seeded;
+		changed.staff.push_back(dana);
+		REQUIRE(fixture.seed_manifest(changed).ok);
+	}
+
+	// Alice after Carol, as drawn: Dana, drawn nowhere, stays last.
+	drop(*widget, "people-staff-grid", 0, 2);
+	const auto               doc = fixture.manifest.load().document;
+	std::vector<std::string> order;
+	for(const auto i: admin::staff_order(doc.staff))
+	{
+		order.push_back(doc.staff[i].name);
+	}
+	CHECK(order == std::vector<std::string>{"Bob Mentor", "Carol Mentor", "Alice Coach", "Dana New"});
+	CHECK(test_support::toast_said() == "Moved Alice Coach to position 3 of 4.");
+	CHECK(text_of(*widget, "people-editor-summary").find("Nothing was moved.") == std::string::npos);
+}
+
+TEST_CASE("a drop whose place or person changed since moves nothing", "[people_editor][people_drag]")
 {
 	Wt::Test::WTestEnvironment  environment;
 	Wt::WApplication            app{environment};
@@ -5397,30 +5444,36 @@ TEST_CASE("a drop whose person changed since moves nothing", "[people_editor][pe
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	staff_entry dana;
-	dana.name    = "Dana New";
-	dana.role    = "Mentor";
-	dana.ordinal = 4;
-
-	SECTION("someone added before them")
+	auto        changed = seeded;
+	std::string first_card;
+	SECTION("the coach drawn before the place removed")
 	{
-		auto changed = seeded;
-		changed.staff.insert(changed.staff.begin(), dana);
-		REQUIRE(fixture.seed_manifest(changed).ok);
+		changed.staff.erase(changed.staff.begin() + 1); // Bob
+		first_card = "Alice Coach";
 	}
-	SECTION("the person still at their index, but the grid grown")
+	SECTION("the coaches drawn either side of the place swapped")
 	{
-		auto changed = seeded;
-		changed.staff.push_back(dana);
-		REQUIRE(fixture.seed_manifest(changed).ok);
+		changed.staff[1].ordinal = 3;
+		changed.staff[2].ordinal = 2;
+		first_card               = "Alice Coach";
 	}
+	SECTION("the moved coach removed")
+	{
+		changed.staff.erase(changed.staff.begin()); // Alice
+		first_card = "Bob Mentor";
+	}
+	REQUIRE(fixture.seed_manifest(changed).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
 
-	drop(*widget, "people-staff-grid", 0, 2);
+	// Alice between Bob and Carol, as drawn.
+	drop(*widget, "people-staff-grid", 0, 1);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
-	// Redrawn as the list is now.
-	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-3") != nullptr);
+	// Redrawn as the list is now: a card per coach left, and the first one
+	// the coach now at index 0.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-" + std::to_string(changed.staff.size() - 1)) != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-" + std::to_string(changed.staff.size())) == nullptr);
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label").starts_with(first_card + ", "));
 }
 
 TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_editor][people_drag]")
