@@ -63,6 +63,87 @@
   font-weight: 600;
 }
 
+// The Highlighted section (documents_view.cpp, spec 2026-12-15-document-
+// highlights-design.md): first on the page and open, on the light gold fill
+// with a gold edge along its start. Its text, muted lines, links and their
+// ring are each measured on that fill (body-, muted-, link- and
+// focus-highlight); the edge is decoration, the heading says it in words.
+.documents-highlighted-holder {
+  margin: 0 0 v.$space-lg;
+  padding: v.$space-sm v.$space-md;
+  background: v.role(highlight-surface);
+  color: v.role(text);
+  border-inline-start: 4px solid v.role(highlight-glow);
+  border-radius: 4px;
+
+  .document-title {
+    color: v.role(highlight-link);
+  }
+
+  .documents-list {
+    margin: v.$space-sm 0 0;
+  }
+
+  .document-item:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.documents-highlighted-summary {
+  min-height: 44px;
+  padding: v.$space-xs 0;
+  list-style-position: inside;
+  cursor: pointer;
+
+  h2 {
+    display: inline;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+// A star before the word, drawn here and empty for a screen reader (the
+// alternative text after the slash): "Highlighted" already says it.
+.documents-highlighted-star::before {
+  content: '★' / '';
+  margin-inline-end: v.$space-xs;
+  color: v.role(text);
+}
+
+// The title line: the dot (when unseen), the title, and the dot's tooltip,
+// placed against this line (ui::add_tooltip_beside).
+.document-title-line {
+  position: relative;
+}
+
+// Highlighted since the viewer's last visit: a brand dot before the title,
+// measured on the page (large-purple) and on the gold fill (ui-brand-highlight).
+// Its words are visually hidden beside it, never colour alone.
+.document-unseen-dot {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-inline-end: v.$space-xs;
+  border-radius: 50%;
+  background: v.role(brand);
+  vertical-align: 0.1em;
+}
+
+.document-under {
+  color: v.role(text-muted);
+}
+
+@media (forced-colors: active) {
+  // The fill is discarded: an outline keeps the section and the dot apart.
+  .documents-highlighted-holder {
+    border: 1px solid CanvasText;
+  }
+
+  .document-unseen-dot {
+    background: CanvasText;
+  }
+}
+
 .document-meta,
 .document-visible-to {
   color: v.role(text-muted);
@@ -230,6 +311,68 @@
     max-width: none;
     width: 100%;
   }
+}
+
+// A highlighted document's row: its Highlight cell beside the title (its
+// header only for a screen reader), the pill and when it ends.
+// Empty for a document not highlighted: no room taken beside the title.
+.documents-admin-highlight:empty {
+  padding-inline: 0;
+}
+
+.documents-admin-highlight .state-pill {
+  margin: 0 v.$space-xs v.$space-xs 0;
+}
+
+.documents-highlight-end {
+  font-size: 0.875rem;
+}
+
+// The highlight form (document_highlight_form.cpp): three radios, each with
+// its word beside it, For's count and unit and Until's date on the same line
+// after it, wrapping on a phone.
+.documents-highlight-choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.documents-highlight-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  min-height: 44px;
+  padding: v.$space-xs 0;
+
+  > input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+  }
+}
+
+.documents-highlight-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+
+  .field-help {
+    margin: 0;
+  }
+
+  .field-error:empty {
+    display: none;
+  }
+
+  .field-error {
+    flex-basis: 100%;
+  }
+}
+
+#documents-highlight-count {
+  width: 5rem;
 }
 
 .documents-admin-add {

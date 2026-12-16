@@ -1,6 +1,9 @@
 #pragma once
 
+#include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
+
+#include <cstddef>
 
 #include "documents/document_db.hpp"
 
@@ -24,4 +27,9 @@ namespace documents
 	public:
 		documents_view(const render_context& ctx, document_db& db);
 	};
+
+	// The member area's #member-documents as documents_link_for(counted)
+	// says: its class on or off, and its name (an aria-label over the word
+	// "Documents").
+	void show_documents_link(Wt::WAnchor* link, std::size_t counted);
 } // namespace documents

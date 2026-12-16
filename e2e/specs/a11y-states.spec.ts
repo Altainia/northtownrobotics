@@ -177,12 +177,19 @@ const seededDocuments = new Map<string, SeededDocument>();
 // per state and scheme, and remove them in cleanup().
 const adminDocuments = new Map<string, SeededDocument>();
 
-function seedAdminDocument(state: string, scheme: Scheme): SeededDocument {
+// `highlighted`: highlighted now, and ticked for no role, so the highlight
+// counts for nobody's bell or Documents link (document-highlights.spec.ts
+// reads its parents' exactly). A highlight with no role rows is a
+// fixture-only shape: through the app a document always has a role ticked,
+// and its highlight a row for each. It is enough for the coach's side, which
+// reads only the document's own columns.
+function seedAdminDocument(state: string, scheme: Scheme, highlighted = false): SeededDocument {
   const doc = seedDocument({
     heading: `E2E a11y documents admin ${state} (${scheme})`,
     title: `E2E a11y admin document ${state} (${scheme})`,
-    roles: ['parent'],
+    roles: highlighted ? [] : ['parent'],
     bytes: pdfBytes(`a11y admin ${state} ${scheme}`),
+    ...(highlighted ? { highlight: {} } : {}),
   });
   adminDocuments.set(`${state} ${scheme}`, doc);
   return doc;
@@ -191,6 +198,54 @@ function seedAdminDocument(state: string, scheme: Scheme): SeededDocument {
 function removeAdminDocument(state: string, scheme: Scheme) {
   removeSeededDocument(adminDocuments.get(`${state} ${scheme}`));
   adminDocuments.delete(`${state} ${scheme}`);
+}
+
+// The highlight reader states (document highlights): a Parents document of
+// their own, highlighted, and a parent of their own who has never opened
+// /documents, per state and scheme. The highlight is dated long ago, so it
+// reaches only a parent who has never looked: every other spec's parent who
+// has opened /documents since sees no new bell row (document-highlights.spec.ts
+// asserts its parents' bells exactly once they have looked).
+const highlightDocuments = new Map<string, SeededDocument>();
+const LONG_AGO = new Date('2020-01-06T12:00:00Z');
+
+// The document the highlight state now running seeded, for its `present`
+// getter: a lane runs its states one after another in one worker, so this is
+// that state's own document, never another worker's.
+let reachedHighlight: SeededDocument | undefined;
+
+function highlightReader(what: string, scheme: Scheme): string {
+  return `e2e-a11y-hl-${what}-${scheme}`;
+}
+
+// The document, then the parent, claimed and signed in on this page.
+async function highlightedForNewParent(page: Page, what: string, scheme: Scheme): Promise<SeededDocument> {
+  const doc = seedDocument({
+    heading: `E2E a11y highlights ${what} (${scheme})`,
+    title: `E2E a11y highlighted form ${what} (${scheme})`,
+    description: 'Sign and return before the trip.',
+    roles: ['parent'],
+    bytes: pdfBytes(`a11y highlight ${what} ${scheme}`),
+    highlight: { since: LONG_AGO },
+  });
+  highlightDocuments.set(`${what} ${scheme}`, doc);
+  const username = highlightReader(what, scheme);
+  const claim = await asAdmin(page, async (admin) => {
+    await deleteAccountIfPresent(admin, username);
+    return createAccount(admin, username, username, 'Parent');
+  });
+  await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+  return doc;
+}
+
+async function removeHighlightReader(page: Page, what: string, scheme: Scheme) {
+  await asAdmin(page, (admin) => deleteAccountIfPresent(admin, highlightReader(what, scheme)));
+}
+
+function removeHighlightDocument(what: string, scheme: Scheme) {
+  removeSeededDocument(highlightDocuments.get(`${what} ${scheme}`));
+  highlightDocuments.delete(`${what} ${scheme}`);
 }
 
 // The finger the phone mid-drag state keeps down between reach() and undo().
@@ -7047,6 +7102,199 @@ const states: PageState[] = [
       '#documents-back',
     ],
     cleanup: (scheme) => removeAdminDocument('page', scheme),
+  },
+  // Highlighting a document (spec 2026-12-15-document-highlights-design.md):
+  // the coach's popup in each of its states, its page without JavaScript, and
+  // what a parent it is for meets (the glowing Documents link, the bell's
+  // documents row, /documents' Highlighted section with a dot), each with a
+  // document of its own; the readers with a parent of their own.
+  {
+    name: 'documents admin, highlight popup open',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-highlight-${doc.id}`);
+      await expect(page.locator('dialog#documents-highlight-dialog[open]')).toBeVisible();
+      await expect(page.locator('#documents-highlight-indefinitely')).toBeChecked();
+    },
+    present: [
+      'dialog#documents-highlight-dialog[open]',
+      'fieldset.documents-highlight-choice legend',
+      'label[for="documents-highlight-indefinitely"]',
+      'label[for="documents-highlight-for"]',
+      'label[for="documents-highlight-until"]',
+      '#documents-highlight-save',
+      '#documents-highlight-cancel',
+    ],
+    cleanup: (scheme) => removeAdminDocument('highlight', scheme),
+  },
+  {
+    // Until chosen: its date field and the hint under it shown.
+    name: 'documents admin, highlight popup with Until chosen',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight-until', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-highlight-${doc.id}`);
+      await expect(page.locator('dialog#documents-highlight-dialog[open]')).toBeVisible();
+      await page.locator('#documents-highlight-until').check();
+      await expect(page.locator('#documents-highlight-date')).toBeVisible();
+    },
+    present: [
+      '#documents-highlight-until:checked',
+      '#documents-highlight-date[type="date"][aria-describedby~="documents-highlight-date-hint"]',
+      '#documents-highlight-date-hint',
+    ],
+    cleanup: (scheme) => removeAdminDocument('highlight-until', scheme),
+  },
+  {
+    // A day already past, refused on its field; the popup stays open.
+    name: 'documents admin, highlight popup with a refusal',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight-refusal', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-highlight-${doc.id}`);
+      await expect(page.locator('dialog#documents-highlight-dialog[open]')).toBeVisible();
+      await page.locator('#documents-highlight-until').check();
+      await page.locator('#documents-highlight-date').fill('2020-01-06');
+      await clickSettled(page, '#documents-highlight-save');
+      await expect(page.locator('#documents-highlight-date-error')).toHaveText('Choose today or a later date.');
+    },
+    present: [
+      '#documents-highlight-date[aria-invalid="true"]',
+      '#documents-highlight-date-error',
+      'dialog#documents-highlight-dialog[open]',
+    ],
+    cleanup: (scheme) => removeAdminDocument('highlight-refusal', scheme),
+  },
+  {
+    // On a document highlighted now: Stop highlighting offered, and behind
+    // the popup the row's Highlighted pill and when it ends.
+    name: 'documents admin, highlight popup with Stop highlighting',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight-stop', scheme, true);
+      await gotoSettled(page, '/admin/documents');
+      await expect(page.locator(`#documents-highlighted-${doc.id}`)).toHaveText('Highlighted');
+      await clickSettled(page, `#documents-highlight-${doc.id}`);
+      await expect(page.locator('dialog#documents-highlight-dialog[open]')).toBeVisible();
+    },
+    present: ['#documents-highlight-stop', '#documents-highlight-save', 'dialog#documents-highlight-dialog[open]'],
+    cleanup: (scheme) => removeAdminDocument('highlight-stop', scheme),
+  },
+  {
+    // The list itself with a document highlighted: the pill and its end.
+    name: 'documents admin, a highlighted document in the list',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight-list', scheme, true);
+      reachedHighlight = doc;
+      await gotoSettled(page, '/admin/documents');
+      await expect(page.locator(`#documents-highlight-end-${doc.id}`)).toContainText('indefinitely');
+    },
+    get present() {
+      const id = reachedHighlight?.id;
+      return [
+        `#documents-row-${id} .documents-admin-highlight #documents-highlighted-${id}.state-pill-highlighted`,
+        `#documents-highlight-end-${id}`,
+      ];
+    },
+    cleanup: (scheme) => removeAdminDocument('highlight-list', scheme),
+  },
+  {
+    name: 'documents admin, the highlight page without JavaScript',
+    session: 'coach',
+    lane: 'site',
+    scripted: false,
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('highlight-page', scheme, true);
+      await gotoSettled(page, `/admin/documents/${doc.id}/highlight`);
+      await expect(page.locator('#documents-highlight-heading')).toBeVisible();
+    },
+    present: [
+      '#documents-highlight-heading',
+      'label[for="documents-highlight-indefinitely"]',
+      '#documents-highlight-count',
+      '#documents-highlight-unit',
+      '#documents-highlight-date',
+      '#documents-highlight-stop',
+      '#documents-highlight-save',
+      '#documents-highlight-cancel',
+    ],
+    cleanup: (scheme) => removeAdminDocument('highlight-page', scheme),
+  },
+  {
+    // /documents for a parent the highlight is for, before they have looked:
+    // the Highlighted section open, the document in it and under its own
+    // heading, each with the dot and its words.
+    name: 'documents page, a highlighted document with its dot',
+    session: 'signed out',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = await highlightedForNewParent(page, 'page', scheme);
+      reachedHighlight = doc;
+      await gotoSettled(page, '/documents');
+      await expect(page.locator('#documents-highlighted details')).toHaveAttribute('open', /.*/);
+      await expect(page.locator(`#highlighted-document-unseen-${doc.id}`)).toBeVisible();
+      // Its heading opened too, as a reader does, so its dot is on screen.
+      await page.locator(`#documents-group-${doc.headingId}`).click();
+      await expect(page.locator(`#document-unseen-${doc.id}`)).toBeVisible();
+    },
+    get present() {
+      const id = reachedHighlight?.id;
+      return [
+        '#documents-highlighted-heading',
+        '#documents-highlighted-count',
+        `#documents-highlighted-list #highlighted-document-link-${id}[aria-describedby="highlighted-document-unseen-text-${id}"]`,
+        `#documents-highlighted-list #highlighted-document-unseen-${id}.document-unseen-dot`,
+        `#documents-highlighted-list #highlighted-document-under-${id}`,
+        `#documents-group-fold-${reachedHighlight?.headingId} details[open] #document-unseen-${id}.document-unseen-dot`,
+      ];
+    },
+    undo: (page, scheme) => removeHighlightReader(page, 'page', scheme),
+    cleanup: (scheme) => removeHighlightDocument('page', scheme),
+  },
+  {
+    // The member area's Documents link with its steady glow.
+    name: 'the glowing Documents link',
+    session: 'signed out',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      await highlightedForNewParent(page, 'link', scheme);
+      await gotoSettled(page, '/');
+      await expect(page.locator('#member-documents')).toHaveAccessibleName(/^Documents, \d+ highlighted$/);
+    },
+    present: ['#member-documents.member-link-highlighted'],
+    undo: (page, scheme) => removeHighlightReader(page, 'link', scheme),
+    cleanup: (scheme) => removeHighlightDocument('link', scheme),
+  },
+  {
+    // A parent's bell, open, holding the documents row and no "View all
+    // notifications".
+    name: "a parent's bell open with the documents row",
+    session: 'signed out',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      await highlightedForNewParent(page, 'bell', scheme);
+      await gotoSettled(page, '/');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#notification-toggle');
+      await expect(page.locator('#notification-panel')).toBeVisible();
+      await expect(page.locator('#notifications-view-all')).toHaveCount(0);
+    },
+    present: [
+      '#notification-toggle[aria-expanded="true"]',
+      '#notification-panel .notification-documents-row a#notification-documents',
+    ],
+    undo: (page, scheme) => removeHighlightReader(page, 'bell', scheme),
+    cleanup: (scheme) => removeHighlightDocument('bell', scheme),
   },
   {
     // A document lifted by its grip from the keyboard (documents_drag.js):

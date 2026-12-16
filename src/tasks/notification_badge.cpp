@@ -14,6 +14,7 @@
 #include "widgets/ui_text.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/page_link.hpp"
+#include "paths.hpp"
 
 namespace tasks
 {
@@ -29,9 +30,9 @@ namespace tasks
 	// zero-count wording borrows notifications_view's "You have no unread
 	// notifications." rather than inventing a second phrase for the same
 	// fact.
-	std::string notification_badge_name(std::size_t task_unread, std::size_t attendance)
+	std::string notification_badge_name(std::size_t task_unread, std::size_t attendance, std::size_t documents)
 	{
-		if(task_unread == 0 && attendance == 0)
+		if(task_unread == 0 && attendance == 0 && documents == 0)
 		{
 			return "No unread notifications";
 		}
@@ -47,16 +48,20 @@ namespace tasks
 		};
 		part(task_unread, " unread", " unread");
 		part(attendance, " attendance notice", " attendance notices");
+		part(documents, " document highlighted since your last visit", " documents highlighted since your last visit");
 		return name;
 	}
 
 	notification_badge::notification_badge(task_db& db, long long viewer_id, auth::user_db& users,
-	                                       ui::actor_check check, attendance_source attendance):
+	                                       ui::actor_check check, attendance_source attendance,
+	                                       documents_source documents, bool task_board):
 	  ui::header_panel{config_for(this, std::move(check))},
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
-	  m_attendance{std::move(attendance)}
+	  m_attendance{std::move(attendance)},
+	  m_documents{std::move(documents)},
+	  m_task_board{task_board}
 	{
 		// header_panel asks nothing in its constructor, so the first draw is
 		// here, once the sources above are in place.
@@ -78,7 +83,8 @@ namespace tasks
 		  // parts added, one thing to look at.
 		  .name_for =
 		    [self](std::size_t) {
-			    return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size());
+			    return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size(),
+			                                   self->m_document_notice.count);
 		    },
 		  .fill  = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
 		  .count = [self] { return self->total(); },
@@ -91,7 +97,7 @@ namespace tasks
 		// m_entries.size(), not a separate unread_count() call: unread_for(0)
 		// IS the uncapped total, the same number task_db::unread_count would
 		// recompute from scratch.
-		return m_entries.size() + m_attendance_notices.size();
+		return m_entries.size() + m_attendance_notices.size() + m_document_notice.count;
 	}
 
 	void notification_badge::refresh()
@@ -123,10 +129,13 @@ namespace tasks
 
 	void notification_badge::reload()
 	{
-		// The attendance source is asked every time, never cached: it is the
-		// one that re-checks whether this session is still a student's.
-		m_entries            = m_db.unread_for(m_viewer_id, 0);
+		// The attendance and documents sources are asked every time, never
+		// cached: each re-checks whether this session is still this member
+		// (and, for attendance, a student's). Without the task board the
+		// task_db is never asked: such a viewer has no task notifications.
+		m_entries            = m_task_board ? m_db.unread_for(m_viewer_id, 0) : std::vector<notification_entry>{};
 		m_attendance_notices = m_attendance ? m_attendance() : std::vector<attendance_notice>{};
+		m_document_notice    = document_notice{.count = m_documents ? m_documents() : 0};
 	}
 
 	void notification_badge::set_authorized(bool authorized)
@@ -144,6 +153,7 @@ namespace tasks
 			// reason about on the render side.
 			m_entries.clear();
 			m_attendance_notices.clear();
+			m_document_notice = {};
 			ui::header_panel::refresh();
 			hide();
 			return;
@@ -197,9 +207,28 @@ namespace tasks
 		}
 	}
 
+	void notification_badge::build_document_row(Wt::WContainerWidget* panel)
+	{
+		// One row however many: it clears only by opening /documents, which
+		// marks the visit, so there is no per-document link or "mark read".
+		auto* const row = panel->addNew<Wt::WContainerWidget>();
+		row->setStyleClass("notification-documents-row");
+		auto* const link = row->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::documents_path}));
+		link->setId("notification-documents");
+		link->setStyleClass("notification-documents-link");
+		ui::set_plain_text(link, document_notice_sentence(m_document_notice.count));
+	}
+
 	void notification_badge::build_panel(Wt::WContainerWidget* panel)
 	{
 		build_rows(panel);
+
+		// Only for a task board holder: for anyone else /notifications is the
+		// ordinary 404, so the link would lead nowhere.
+		if(!m_task_board)
+		{
+			return;
+		}
 
 		// Always last, whatever the panel holds: the full list is a page of
 		// its own, and the panel is only its newest few.
@@ -217,6 +246,10 @@ namespace tasks
 		{
 			build_attendance_group(panel, attendance);
 		}
+		if(m_document_notice.count > 0)
+		{
+			build_document_row(panel);
+		}
 
 		// Newest first, capped at five here (rather than in the query): the
 		// panel is a preview, not the full /notifications page,
@@ -230,8 +263,9 @@ namespace tasks
 		if(entries.empty())
 		{
 			// Only when every part is empty: a panel holding attendance rows
-			// and no task rows is not "no unread notifications".
-			if(!attendance.empty())
+			// or the document notice and no task rows is not "no unread
+			// notifications".
+			if(!attendance.empty() || m_document_notice.count > 0)
 			{
 				return;
 			}
@@ -272,8 +306,10 @@ namespace tasks
 		}
 	}
 
-	bool session_wants_notification_badge(bool signed_in, auth::capability_set capabilities)
+	bool session_wants_notification_badge(bool signed_in, auth::capability_set /*capabilities*/)
 	{
-		return signed_in && auth::can(capabilities, auth::capability::use_task_board);
+		// Every signed-in role: the capabilities decide only the badge's
+		// task_board (see the header).
+		return signed_in;
 	}
 } // namespace tasks

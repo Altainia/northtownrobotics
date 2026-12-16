@@ -47,6 +47,14 @@ const LIGHT_PAIRS = [
   'link-inbox-new',
   'focus-inbox-new',
   'ui-inbox-new-unhandled',
+  // A highlighted document's fill (/documents' Highlighted section, the
+  // Documents link, the Documents tab's pill): text, muted lines, links and
+  // their focus ring on it, and the brand dot before an unseen title.
+  'body-highlight',
+  'muted-highlight',
+  'link-highlight',
+  'focus-highlight',
+  'ui-brand-highlight',
   // Text drawn on the raised fill (fields, task cards, popovers, the Menu
   // button), and body text inherited onto the pale fill (.task-archived-notice).
   'body-raised',

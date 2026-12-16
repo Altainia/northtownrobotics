@@ -60,6 +60,15 @@ html:has(.editor-bar) {
   color: v.role(pill-draft);
 }
 
+// "Highlighted" on the Documents tab (documents_admin.cpp): the gold of a
+// highlighted document everywhere else, its words measured on the fill
+// (body-highlight) and its edge decoration.
+.state-pill-highlighted {
+  background: v.role(highlight-surface);
+  color: v.role(text);
+  box-shadow: inset 0 0 0 1px v.role(highlight-glow);
+}
+
 // Each pill keeps its space after and below it, so pills that wrap in a
 // narrow State column start at the cell's edge, one under another.
 .page-row-state .state-pill {

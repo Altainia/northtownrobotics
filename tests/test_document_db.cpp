@@ -1,9 +1,14 @@
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -35,6 +40,11 @@ namespace
 	std::string db_path(const std::string& stem)
 	{
 		return test_support::unique_temp_path(stem).string() + ".sqlite3";
+	}
+
+	Wt::WDateTime now()
+	{
+		return Wt::WDateTime::currentDateTime();
 	}
 
 	constexpr auto students = documents::role_bit(auth::role::student);
@@ -291,7 +301,7 @@ TEST_CASE("update_document trims, refuses, and lands last under a new heading", 
 
 	auto moved        = fields(two, "  A, renamed  ", parents);
 	moved.description = "What it is.";
-	REQUIRE(db.update_document(a, moved).has_value());
+	REQUIRE(db.update_document(a, moved, 1, now()).has_value());
 	const auto docs = db.documents();
 	REQUIRE(docs.size() == 3);
 	CHECK(docs[0].id == b);
@@ -301,10 +311,13 @@ TEST_CASE("update_document trims, refuses, and lands last under a new heading", 
 	CHECK(docs[2].description == "What it is.");
 	CHECK(docs[2].roles == parents);
 
-	CHECK(db.update_document(a, fields(two, "   ", parents)).error() == documents::document_error::empty_title);
-	CHECK(db.update_document(a, fields(two, "A", 0)).error() == documents::document_error::no_roles);
-	CHECK(db.update_document(a, fields(9999, "A", parents)).error() == documents::document_error::heading_not_found);
-	CHECK(db.update_document(9999, fields(two, "A", parents)).error() == documents::document_error::not_found);
+	CHECK(db.update_document(a, fields(two, "   ", parents), 1, now()).error() ==
+	      documents::document_error::empty_title);
+	CHECK(db.update_document(a, fields(two, "A", 0), 1, now()).error() == documents::document_error::no_roles);
+	CHECK(db.update_document(a, fields(9999, "A", parents), 1, now()).error() ==
+	      documents::document_error::heading_not_found);
+	CHECK(db.update_document(9999, fields(two, "A", parents), 1, now()).error() ==
+	      documents::document_error::not_found);
 	// A refusal changes nothing.
 	CHECK(db.find(a)->title == "A, renamed");
 
@@ -327,7 +340,7 @@ TEST_CASE("a document's roles round-trip every subset", "[documents]")
 		const auto id = db.insert_document(fields(h, "Doc", roles), "d.pdf", "pdf", 1, 1);
 		REQUIRE(id.has_value());
 		CHECK(db.find(*id)->roles == roles);
-		REQUIRE(db.update_document(*id, fields(h, "Doc", documents::role_set(32 - roles))).has_value());
+		REQUIRE(db.update_document(*id, fields(h, "Doc", documents::role_set(32 - roles)), 1, now()).has_value());
 		CHECK(db.find(*id)->roles == documents::role_set(32 - roles));
 	}
 }
@@ -503,15 +516,15 @@ TEST_CASE("a write leaves nothing dirty: another coach's later change survives t
 
 	REQUIRE(first.move_document(other, documents::move::up).has_value());
 	second_then_write([&](auto& second) {
-		REQUIRE(second.update_document(other, fields(h, "Second's other", parents)).has_value());
+		REQUIRE(second.update_document(other, fields(h, "Second's other", parents), 1, now()).has_value());
 	});
 
-	REQUIRE(first.update_document(doc, fields(h, "First coach", students)).has_value());
+	REQUIRE(first.update_document(doc, fields(h, "First coach", students), 1, now()).has_value());
 
 	// The second coach changes the same rows.
 	{
 		documents::document_db second{path};
-		REQUIRE(second.update_document(doc, fields(h, "Second coach", parents)).has_value());
+		REQUIRE(second.update_document(doc, fields(h, "Second coach", parents), 1, now()).has_value());
 		REQUIRE(second.rename_heading(h, "Second's heading").has_value());
 	}
 
@@ -591,7 +604,7 @@ TEST_CASE("update_document refused at commit answers busy and is never applied l
 	const auto             h   = *db.add_heading("H");
 	const auto             doc = *db.insert_document(fields(h, "Original", students), "a.pdf", "pdf", 1, 1);
 	check_refused_at_commit(
-	  path, db, [&] { return db.update_document(doc, fields(h, "Changed", parents)); },
+	  path, db, [&] { return db.update_document(doc, fields(h, "Changed", parents), 1, now()); },
 	  [&](documents::document_db& d) {
 		  const auto row = d.find(doc);
 		  REQUIRE(row.has_value());
@@ -713,4 +726,371 @@ TEST_CASE("a write failing for anything but the lock answers failed, not busy, a
 	CHECK(result.error() == documents::document_error::failed);
 	CHECK_NOTHROW(db.rename_heading(h, "Still usable"));
 	CHECK(db.headings().front().title == "Still usable");
+}
+
+namespace
+{
+	// Whole seconds, so a stored and read-back time compares equal.
+	Wt::WDateTime at_day(int day, int hour = 12)
+	{
+		return Wt::WDateTime{Wt::WDate{2027, 3, day}, Wt::WTime{hour, 0}};
+	}
+
+	constexpr auto mentors = documents::role_bit(auth::role::mentor);
+
+	// The role rows of document `doc`, by role.
+	std::vector<documents::highlight_role_entry> rows_of(documents::document_db& db, long long doc)
+	{
+		std::vector<documents::highlight_role_entry> out;
+		for(const auto& r: db.highlight_roles())
+		{
+			if(r.document_id == doc)
+			{
+				out.push_back(r);
+			}
+		}
+		std::ranges::sort(out, {}, &documents::highlight_role_entry::role);
+		return out;
+	}
+
+	struct highlight_fixture
+	{
+		documents::document_db db;
+		long long              heading{0};
+		long long              doc{0};
+
+		explicit highlight_fixture(const std::string& stem, documents::role_set roles):
+		  db{db_path(stem)},
+		  heading{*db.add_heading("H")},
+		  doc{*db.insert_document(fields(heading, "Travel form", roles), "t.pdf", "pdf", 1, 1)}
+		{
+		}
+	};
+} // namespace
+
+TEST_CASE("document_db: becoming highlighted writes one role row per ticked role", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-begin", students | parents};
+	const auto        until = at_day(20);
+	REQUIRE(f.db.set_highlight(f.doc, until, 7, at_day(1)).has_value());
+
+	const auto d = f.db.find(f.doc);
+	REQUIRE(d.has_value());
+	CHECK(d->highlighted_at == at_day(1));
+	CHECK(d->highlight_until == until);
+
+	const auto rows = rows_of(f.db, f.doc);
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].role == auth::role::student);
+	CHECK(rows[1].role == auth::role::parent);
+	for(const auto& r: rows)
+	{
+		CHECK(r.since == at_day(1));
+		CHECK(r.by_user_id == 7);
+	}
+
+	CHECK(f.db.set_highlight(9999, std::nullopt, 7, at_day(1)).error() == documents::document_error::not_found);
+	CHECK(f.db.stop_highlight(9999).error() == documents::document_error::not_found);
+}
+
+TEST_CASE("document_db: a highlight saved again while highlighted changes only its end", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-again", students};
+	REQUIRE(f.db.set_highlight(f.doc, std::nullopt, 7, at_day(1)).has_value());
+	REQUIRE(f.db.set_highlight(f.doc, at_day(25), 8, at_day(3)).has_value());
+
+	const auto d = f.db.find(f.doc);
+	CHECK(d->highlighted_at == at_day(1));
+	CHECK(d->highlight_until == at_day(25));
+	const auto rows = rows_of(f.db, f.doc);
+	REQUIRE(rows.size() == 1);
+	CHECK(rows[0].since == at_day(1));
+	CHECK(rows[0].by_user_id == 7);
+
+	// Back to indefinitely.
+	REQUIRE(f.db.set_highlight(f.doc, std::nullopt, 8, at_day(4)).has_value());
+	CHECK_FALSE(f.db.find(f.doc)->highlight_until.isValid());
+	CHECK(f.db.find(f.doc)->highlighted_at == at_day(1));
+}
+
+TEST_CASE("document_db: a highlight saved after the last one ended starts afresh", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-afresh", students | parents};
+	REQUIRE(f.db.set_highlight(f.doc, at_day(5), 7, at_day(1)).has_value());
+	// The roles changed while it was not highlighted: no rows for that.
+	auto edited = fields(f.heading, "Travel form", students);
+	REQUIRE(f.db.update_document(f.doc, edited, 9, at_day(6)).has_value());
+	CHECK(rows_of(f.db, f.doc).size() == 2);
+
+	REQUIRE(f.db.set_highlight(f.doc, std::nullopt, 8, at_day(10)).has_value());
+	const auto d = f.db.find(f.doc);
+	CHECK(d->highlighted_at == at_day(10));
+	CHECK_FALSE(d->highlight_until.isValid());
+	const auto rows = rows_of(f.db, f.doc);
+	REQUIRE(rows.size() == 1);
+	CHECK(rows[0].role == auth::role::student);
+	CHECK(rows[0].since == at_day(10));
+	CHECK(rows[0].by_user_id == 8);
+}
+
+TEST_CASE("document_db: stop_highlight clears the highlight and its role rows", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-stop", students | parents};
+	REQUIRE(f.db.set_highlight(f.doc, at_day(20), 7, at_day(1)).has_value());
+	REQUIRE(f.db.stop_highlight(f.doc).has_value());
+	const auto d = f.db.find(f.doc);
+	CHECK_FALSE(d->highlighted_at.isValid());
+	CHECK_FALSE(d->highlight_until.isValid());
+	CHECK(rows_of(f.db, f.doc).empty());
+}
+
+TEST_CASE("document_db: a role change while highlighted adds and removes only those roles' rows",
+          "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-roles", students | parents};
+	REQUIRE(f.db.set_highlight(f.doc, std::nullopt, 7, at_day(1)).has_value());
+
+	// Parents unticked, Mentors ticked, Students kept.
+	REQUIRE(
+	  f.db.update_document(f.doc, fields(f.heading, "Travel form", students | mentors), 9, at_day(4)).has_value());
+	const auto rows = rows_of(f.db, f.doc);
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].role == auth::role::student);
+	CHECK(rows[0].since == at_day(1));
+	CHECK(rows[0].by_user_id == 7);
+	CHECK(rows[1].role == auth::role::mentor);
+	CHECK(rows[1].since == at_day(4));
+	CHECK(rows[1].by_user_id == 9);
+	CHECK(f.db.find(f.doc)->highlighted_at == at_day(1));
+
+	// Ticked again later: reaches parents afresh.
+	REQUIRE(f.db.update_document(f.doc, fields(f.heading, "Travel form", students | mentors | parents), 9, at_day(6))
+	          .has_value());
+	const auto again = rows_of(f.db, f.doc);
+	REQUIRE(again.size() == 3);
+	CHECK(again[1].role == auth::role::parent);
+	CHECK(again[1].since == at_day(6));
+}
+
+TEST_CASE("document_db: a role change on a document not highlighted writes no role rows", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-plain-roles", students};
+	REQUIRE(
+	  f.db.update_document(f.doc, fields(f.heading, "Travel form", students | parents), 9, at_day(4)).has_value());
+	CHECK(f.db.highlight_roles().empty());
+	CHECK_FALSE(f.db.find(f.doc)->highlighted_at.isValid());
+}
+
+TEST_CASE("document_db: removing a document removes its role rows", "[documents][highlight]")
+{
+	highlight_fixture f{"documents-highlight-remove", students | parents};
+	const auto        other = *f.db.insert_document(fields(f.heading, "Other", students), "o.pdf", "pdf", 1, 1);
+	REQUIRE(f.db.set_highlight(f.doc, std::nullopt, 7, at_day(1)).has_value());
+	REQUIRE(f.db.set_highlight(other, std::nullopt, 7, at_day(1)).has_value());
+	REQUIRE(f.db.remove_row(f.doc).has_value());
+	CHECK(rows_of(f.db, f.doc).empty());
+	CHECK(rows_of(f.db, other).size() == 1);
+}
+
+TEST_CASE("document_db: mark_seen and seen_at round-trip and overwrite", "[documents][highlight]")
+{
+	documents::document_db db{db_path("documents-seen")};
+	CHECK_FALSE(db.seen_at(5).has_value());
+	CHECK(db.mark_seen(5, at_day(1)));
+	CHECK(db.seen_at(5) == at_day(1));
+	CHECK(db.mark_seen(5, at_day(3)));
+	CHECK(db.seen_at(5) == at_day(3));
+	CHECK(db.mark_seen(6, at_day(2)));
+	CHECK(db.seen_at(5) == at_day(3));
+	CHECK(db.seen_at(6) == at_day(2));
+}
+
+TEST_CASE("document_db: mark_seen answers false on a failure and throws nothing", "[documents][highlight]")
+{
+	const auto             path = db_path("documents-seen-fault");
+	documents::document_db db{path};
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		other.execute("drop table document_seen");
+		t.commit();
+	}
+	bool marked = true;
+	CHECK_NOTHROW(marked = db.mark_seen(5, at_day(1)));
+	CHECK_FALSE(marked);
+	CHECK_NOTHROW(db.add_heading("Still usable"));
+}
+
+TEST_CASE("document_db: an account's removal takes its last-seen row and nobody else's", "[documents][highlight]")
+{
+	const auto             path = db_path("documents-seen-purge");
+	documents::document_db db{path};
+	REQUIRE(db.mark_seen(5, at_day(1)));
+	REQUIRE(db.mark_seen(6, at_day(1)));
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{other};
+		documents::document_db::purge_seen_of(5, other);
+		t.commit();
+	}
+	CHECK_FALSE(db.seen_at(5).has_value());
+	CHECK(db.seen_at(6).has_value());
+
+	// A database the documents domain never opened: nothing to purge, no error.
+	const auto empty = db_path("documents-seen-purge-none");
+	{
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(empty));
+		Wt::Dbo::Transaction t{other};
+		CHECK_NOTHROW(documents::document_db::purge_seen_of(5, other));
+		t.commit();
+	}
+}
+
+namespace
+{
+	struct scratch
+	{
+		std::filesystem::path dir;
+		std::string           db;
+	};
+
+	// A directory of its own, so the upgrade's backup (backups/ beside the
+	// file) lands where this test can look and nowhere shared.
+	scratch make_scratch(std::string_view stem)
+	{
+		scratch s;
+		s.dir = test_support::unique_temp_path(stem);
+		std::filesystem::create_directories(s.dir);
+		s.db = (s.dir / "northtown.db").string();
+		return s;
+	}
+
+	int raw_int(const std::string& path, const std::string& sql)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto           n = s.query<int>(sql).resultValue();
+		t.commit();
+		return n;
+	}
+
+	void raw_exec(const std::string& path, const std::vector<std::string>& statements)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		for(const auto& sql: statements)
+		{
+			s.execute(sql);
+		}
+		t.commit();
+	}
+
+	// The columns of `table`, in order, as "name type notnull".
+	std::vector<std::string> columns(const std::string& path, const std::string& table)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		using row = std::tuple<std::string, std::string, int>;
+		std::vector<std::string> out;
+		for(const auto& [name, type, notnull]:
+		    s.query<row>("select name, type, \"notnull\" from pragma_table_info('" + table + "') order by cid")
+		      .resultList())
+		{
+			out.push_back(name + " " + type + " " + std::to_string(notnull));
+		}
+		t.commit();
+		return out;
+	}
+
+	constexpr const char* documents_version =
+	  "select coalesce(max(version), 0) from schema_version where domain = 'documents'";
+	constexpr const char* new_tables  = "select count(*) from sqlite_master where type = 'table' and name in "
+	                                    "('document_highlight_role', 'document_seen')";
+	constexpr const char* new_indexes = "select count(*) from sqlite_master where type = 'index' and name in "
+	                                    "('idx_document_highlight_role_doc_role', 'idx_document_seen_user')";
+} // namespace
+
+TEST_CASE("document_db: a version 1 documents database is migrated to 2, backed up first",
+          "[documents][highlight]")
+{
+	// A fresh database from this build, at version 2 ...
+	const auto fresh = make_scratch("documents-migration-fresh");
+	std::thread{[&] { documents::document_db opened{fresh.db}; }}.join();
+	REQUIRE(raw_int(fresh.db, documents_version) == 2);
+	REQUIRE(raw_int(fresh.db, new_tables) == 2);
+	CHECK(raw_int(fresh.db, new_indexes) == 2);
+
+	// ... and one as the live site holds it, at version 1 with a heading and
+	// a document in it.
+	const auto old = make_scratch("documents-migration-old");
+	long long  doc = 0;
+	std::thread{[&] {
+		documents::document_db opened{old.db};
+		const auto             h = *opened.add_heading("Trips");
+		doc                      = *opened.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1);
+	}}.join();
+	raw_exec(old.db, {"drop table document_highlight_role", "drop table document_seen",
+	                  "alter table \"document\" drop column highlighted_at",
+	                  "alter table \"document\" drop column highlight_until",
+	                  "update schema_version set version = 1 where domain = 'documents'"});
+	REQUIRE(raw_int(old.db, documents_version) == 1);
+	REQUIRE(raw_int(old.db, new_tables) == 0);
+	REQUIRE_FALSE(std::filesystem::exists(old.dir / "backups"));
+
+	{
+		documents::document_db migrated{old.db};
+		CHECK(raw_int(old.db, documents_version) == 2);
+		CHECK(raw_int(old.db, new_tables) == 2);
+		CHECK(raw_int(old.db, new_indexes) == 2);
+		// The same columns a fresh database has.
+		for(const std::string table: {"document", "document_highlight_role", "document_seen"})
+		{
+			INFO(table);
+			CHECK(columns(old.db, table) == columns(fresh.db, table));
+		}
+		// The document kept, and the new columns and tables usable.
+		const auto kept = migrated.find(doc);
+		REQUIRE(kept.has_value());
+		CHECK(kept->title == "Travel form");
+		CHECK(kept->size_bytes == 42);
+		CHECK_FALSE(kept->highlighted_at.isValid());
+		REQUIRE(migrated.set_highlight(doc, std::nullopt, 7, at_day(1)).has_value());
+		CHECK(migrated.find(doc)->highlighted_at == at_day(1));
+		CHECK(migrated.highlight_roles().size() == 1);
+		CHECK(migrated.mark_seen(7, at_day(2)));
+		CHECK(migrated.seen_at(7) == at_day(2));
+	}
+
+	// The upgrade's backup, of the version 1 file.
+	std::vector<std::filesystem::path> backups;
+	for(const auto& entry: std::filesystem::directory_iterator{old.dir / "backups"})
+	{
+		backups.push_back(entry.path());
+	}
+	REQUIRE(backups.size() == 1);
+	CHECK(backups.front().filename().string().find("-before-documents-v1-to-v2.db") != std::string::npos);
+	CHECK(raw_int(backups.front().string(), documents_version) == 1);
+	CHECK(raw_int(backups.front().string(), "select count(*) from \"document\"") == 1);
+
+	// A fresh database takes no backup.
+	CHECK_FALSE(std::filesystem::exists(fresh.dir / "backups"));
+}
+
+TEST_CASE("document_db: version 2 finds the columns and tables already there and only stamps",
+          "[documents][highlight]")
+{
+	const auto file = make_scratch("documents-migration-present");
+	std::thread{[&] { documents::document_db opened{file.db}; }}.join();
+	raw_exec(file.db, {"update schema_version set version = 1 where domain = 'documents'"});
+	{
+		documents::document_db opened{file.db};
+		CHECK(raw_int(file.db, documents_version) == 2);
+		CHECK(raw_int(file.db, new_tables) == 2);
+	}
 }

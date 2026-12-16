@@ -41,6 +41,8 @@ let dragCoach: { username: string; password: string } | undefined;
 let headingsCoach: { username: string; password: string } | undefined;
 // The layout tests' coach (tooltips, a long title's row), for the same reason.
 let layoutCoach: { username: string; password: string } | undefined;
+// The highlight tests' coach, for the same reason.
+let highlightCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
 let full: SeededDocument | undefined;
@@ -96,6 +98,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   dragCoach = await members.create(browser, 'dragcoach', 'Coach');
   headingsCoach = await members.create(browser, 'headcoach', 'Coach');
   layoutCoach = await members.create(browser, 'layoutcoach', 'Coach');
+  highlightCoach = await members.create(browser, 'highcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -1110,6 +1113,163 @@ for (const width of [390, 1280]) {
   });
 }
 
+// A day counted from today as a date input holds it (yyyy-mm-dd), in the
+// machine's own zone: the tests keep two days clear of any zone difference.
+function dayFromToday(days: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+
+// Highlighting (spec 2026-12-15-document-highlights-design.md, "The coach's
+// side"). Each document is its own, ticked for no role (only coaches and
+// admins may open it, and a highlight counts only for a role ticked), and
+// removed at the end: a highlight reaches the bell and the Documents link of
+// everyone it counts for, and document-highlights.spec.ts reads its parents'
+// bells exactly.
+test('with scripts, a coach highlights a document indefinitely, until a date, and stops', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const stamp = Date.now().toString(36);
+  const title = `E2E highlight ${stamp}`;
+  const doc = seedDocument({
+    heading: `E2E tab highlight ${stamp}`,
+    title,
+    roles: [],
+    bytes: pdfBytes('highlight'),
+  });
+  const { context, page } = await signedIn(browser, highlightCoach!);
+  try {
+    const dialog = page.locator('dialog#documents-highlight-dialog[open]');
+    const button = page.locator(`#documents-highlight-${doc.id}`);
+    const pill = page.locator(`#documents-highlighted-${doc.id}`);
+    await gotoSettled(page, '/admin/documents');
+    await expect(button).toContainText('Highlight…');
+    await expect(pill).toHaveCount(0);
+
+    // Indefinitely, the choice it opens on; the other parts hidden.
+    await clickSettled(page, button);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('h2').first()).toHaveText(`Highlight “${title}”`);
+    await expect(page.locator('#documents-highlight-indefinitely')).toBeChecked();
+    await expect(page.locator('#documents-highlight-indefinitely')).toBeFocused();
+    await expect(page.locator('#documents-highlight-date')).toBeHidden();
+    await expect(page.locator('#documents-highlight-count')).toBeHidden();
+    await expect(page.locator('#documents-highlight-stop')).toHaveCount(0);
+    await clickSettled(page, '#documents-highlight-save');
+    await expectToast(page, `Highlighted “${title}”.`);
+    await expect(dialog).toHaveCount(0);
+    await expect(pill).toHaveText('Highlighted');
+    await expect(page.locator(`#documents-highlight-end-${doc.id}`)).toContainText('indefinitely');
+    await expect(button).toContainText('Highlighted…');
+    await expect(button).toBeFocused();
+
+    // Until a date: its field shows once chosen, and the end is saved.
+    const later = dayFromToday(10);
+    await clickSettled(page, button);
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#documents-highlight-stop')).toBeVisible();
+    await page.locator('#documents-highlight-until').check();
+    await expect(page.locator('#documents-highlight-date')).toBeVisible();
+    await page.locator('#documents-highlight-date').fill(later);
+    await clickSettled(page, '#documents-highlight-save');
+    await expectToast(page, `Highlighted “${title}”.`);
+    await expect(page.locator(`#documents-highlight-end-${doc.id}`)).toContainText('until');
+    await clickSettled(page, button);
+    await expect(page.locator('#documents-highlight-until')).toBeChecked();
+    await expect(page.locator('#documents-highlight-date')).toHaveValue(later);
+
+    // A day already past: refused on its field, the typing kept.
+    const past = dayFromToday(-2);
+    await page.locator('#documents-highlight-date').fill(past);
+    await clickSettled(page, '#documents-highlight-save');
+    await expect(page.locator('#documents-highlight-date-error')).toHaveText('Choose today or a later date.');
+    await expect(page.locator('#documents-highlight-date')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#documents-highlight-date')).toHaveValue(past);
+    await expect(dialog).toBeVisible();
+
+    // Stop highlighting: the pill goes.
+    await clickSettled(page, '#documents-highlight-stop');
+    await expectToast(page, `Stopped highlighting “${title}”.`);
+    await expect(dialog).toHaveCount(0);
+    await expect(pill).toHaveCount(0);
+    await expect(button).toContainText('Highlight…');
+  } finally {
+    await context.close();
+    removeSeededDocument(doc);
+  }
+});
+
+test('a document deleted while its highlight popup is open says so', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const doc = seedDocument({
+    heading: `E2E tab highlight gone ${stamp}`,
+    title: `E2E highlight gone ${stamp}`,
+    roles: [],
+    bytes: pdfBytes('highlight gone'),
+  });
+  const { context, page } = await signedIn(browser, highlightCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await clickSettled(page, `#documents-highlight-${doc.id}`);
+    await expect(page.locator('dialog#documents-highlight-dialog[open]')).toBeVisible();
+    removeSeededDocument(doc);
+    await clickSettled(page, '#documents-highlight-save');
+    await expect(page.locator('#documents-admin-summary')).toHaveText('That document no longer exists.');
+    await expect(page.locator('dialog#documents-highlight-dialog[open]')).toHaveCount(0);
+    await expect(page.locator(`#documents-row-${doc.id}`)).toHaveCount(0);
+  } finally {
+    await context.close();
+    removeSeededDocument(doc);
+  }
+});
+
+test('without scripts, the highlight page saves Until, ignores For, and returns to the list with the toast', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const stamp = Date.now().toString(36);
+  const title = `E2E highlight plain ${stamp}`;
+  const doc = seedDocument({
+    heading: `E2E tab highlight plain ${stamp}`,
+    title,
+    roles: [],
+    bytes: pdfBytes('highlight plain'),
+  });
+  const { context, page } = await signedIn(browser, highlightCoach!, false);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await page.locator(`#documents-highlight-${doc.id}`).click();
+    await expect(page).toHaveURL(new RegExp(`/admin/documents/${doc.id}/highlight$`));
+    await expect(page.locator('#documents-highlight-heading')).toHaveText(`Highlight “${title}”`);
+    // Every part shows without scripts.
+    await expect(page.locator('#documents-highlight-count')).toBeVisible();
+    await expect(page.locator('#documents-highlight-date')).toBeVisible();
+    await page.locator('#documents-highlight-until').check();
+    await submitForm(
+      page,
+      [
+        ['#documents-highlight-count', 'abc'],
+        ['#documents-highlight-date', dayFromToday(3)],
+      ],
+      '#documents-highlight-save',
+    );
+    // In this session: its id rides along, as a redirect without cookies needs.
+    await expect(page).toHaveURL(/\/admin\/documents(\?wtd=[^&]+)?$/);
+    await expect(toast(page, `Highlighted “${title}”.`)).toBeVisible();
+    await expect(page.locator(`#documents-highlighted-${doc.id}`)).toHaveText('Highlighted');
+    await expect(page.locator(`#documents-highlight-end-${doc.id}`)).toContainText('until');
+
+    // Anything under the page is the 404.
+    const response = await page.goto(`/admin/documents/${doc.id}/highlight/x`);
+    expect(response?.status()).toBe(404);
+  } finally {
+    await context.close();
+    removeSeededDocument(doc);
+  }
+});
+
 test('the tab and every page under it is the ordinary 404 for a drafter, and not in their tab bar', async ({
   browser,
 }) => {
@@ -1125,6 +1285,7 @@ test('the tab and every page under it is the ordinary 404 for a drafter, and not
       `/admin/documents/${full!.id}`,
       `/admin/documents/headings/${full!.headingId}`,
       `/admin/documents/${full!.id}/delete`,
+      `/admin/documents/${full!.id}/highlight`,
     ]) {
       const response = await page.goto(address);
       expect(response?.status(), address).toBe(404);

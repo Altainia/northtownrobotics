@@ -1014,17 +1014,24 @@ test.describe('the header rebuilt under the focus', () => {
       await expect(victimPage.locator('#member-admin')).toHaveCount(0);
       await expect(victimPage.locator('#member-tasks')).toBeFocused();
 
-      // ── Mentor to Parent, with the focus on the bell: Back to / finds it
-      // and rebuilds a header with no bell, so the focus goes to the heading.
-      await victimPage.locator('#notification-toggle').focus();
-      await expect(victimPage.locator('#notification-toggle')).toBeFocused();
+      // ── Mentor to Parent, with the focus on Tasks: Back to / finds it and
+      // rebuilds a header with no Tasks, so the focus goes to the heading.
+      await victimPage.locator('#member-tasks').focus();
+      await expect(victimPage.locator('#member-tasks')).toBeFocused();
       await demote('Parent');
       await victimPage.goBack();
       await victimPage.waitForURL((url) => url.pathname === '/');
       await waitForDomQuiet(victimPage);
       expect(await sentinel(), 'Back must be an internal path change').toBe('live');
-      await expect(victimPage.locator('#notification-toggle')).toHaveCount(0);
+      await expect(victimPage.locator('#member-tasks')).toHaveCount(0);
       await expect(victimPage.locator('main h1')).toBeFocused();
+      // A parent keeps the bell (every signed-in role has one, for the
+      // document notice), with no "View all notifications": /notifications
+      // is the 404 for them.
+      await expect(victimPage.locator('#notification-toggle')).toBeVisible();
+      await clickSettled(victimPage, '#notification-toggle');
+      await expect(victimPage.locator('#notification-panel')).toBeVisible();
+      await expect(victimPage.locator('#notifications-view-all')).toHaveCount(0);
     } finally {
       await victimContext.close();
       await demoter.close();

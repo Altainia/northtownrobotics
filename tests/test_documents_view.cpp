@@ -3,11 +3,13 @@
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <optional>
 #include <string>
 
 #include "admin_test_fixture.hpp"
 #include "documents/document_db.hpp"
 #include "documents/documents_view.hpp"
+#include "documents/highlight.hpp"
 #include "text.hpp"
 
 // /documents (spec 2026-12-07-team-documents-design.md, "Who sees what" and
@@ -295,14 +297,193 @@ TEST_CASE("a role taken away drops its documents at the next load", "[documents]
 	}
 
 	// The document's set no longer holds students.
-	REQUIRE(db.update_document(list, documents::document_fields{.heading_id  = trips,
-	                                                            .title       = "Packing list",
-	                                                            .description = {},
-	                                                            .roles       = role_bit(auth::role::parent)})
+	REQUIRE(db.update_document(list,
+	                           documents::document_fields{.heading_id  = trips,
+	                                                      .title       = "Packing list",
+	                                                      .description = {},
+	                                                      .roles       = role_bit(auth::role::parent)},
+	                           1, Wt::WDateTime::currentDateTime())
 	          .has_value());
 
 	auto        ctx  = fixture.context();
 	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
 	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(list)) == nullptr);
 	CHECK(text_of(*view, "documents-empty") == "There are no documents for you yet.");
+}
+
+// Highlights (spec 2026-12-15-document-highlights-design.md, "The reader's side"
+// and "The Documents link"): a Highlighted section first, open, with what the
+// viewer may open; a dot before the title of what reached their role since
+// their last visit, in the section and under its heading; and the visit
+// recorded once the page is drawn.
+namespace
+{
+	Wt::WDateTime minutes_ago(int minutes)
+	{
+		return Wt::WDateTime::currentDateTime().addSecs(-60 * minutes);
+	}
+
+	// The coach who highlights, never the viewer: nobody is told of their own.
+	constexpr long long other_coach = 900001;
+
+	void highlight(documents::document_db& db, long long id, int minutes = 5)
+	{
+		REQUIRE(db.set_highlight(id, std::nullopt, other_coach, minutes_ago(minutes)).has_value());
+	}
+} // namespace
+
+TEST_CASE("a parent's unseen highlight: the section first and open, a dot in both places, the visit recorded",
+          "[documents]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture         fixture{"documents-view-highlight-parent"};
+	const auto             parent = fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto trips = add_heading(db, "Field trips");
+	const auto slip  = add_document(db, trips, "Permission slip", role_bit(auth::role::parent), "pdf", 820 * 1024,
+	                                "Sign and return by Friday.");
+	const auto other = add_document(db, trips, "Packing list", role_bit(auth::role::parent));
+	highlight(db, slip);
+	const auto key = std::to_string(slip);
+
+	// The visit is already written when the bell is asked to refresh.
+	bool seen_at_refresh            = false;
+	fixture.on_notification_refresh = [&] { seen_at_refresh = db.seen_at(parent).has_value(); };
+
+	REQUIRE_FALSE(db.seen_at(parent).has_value());
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+
+	// First, before any heading, and open.
+	CHECK(at(html, "id=\"documents-highlighted\"") < at(html, "id=\"documents-group-" + std::to_string(trips)));
+	CHECK(html.find("<details class=\"documents-highlighted\" open") != std::string::npos);
+	CHECK(text_of(*view, "documents-highlighted-heading") == "Highlighted");
+	CHECK(text_of(*view, "documents-highlighted-count") == " (1 document)");
+	{
+		const auto heading = at(html, "id=\"documents-highlighted-heading\"");
+		CHECK(html.rfind("<h2", heading) > html.rfind("<summary", heading));
+	}
+	// The star is decorative.
+	CHECK(html.find("documents-highlighted-star") != std::string::npos);
+
+	// In the section: the title link, its description and meta, and where it lives.
+	auto* const listed = find_by_id<Wt::WAnchor>(*view, "highlighted-document-link-" + key);
+	REQUIRE(listed != nullptr);
+	CHECK(listed->text().toUTF8() == "Permission slip");
+	CHECK(listed->link().url().ends_with("document/" + key));
+	CHECK(text_of(*view, "highlighted-document-under-" + key) == "Under Field trips");
+	CHECK(text_of(*view, "highlighted-document-meta-" + key) == "PDF, " + text::human_size(820 * 1024));
+	CHECK(find_by_id<Wt::WAnchor>(*view, "highlighted-document-link-" + std::to_string(other)) == nullptr);
+
+	// Still under its heading too.
+	REQUIRE(find_by_id<Wt::WAnchor>(*view, "document-link-" + key) != nullptr);
+
+	// The dot, before the title, in both places, its words for a screen reader.
+	for(const std::string prefix: {"highlighted-document", "document"})
+	{
+		INFO(prefix);
+		const auto dot  = at(html, "id=\"" + prefix + "-unseen-" + key + "\"");
+		const auto link = at(html, "id=\"" + prefix + "-link-" + key + "\"");
+		CHECK(dot < link);
+		const auto open = html.rfind('<', dot);
+		CHECK(html.substr(open, html.find('>', dot) - open).find("document-unseen-dot") != std::string::npos);
+		CHECK(text_of(*view, prefix + "-unseen-text-" + key) == "Highlighted since your last visit");
+		// Heard with the title when the link is reached by Tab or a links list.
+		auto* const titled = find_by_id<Wt::WAnchor>(*view, prefix + "-link-" + key);
+		REQUIRE(titled != nullptr);
+		CHECK(titled->attributeValue("aria-describedby").toUTF8() == prefix + "-unseen-text-" + key);
+	}
+	CHECK(html.find("id=\"document-unseen-" + std::to_string(other) + "\"") == std::string::npos);
+	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(other))
+	        ->attributeValue("aria-describedby")
+	        .empty());
+
+	// Recorded, then the bell refreshed.
+	CHECK(db.seen_at(parent).has_value());
+	CHECK(fixture.notification_refreshes == 1);
+	CHECK(seen_at_refresh);
+
+	// The next visit: still listed, no dot anywhere.
+	app.root()->removeWidget(view);
+	auto* const again      = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  again_html = render(*again);
+	CHECK(find_by_id<Wt::WAnchor>(*again, "highlighted-document-link-" + key) != nullptr);
+	CHECK(again_html.find("document-unseen-dot") == std::string::npos);
+}
+
+TEST_CASE("a coach's Students-only highlight is listed with no dot", "[documents]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-highlight-coach"};
+	fixture.sign_in_as(auth::role::coach, "coach", "A Coach");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto trips = add_heading(db, "Field trips");
+	const auto rules = add_document(db, trips, "Shop rules", role_bit(auth::role::student));
+	highlight(db, rules);
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+
+	CHECK(find_by_id<Wt::WAnchor>(*view, "highlighted-document-link-" + std::to_string(rules)) != nullptr);
+	CHECK(text_of(*view, "documents-highlighted-count") == " (1 document)");
+	CHECK(html.find("document-unseen-dot") == std::string::npos);
+}
+
+TEST_CASE("with nothing highlighted for the viewer there is no Highlighted section", "[documents]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-highlight-none"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto trips = add_heading(db, "Field trips");
+	add_document(db, trips, "Permission slip", role_bit(auth::role::parent));
+	SECTION("nothing highlighted at all") {}
+	SECTION("only a highlight the parent may not open")
+	{
+		highlight(db, add_document(db, trips, "Shop rules", role_bit(auth::role::student)));
+	}
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+
+	CHECK(html.find("documents-highlighted") == std::string::npos);
+	CHECK(html.find("Shop rules") == std::string::npos);
+	CHECK(html.find("document-unseen-dot") == std::string::npos);
+}
+
+TEST_CASE("the Documents link's class and name follow how many highlights count for the viewer", "[documents]")
+{
+	const auto none = documents::documents_link_for(0);
+	CHECK(none.style_class.empty());
+	CHECK(none.name == "Documents");
+
+	const auto two = documents::documents_link_for(2);
+	CHECK(two.style_class == "member-link-highlighted");
+	CHECK(two.name == "Documents, 2 highlighted");
+
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	auto* const                link = app.root()->addNew<Wt::WAnchor>(Wt::WLink{"/documents"}, "Documents");
+	documents::show_documents_link(link, 2);
+	CHECK(link->hasStyleClass("member-link-highlighted"));
+	// The name exactly, as an aria-label: never words in a visually hidden
+	// span, which a browser names "Documents , 2 highlighted".
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents, 2 highlighted");
+	CHECK(link->text().toUTF8() == "Documents");
+	documents::show_documents_link(link, 0);
+	CHECK_FALSE(link->hasStyleClass("member-link-highlighted"));
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents");
+	CHECK(link->text().toUTF8() == "Documents");
 }

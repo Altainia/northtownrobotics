@@ -451,6 +451,9 @@ test.describe.serial('no page scrolls sideways', () => {
     '/admin/documents',
     '/admin/documents/headings/new',
     '/admin/documents/new',
+    // A document's highlight form as a page (the popup without JavaScript),
+    // on the long-titled heading's document.
+    `/admin/documents/${longHeadings[0]?.id}/highlight`,
     '/admin/media/tasks',
     '/admin/photos',
     '/admin/accounts',

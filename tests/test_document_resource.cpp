@@ -169,11 +169,12 @@ TEST_CASE("a student for a parents' document gets the missing id's 404, byte for
 	check_same_refusal(refused, bad);
 
 	// The set gains student: the same student, the next request, downloads it.
-	REQUIRE(
-	  e.db
-	    .update_document(
-	      e.slip, {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents | students})
-	    .has_value());
+	REQUIRE(e.db
+	          .update_document(
+	            e.slip,
+	            {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents | students}, 1,
+	            Wt::WDateTime::currentDateTime())
+	          .has_value());
 	auto allowed = e.answer(signed_in_as(auth::role::student), path_of(e.slip));
 	CHECK(allowed.status == 200);
 	CHECK(body_of(allowed) == slip_bytes);
@@ -181,7 +182,8 @@ TEST_CASE("a student for a parents' document gets the missing id's 404, byte for
 	// And loses it again at the next request once the tick goes.
 	REQUIRE(e.db
 	          .update_document(e.slip,
-	                           {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents})
+	                           {.heading_id = e.heading, .title = "Field trip", .description = "", .roles = parents},
+	                           1, Wt::WDateTime::currentDateTime())
 	          .has_value());
 	auto again = e.answer(signed_in_as(auth::role::student), path_of(e.slip));
 	check_same_refusal(again, missing);

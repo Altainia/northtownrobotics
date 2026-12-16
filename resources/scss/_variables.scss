@@ -50,6 +50,13 @@ $diff-added-ink:    #14532d;
 $diff-added-tint:   #dcf5e3;
 $timeline-today-tint: #f3effa; // the timeline's column for today, top to bottom; its
                                // header and the task names over it are timeline-ink
+// A highlighted document (_documents.scss, _layout.scss): /documents'
+// Highlighted section, the Documents tab's Highlighted pill and the member
+// area's Documents link, on a light gold fill with a gold edge and a steady
+// glow. The edge and the glow are decoration only: the section's heading, the
+// pill and the link's name say "highlighted" in words.
+$highlight-tint: #fdf3d0;
+$highlight-glow: #d9a21b;
 $inbox-new-tint: #f1ecfb; // an unhandled inbox row the viewer has not opened (_admin.scss);
                           // its text is full-strength, never muted, so the tint pairs only
                           // with text, the row's link, the focus ring and the tags' outlines
@@ -163,6 +170,8 @@ $dark-diff-added-ink:    #a6e8b9;
 $dark-diff-added-tint:   #173d25;
 $dark-timeline-today-tint: #272137;
 $dark-inbox-new-tint:      #2c2540;
+$dark-highlight-tint:      #3a3014;
+$dark-highlight-glow:      #e0b54a;
 $dark-focus:        #cbb9f5;
 
 // The sponsor-logo plaque (_sections.scss). ONE fill in both palettes: a logo
@@ -332,6 +341,15 @@ $pair-body-inbox-new:         contrast.ensure-contrast($size-body, false, $ink, 
 $pair-link-inbox-new:         contrast.ensure-contrast($size-body, false, $brand-ink, $inbox-new-tint);
 $pair-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $ink, $inbox-new-tint);
 $pair-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $warning-ink, $inbox-new-tint);
+// A highlighted document's fill: the text, the muted lines and the links on
+// it (/documents' Highlighted section, the Documents link, the pill), the focus
+// ring of those links, and the dot before an unseen title (brand, 3:1, "ui").
+// The links are darkened from the brand ink, as the inbox row's are.
+$pair-body-highlight:     contrast.ensure-contrast($size-body, false, $ink, $highlight-tint);
+$pair-muted-highlight:    contrast.ensure-contrast($size-body, false, $muted, $highlight-tint);
+$pair-link-highlight:     contrast.ensure-contrast($size-body, false, $brand-ink, $highlight-tint);
+$pair-focus-highlight:    contrast.ensure-contrast($size-large, false, $ink, $highlight-tint);
+$pair-ui-brand-highlight: contrast.ensure-contrast($size-large, false, $brand-purple, $highlight-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -440,6 +458,11 @@ $pair-dark-body-inbox-new:         contrast.ensure-contrast($size-body, false, $
 $pair-dark-link-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-link, $dark-inbox-new-tint);
 $pair-dark-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $dark-focus, $dark-inbox-new-tint);
 $pair-dark-ui-inbox-new-unhandled: contrast.ensure-contrast($size-large, false, $dark-warning-text, $dark-inbox-new-tint);
+$pair-dark-body-highlight:     contrast.ensure-contrast($size-body, false, $dark-text, $dark-highlight-tint);
+$pair-dark-muted-highlight:    contrast.ensure-contrast($size-body, false, $dark-muted, $dark-highlight-tint);
+$pair-dark-link-highlight:     contrast.ensure-contrast($size-body, false, $dark-link, $dark-highlight-tint);
+$pair-dark-focus-highlight:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-highlight-tint);
+$pair-dark-ui-brand-highlight: contrast.ensure-contrast($size-large, false, $brand-purple, $dark-highlight-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -514,8 +537,8 @@ $color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new), // body text on page-bg, surface, raised, pale and inbox-new
-  'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface), // secondary text on page-bg, raised and surface
+  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new, $pair-body-highlight), // body text on page-bg, surface, raised, pale, inbox-new and highlight-surface
+  'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface, $pair-muted-highlight), // secondary text on page-bg, raised, surface and highlight-surface
   'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
   'surface':      $surface,            // cards, panels, sub-navs
@@ -523,7 +546,7 @@ $roles-light: (
   'raised':       $white,              // fields, menus, popovers, skip link
   'border':       $color-ui-border,    // strong borders, rules, form controls
   'divider':      $purple-pale,        // hairlines and quiet borders
-  'brand':        shared-fg('brand', $pair-large-purple, $pair-ui-brand-raised), // brand fill, accent borders
+  'brand':        shared-fg('brand', $pair-large-purple, $pair-ui-brand-raised, $pair-ui-brand-highlight), // brand fill, accent borders, the unseen dot
   'on-purple':    list.nth($pair-on-purple, 1), // text on a brand-purple fill (.button-primary)
   'header-bg':    list.nth($pair-header, 2),     // the site header
   'header-text':  shared-fg('header-text', $pair-header, $pair-focus-header), // text, links and ring on header-bg
@@ -551,13 +574,16 @@ $roles-light: (
   'diff-removed-ink': list.nth($pair-diff-removed, 1), // ...and its words
   'diff-added':       list.nth($pair-diff-added, 2),   // an added run's tint
   'diff-added-ink':   list.nth($pair-diff-added, 1),   // ...and its words
-  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today, $pair-focus-inbox-new), // focus ring
+  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today, $pair-focus-inbox-new, $pair-focus-highlight), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
   'timeline-today': list.nth($pair-timeline-today, 2), // the timeline's column for today
   'timeline-ink':   list.nth($pair-timeline-today, 1), // its "Today" header, and every task name on the timeline
   'inbox-new':      list.nth($pair-body-inbox-new, 2), // an unhandled inbox row the viewer has not opened
   'inbox-new-link': list.nth($pair-link-inbox-new, 1), // the links on that row
+  'highlight-surface': list.nth($pair-body-highlight, 2), // a highlighted document's fill
+  'highlight-link':    list.nth($pair-link-highlight, 1), // the links on it
+  'highlight-glow':    $highlight-glow,                    // its edge and steady glow (decoration)
   'plaque':       $plaque,             // sponsor-logo ground: the same in BOTH palettes
   'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
   'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
@@ -596,8 +622,8 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new),
-  'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new, $pair-dark-body-highlight),
+  'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface, $pair-dark-muted-highlight),
   'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
   'surface':      list.nth($pair-dark-body-surface, 2),
@@ -605,7 +631,7 @@ $roles-dark: (
   'raised':       list.nth($pair-dark-body-raised, 2),
   'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised, $pair-dark-ui-border-header),
   'divider':      $dark-divider,
-  'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised),
+  'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised, $pair-dark-ui-brand-highlight),
   'on-purple':    list.nth($pair-dark-on-purple, 1),
   'header-bg':    list.nth($pair-dark-header, 2),
   'header-text':  shared-fg('dark header-text', $pair-dark-header, $pair-dark-focus-header),
@@ -633,13 +659,16 @@ $roles-dark: (
   'diff-removed-ink': list.nth($pair-dark-diff-removed, 1),
   'diff-added':       list.nth($pair-dark-diff-added, 2),
   'diff-added-ink':   list.nth($pair-dark-diff-added, 1),
-  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today, $pair-dark-focus-inbox-new),
+  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today, $pair-dark-focus-inbox-new, $pair-dark-focus-highlight),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
   'timeline-today': list.nth($pair-dark-timeline-today, 2),
   'timeline-ink':   list.nth($pair-dark-timeline-today, 1),
   'inbox-new':      list.nth($pair-dark-body-inbox-new, 2),
   'inbox-new-link': list.nth($pair-dark-link-inbox-new, 1),
+  'highlight-surface': list.nth($pair-dark-body-highlight, 2),
+  'highlight-link':    list.nth($pair-dark-link-highlight, 1),
+  'highlight-glow':    $dark-highlight-glow,
   'plaque':       $plaque,
   'plaque-edge':  $plaque-edge-dark,
   'plaque-glow':  $plaque-glow-dark,
@@ -742,6 +771,11 @@ $contrast-pairs: (
   'link-inbox-new':    $pair-link-inbox-new,
   'focus-inbox-new':   $pair-focus-inbox-new,
   'ui-inbox-new-unhandled': $pair-ui-inbox-new-unhandled,
+  'body-highlight':    $pair-body-highlight,
+  'muted-highlight':   $pair-muted-highlight,
+  'link-highlight':    $pair-link-highlight,
+  'focus-highlight':   $pair-focus-highlight,
+  'ui-brand-highlight': $pair-ui-brand-highlight,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -808,6 +842,11 @@ $contrast-pairs: (
   'dark-link-inbox-new': $pair-dark-link-inbox-new,
   'dark-focus-inbox-new': $pair-dark-focus-inbox-new,
   'dark-ui-inbox-new-unhandled': $pair-dark-ui-inbox-new-unhandled,
+  'dark-body-highlight': $pair-dark-body-highlight,
+  'dark-muted-highlight': $pair-dark-muted-highlight,
+  'dark-link-highlight': $pair-dark-link-highlight,
+  'dark-focus-highlight': $pair-dark-focus-highlight,
+  'dark-ui-brand-highlight': $pair-dark-ui-brand-highlight,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,

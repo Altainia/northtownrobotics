@@ -12,6 +12,7 @@
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/attendance_notice.hpp"
+#include "widgets/document_notice.hpp"
 #include "widgets/header_panel.hpp"
 
 namespace tasks
@@ -40,6 +41,18 @@ namespace tasks
 	// again on every refresh; injected rather than computed here so
 	// src/tasks never depends on src/attendance.
 	//
+	// The document notice (document highlights spec, "The bell").
+	// documents_source returns how many documents highlighted now, with the
+	// viewer's own role ticked, reached them since they last opened
+	// /documents, or 0 when the session is no longer this member
+	// (northtown_app's source re-checks). One row, #notification-documents,
+	// a page link to /documents, before the task rows. Every signed-in role
+	// has the bell for it; `task_board` (the viewer holds use_task_board,
+	// fixed for the widget's life: a capability change rebuilds the member
+	// area) decides whether the task half is read at all. Without it the
+	// task_db is never called, and "View all notifications" is not drawn,
+	// since /notifications is the 404 for such a viewer.
+	//
 	// The button, the panel under it, the closes (the button, an outside
 	// press, Escape) and where focus goes, the count beside the bell and the
 	// re-check at a press are ui::header_panel's (prefix "notification", so
@@ -63,12 +76,13 @@ namespace tasks
 	{
 	public:
 		using attendance_source = std::function<std::vector<attendance_notice>()>;
+		using documents_source  = std::function<std::size_t()>;
 
 		// `check` is the sign-in re-check opening the panel runs first: the
 		// open sends the list from the server (ui::actor_check's call-site
 		// rule; northtown_app passes make_actor_check's).
 		notification_badge(task_db& db, long long viewer_id, auth::user_db& users, ui::actor_check check,
-		                   attendance_source attendance = {});
+		                   attendance_source attendance = {}, documents_source documents = {}, bool task_board = true);
 		~notification_badge() override;
 
 		// Reloads the unread list and the attendance group, then header_panel::refresh():
@@ -85,12 +99,11 @@ namespace tasks
 		// northtown_app::populate_member_area destroys it and builds a new one
 		// whenever the signed-in identity changes (sign-in, sign-out), so a
 		// second member is never shown through the first member's widget. `authorized` is the caller's answer to
-		// "does the CURRENT session still belong to that same member and
-		// still hold use_task_board" — northtown_app is the one that knows
-		// both halves of that (session_wants_notification_badge() for the
-		// capability half, and its own record of which id this widget was
-		// built for, for the identity half); this method only acts on the
-		// verdict.
+		// "is the CURRENT session still signed in as that same member" —
+		// northtown_app is the one that knows both halves of that
+		// (session_wants_notification_badge() for the sign-in half, and its
+		// own record of which id this widget was built for, for the identity
+		// half); this method only acts on the verdict.
 		//
 		// false hides the widget AND blanks its content (collapses the
 		// panel and clears both halves back to the zero-unread state) —
@@ -118,6 +131,8 @@ namespace tasks
 		bool              m_authorized{true};
 		auth::user_db&    m_users;
 		attendance_source m_attendance;
+		documents_source  m_documents;
+		bool              m_task_board{true};
 
 		// The last load: one already-computed, uncapped, newest-first unread
 		// list feeds both halves of the widget, the count (m_entries.size())
@@ -129,6 +144,7 @@ namespace tasks
 		// these.
 		std::vector<notification_entry> m_entries;
 		std::vector<attendance_notice>  m_attendance_notices;
+		document_notice                 m_document_notice;
 
 		// The header_panel configuration: callbacks reading `self`'s last load.
 		// Static, because it runs in the base initializer, before `self` is
@@ -140,16 +156,17 @@ namespace tasks
 		// Asks every source once and keeps the result.
 		void reload();
 
-		// The toggle's count: task unread plus attendance notices.
+		// The toggle's count: task unread, attendance notices and documents.
 		std::size_t total() const;
 
 		// Renders the panel's rows into the emptied panel: the Attendance group
-		// (up to five), then the first five task rows, then "View all
-		// notifications".
+		// (up to five), the document notice, then the first five task rows,
+		// then "View all notifications" (task board holders only).
 		void build_panel(Wt::WContainerWidget* panel);
 		// build_panel's rows, without the closing "View all notifications".
 		void build_rows(Wt::WContainerWidget* panel);
 		void build_attendance_group(Wt::WContainerWidget* panel, const std::vector<attendance_notice>& attendance);
+		void build_document_row(Wt::WContainerWidget* panel);
 
 		// "a removed member" for an actor id that no longer resolves,
 		// matching notifications_view.cpp's own resolve_name and the tasks
@@ -159,15 +176,19 @@ namespace tasks
 
 	// Whether a session should be handed a notification_badge at all. A free
 	// function, not a private predicate buried in northtown_app.cpp, so the
-	// exact guard — signed in AND holding use_task_board — has a name a test
-	// can call without standing up a real Wt::WApplication. northtown_app is
+	// exact guard has a name a test can call without standing up a real
+	// Wt::WApplication. Since document highlights it is "signed in": every
+	// role has the bell (a parent's holds the document notice); the
+	// capabilities only decide the badge's `task_board`. northtown_app is
 	// still the one that decides whether to CALL it and to construct the
 	// widget; this only names the condition.
 	bool session_wants_notification_badge(bool signed_in, auth::capability_set capabilities);
 
 	// The bell's accessible name, and its tooltip: "Notifications: 3 unread,
-	// 1 attendance notice". A part that is zero is left out; all zero is "No
-	// unread notifications". Public so a test can pin every combination
-	// without building a widget for each.
-	std::string notification_badge_name(std::size_t task_unread, std::size_t attendance = 0);
+	// 1 attendance notice, 2 documents highlighted since your last visit". A
+	// part that is zero is left out; all zero is "No unread notifications".
+	// Public so a test can pin every combination without building a widget
+	// for each.
+	std::string notification_badge_name(std::size_t task_unread, std::size_t attendance = 0,
+	                                    std::size_t documents = 0);
 } // namespace tasks
