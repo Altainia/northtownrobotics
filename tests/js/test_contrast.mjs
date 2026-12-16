@@ -55,6 +55,13 @@ const LIGHT_PAIRS = [
   'link-highlight',
   'focus-highlight',
   'ui-brand-highlight',
+  // A button on a warning panel (the quick look's note, a drafted editor's
+  // confirmation without JavaScript): a secondary's outline in the panel's own
+  // ink, a primary's border, a destructive's outline, and the focus ring.
+  'ui-warning-edge',
+  'ui-border-warning',
+  'ui-danger-warning',
+  'focus-warning',
   // Text drawn on the raised fill (fields, task cards, popovers, the Menu
   // button), and body text inherited onto the pale fill (.task-archived-notice).
   'body-raised',
