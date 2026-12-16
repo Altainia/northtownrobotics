@@ -5,6 +5,7 @@
 #include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -19,6 +20,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/attendance_notice.hpp"
+#include "widgets/document_notice.hpp"
 #include "contact/contact.hpp"
 #include "contact/contact_db.hpp"
 #include "tasks_test_fixture.hpp"
@@ -545,25 +547,25 @@ TEST_CASE("a refresh() from Wt while unauthorized loads nothing", "[badge]")
 	CHECK(hidden_name(*toggle) == "Notifications: 1 unread");
 }
 
-TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")
+TEST_CASE("every signed-in viewer gets the bell, whatever their role", "[badge]")
 {
-	// Asserted at northtown_app's own decision point, not inside the widget
-	// — the widget is never constructed for such a viewer, so there is
-	// nothing here to render. session_wants_notification_badge names that
-	// exact guard so it can be pinned without a real Wt::WApplication.
+	// Asserted at northtown_app's own decision point: the widget is never
+	// constructed for a signed-out visitor. session_wants_notification_badge
+	// names that exact guard so it can be pinned without a real
+	// Wt::WApplication. Since document highlights, every signed-in role has a
+	// bell (a parent's holds the document notice), so the capabilities no
+	// longer decide; they decide only whether the bell reads the task board.
 
 	// Signed out: no badge regardless of what capabilities a stale session
 	// object might carry.
 	CHECK_FALSE(tasks::session_wants_notification_badge(
 	  /*signed_in=*/false, auth::capabilities_for(auth::role::admin)));
+	CHECK_FALSE(tasks::session_wants_notification_badge(/*signed_in=*/false, auth::capability_set{}));
 
-	// Signed in as parent: holds no capabilities at all, including
-	// use_task_board — the case this task's brief calls out by name.
-	CHECK_FALSE(tasks::session_wants_notification_badge(
+	// Signed in as a parent, who holds no capabilities at all: a bell.
+	CHECK(tasks::session_wants_notification_badge(
 	  /*signed_in=*/true, auth::capabilities_for(auth::role::parent)));
-
-	// Positive control: a signed-in student holds use_task_board and gets
-	// one.
+	CHECK(tasks::session_wants_notification_badge(/*signed_in=*/true, auth::capability_set{}));
 	CHECK(tasks::session_wants_notification_badge(
 	  /*signed_in=*/true, auth::capabilities_for(auth::role::student)));
 }
@@ -860,4 +862,120 @@ TEST_CASE("opening the panel after the sign-in ended leaves it closed and touche
 	CHECK(toggle->attributeValue("aria-expanded") == "false");
 	CHECK(find_by_id(&badge, "notification-panel")->isHidden());
 	CHECK_FALSE(badge.outside_listener_armed());
+}
+
+// ── The document notice (document highlights spec, "The bell") ─────────────
+
+TEST_CASE("the bell's spoken name includes documents highlighted since the last visit", "[badge][documents]")
+{
+	CHECK(tasks::notification_badge_name(0, 0, 1) == "Notifications: 1 document highlighted since your last visit");
+	CHECK(tasks::notification_badge_name(0, 0, 2) == "Notifications: 2 documents highlighted since your last visit");
+	CHECK(tasks::notification_badge_name(3, 0, 2) ==
+	      "Notifications: 3 unread, 2 documents highlighted since your last visit");
+	CHECK(tasks::notification_badge_name(1, 1, 1) ==
+	      "Notifications: 1 unread, 1 attendance notice, 1 document highlighted since your last visit");
+	CHECK(tasks::notification_badge_name(0, 0, 0) == "No unread notifications");
+	CHECK(document_notice_sentence(1) == "Documents: 1 highlighted since your last visit");
+	CHECK(document_notice_sentence(4) == "Documents: 4 highlighted since your last visit");
+}
+
+TEST_CASE("without the task board the bell shows the document notice and never reads tasks", "[badge][documents]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-documents-only"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	// A task_db whose notification table is gone: any read of the unread
+	// list throws, so a badge that touched it could not be built at all.
+	{
+		Wt::Dbo::backend::Sqlite3 raw{file.path()};
+		raw.executeSql("drop table task_notification");
+	}
+	// The positive control: a task-board bell over this database does read it.
+	CHECK_THROWS(tasks::notification_badge{db, 99, users, live_actor()});
+
+	std::size_t               unseen = 2;
+	int                       asked  = 0;
+	tasks::notification_badge badge{db,
+	                                99,
+	                                users,
+	                                live_actor(),
+	                                {},
+	                                [&] {
+		                                ++asked;
+		                                return unseen;
+	                                },
+	                                /*task_board=*/false};
+
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Notifications: 2 documents highlighted since your last visit");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">2</span>)") !=
+	      std::string::npos);
+
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	auto* const row = dynamic_cast<Wt::WAnchor*>(find_by_id(&badge, "notification-documents"));
+	REQUIRE(row != nullptr);
+	CHECK(row->text().toUTF8() == "Documents: 2 highlighted since your last visit");
+	CHECK(row->link().url() == ui::page_link("/documents").url());
+	// /notifications is the 404 for a viewer without the task board.
+	CHECK(find_by_id(&badge, "notifications-view-all") == nullptr);
+	CHECK(render(badge).find("You have no unread notifications.") == std::string::npos);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+
+	// Asked again at every refresh; nothing unseen, no row, the empty sentence.
+	unseen                 = 0;
+	const int asked_before = asked;
+	badge.refresh();
+	CHECK(asked > asked_before);
+	CHECK(hidden_name(*toggle) == "No unread notifications");
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	CHECK(find_by_id(&badge, "notification-documents") == nullptr);
+	CHECK(find_by_id(&badge, "notifications-view-all") == nullptr);
+	CHECK(render(badge).find("You have no unread notifications.") != std::string::npos);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+
+	// Blanked while unauthorized, and the source not asked.
+	unseen = 3;
+	badge.set_authorized(false);
+	const int asked_blank = asked;
+	badge.refresh();
+	CHECK(asked == asked_blank);
+	CHECK(hidden_name(*toggle) == "No unread notifications");
+}
+
+TEST_CASE("the document notice sits before the task rows and counts into the numeral", "[badge][documents]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-documents-tasks"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "hello", {}) != 0);
+
+	tasks::notification_badge badge{db, 99, users, live_actor(), {}, [] { return std::size_t{1}; }};
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 1 document highlighted since your last visit");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">2</span>)") !=
+	      std::string::npos);
+
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
+	REQUIRE(anchors.size() == 3); // the documents row, the task, View all notifications
+	CHECK(anchors[0]->id() == "notification-documents");
+	CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
+	CHECK(anchors[1]->text().toUTF8() == "Chassis mount");
+	CHECK(anchors[2]->id() == "notifications-view-all");
 }

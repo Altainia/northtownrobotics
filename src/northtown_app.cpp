@@ -19,6 +19,7 @@
 #include "attendance/attendance_routes.hpp"
 #include "content/needs_input.hpp"
 #include "documents/documents_view.hpp"
+#include "documents/highlight.hpp"
 #include "attendance/attendance_view.hpp"
 #include "attendance/correct_day.hpp"
 #include "attendance/student_record_view.hpp"
@@ -894,13 +895,16 @@ void northtown_app::populate_member_area()
 		m_member_controls.push_back({"mail-toggle", m_mail_badge});
 	}
 
-	// session_wants_notification_badge names the exact guard -- signed in AND
-	// holding use_task_board -- so a test can pin it without a real
-	// WApplication; task_db::unread_count/unread_for are never called for a
-	// signed-out visitor or a parent account (which holds no capabilities).
+	// session_wants_notification_badge names the exact guard -- signed in,
+	// every role (document highlights: a parent's bell holds the document
+	// notice) -- so a test can pin it without a real WApplication. The task
+	// half is read only for a use_task_board holder (`task_board` below):
+	// task_db::unread_for is never called for a parent. A capability change
+	// rebuilds this area (handle_path), so the flag never outlives it.
 	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
 	{
-		const auto owner_id = m_session.user_id;
+		const auto owner_id   = m_session.user_id;
+		const bool task_board = auth::can(m_session.capabilities, auth::capability::use_task_board);
 		// The Attendance group's source: this student's forgotten sign-outs
 		// this school year, unseen and unresolved (attendance spec §6).
 		// bell_notices re-checks, every refresh, that the session is still
@@ -913,9 +917,23 @@ void northtown_app::populate_member_area()
 			  *m_attendance, m_session, owner_id,
 			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()), m_formats);
 		};
+		// The document notice's source: how many documents highlighted now,
+		// with this member's own role ticked, reached them since they last
+		// opened /documents. Re-checks, every refresh, that the session is
+		// still this member (0 otherwise), and reads the role from the
+		// session at that moment, so a role change counts at the next refresh.
+		auto documents = [this, owner_id]() -> std::size_t {
+			if(!m_session.logged_in || m_session.user_id != owner_id)
+			{
+				return 0;
+			}
+			return documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
+			                                 m_documents->seen_at(owner_id), Wt::WDateTime::currentDateTime())
+			  .unseen.size();
+		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
 		  *m_tasks, m_session.user_id, *m_users, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
-		  std::move(attendance));
+		  std::move(attendance), std::move(documents), task_board);
 		m_notification_badge_owner_id = m_session.user_id;
 		m_member_controls.push_back({"notification-toggle", m_notification_badge});
 	}

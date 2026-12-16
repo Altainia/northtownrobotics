@@ -105,10 +105,14 @@ TEST_CASE("the Documents link keeps the focus through a rebuild, for every signe
 
 	CHECK(ui::control_holding("member-documents", controls) == std::optional<std::string>{"member-documents"});
 
-	// A coach demoted to parent keeps Documents, their only link now.
-	const std::vector<std::string> parent_header{"member-documents"};
+	// A coach demoted to parent keeps Documents, their only link now, and
+	// the bell, which every signed-in role has (document highlights).
+	const std::vector<std::string> parent_header{"member-documents", "notification-toggle"};
 	CHECK(ui::focus_after_rebuild(std::string{"member-documents"}, parent_header) ==
 	      std::optional<ui::focus_target>{ui::focus_target{"member-documents"}});
+	// The focus on the bell stays on the parent's bell.
+	CHECK(ui::focus_after_rebuild(std::string{"notification-toggle"}, parent_header) ==
+	      std::optional<ui::focus_target>{ui::focus_target{"notification-toggle"}});
 	// Signed out, it goes: the heading.
 	CHECK(ui::focus_after_rebuild(std::string{"member-documents"}, {}) ==
 	      std::optional<ui::focus_target>{ui::focus_target{}});
