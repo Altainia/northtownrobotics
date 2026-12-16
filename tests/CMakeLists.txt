@@ -394,6 +394,14 @@ target_include_directories(test_initials PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_initials PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_initials)
 
+# test_live_tick — how often a signed-in tab ticks (ui::live_period_ms, the
+# test-only ceiling) and what a tick does (ui::live_tick_step_for), pure:
+# northtown_app itself is compiled by no test target.
+add_executable(test_live_tick test_live_tick.cpp)
+target_include_directories(test_live_tick PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_live_tick PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_live_tick)
+
 # test_theme — the theme choice and the return-path guard in src/theme.hpp;
 # header-only, no Wt
 add_executable(test_theme test_theme.cpp)
@@ -708,6 +716,13 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_gallery_strip
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_gallery_strip.mjs
+  )
+
+  # live_updates.js's tick: when it is sent, skipped and retried, one tick
+  # for a tab shown again after an hour, over fake timers and a fake page.
+  add_test(
+    NAME    js_live_updates
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_live_updates.mjs
   )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")

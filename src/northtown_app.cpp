@@ -42,6 +42,8 @@
 #include "contact/mail_badge.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/live_period.hpp"
+#include "widgets/live_tick.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
@@ -86,6 +88,15 @@ namespace
 	std::atomic<const auth::google_sign_in*>& shared_google()
 	{
 		static std::atomic<const auth::google_sign_in*> value{nullptr};
+		return value;
+	}
+
+	// Set once by main.cpp, before the server runs
+	// (set_live_period_ceiling_ms, from NORTHTOWN_E2E_LIVE_PERIOD_MS); 0 is
+	// no ceiling.
+	std::atomic<int>& live_period_ceiling()
+	{
+		static std::atomic<int> value{0};
 		return value;
 	}
 
@@ -353,9 +364,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	// Connected before anything renders, so Wt accepts the browser's emit.
 	m_in_session.connect(this, &northtown_app::navigate_in_session);
+	m_live_tick.connect(this, &northtown_app::live_tick);
 	if(env.ajax())
 	{
 		define_in_session();
+		define_live_tick();
 	}
 	handle_path(internalPath());
 }
@@ -385,6 +398,10 @@ void northtown_app::retire_children(Wt::WContainerWidget& area)
 
 void northtown_app::retire_content()
 {
+	// The screen a tick updates goes with the content it was drawn in; the
+	// next screen says so again (render_context::show_live) if it updates.
+	m_live_screen = nullptr;
+	m_live_screen_owner.reset();
 	retire_children(*m_shell->content());
 }
 
@@ -452,6 +469,94 @@ void northtown_app::enableAjax()
 {
 	Wt::WApplication::enableAjax();
 	define_in_session();
+	define_live_tick();
+	// The plain first response said 0: it had no scripts to tick with.
+	update_live_period();
+}
+
+void northtown_app::define_live_tick()
+{
+	doJavaScript("window.ntrLiveTick=function(){" + m_live_tick.createCall({}) + "};");
+}
+
+void northtown_app::update_live_period()
+{
+	const int period = environment().ajax()
+	                     ? ui::live_period_with_ceiling(ui::live_period_ms(internalPath(), m_session.logged_in),
+	                                                    live_period_ceiling().load())
+	                     : 0;
+	setHtmlAttribute("data-live-period", std::to_string(period));
+}
+
+void northtown_app::show_live(ui::live_screen* screen)
+{
+	// Followed only while the screen's widget exists (live_screen.hpp): a
+	// live_screen that is not a Wt::WObject is never kept.
+	auto* const owner   = dynamic_cast<Wt::WObject*>(screen);
+	m_live_screen       = owner != nullptr ? screen : nullptr;
+	m_live_screen_owner = owner;
+}
+
+void northtown_app::live_tick()
+{
+	// First, whatever follows: this answer lets live_updates.js send the
+	// next tick. Before the re-check, because nothing app-level may follow a
+	// sign-out it finds.
+	doJavaScript("if(window.ntrLive){window.ntrLive.done();}");
+
+	// A tick is an event like a press: the sign-in is re-checked first, and
+	// one found ended retires the tab (end_sign_in) exactly as a press does.
+	const bool was_signed_in = m_session.logged_in;
+	bool       ended         = false;
+	if(was_signed_in)
+	{
+		admin::refresh_actor(*m_users, m_session, [this, &ended] {
+			ended = true;
+			end_sign_in();
+		});
+	}
+	const auto step = ui::live_tick_step_for({.was_signed_in      = was_signed_in,
+	                                          .still_signed_in    = !ended && m_session.logged_in,
+	                                          .drawn_user         = m_member_area_user_id,
+	                                          .drawn_capabilities = m_member_area_capabilities,
+	                                          .user_now           = m_session.user_id,
+	                                          .capabilities_now   = m_session.capabilities});
+	switch(step)
+	{
+	case ui::live_tick_step::ignore:
+	case ui::live_tick_step::signed_out:
+	{
+		return;
+	}
+	case ui::live_tick_step::navigate:
+	{
+		// The viewer's capabilities changed since the member area (and the
+		// screen under it) was drawn: draw the same path again as a
+		// navigation would, so the member area is rebuilt and the route's
+		// own check decides the screen (the 404 for one they may no longer
+		// open). Never another update of rows they may no longer read.
+		handle_path(internalPath());
+		return;
+	}
+	case ui::live_tick_step::update:
+	{
+		break;
+	}
+	}
+	// A Dates and times save in another tab came with the refresh.
+	recompute_formats();
+	live_refresh_header();
+	if(m_live_screen != nullptr && m_live_screen_owner)
+	{
+		m_live_screen->live_update();
+	}
+}
+
+void northtown_app::live_refresh_header()
+{
+	// The Documents link's glow follows the highlights that count now; it
+	// holds no panel, so redrawing it moves nothing.
+	refresh_documents_link();
 }
 
 namespace
@@ -584,6 +689,10 @@ void northtown_app::handle_path(const std::string& path)
 	// After any rebuild above, so the links it marks are the ones on screen.
 	// The main nav's equivalent is each route's set_active call.
 	m_shell->set_member_active(attendance::member_link_path(path, m_session));
+	// How often this page ticks, for the session as the refresh above left
+	// it. A redirect below (setInternalPath) comes back through here and
+	// says it again.
+	update_live_period();
 
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
@@ -980,6 +1089,10 @@ void northtown_app::populate_member_area()
 	// would load the same again.
 	m_member_area_freshness.built();
 
+	// A sign-in or sign-out on the page the tab is already on (/members)
+	// navigates nowhere, so the tick's period follows the session here too.
+	update_live_period();
+
 	// The main nav's link to the members page reads "My account" while
 	// signed in, whatever its admin-edited label, and its own label signed
 	// out. Here because this runs on every sign-in, sign-out and identity
@@ -997,6 +1110,11 @@ void northtown_app::set_contact_max_per_hour(int max_per_hour)
 void northtown_app::set_sign_in_max_per_hour(int max_per_hour)
 {
 	sign_in_max_per_hour().store(max_per_hour);
+}
+
+void northtown_app::set_live_period_ceiling_ms(int ceiling_ms)
+{
+	live_period_ceiling().store(ceiling_ms);
 }
 
 void northtown_app::set_google(const auth::google_sign_in* google)
@@ -1114,7 +1232,8 @@ render_context northtown_app::make_render_context()
 		    return auth::tab_return{std::exchange(m_return_path, std::string{}), std::exchange(m_return_user_id, 0)};
 	    },
 	  .account_notice = m_account_notice,
-	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); }};
+	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); },
+	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); }};
 }
 
 void northtown_app::show_not_found()

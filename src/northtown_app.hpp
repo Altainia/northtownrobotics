@@ -24,6 +24,7 @@
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
 #include "widgets/member_area_focus.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/member_area_freshness.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
@@ -195,6 +196,10 @@ public:
 	// null while Google is off. Lives for the server's lifetime, so every
 	// session's render_context::google may point at it.
 	static void set_google(const auth::google_sign_in* google);
+	// The test-only ceiling on the tick's period, resolved once by main.cpp
+	// from NORTHTOWN_E2E_LIVE_PERIOD_MS (ui::resolve_live_period_ceiling)
+	// and set before the server starts; 0, the default, is none.
+	static void set_live_period_ceiling_ms(int ceiling_ms);
 
 private:
 	static contact::rate_limiter& shared_login_username_limiter();
@@ -305,6 +310,31 @@ private:
 	// (a definition sent with the plain first response never arrives).
 	void define_in_session();
 	void enableAjax() override;
+
+	// The tick (spec 2026-12-15-dynamic-updates-design.md): emitted by
+	// resources/js/live_updates.js through window.ntrLiveTick, defined like
+	// window.ntrInSession, on the period <html data-live-period> names.
+	Wt::JSignal<> m_live_tick{this, "liveTick"};
+	void          define_live_tick();
+	// The handler: re-checks the sign-in (a tick finding it ended retires the
+	// tab as a press does), then, when the viewer is still whom and what the
+	// member area was drawn for (ui::live_tick_step_for), refreshes the
+	// header and asks the current live screen for live_update(); otherwise it
+	// is handle_path for the same path, as a navigation.
+	void live_tick();
+	// The header's icons and the Documents link on a tick, never collapsing
+	// an open panel or moving the focus.
+	void live_refresh_header();
+	// <html data-live-period> for this tab now (ui::live_period_ms with the
+	// test-only ceiling): 0 signed out, and before the page has scripts.
+	void update_live_period();
+	// The screen live_tick asks to update in place, set through
+	// render_context::show_live and forgotten by retire_content. Followed
+	// only while m_live_screen_owner, the same object as a Wt::WObject,
+	// still exists.
+	ui::live_screen*                     m_live_screen{nullptr};
+	Wt::Core::observing_ptr<Wt::WObject> m_live_screen_owner;
+	void                                 show_live(ui::live_screen* screen);
 
 	void show_page(const page_entry& page);
 	void show_not_found();

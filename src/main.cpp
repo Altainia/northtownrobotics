@@ -42,6 +42,7 @@
 #include "tasks/digest_source.hpp"
 #include "tasks/task_db.hpp"
 #include "theme_resource.hpp"
+#include "widgets/live_period.hpp"
 
 namespace
 {
@@ -626,6 +627,18 @@ int main(int argc, char** argv)
 			std::cerr << *sign_in_limit.message << "\n";
 		}
 		northtown_app::set_sign_in_max_per_hour(sign_in_limit.max_per_hour);
+
+		// The longest a signed-in tab waits between ticks
+		// (resources/js/live_updates.js): NORTHTOWN_E2E_LIVE_PERIOD_MS holds
+		// the 5 s and 60 s periods to at most its value, so the e2e suite need
+		// not wait a minute for the bell. Test-only, like
+		// NORTHTOWN_E2E_GOOGLE_BASE, and said on stderr whenever it is set.
+		const auto live_ceiling = ui::resolve_live_period_ceiling(std::getenv(ui::live_period_variable.data()));
+		if(live_ceiling.message.has_value())
+		{
+			std::cerr << *live_ceiling.message << "\n";
+		}
+		northtown_app::set_live_period_ceiling_ms(live_ceiling.ceiling_ms);
 
 		// Signing in with Google (spec 2026-12-08-google-sign-in), from
 		// wt_config.xml's three google-oauth2 settings. Null, said once on

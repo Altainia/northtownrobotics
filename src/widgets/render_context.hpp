@@ -19,6 +19,7 @@
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/live_screen.hpp"
 
 // Forward-declared, not included: src/tasks reaches this header through
 // tasks_shell, and src/tasks never includes src/attendance.
@@ -215,4 +216,11 @@ struct render_context
 	std::string                                carried_notice{};
 	std::string                                carried_focus{};
 	std::string                                carried_note{};
+	// A screen that updates in place on each tick (ui::live_screen, the
+	// board and the account list) calls this with itself once built: the
+	// application's live_tick asks it for live_update() until the content
+	// area is next replaced. Last and defaulted like the rest, and
+	// empty-callable safe: a test's context has none, and a screen checks it
+	// before calling.
+	std::function<void(ui::live_screen*)> show_live{};
 };
