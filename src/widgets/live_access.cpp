@@ -27,8 +27,10 @@ namespace ui
 		// settings and its type pages for manage_settings, the new-task page
 		// for create_tasks, an archive page for archive_tasks, a review's
 		// comment route for admin::may_view_changes. The variant is the bits
-		// the board and the task page draw controls by (and the comment
-		// route's), so a viewer who lost one is drawn again without it. Those
+		// the board and the task page draw controls by, so a viewer who lost
+		// one is drawn again without it; may_view_changes only on the comment
+		// route, the one screen that opens by it, so a drafting grant given or
+		// taken never redraws the board or a task page. Those
 		// three never depend on Board settings' toggles, so the defaults
 		// stand in for the stored settings.
 		route_verdict tasks_verdict(std::string_view path, const auth::session_data& s)
@@ -38,7 +40,8 @@ namespace ui
 			{
 				return {};
 			}
-			const bool changes = admin::may_view_changes(s);
+			const bool comment = tasks::task_comment_route_from(path).has_value();
+			const bool changes = comment && admin::may_view_changes(s);
 			const int  variant =
 			  (p.manage_settings ? 1 : 0) | (p.create_tasks ? 2 : 0) | (p.archive_tasks ? 4 : 0) | (changes ? 8 : 0);
 			bool opens = true;
@@ -54,7 +57,7 @@ namespace ui
 			{
 				opens = p.archive_tasks;
 			}
-			else if(tasks::task_comment_route_from(path).has_value())
+			else if(comment)
 			{
 				opens = changes;
 			}

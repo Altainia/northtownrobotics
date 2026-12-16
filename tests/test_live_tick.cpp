@@ -189,6 +189,23 @@ TEST_CASE("a review's comment route opens only for whoever may view a draft's ch
 	CHECK(route_changed(path, drafter, student));
 }
 
+TEST_CASE("a drafting grant changes no /tasks verdict but the comment route's", "[live]")
+{
+	// The board, a task page, the timeline and the archive draw nothing by
+	// admin::may_view_changes, so a drafting grant given or taken there is
+	// no navigation; only the comment route opens by it.
+	const auto student = session_with(auth::role::student, student_caps);
+	const auto drafter = session_with(auth::role::student, student_caps | bit(capability::draft_content));
+	for(const auto* path: {"/tasks", "/tasks/mine", "/tasks/12", "/tasks/timeline", "/tasks/archive",
+	                       "/tasks/type/3", "/tasks/12/attachments"})
+	{
+		INFO(path);
+		CHECK_FALSE(route_changed(path, student, drafter));
+		CHECK_FALSE(route_changed(path, drafter, student));
+	}
+	CHECK(route_changed("/tasks/12/comment/1/abc", student, drafter));
+}
+
 TEST_CASE("every admin path's verdict carries the viewer's admin access", "[live]")
 {
 	// A coach made a drafting mentor while on a page's editor: may_open is
