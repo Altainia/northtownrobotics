@@ -142,7 +142,8 @@ namespace db
 	// often another visitor's, would flush the failed write (and fail again,
 	// for good, on a constraint) or take the write lock for a read. Each slot
 	// with no transaction open forgets both (through rollback_and_forget,
-	// the one way this codebase drops a failed write's queue); a slot that cannot is closed, and
+	// which db::forget_failed_write wraps: the one way this codebase drops a
+	// failed write's queue); a slot that cannot is closed, and
 	// reopens at its next use. Never from get(): a Dbo transaction reaches the
 	// connection only at its first statement, so in_transaction() is false
 	// inside a live Transaction that has not yet run one.
@@ -157,7 +158,8 @@ namespace db
 			try
 			{
 				slot->conn->clear_immediate_request();
-				// rollback_and_forget, never a bare discardUnflushed(): a
+				// forget_failed_write's own way (rollback_and_forget over a
+				// transaction of its own), never a bare discardUnflushed(): a
 				// new add() a failed flush left queued behind the object
 				// that failed is in the session's dirty set, where no
 				// re-read reaches it, and the next transaction would write

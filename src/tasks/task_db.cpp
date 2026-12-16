@@ -1361,14 +1361,9 @@ namespace tasks
 
 	void task_db::forget_queued() noexcept
 	{
-		try
-		{
-			dbo().discardUnflushed();
-		}
-		catch(...)
-		{
-			// Nothing more to drop.
-		}
+		// The one way to drop a failed write's queue, a new row queued behind
+		// the failure included.
+		db::forget_failed_write(dbo());
 	}
 
 	std::expected<task_entry, task_error> task_db::submit_review(const review_of& review, const std::string& title,

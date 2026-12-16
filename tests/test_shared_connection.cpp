@@ -353,3 +353,43 @@ TEST_CASE("a new row queued behind a failed one is not the next store's to write
 	CHECK(sevens == 0);
 	CHECK(count_rows(b) == 2);
 }
+
+TEST_CASE("forget_failed_write drops a new row queued behind a failed one, within the event",
+          "[shared_connection]")
+{
+	// As above, but a store's own catch forgets the failed write at once, so
+	// a later query in the same event (no settle between) cannot autoflush
+	// the row left queued.
+	const auto        path = fresh_db();
+	db::shared_domain a{path, "unique_probe", unique_opener()};
+	add_value(a, 1);
+	CHECK_THROWS([&] {
+		Wt::Dbo::Transaction t{a.dbo()};
+		auto                 clash = std::make_unique<unique_probe>();
+		clash->value               = 1;
+		a.dbo().add(std::move(clash));
+		auto behind   = std::make_unique<unique_probe>();
+		behind->value = 7;
+		a.dbo().add(std::move(behind));
+		t.commit();
+	}());
+
+	db::forget_failed_write(a.dbo());
+
+	CHECK_NOTHROW(add_value(a, 3));
+	CHECK(count_rows(a) == 2);
+}
+
+TEST_CASE("forget_failed_write inside a caller's transaction leaves that transaction open", "[shared_connection]")
+{
+	const auto        path = fresh_db();
+	db::shared_domain a{path, "unique_probe", unique_opener()};
+	{
+		Wt::Dbo::Transaction t{a.dbo()};
+		a.dbo().execute("insert into unique_probe (version, value) values (0, 5)");
+		db::forget_failed_write(a.dbo());
+		CHECK(t.isActive());
+		CHECK(t.commit());
+	}
+	CHECK(count_rows(a) == 1);
+}

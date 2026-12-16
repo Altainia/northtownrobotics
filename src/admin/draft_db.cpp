@@ -253,19 +253,13 @@ namespace admin
 		}
 
 		// After a write that failed: what the session still holds unflushed
-		// (a removal or a change whose flush threw) is dropped, or the next
-		// query's autoflush would throw it again and every later call on this
-		// session would fail too.
+		// (a removal or a change whose flush threw, or a new row queued
+		// behind it) is dropped, or the next query's autoflush would throw it
+		// again, or write it, and every later call on this session would fail
+		// too. db::forget_failed_write is the one way; the caller has logged.
 		void forget_unflushed(Wt::Dbo::Session& session) noexcept
 		{
-			try
-			{
-				session.discardUnflushed();
-			}
-			catch(...)
-			{
-				// Nothing more to drop; the caller has already logged.
-			}
+			db::forget_failed_write(session);
 		}
 
 		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
