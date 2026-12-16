@@ -10,9 +10,37 @@
   margin: 0 auto;
 }
 
-// A heading's long title wraps rather than widening the page.
-.documents-group h2 {
-  overflow-wrap: anywhere;
+// Each heading folds (ui::add_disclosure), closed at first: its summary is the
+// heading's h2 and, beside it, how many documents it holds. A long title wraps
+// rather than widening the page.
+.documents-group-fold-summary {
+  min-height: 44px;
+  padding: v.$space-xs 0;
+  list-style-position: inside;
+  cursor: pointer;
+
+  h2 {
+    display: inline;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.documents-group-count {
+  color: v.role(text-muted);
+}
+
+.documents-group-fold .documents-list {
+  margin-top: v.$space-sm;
+}
+
+// A rule between one heading and the next, more than the blank space between
+// them: the border role, measured on the page's background (_variables.scss).
+// /admin/documents' headings are ruled the same way, below.
+.documents-group + .documents-group,
+.documents-admin-heading + .documents-admin-heading {
+  border-top: 1px solid v.role(border);
+  padding-top: v.$space-md;
 }
 
 .documents-list {

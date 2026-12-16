@@ -6930,9 +6930,13 @@ const states: PageState[] = [
       });
       seededDocuments.set(scheme, doc);
       await gotoSettled(page, '/documents');
+      // Every heading starts closed: this one opened, as a reader does.
+      await expect(page.locator(`#documents-group-count-${doc.headingId}`)).toBeVisible();
+      await page.locator(`#documents-group-${doc.headingId}`).click();
+      await expect(page.locator(`#documents-group-fold-${doc.headingId} details`)).toHaveAttribute('open', /.*/);
       await expect(page.locator(`#document-link-${doc.id}`)).toBeVisible();
     },
-    present: ['#documents-heading', '.documents-group h2', '.documents-list a.document-title', '.document-description', '.document-meta', '#member-documents'],
+    present: ['#documents-heading', '.documents-group h2', '.documents-group-count', '.documents-list a.document-title', '.document-description', '.document-meta', '#member-documents'],
     cleanup: (scheme) => {
       removeSeededDocument(seededDocuments.get(scheme));
       seededDocuments.delete(scheme);
