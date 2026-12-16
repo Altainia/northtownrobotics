@@ -56,6 +56,10 @@ namespace documents
 			return "Enter a date.";
 		case highlight_refusal::past_date:
 			return "Choose today or a later date.";
+		case highlight_refusal::far_date:
+			return "Choose a date within a year.";
+		case highlight_refusal::unknown_choice:
+			return "Choose how long to highlight it.";
 		}
 		return "";
 	}
@@ -98,10 +102,14 @@ namespace documents
 			{
 				return std::unexpected{highlight_refusal::past_date};
 			}
+			if(std::chrono::sys_days{*day} > std::chrono::sys_days{today} + std::chrono::days{most_days})
+			{
+				return std::unexpected{highlight_refusal::far_date};
+			}
 			return std::optional{end_of(*day, zone)};
 		}
 		}
-		return std::unexpected{highlight_refusal::bad_date};
+		return std::unexpected{highlight_refusal::unknown_choice};
 	}
 
 	highlight_view highlights_for(const auth::session_data& viewer, const std::vector<document_entry>& docs,

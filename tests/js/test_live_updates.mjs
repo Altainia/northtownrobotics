@@ -187,6 +187,23 @@ function page({ period = '5000', visible = true, upgraded = true } = {}) {
   assert.equal(p.ticks, 2);
 }
 
+// Whether a tick's answer is still to come: board_drag.js lifts no card
+// until it is in. A lost answer stops counting after a while.
+{
+  const p = page({ period: '5000' });
+  assert.equal(p.live.inFlight(), false, 'nothing sent yet');
+  p.advance(5000);
+  assert.equal(p.ticks, 1);
+  assert.equal(p.live.inFlight(), true, 'the tick is in flight');
+  p.live.done();
+  assert.equal(p.live.inFlight(), false, 'its answer came');
+  p.advance(5000);
+  assert.equal(p.live.inFlight(), true);
+  p.setVisible(false);
+  p.advance(30000);
+  assert.equal(p.live.inFlight(), false, 'a lost answer stops holding a lift');
+}
+
 // A tick whose answer never comes (a lost response) stops holding the next
 // one back after a while, so the tab does not fall silent for good.
 {

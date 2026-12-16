@@ -16,6 +16,12 @@
 
 namespace tasks
 {
+	namespace
+	{
+		// Reload's "Discard what you've entered?" in the shared confirm popup.
+		constexpr std::string_view reload_confirm_id = "quick-look-reload-confirm";
+	}
+
 	quick_look::quick_look(ui::modal_dialog& dialog, quick_look_deps deps, quick_look_host host):
 	  m_dialog{dialog}, m_deps{std::move(deps)}, m_host{std::move(host)}
 	{
@@ -156,6 +162,9 @@ namespace tasks
 			{
 				m_dialog.mark_clean();
 			}
+			// A save refused as stale adopts the task as it is now: the
+			// changed note has nothing left to say.
+			clear_caught_up_note();
 		});
 		m_dialog.on_next_close([this, task_id, holder] { closed(task_id, holder); });
 	}
@@ -179,7 +188,46 @@ namespace tasks
 		if(m_note_kind == note_kind::none && task->version != m_editor->loaded_version())
 		{
 			show_note(note_kind::changed);
+			return;
 		}
+		if(m_note_kind == note_kind::changed && task->version == m_editor->loaded_version())
+		{
+			clear_note();
+		}
+	}
+
+	void quick_look::clear_caught_up_note()
+	{
+		if(m_note_kind != note_kind::changed || m_editor == nullptr || !m_dialog.is_open())
+		{
+			return;
+		}
+		const auto task = m_deps.db.find_task(m_task_id);
+		if(task.has_value() && !task->is_archived && task->version == m_editor->loaded_version())
+		{
+			clear_note();
+		}
+	}
+
+	void quick_look::clear_note()
+	{
+		// Retired, not destroyed, as show_note's.
+		if(m_note_actions != nullptr)
+		{
+			m_retired_actions = m_note->removeWidget(m_note_actions);
+			m_note_actions    = nullptr;
+		}
+		m_note->removeStyleClass("is-shown");
+		m_changed_text->setText("");
+		// Reload goes with the note: a focus it held, now lost, goes to the
+		// editor's first field, else the popup's heading.
+		if(m_note_kind == note_kind::changed)
+		{
+			const auto* const first = m_editor != nullptr ? m_editor->first_control() : nullptr;
+			m_live_focus            = first != nullptr ? first->id() : m_dialog.id() + "-title";
+			ui::focus_in_place_if_lost({m_live_focus, m_dialog.id() + "-title"});
+		}
+		m_note_kind = note_kind::none;
 	}
 
 	void quick_look::show_note(note_kind kind)
@@ -215,6 +263,12 @@ namespace tasks
 		}
 		m_note_kind = kind;
 		++m_notes_drawn;
+		// Archived while Reload's question is open: Reload is gone, so
+		// whichever way the question is answered the focus comes here.
+		if(kind == note_kind::archived && m_deps.confirm != nullptr && m_deps.confirm->is_asking(reload_confirm_id))
+		{
+			m_deps.confirm->return_focus_to(*m_note_actions->widget(0));
+		}
 	}
 
 	void quick_look::reload_pressed()
@@ -236,6 +290,10 @@ namespace tasks
 				return;
 			}
 			auto* const holder = m_holder;
+			if(m_note_actions == nullptr || m_note_actions->count() == 0)
+			{
+				return;
+			}
 			const auto& opener = *m_note_actions->widget(0);
 			m_deps.confirm->ask(
 			  ui::confirmation{
@@ -244,7 +302,7 @@ namespace tasks
 			    .safe_label   = "Keep editing",
 			    .action_label = "Discard",
 			    .action_kind  = ui::button_kind::destructive,
-			    .id           = "quick-look-reload-confirm",
+			    .id           = std::string{reload_confirm_id},
 			    .must_type    = std::nullopt,
 			    .on_confirm =
 			      [this, holder](const std::string&) {
@@ -285,9 +343,17 @@ namespace tasks
 		const auto task = m_deps.db.find_task(m_task_id);
 		if(!task.has_value() || task->is_archived)
 		{
-			// Archived since the note was drawn: the archived note says so,
-			// and the typing stays.
-			show_note(note_kind::archived);
+			// Archived since the note was drawn: the archived note says so
+			// (once: a tick may have drawn it while Reload's question was
+			// open), and the typing stays. The focus goes to its Close.
+			if(m_note_kind != note_kind::archived)
+			{
+				show_note(note_kind::archived);
+			}
+			if(m_note_actions == nullptr || m_note_actions->count() == 0)
+			{
+				return nullptr;
+			}
 			return m_note_actions->widget(0);
 		}
 		m_deps.db.mark_task_viewed(m_deps.viewer_id, m_task_id);

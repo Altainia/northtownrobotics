@@ -183,6 +183,11 @@
     readPeriod: readPeriod,
     isDragging: isDragging,
     done: done,
+    // Whether a tick's answer is still to come (board_drag.js lifts no card
+    // until it is in). A lost answer stops counting after GIVE_UP_MS.
+    inFlight: function () {
+      return inFlight && Date.now() - inFlightSince < GIVE_UP_MS;
+    },
   };
 
   schedule();

@@ -935,7 +935,7 @@ row shows the `Highlighted` pill `#documents-highlighted-<id>` and its end, `#do
 cell after the title under a visually hidden header, never in the row header), opening `admin::document_highlight_form`
 (`src/admin/document_highlight_form.{hpp,cpp}`) in `#documents-highlight-dialog`, or `/admin/documents/<id>/highlight`
 without JavaScript (exact; anything under it the 404): Indefinitely, For N days (1–365) or weeks (1–52), or Until a date
-(through the end of that day in `attendance::team_zone()`, UTC unset; a past day refused), radios in one `WButtonGroup`,
+(through the end of that day in `attendance::team_zone()`, UTC unset; a past day, or one more than 365 days ahead, refused: "Choose a date within a year."), radios in one `WButtonGroup`,
 each part shown for its choice with scripts and every part without, only the chosen one's fields read; Stop highlighting
 on one highlighted now; a span reopens as Until (`documents::last_day_of`). The no-JavaScript save carries its toast to
 the list (`documents_admin::say_carried`), and every press re-checks through `admin::documents_press_refusal`. **On
@@ -944,7 +944,7 @@ open `ui::add_disclosure` whose summary is `h2#documents-highlighted-heading` "H
 (`#documents-highlighted-count`, " (N documents)"), listing them most recently highlighted first with "Under <heading>"
 (ids `highlighted-document-…`) and no end date; an unseen one carries `.document-unseen-dot` before its title there and under
 its heading, "Highlighted since your last visit" visually hidden (`<prefix>-unseen-text-<id>`, the link's
-`aria-describedby`) and as a tooltip. The page reads `seen_at`, draws, then `mark_seen`s and refreshes the bell.
+`aria-describedby`) and as a tooltip. The page reads `seen_at`, draws from the event's one read of the documents (`documents::documents_reads`, shared with the bell and the link through `document_counts_now`), then `mark_seen`s and redraws the bell and link from those reads with nothing unseen.
 **The Documents link** (`#member-documents`) carries `member-link-highlighted`, a steady gold glow (never animated; dropped
 while focused, so the focus ring sits on the member band), and the `aria-label` "Documents, N highlighted" while counted
 is above 0 (`documents::documents_link_for` / `show_documents_link`, from `northtown_app::refresh_documents_link` on every
@@ -1000,7 +1000,7 @@ finds under the search and chip in force, each row's cells tinted `.account-row-
 number row typed in or focused are kept), keeps the focus by id, else its heading, and points its close back at the
 redrawn row; it waits while its confirm or name popup is over it and catches up at the first tick after
 (`live_pending()`); a deleted account says "This account was deleted." with a Close; a claim link still shown once the
-account is set up elsewhere says "This link has been used." (`#claim-link-used`). **`NORTHTOWN_E2E_LIVE_PERIOD_MS`** is
+account is set up elsewhere says "This link has been used." (`#claim-link-used`, static text, and a toast once per link, since Manage's body is redrawn at each tick). **A board card is never lifted while a tick's answer is still to come** (`window.ntrLive.inFlight()`, read by `board_drag.js`; a lost answer holds lifts back at most 30 s); the lists on `drag_gesture.js` do not wait, because no tick redraws them, and **a list a tick ever redraws must wait the same way**. **`NORTHTOWN_E2E_LIVE_PERIOD_MS`** is
 test-only, like `NORTHTOWN_E2E_GOOGLE_BASE`: a ceiling (500–600000 ms) on both periods, honored only alongside
 `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, said on stderr; the e2e suite does not set it. `docs/known-issues.md`, "Dynamic updates",
 has the limits (a visible tab keeps its Wt session, the XHR wrapper to re-check on a Wt upgrade, the in-memory revisions,
@@ -1807,7 +1807,7 @@ changes"; `action_label` and `action_kind`, destructive for anything that loses 
 `must_type`, `on_confirm(typed)`, `on_cancel` and `details`, a builder for more than sentences, such as
 the re-point's list of places), asked with JavaScript in a **`ui::confirm_popup`**: `ask(c, opener)`
 refills its one `<dialog>` and opens it, over whatever popup is already open (Manage, a review, the
-quick look); `close()` is a server close that calls no `on_cancel`; `is_open()`; `return_focus_to(target)`
+quick look); `close()` is a server close that calls no `on_cancel`; `is_open()`; `is_asking(id)` (open and asking that question, never a flag of the caller's own); `return_focus_to(target)`
 for an `on_confirm` that removes the opener's row, and **`focus_after(status, fallback)`** for the usual
 case of it (the screen's error summary when it is showing, else `fallback`, a heading; nothing when the
 popup is not open). Every close empties the popup, so a closed one holds no name, and the popup is

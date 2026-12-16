@@ -69,8 +69,12 @@ namespace contact
 		  .fingerprint =
 		    [self] {
 			    const auto summary = self->m_db.new_summary_for(self->m_viewer_id);
+			    // The reader's Dates and times too: a format saved in another
+			    // tab reaches the session at the tick, and the rows' times
+			    // follow it.
 			    return std::to_string(summary.count) + ":" + std::to_string(summary.newest_id) + ":" +
-			           std::to_string(summary.id_sum);
+			           std::to_string(summary.id_sum) + ":" + std::to_string(static_cast<int>(self->m_formats.order)) +
+			           (self->m_formats.clock_24h ? "h24" : "h12");
 		    },
 		  .load = [self] { self->load(); },
 		};

@@ -138,6 +138,8 @@ namespace tasks
 
 		// The DOM id the last close sent focus to.
 		const std::string& focus_returned_to_for_test() const { return m_returned_focus; }
+		// The DOM id the last note taken away sent a lost focus to (empty: none).
+		const std::string& live_focus_target() const { return m_live_focus; }
 
 	private:
 		enum class note_kind
@@ -153,6 +155,12 @@ namespace tasks
 		void closed(long long task_id, Wt::WWidget* holder);
 		void return_focus_to(const Wt::WWidget& target);
 		void show_note(note_kind kind);
+		// Takes the changed note away (the editor has caught up with the
+		// row: a stale save's adopt).
+		void clear_note();
+		// clear_note when the changed note shows and the editor's
+		// loaded_version() is the row's.
+		void clear_caught_up_note();
 		void reload_pressed();
 		// Draws the task again in the open popup, retiring the current
 		// holder (the press may be running inside it). Returns the control
@@ -165,16 +173,18 @@ namespace tasks
 		task_editor*      m_editor{nullptr};
 		long long         m_task_id{0};
 		// The use's holder (note and editor), and the note's parts.
-		Wt::WContainerWidget*      m_holder{nullptr};
-		Wt::WContainerWidget*      m_note{nullptr};
-		Wt::WText*                 m_changed_text{nullptr};
-		Wt::WText*                 m_archived_text{nullptr};
-		Wt::WContainerWidget*      m_note_actions{nullptr};
-		note_kind                  m_note_kind{note_kind::none};
-		int                        m_notes_drawn{0};
+		Wt::WContainerWidget* m_holder{nullptr};
+		Wt::WContainerWidget* m_note{nullptr};
+		Wt::WText*            m_changed_text{nullptr};
+		Wt::WText*            m_archived_text{nullptr};
+		Wt::WContainerWidget* m_note_actions{nullptr};
+		note_kind             m_note_kind{note_kind::none};
+		int                   m_notes_drawn{0};
+		// Reload's "Discard what you've entered?" is open.
 		std::string                m_title;
 		std::optional<std::string> m_archived_title;
 		std::string                m_returned_focus;
+		std::string                m_live_focus;
 		// Last, so they go before anything they might reach.
 		std::unique_ptr<Wt::WWidget> m_retired;
 		// The note's previous actions, replaced by the archived note.

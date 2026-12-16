@@ -670,6 +670,11 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   locked") in `document_db`, because Wt's SQLite errors carry no code. A reworded message would answer
   "That could not be done, so nothing changed." instead of "Try again in a moment." (the rollback is the
   same either way). It stays until Wt exposes the SQLite result code.
+- **A highlight saved with an end more than a year away cannot be saved again unchanged.** Until now refuses a
+  day past a year from today ("Choose a date within a year."), and a span reopens as Until its last day, so a
+  highlight whose end was already that far (saved before the limit, or by a hand-written row) is refused
+  when Highlighted… is saved as it opened. Indefinitely, a nearer end or Stop highlighting still save, and
+  the highlight stays as it was until then. No such highlight can be made now, so it is left.
 
 ### Alt text per use
 
@@ -5153,9 +5158,17 @@ every other signed-in page, only while the tab is visible. These are the behavio
   their new messages. The board and the account list compare an in-memory counter and read nothing more until
   it moves. On the board and the account list that is every 5 seconds per visible tab; a documents counter
   would be the next step if the documents read ever shows.
-- **A tick in flight when a drag begins.** The script sends no tick while `html.*-drag-active` is set, but one
-  already sent before the lift can still be answered under the drag; if the lifted card changed in that same
-  instant its card is redrawn beneath the pointer. The drop still reports the task by id. Not observed.
+- **A tick in flight when a drag begins.** The script sends no tick while `html.*-drag-active` is set, and on the
+  board `board_drag.js` lifts no card while a tick's answer is still to come (`window.ntrLive.inFlight()`): a
+  mouse or pen lift waits for the next move after the answer, a touch hold is tried again every 50 ms. The other
+  drags (`drag_gesture.js`'s lists) do not wait: their lists are redrawn by no tick today, and one that is
+  redrawn in place by a tick must wait the same way.
+- **A tick acts on what it finds, without a press.** A tick that finds the sign-in ended (the token expired, a
+  password changed or a claim redeemed elsewhere, the account deleted) retires the tab to `/members`, and one
+  that finds the route's access changed (a grant removed, a role changed) draws the page again as a navigation:
+  either way **the page's unsaved typing is dropped at once**, as the next press would have found it, but with no
+  press. A drafted editor's working copy loses at most what was typed since its last store (about 2 seconds
+  after typing stops); any other form (the task page, a popup, Manage) loses whatever it held unsaved.
 - **Testing on the shared e2e server.** The board and the account list tick every 5 seconds there as in
   production, and every other signed-in page every minute: `NORTHTOWN_E2E_LIVE_PERIOD_MS` (README) is not set
   for the suite, so no spec's page ticks sooner than it would in production. A test that needs a page stale

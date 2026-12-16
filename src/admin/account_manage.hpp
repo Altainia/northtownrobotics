@@ -285,6 +285,9 @@ namespace admin
 		// re-mint that failed, so a dead link never sits under a failure.
 		// A fresh Manage (a new popup or page) starts without one.
 		std::string m_last_claim_path;
+		// The claim path whose use was last said as a toast: "This link has
+		// been used." is a toast once per link, then static text beside it.
+		std::string m_claim_used_told;
 
 		// What the last build drew, for live_update: the account's facts as one
 		// string (drawn_print), and the two parts that can hold typing with the

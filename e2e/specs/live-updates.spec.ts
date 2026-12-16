@@ -468,6 +468,121 @@ test('a claim shows in an open Accounts and Manage; Manage catches up after a qu
   }
 });
 
+test('a card is not lifted while a tick is in flight, and lifts at the next move once its answer is in', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const held = uniqueTitle('held-in-flight');
+  const other = uniqueTitle('other-in-flight');
+  const a = await adminContext(browser);
+  const b = await coachContext(browser);
+  try {
+    await createTaskForCoach(a.page, held);
+    const otherId = await createTaskForCoach(a.page, other);
+    await gotoSettled(b.page, '/tasks/mine');
+    await expect(card(b.page, held)).toBeVisible();
+    await countTicks(b.page);
+
+    // B's next tick reaches the server late: its answer is still to come
+    // while B presses and moves.
+    // B's page sends nothing else, so its next POST is that tick.
+    let toDelay = 1;
+    await b.page.route('**/*', async (route) => {
+      if (toDelay > 0 && route.request().method() === 'POST') {
+        toDelay -= 1;
+        await new Promise((r) => setTimeout(r, 3_000));
+      }
+      await route.continue();
+    });
+    await moveTask(a.page, otherId, 'Done');
+    await expect.poll(() => ticks(b.page), WITHIN_A_TICK).toBeGreaterThan(0);
+    expect(await b.page.evaluate(() => (window as unknown as { ntrLive: { inFlight(): boolean } }).ntrLive.inFlight())).toBe(
+      true,
+    );
+
+    const box = (await card(b.page, held).boundingBox())!;
+    await b.page.mouse.move(box.x + 6, box.y + 6);
+    await b.page.mouse.down();
+    await b.page.mouse.move(box.x + 30, box.y + 30, { steps: 5 });
+    // Not lifted: the tick's answer may redraw the board under it.
+    await expect(b.page.locator('html')).not.toHaveClass(/board-drag-active/);
+
+    // The answer draws the move; the next move lifts the card.
+    await expect(column(b.page, 'Done').locator('.board-card', { hasText: other })).toBeVisible(WITHIN_A_TICK);
+    await b.page.mouse.move(box.x + 36, box.y + 36, { steps: 2 });
+    await expect(b.page.locator('html')).toHaveClass(/board-drag-active/);
+    await expect(card(b.page, held)).toHaveClass(/is-drag-origin/);
+
+    await b.page.keyboard.press('Escape');
+    await b.page.mouse.up();
+    await expect(b.page.locator('html')).not.toHaveClass(/board-drag-active/);
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
+});
+
+// Pressed and moved past the lift's 6px while a tick's answer is still to
+// come, then released before it: the card was never lifted, but the press
+// was a drag, so the click it ends in must not open the quick look.
+test('a title pressed and moved during a tick, released before its answer, opens no quick look', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const held = uniqueTitle('held-released');
+  const other = uniqueTitle('other-released');
+  const a = await adminContext(browser);
+  const b = await coachContext(browser);
+  try {
+    await createTaskForCoach(a.page, held);
+    const otherId = await createTaskForCoach(a.page, other);
+    await gotoSettled(b.page, '/tasks/mine');
+    await expect(card(b.page, held)).toBeVisible();
+    await countTicks(b.page);
+
+    // B's page sends nothing else, so its next POST is that tick.
+    let toDelay = 1;
+    await b.page.route('**/*', async (route) => {
+      if (toDelay > 0 && route.request().method() === 'POST') {
+        toDelay -= 1;
+        await new Promise((r) => setTimeout(r, 3_000));
+      }
+      await route.continue();
+    });
+    await moveTask(a.page, otherId, 'Done');
+    await expect.poll(() => ticks(b.page), WITHIN_A_TICK).toBeGreaterThan(0);
+    expect(await b.page.evaluate(() => (window as unknown as { ntrLive: { inFlight(): boolean } }).ntrLive.inFlight())).toBe(
+      true,
+    );
+
+    // On the title, so a plain click would open the quick look.
+    // board_drag.js swallows a click in the window's capture phase, so one
+    // that reaches the document is one the title's quick look would get.
+    await b.page.evaluate(() => {
+      const w = window as unknown as { titleClicks: number };
+      w.titleClicks = 0;
+      document.addEventListener('click', (e) => {
+        if ((e.target as Element).closest('li.board-card')) w.titleClicks += 1;
+      });
+    });
+    const box = (await cardTitle(b.page, held).boundingBox())!;
+    await b.page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await b.page.mouse.down();
+    await b.page.mouse.move(box.x + 16, box.y + box.height / 2, { steps: 4 });
+    await expect(b.page.locator('html')).not.toHaveClass(/board-drag-active/);
+    await b.page.mouse.up();
+    expect(await b.page.evaluate(() => (window as unknown as { titleClicks: number }).titleClicks)).toBe(0);
+
+    await expect(column(b.page, 'Done').locator('.board-card', { hasText: other })).toBeVisible(WITHIN_A_TICK);
+    await waitForDomQuiet(b.page);
+    await expect(b.page.locator('#board-dialog')).toBeHidden();
+    await expect(b.page).toHaveURL(/\/tasks\/mine$/);
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
+});
+
 test('a coach demoted elsewhere while on Accounts is drawn the ordinary 404 at the next tick', async ({ browser }) => {
   test.setTimeout(150_000);
   const coach = await members.create(browser, 'demoted', 'Coach');
@@ -488,6 +603,46 @@ test('a coach demoted elsewhere while on Accounts is drawn the ordinary 404 at t
     await expect(page).toHaveURL(/\/admin\/accounts$/);
     await expect(page.locator('#member-admin')).toHaveCount(0);
     await expect(page.locator('tr.account-row')).toHaveCount(0);
+  } finally {
+    await a.context.close();
+    await context.close();
+  }
+});
+
+// A demotion that leaves the page's own route open (every signed-in role may
+// open /documents) rebuilds only the member area at the tick: the bell stays,
+// for the document notice, but its task half goes, "View all notifications"
+// with it (/notifications is a parent's 404). Nobody presses anything.
+test('a coach made a parent elsewhere keeps the bell without View all notifications, at the next tick', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const coach = await members.create(browser, 'to-parent', 'Coach');
+  const context = await newContext(browser);
+  const a = await adminContext(browser);
+  try {
+    const page = await context.newPage();
+    await signIn(page, coach);
+    await gotoSettled(page, '/documents');
+    await expect(page.locator('#member-tasks')).toBeVisible();
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notifications-view-all')).toBeVisible();
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notification-panel')).toBeHidden();
+    await page.evaluate(() => ((window as unknown as { __sentinel?: string }).__sentinel = 'live'));
+    await hurryLiveTicks(page, 1_000);
+
+    const id = await openManagePage(a.page, coach.username);
+    await setForm(a.page, [[`#role-select-${id}`, { option: 'Parent' }]]);
+    await clickSettled(a.page, `#apply-role-${id}`);
+    await expect(manageStatus(a.page)).toContainText('to Parent.');
+
+    await expect(page.locator('#member-tasks')).toHaveCount(0, WITHIN_A_TICK);
+    await expect(page.locator('#documents-heading')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __sentinel?: string }).__sentinel)).toBe('live');
+    await clickSettled(page, '#notification-toggle');
+    await expect(page.locator('#notification-panel')).toBeVisible();
+    await expect(page.locator('#notifications-view-all')).toHaveCount(0);
   } finally {
     await a.context.close();
     await context.close();

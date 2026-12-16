@@ -103,18 +103,18 @@ namespace documents
 		}
 	};
 
-	// The only class that touches document_heading and document (domain
-	// "documents", from createTables() at its baseline). Every
-	// read-then-write takes the write lock first (db::read_then_write), so it
-	// waits out another writer for db::busy_timeout_ms rather than failing at
-	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:
-	// one raised anywhere in it, a COMMIT that cannot get the exclusive lock
-	// among them, is rolled back with the session's queued changes forgotten
-	// (db::read_then_write::rollback) and answered busy (the lock not had) or
-	// failed (anything else), so a write reported as failed is never flushed
-	// by this long-lived session's next transaction. Positions are unique
-	// within their scope (the headings; a heading's documents) and may have
-	// gaps.
+	// What /documents, the Documents link and the bell's document notice read:
+	// every document, every highlight role and the viewer's last visit.
+	// northtown_app reads them once per event (document_counts_now) and hands
+	// the same to the page (documents::read_documents reads them for a
+	// caller with none).
+	struct documents_reads
+	{
+		std::vector<document_entry>       documents;
+		std::vector<highlight_role_entry> roles;
+		std::optional<Wt::WDateTime>      seen_at;
+	};
+
 	// Selects document_db's read-only constructor: find() only, no
 	// migration. A tag a call site must name, as auth::read_only_session_lookup.
 	struct read_only_lookup_t
@@ -122,6 +122,19 @@ namespace documents
 	};
 	inline constexpr read_only_lookup_t read_only_lookup{};
 
+	// The only class that touches document_heading, document,
+	// document_highlight_role and document_seen (domain "documents", at
+	// version 2: the highlight columns and tables). Every
+	// read-then-write takes the write lock first (db::read_then_write), so it
+	// waits out another writer for db::busy_timeout_ms rather than failing at
+	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:
+	// one raised anywhere in it, a COMMIT that cannot get the exclusive lock
+	// among them, is rolled back with the session's queued changes forgotten
+	// (db::read_then_write::rollback) and answered busy (the lock not had) or
+	// failed (anything else), so a write reported as failed is never flushed
+	// by the next transaction on this thread's shared session. Positions are
+	// unique within their scope (the headings; a heading's documents) and may
+	// have gaps.
 	class document_db
 	{
 	public:

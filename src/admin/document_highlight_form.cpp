@@ -285,7 +285,15 @@ namespace admin
 		if(!end)
 		{
 			const auto sentence = std::string{documents::highlight_refusal_sentence(end.error(), choice.unit)};
-			set_field_error(end.error() == documents::highlight_refusal::bad_count ? m_count : m_date, sentence);
+			// A choice outside the three kinds names no field: only the summary.
+			if(end.error() == documents::highlight_refusal::bad_count)
+			{
+				set_field_error(m_count, sentence);
+			}
+			else if(end.error() != documents::highlight_refusal::unknown_choice)
+			{
+				set_field_error(m_date, sentence);
+			}
 			m_status.report(sentence);
 			return;
 		}

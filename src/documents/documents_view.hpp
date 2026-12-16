@@ -4,7 +4,9 @@
 #include <Wt/WContainerWidget.h>
 
 #include <cstddef>
+#include <functional>
 #include <optional>
+#include <vector>
 
 #include "documents/document_db.hpp"
 
@@ -23,10 +25,25 @@ namespace documents
 	//
 	// Read once, at construction: a role or a set changed since shows at the
 	// next load, and the download itself re-checks on every request.
+	//
+	// documents_reads (document_db.hpp) as the page needs them.
+	documents_reads read_documents(document_db& db, long long user_id);
+
 	class documents_view: public Wt::WContainerWidget
 	{
 	public:
+		// Reads everything itself, and after recording the visit asks
+		// ctx.refresh_notifications.
 		documents_view(const render_context& ctx, document_db& db);
+		// Draws from `reads` (read for ctx.session's account this event); the
+		// headings are read here. After recording the visit it calls `seen`
+		// (whether the visit was recorded), when given, rather than
+		// ctx.refresh_notifications: a recorded visit leaves nothing unseen,
+		// so the caller can redraw the bell and the link from what it already
+		// read. `reads` is taken by value: `seen` may drop the caller's copy
+		// (northtown_app's counts, reset by a refresh).
+		documents_view(const render_context& ctx, document_db& db, documents_reads reads,
+		               std::function<void(bool recorded)> seen);
 	};
 
 	// The member area's #member-documents as documents_link_for(counted)

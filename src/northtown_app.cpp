@@ -950,22 +950,28 @@ const northtown_app::document_counts& northtown_app::document_counts_now()
 	{
 		// One read for both: highlights_for with the last visit gives the
 		// link's counted (seen or not) and the bell's unseen alike.
-		const auto view =
-		  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
-		                            m_documents->seen_at(m_session.user_id), Wt::WDateTime::currentDateTime());
+		auto       reads  = documents::read_documents(*m_documents, m_session.user_id);
+		const auto view   = documents::highlights_for(m_session, reads.documents, reads.roles, reads.seen_at,
+		                                              Wt::WDateTime::currentDateTime());
 		m_document_counts = document_counts{.user_id = m_session.user_id,
 		                                    .role    = m_session.user_role,
 		                                    .counted = view.counted,
-		                                    .unseen  = view.unseen.size()};
+		                                    .unseen  = view.unseen.size(),
+		                                    .reads   = std::move(reads)};
 	}
 	return *m_document_counts;
 }
 
 void northtown_app::refresh_badge()
 {
-	// Called after a screen wrote (a visit to /documents marks it seen):
-	// the counts read earlier in this event are stale.
+	// Called after a screen wrote: the counts read earlier in this event are
+	// stale.
 	m_document_counts.reset();
+	refresh_header_keeping_counts();
+}
+
+void northtown_app::refresh_header_keeping_counts()
+{
 	// A re-check since the member area was built changed what it draws (the
 	// bell's task half among it): rebuilt, which loads every badge afresh,
 	// rather than refreshed under the old links.
@@ -1599,7 +1605,22 @@ bool northtown_app::try_documents_path(const std::string& path)
 	auto ctx = make_render_context();
 	setTitle("Documents | Northtown Robotics");
 	setInternalPathValid(true);
-	m_shell->content()->addNew<documents::documents_view>(ctx, *m_documents);
+	// The reads the Documents link and the bell were drawn from in this
+	// event (handle_path's refresh), else read now: one read of the
+	// documents per visit. The visit then leaves nothing unseen, so the bell
+	// and the link are drawn again from the same counts, not read a third
+	// time; a visit the database did not record is read again.
+	// A copy: `seen`'s refresh_badge resets m_document_counts.
+	m_shell->content()->addNew<documents::documents_view>(ctx, *m_documents, document_counts_now().reads,
+	                                                      [this](bool recorded) {
+		                                                      if(recorded && m_document_counts)
+		                                                      {
+			                                                      m_document_counts->unseen = 0;
+			                                                      refresh_header_keeping_counts();
+			                                                      return;
+		                                                      }
+		                                                      refresh_badge();
+	                                                      });
 	m_shell->set_active("");
 	return true;
 }

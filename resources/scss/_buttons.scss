@@ -75,6 +75,16 @@ a.button {
   font-weight: 700;
 }
 
+// A button on a warning panel (the quick look's note, a drafted editor's
+// confirmation without JavaScript): the brand outline is under 3:1 on the light
+// warning-tint, so a secondary button's outline there is the panel's own ink
+// ($pair-ui-warning-edge). A primary's border and a destructive's red outline
+// hold on the tint as they are ($pair-ui-border-warning, $pair-ui-danger-warning).
+.quick-look-note .button-secondary,
+.editor-confirm .button-secondary {
+  border-color: v.role(warning-text);
+}
+
 // The compact size: a row of actions inside a list or a feed.
 .button-small {
   padding: 2px v.$space-sm;

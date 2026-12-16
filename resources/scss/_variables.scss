@@ -373,6 +373,15 @@ $pair-muted-highlight:    contrast.ensure-contrast($size-body, false, $muted, $h
 $pair-link-highlight:     contrast.ensure-contrast($size-body, false, $brand-ink, $highlight-tint);
 $pair-focus-highlight:    contrast.ensure-contrast($size-large, false, $ink, $highlight-tint);
 $pair-ui-brand-highlight: contrast.ensure-contrast($size-large, false, $brand-purple, $highlight-tint);
+// A button on a warning panel (the quick look's note, a drafted editor's
+// confirmation without JavaScript): the brand outline is under 3:1 on the
+// light tint, so a secondary button's outline is the panel's own ink there
+// (ui-warning-edge, _buttons.scss); a primary's border, a destructive's red
+// outline and the focus ring on the tint.
+$pair-ui-warning-edge:    contrast.ensure-contrast($size-large, false, $warning-ink, $warning-tint);
+$pair-ui-border-warning:  contrast.ensure-contrast($size-large, false, $ink, $warning-tint);
+$pair-ui-danger-warning:  contrast.ensure-contrast($size-large, false, $danger, $warning-tint);
+$pair-focus-warning:      contrast.ensure-contrast($size-large, false, $ink, $warning-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -488,6 +497,10 @@ $pair-dark-muted-highlight:    contrast.ensure-contrast($size-body, false, $dark
 $pair-dark-link-highlight:     contrast.ensure-contrast($size-body, false, $dark-link, $dark-highlight-tint);
 $pair-dark-focus-highlight:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-highlight-tint);
 $pair-dark-ui-brand-highlight: contrast.ensure-contrast($size-large, false, $brand-purple, $dark-highlight-tint);
+$pair-dark-ui-warning-edge:    contrast.ensure-contrast($size-large, false, $dark-warning-text, $dark-warning-tint);
+$pair-dark-ui-border-warning:  contrast.ensure-contrast($size-large, false, $dark-border, $dark-warning-tint);
+$pair-dark-ui-danger-warning:  contrast.ensure-contrast($size-large, false, $dark-danger, $dark-warning-tint);
+$pair-dark-focus-warning:      contrast.ensure-contrast($size-large, false, $dark-focus, $dark-warning-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -555,7 +568,7 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
-$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface, $pair-ui-border-raised, $pair-ui-border-header);
+$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface, $pair-ui-border-raised, $pair-ui-border-header, $pair-ui-border-warning);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
 // Components never name a palette colour: they ask for a role, and a role is
@@ -587,8 +600,8 @@ $roles-light: (
   'footer-edge':  list.nth($pair-ui-footer-edge, 1), // the footer's top rule (the fill itself in light)
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
-  'warning-text': shared-fg('warning-text', $pair-warning, $pair-ui-inbox-new-unhandled), // text on warning-tint; the Unhandled tag's outline on inbox-new
-  'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised), // destructive text and border; overdue
+  'warning-text': shared-fg('warning-text', $pair-warning, $pair-ui-inbox-new-unhandled, $pair-ui-warning-edge), // text on warning-tint; the Unhandled tag's outline on inbox-new
+  'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised, $pair-ui-danger-warning), // destructive text and border; overdue
   'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
   'pill-live':       list.nth($pair-pill-live, 1),  // the "Live" pill's text
@@ -601,7 +614,7 @@ $roles-light: (
   'diff-removed-ink': list.nth($pair-diff-removed, 1), // ...and its words
   'diff-added':       list.nth($pair-diff-added, 2),   // an added run's tint
   'diff-added-ink':   list.nth($pair-diff-added, 1),   // ...and its words
-  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today, $pair-focus-inbox-new, $pair-focus-highlight), // focus ring
+  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member, $pair-focus-timeline-today, $pair-focus-inbox-new, $pair-focus-highlight, $pair-focus-warning), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
   'timeline-today': list.nth($pair-timeline-today, 2), // the timeline's column for today
@@ -658,7 +671,7 @@ $roles-dark: (
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
   'raised':       list.nth($pair-dark-body-raised, 2),
-  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised, $pair-dark-ui-border-header),
+  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised, $pair-dark-ui-border-header, $pair-dark-ui-border-warning),
   'divider':      $dark-divider,
   'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised, $pair-dark-ui-brand-highlight),
   'on-purple':    list.nth($pair-dark-on-purple, 1),
@@ -674,8 +687,8 @@ $roles-dark: (
   'footer-edge':  list.nth($pair-dark-ui-footer-edge, 1),
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
-  'warning-text': shared-fg('dark warning-text', $pair-dark-warning, $pair-dark-ui-inbox-new-unhandled),
-  'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised),
+  'warning-text': shared-fg('dark warning-text', $pair-dark-warning, $pair-dark-ui-inbox-new-unhandled, $pair-dark-ui-warning-edge),
+  'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised, $pair-dark-ui-danger-warning),
   'holding-up':      list.nth($pair-dark-holding-up, 1),
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
   'pill-live':       list.nth($pair-dark-pill-live, 1),
@@ -688,7 +701,7 @@ $roles-dark: (
   'diff-removed-ink': list.nth($pair-dark-diff-removed, 1),
   'diff-added':       list.nth($pair-dark-diff-added, 2),
   'diff-added-ink':   list.nth($pair-dark-diff-added, 1),
-  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today, $pair-dark-focus-inbox-new, $pair-dark-focus-highlight),
+  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member, $pair-dark-focus-timeline-today, $pair-dark-focus-inbox-new, $pair-dark-focus-highlight, $pair-dark-focus-warning),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
   'timeline-today': list.nth($pair-dark-timeline-today, 2),
@@ -807,6 +820,10 @@ $contrast-pairs: (
   'link-highlight':    $pair-link-highlight,
   'focus-highlight':   $pair-focus-highlight,
   'ui-brand-highlight': $pair-ui-brand-highlight,
+  'ui-warning-edge':   $pair-ui-warning-edge,
+  'ui-border-warning': $pair-ui-border-warning,
+  'ui-danger-warning': $pair-ui-danger-warning,
+  'focus-warning':     $pair-focus-warning,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -880,6 +897,10 @@ $contrast-pairs: (
   'dark-link-highlight': $pair-dark-link-highlight,
   'dark-focus-highlight': $pair-dark-focus-highlight,
   'dark-ui-brand-highlight': $pair-dark-ui-brand-highlight,
+  'dark-ui-warning-edge': $pair-dark-ui-warning-edge,
+  'dark-ui-border-warning': $pair-dark-ui-border-warning,
+  'dark-ui-danger-warning': $pair-dark-ui-danger-warning,
+  'dark-focus-warning': $pair-dark-focus-warning,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,

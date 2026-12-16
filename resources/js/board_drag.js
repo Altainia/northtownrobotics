@@ -51,6 +51,13 @@
 // {status, element} or null, finish(drop), and the `ended` flag that swallows
 // the click following a drag. A drag follows only the pointer (drag.pointerId)
 // or the touch (drag.touchId) that lifted it.
+//
+// No lift while a live tick is in flight (window.ntrLive.inFlight(),
+// live_updates.js): its answer may redraw the card or its column under the
+// drag, and the server cannot know a drag began after the tick was sent. A
+// mouse or pen lift waits for the next move once the answer is in; a touch's
+// hold is tried again every TICK_WAIT_MS. live_updates.js sends no new tick
+// while a card is lifted.
 (function () {
   var DRAG_THRESHOLD = 6;
   var HOLD_MS = 450;
@@ -58,6 +65,7 @@
   var EDGE_BAND = 48;
   var EDGE_SPEED = 16;
   var STRIP_WAIT_MS = 2000;
+  var TICK_WAIT_MS = 50;
   var STRIP_SHOW_MS = 4000;
   var PHONE = '(max-width: 48rem)';
 
@@ -363,6 +371,19 @@
     return null;
   }
 
+  function tickInFlight() {
+    return !!(window.ntrLive && typeof window.ntrLive.inFlight === 'function' && window.ntrLive.inFlight());
+  }
+
+  // `card` still on the page, else the card the board drew in its place (a
+  // tick's redraw of the same task), else null.
+  function current(card) {
+    if (card.isConnected) return card;
+    var id = card.getAttribute('data-task-id');
+    var again = document.querySelector('li.board-card[data-task-id="' + id + '"][data-status]');
+    return again && boardOf(again) ? again : null;
+  }
+
   // The card a press on `node` may lift, or null.
   function liftableCard(node) {
     if (typeof window.ntrBoardDrop !== 'function') return null;
@@ -386,11 +407,17 @@
       if (!card) return;
       var touch = event.changedTouches[0];
       held = { card: card, id: touch.identifier, x: touch.clientX, y: touch.clientY };
-      held.timer = window.setTimeout(function () {
+      var hold = function () {
         var press = held;
+        if (!press) return;
+        if (tickInFlight()) {
+          press.timer = window.setTimeout(hold, TICK_WAIT_MS);
+          return;
+        }
         held = null;
-        if (!press || !press.card.isConnected) return;
-        if (!lift(press.card, press.x, press.y, { touchId: press.id })) return;
+        var card = current(press.card);
+        if (!card) return;
+        if (!lift(card, press.x, press.y, { touchId: press.id })) return;
         if (navigator.vibrate) {
           try {
             navigator.vibrate(10);
@@ -398,7 +425,8 @@
             // Refused without a user activation; the lift is what matters.
           }
         }
-      }, HOLD_MS);
+      };
+      held.timer = window.setTimeout(hold, HOLD_MS);
     },
     { capture: true, passive: true }
   );
@@ -490,19 +518,24 @@
       return;
     }
     if (!armed || event.pointerId !== armed.pointerId) return;
-    if (!armed.card.isConnected) {
-      armed = null;
-      return;
-    }
     var dx = event.clientX - armed.x;
     var dy = event.clientY - armed.y;
     if (dx * dx + dy * dy <= DRAG_THRESHOLD * DRAG_THRESHOLD) return;
-    var card = armed.card;
+    // Held until the tick's answer is in; the next move lifts. Past the
+    // threshold it is a drag either way, so a release before then swallows
+    // its click as a lift's would (pointerup).
+    if (tickInFlight()) {
+      armed.moved = true;
+      return;
+    }
+    var card = current(armed.card);
     armed = null;
+    if (!card) return;
     lift(card, event.clientX, event.clientY, { pointerId: event.pointerId });
   });
 
   document.addEventListener('pointerup', function (event) {
+    if (armed && armed.moved && event.pointerId === armed.pointerId) markEnded();
     armed = null;
     if (!drag || event.pointerId !== drag.pointerId) return;
     moveTo(event.clientX, event.clientY);
