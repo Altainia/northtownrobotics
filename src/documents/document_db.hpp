@@ -103,8 +103,9 @@ namespace documents
 		}
 	};
 
-	// The only class that touches document_heading and document (domain
-	// "documents", from createTables() at its baseline). Every
+	// The only class that touches document_heading, document,
+	// document_highlight_role and document_seen (domain "documents", at
+	// version 2: the highlight columns and tables). Every
 	// read-then-write takes the write lock first (db::read_then_write), so it
 	// waits out another writer for db::busy_timeout_ms rather than failing at
 	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:
@@ -112,9 +113,9 @@ namespace documents
 	// among them, is rolled back with the session's queued changes forgotten
 	// (db::read_then_write::rollback) and answered busy (the lock not had) or
 	// failed (anything else), so a write reported as failed is never flushed
-	// by this long-lived session's next transaction. Positions are unique
-	// within their scope (the headings; a heading's documents) and may have
-	// gaps.
+	// by the next transaction on this thread's shared session. Positions are
+	// unique within their scope (the headings; a heading's documents) and may
+	// have gaps.
 	// Selects document_db's read-only constructor: find() only, no
 	// migration. A tag a call site must name, as auth::read_only_session_lookup.
 	struct read_only_lookup_t

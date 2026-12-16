@@ -196,10 +196,12 @@ namespace admin
 	// documents-heading-up-/-down-/-rename-/-delete-<id>; then the fold,
 	// below), each with a
 	// captioned table of its documents (#documents-row-<id>: with scripts a
-	// grip, #documents-grip-<id>, "Move <title>"; title, type and size, the
-	// roles as labels, Highlight… (Highlighted… on a document highlighted now,
-	// whose title carries the "Highlighted" pill #documents-highlighted-<id>
-	// and when it ends), Edit…, Delete…, then Move up and Move down stacked as
+	// grip, #documents-grip-<id>, "Move <title>"; the title; a Highlight
+	// cell under a visually hidden header (on a document highlighted now the
+	// "Highlighted" pill #documents-highlighted-<id> and when it ends,
+	// #documents-highlight-end-<id>; never in the row header); type and size;
+	// the roles as labels; Highlight… (Highlighted… on one highlighted now),
+	// Edit…, Delete…, then Move up and Move down stacked as
 	// icon buttons, "Move <title> up" / "down", ids
 	// documents-highlight-/-edit-/-delete-/-up-/-down-<id>; a heading's Move up and Move
 	// down the same), then "+ Add heading"
