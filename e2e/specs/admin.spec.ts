@@ -6721,6 +6721,73 @@ test.describe('adding people', () => {
       await coach.close();
     }
   });
+
+  // A Delete in the popup that keeps the photo says so in the summary's note,
+  // which toast.js empties a moment and writes again (ntrToast.note). The
+  // focus never lands on it empty: a screen reader would land on nothing.
+  test('a popup Delete that keeps the photo never puts the focus on an empty note', async ({ browser }) => {
+    const leaving = 'E2E Note Leaving Coach';
+    const sharing = 'E2E Note Sharing Coach';
+    const key = 'e2e-note-kept-photo';
+    const { context: coach, page } = await coachBrowser(browser);
+    const { context: other, page: otherPage } = await coachBrowser(browser);
+    try {
+      await uploadImage(page, key);
+      await addPerson(page, 'staff', leaving);
+      await addPerson(page, 'staff', sharing);
+      const l = await gotoPersonPage(page, 'staff', leaving);
+      await typePhotoKey(page, `#staff-asset-${l}`, key, `#staff-photo-${l}-alt`);
+      await saveForm(page, [[`#staff-asset-${l}`, key], [`#staff-photo-${l}-alt`, PERSON_PHOTO_WORDS]], `#staff-save-${l}`);
+
+      // Asked with the photo's box ticked: the photo is theirs alone.
+      await gotoSettled(page, '/admin/media/people');
+      const i = await openPerson(page, 'staff', leaving);
+      await clickSettled(page, `#staff-delete-${i}`);
+      const question = page.locator('dialog#people-confirm[open]');
+      await expect(question.locator('#person-delete-photo')).toBeChecked();
+
+      // Meanwhile another coach gives the same photo to someone else.
+      const s = await gotoPersonPage(otherPage, 'staff', sharing);
+      await typePhotoKey(otherPage, `#staff-asset-${s}`, key, `#staff-photo-${s}-alt`);
+      await saveForm(
+        otherPage,
+        [[`#staff-asset-${s}`, key], [`#staff-photo-${s}-alt`, PERSON_PHOTO_WORDS]],
+        `#staff-save-${s}`,
+      );
+
+      // Every element the focus lands on, with its words at that moment.
+      await page.evaluate(() => {
+        const seen: { id: string; text: string }[] = [];
+        (window as unknown as { focusSeen: typeof seen }).focusSeen = seen;
+        document.addEventListener('focusin', (e) => {
+          const t = e.target as HTMLElement;
+          seen.push({ id: t.id, text: (t.textContent ?? '').trim() });
+        });
+      });
+      await clickSettled(page, `#staff-delete-confirm-${i}-action`);
+      await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
+      await expect(page.locator('#people-editor-summary-note')).toHaveText(
+        'Their photo is now also used elsewhere, so it was kept.',
+      );
+      await expect(page.locator('#people-staff-heading')).toBeFocused();
+      const seen = await page.evaluate(
+        () => (window as unknown as { focusSeen: { id: string; text: string }[] }).focusSeen,
+      );
+      expect(seen.length).toBeGreaterThan(0);
+      for (const f of seen) {
+        expect(f.text, `the focus landed on #${f.id} while it held no words`).not.toBe('');
+      }
+    } finally {
+      try {
+        await deletePerson(page, 'staff', leaving);
+        await deletePerson(page, 'staff', sharing);
+        await removeUnusedImage(page, key);
+      } finally {
+        await other.close();
+        await coach.close();
+      }
+    }
+  });
 });
 
 test.describe('Used in lands on the spot', () => {
