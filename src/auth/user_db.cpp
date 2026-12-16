@@ -107,14 +107,9 @@ namespace
 		{
 			if(std::uncaught_exceptions() > m_in_flight)
 			{
-				try
-				{
-					m_session.discardUnflushed();
-				}
-				catch(...)
-				{
-					// Already unwinding; a second exception would terminate.
-				}
+				// Never throws: already unwinding, a second exception would
+				// terminate. Also drops a new row a failed flush left queued.
+				db::forget_failed_write(m_session);
 			}
 		}
 

@@ -1960,7 +1960,34 @@ html:has(.task-save-bar) {
 }
 
 .comment-attach input[type="file"] {
+  display: block;
   max-width: 100%;
+  font: inherit;
+}
+
+// The File field (comment_thread.cpp): its word and help "?" on one line, as a
+// field's label is (".field label" in _forms.scss: weight and the space under
+// it, matching the comment box's own field), then the control.
+.attachment-file-head {
+  display: flex;
+  align-items: center;
+  gap: v.$space-xs;
+  font-weight: 600;
+  margin-bottom: v.$space-xs;
+}
+
+// The head holds the gap below it, as a field's own label does.
+.attachment-file-head > label {
+  margin-bottom: 0;
+}
+
+.attachment-file-box {
+  display: block;
+}
+
+// WFileUpload's empty iframe span takes no line (see _forms.scss).
+.attachment-file-box form > span:has(> iframe) {
+  position: absolute;
 }
 
 .comment-box-actions {

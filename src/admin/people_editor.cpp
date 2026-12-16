@@ -3449,22 +3449,20 @@ namespace admin
 					           {
 						           // Removed: what the takedown said in the popup
 						           // is said on the screen, where the person was.
-						           // The page was inert behind the popup when the
-						           // words arrived, so the focus goes to what holds
-						           // them: a failure's summary, a kept photo's note
-						           // (toast.js empties it a moment and writes its
-						           // words again, ntrToast.note, so they arrive as a
-						           // polite change of the region holding the focus),
-						           // else the
-						           // section's heading. Never the summary a success
-						           // hides, which takes no focus.
-						           const auto said  = m_said;
-						           const auto note  = m_said_note;
-						           const auto alert = m_said_alert;
-						           const auto focus_id =
-						             alert && !said.empty() ? std::string{"people-editor-summary"}
-						             : !note.empty()        ? std::string{"people-editor-summary-note"}
-						                             : std::string{staff ? "people-staff-heading" : "people-alumni-heading"};
+						           // The focus goes to a failure's summary, else the
+						           // section's heading. Never a kept photo's note:
+						           // toast.js empties it a moment and writes its
+						           // words again once the popup has closed
+						           // (ntrToast.note), so the focus would land on an
+						           // empty element; the rewrite is heard as a polite
+						           // change wherever the focus is. Never the summary
+						           // a success hides, which takes no focus.
+						           const auto said     = m_said;
+						           const auto note     = m_said_note;
+						           const auto alert    = m_said_alert;
+						           const auto focus_id = alert && !said.empty() ? std::string{"people-editor-summary"}
+						                                                        : std::string{staff ? "people-staff-heading"
+						                                                                            : "people-alumni-heading"};
 						           if(auto* const target = findById(focus_id); target != nullptr)
 						           {
 							           m_person_dialog->return_focus_to(*target);

@@ -1390,9 +1390,30 @@ test.describe('the board, signed in as a coach', () => {
   // what the cleaner removed, as /admin/media's upload does.
   test('a WebP and an SVG attach as images, and both appear', async ({ page }) => {
     await openTaskByTitle(page, 'Comment and notification fixture');
-    await expect(page.locator('.attachment-limits')).toContainText(
-      'Images (JPEG, PNG, WebP or SVG) up to 40 MB',
-    );
+    // What may be attached is the File field's help, a circled "?", never a
+    // paragraph under the field.
+    await expect(page.locator('.attachment-limits')).toHaveCount(0);
+    const help = page.getByRole('button', { name: 'About File' });
+    await expect(help).toBeVisible();
+    await expect(help).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+    const fileInput = page.locator('.attachment-form input[type="file"]');
+    await expect(fileInput).toHaveAccessibleName('File');
+    // The help's words describe the control too, as every field's help does.
+    await expect(fileInput).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+    // The visible word is the control's label: clicking it opens the chooser.
+    const chooser = page.waitForEvent('filechooser', { timeout: 5_000 });
+    await page.locator('.attachment-file-head').getByText('File', { exact: true }).click();
+    await chooser;
+    // The File label sits apart from its box as the comment box's label does
+    // from what follows it.
+    const gapBelow = (label: string) =>
+      page.locator(label).evaluate((el, which) => {
+        const next = which === 'file' ? document.querySelector('.attachment-form input[type="file"]')! : el.nextElementSibling!;
+        return Math.round(next.getBoundingClientRect().top - el.getBoundingClientRect().bottom);
+      }, label === '.attachment-file-head' ? 'file' : 'next');
+    const fileGap = await gapBelow('.attachment-file-head');
+    expect(fileGap).toBeGreaterThan(0);
+    expect(Math.abs(fileGap - (await gapBelow('label[for="comment-body"]')))).toBeLessThanOrEqual(1);
 
     const stamp = Date.now();
     const attach = async (name: string, mimeType: string, buffer: Buffer) => {
@@ -1441,6 +1462,23 @@ test.describe('the board, signed in as a coach', () => {
       await expect
         .poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
         .toBeGreaterThan(0);
+    }
+  });
+
+  test('without JavaScript, the File label and its help reach the file control', async ({ browser }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await openTaskByTitle(page, 'Comment and notification fixture');
+      const fileInput = page.locator('.attachment-form input[type="file"]');
+      await expect(fileInput).toHaveAccessibleName('File');
+      await expect(fileInput).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+      const chooser = page.waitForEvent('filechooser', { timeout: 5_000 });
+      await page.locator('.attachment-file-head').getByText('File', { exact: true }).click();
+      await chooser;
+    } finally {
+      await plain.close();
     }
   });
 

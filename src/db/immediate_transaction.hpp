@@ -83,6 +83,34 @@ namespace db
 		}
 	}
 
+	// After a write that failed: drops what the session still has queued for
+	// it, so no later query, in this event or the next, writes it. With no
+	// transaction open (the failed write's own has ended) that is
+	// rollback_and_forget over a transaction of its own: what is queued is
+	// flushed into it and rolled back, then every loaded object re-read, which
+	// also reaches a new object a failed flush left queued behind the one
+	// that failed (a bare discardUnflushed() re-reads only persisted objects,
+	// and leaves that one for the next flush). Inside a caller's transaction
+	// it only re-reads: rolling back would end the caller's transaction, whose
+	// own end (a guard's rollback) forgets the rest. Never throws.
+	inline void forget_failed_write(Wt::Dbo::Session& session) noexcept
+	{
+		try
+		{
+			if(session.transactionCount() == 0)
+			{
+				Wt::Dbo::Transaction t{session};
+				rollback_and_forget(t, session);
+				return;
+			}
+			session.discardUnflushed();
+		}
+		catch(...)
+		{
+			// Nothing more to drop.
+		}
+	}
+
 	class immediate_transaction
 	{
 		// Only begin_immediate can name this, so only begin_immediate can

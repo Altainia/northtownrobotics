@@ -114,6 +114,16 @@ namespace ui
 		return holder != nullptr ? dynamic_cast<Wt::WText*>(holder->resolveWidget("summary")) : nullptr;
 	}
 
+	// The summary's suffix of the disclosure whose content is `body`, for a
+	// caller that shows it rather than only reading it out (/documents' count
+	// of a heading's documents): its class set again, which drops
+	// visually-hidden. nullptr when there is none.
+	inline Wt::WText* disclosure_suffix(Wt::WContainerWidget* body)
+	{
+		auto* const holder = body != nullptr ? dynamic_cast<Wt::WTemplate*>(body->parent()) : nullptr;
+		return holder != nullptr ? dynamic_cast<Wt::WText*>(holder->resolveWidget("suffix")) : nullptr;
+	}
+
 	// Draws the disclosure whose content is `body` (add_disclosure's
 	// result) open or closed from now on: its markup set again, the summary
 	// and the content kept. For a page without JavaScript, whose next

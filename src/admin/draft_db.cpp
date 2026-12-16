@@ -253,19 +253,13 @@ namespace admin
 		}
 
 		// After a write that failed: what the session still holds unflushed
-		// (a removal or a change whose flush threw) is dropped, or the next
-		// query's autoflush would throw it again and every later call on this
-		// session would fail too.
+		// (a removal or a change whose flush threw, or a new row queued
+		// behind it) is dropped, or the next query's autoflush would throw it
+		// again, or write it, and every later call on this session would fail
+		// too. db::forget_failed_write is the one way; the caller has logged.
 		void forget_unflushed(Wt::Dbo::Session& session) noexcept
 		{
-			try
-			{
-				session.discardUnflushed();
-			}
-			catch(...)
-			{
-				// Nothing more to drop; the caller has already logged.
-			}
+			db::forget_failed_write(session);
 		}
 
 		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
@@ -306,6 +300,19 @@ namespace admin
 			  .bind(entity_id)
 			  .bind(next);
 			return next;
+		}
+
+		// Raises the item's revision to at least `at_least`, inside the
+		// caller's transaction: a draft whose version came from a draft
+		// older than the revision leaves the revision no lower than it.
+		void raise_item_revision_to_locked(Wt::Dbo::Session& session, entity_kind kind, long long entity_id,
+		                                   long long at_least)
+		{
+			session
+			  .execute("update item_revision set revision = max(revision, ?) where entity_kind = ? and entity_id = ?")
+			  .bind(at_least)
+			  .bind(std::string{to_string(kind)})
+			  .bind(entity_id);
 		}
 
 		// The item's revision, read on `session` inside the caller's
@@ -682,13 +689,24 @@ namespace admin
 			             .bind(entity_id)
 			             .resultValue();
 			const auto now = Wt::WDateTime::currentDateTime();
+			if(expected_version ? (!row || row->version != *expected_version) : static_cast<bool>(row))
+			{
+				return draft_save::stale;
+			}
+			// The draft's new version is the item's revision, raised by this
+			// save: it never repeats for the item, across a discard and a new
+			// draft too (a discard raises it as well), so a tab still holding a
+			// discarded draft's version cannot pass the check against a later
+			// draft. Never below the old rule's, for a draft older than the
+			// revision; and then the revision is raised to the version, in
+			// this transaction, so a later draft starts above it.
+			raise_item_revision_locked(dbo(), kind, entity_id);
+			const int version = static_cast<int>(
+			  std::max<long long>(revision_of(dbo(), kind, entity_id), expected_version ? *expected_version + 1 : 1));
+			raise_item_revision_to_locked(dbo(), kind, entity_id, version);
 
 			if(!expected_version)
 			{
-				if(row)
-				{
-					return draft_save::stale;
-				}
 				auto fresh                = std::make_unique<draft_record>();
 				fresh->entity_kind_name   = kind_name;
 				fresh->entity_id          = entity_id;
@@ -700,16 +718,12 @@ namespace admin
 				fresh->created_at         = now;
 				fresh->saved_by           = actor;
 				fresh->saved_at           = now;
-				fresh->version            = 1;
+				fresh->version            = version;
 				dbo().add(std::move(fresh));
 				dbo().flush();
 			}
 			else
 			{
-				if(!row || row->version != *expected_version)
-				{
-					return draft_save::stale;
-				}
 				auto m                = row.modify();
 				m->snapshot_json      = payload.snapshot_json;
 				m->placements_json    = placements_to_json(payload.placements);
@@ -717,7 +731,7 @@ namespace admin
 				m->based_on_revision  = based_on_revision;
 				m->saved_by           = actor;
 				m->saved_at           = now;
-				m->version            = *expected_version + 1;
+				m->version            = version;
 				dbo().flush();
 			}
 			// A Submit's record, in the save's own transaction: kept, and the
@@ -727,7 +741,6 @@ namespace admin
 				insert_submission(dbo(), kind, entity_id, payload, *record, now);
 				clear_sent_back(dbo(), kind, entity_id);
 			}
-			raise_item_revision_locked(dbo(), kind, entity_id);
 			guard->commit();
 			return draft_save::saved;
 		}

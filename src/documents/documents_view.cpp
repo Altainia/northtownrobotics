@@ -9,6 +9,7 @@
 #include "auth/capability.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/ui_text.hpp"
@@ -81,8 +82,24 @@ namespace documents
 			const auto  id    = std::to_string(heading.id);
 			auto* const group = addNew<Wt::WContainerWidget>();
 			group->setStyleClass("documents-group");
-			ui::add_heading(group, "h2", heading.title)->setId("documents-group-" + id);
-			auto* const list = group->addNew<Wt::WContainerWidget>();
+			// A fold, closed at first (ui::add_disclosure: a <details> Wt
+			// cannot create in an Ajax update otherwise), whose summary is
+			// the heading's h2 and, shown, how many documents under it this
+			// viewer may open. Without JavaScript the browser opens it.
+			const auto  held  = found->second.size();
+			const auto  count = held == 1 ? std::string{" (1 document)"} : " (" + std::to_string(held) + " documents)";
+			auto* const body  = ui::add_disclosure(group, "documents-group-fold-" + id, "documents-group-fold",
+			                                       heading.title, false, count);
+			auto* const title = ui::disclosure_summary(body);
+			title->setHtmlTagName("h2");
+			title->setInline(false);
+			title->setId("documents-group-" + id);
+			if(auto* const shown = ui::disclosure_suffix(body))
+			{
+				shown->setStyleClass("documents-group-count");
+				shown->setId("documents-group-count-" + id);
+			}
+			auto* const list = body->addNew<Wt::WContainerWidget>();
 			list->setHtmlTagName("ul");
 			list->setStyleClass("documents-list");
 			list->setId("documents-list-" + id);

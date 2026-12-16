@@ -5856,12 +5856,13 @@ TEST_CASE("an On the site flip for a person no longer listed closes the popup an
 	CHECK(summary_script(*widget, "people-editor-summary").find("focus") != std::string::npos);
 }
 
-TEST_CASE("a Delete in the popup that keeps the photo leaves the focus on its note",
+TEST_CASE("a Delete in the popup that keeps the photo leaves the focus on the section heading",
           "[people_editor][person_photo]")
 {
-	// The note is said on the screen once the popup has closed, where the
-	// page was inert while it was open: the focus going to it is what reads
-	// it to someone in a screen reader, and a hidden summary takes no focus.
+	// The note is said on the screen once the popup has closed: toast.js
+	// empties it and writes its words again then (ntrToast.note), heard as a
+	// polite change. The focus never goes to it, where it would land on an
+	// empty element for that moment, and a hidden summary takes no focus.
 	Wt::Test::WTestEnvironment  environment;
 	Wt::WApplication            app{environment};
 	test_support::toast_capture toasts;
@@ -5889,7 +5890,8 @@ TEST_CASE("a Delete in the popup that keeps the photo leaves the focus on its no
 	// The screen's whole script: the popup's close is written with the update.
 	const auto script = script_of(*widget);
 	INFO(script);
-	CHECK(script.find("ntrDialog.close('person-dialog','people-editor-summary-note')") != std::string::npos);
+	CHECK(script.find("ntrDialog.close('person-dialog','people-staff-heading')") != std::string::npos);
+	CHECK(script.find("ntrDialog.close('person-dialog','people-editor-summary-note')") == std::string::npos);
 }
 
 TEST_CASE("a Delete in the popup with nothing to note leaves the focus on the section heading",

@@ -89,6 +89,16 @@ test.beforeAll(async ({ browser }) => {
   });
 });
 
+// Opens a heading's fold on /documents by its summary (the heading's h2), as a
+// person does; a <details>, so the same with or without JavaScript.
+async function openGroup(page: Page, headingId: number) {
+  const fold = page.locator(`#documents-group-fold-${headingId} details`);
+  if ((await fold.getAttribute('open')) === null) {
+    await page.locator(`#documents-group-${headingId}`).click();
+  }
+  await expect(fold).toHaveAttribute('open', /.*/);
+}
+
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with scripts' : 'without scripts';
 
@@ -109,6 +119,14 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.locator(`#documents-group-${parentDoc!.headingId}`)).toBeVisible();
         await expect(page.locator(`#documents-group-${studentDoc!.headingId}`)).toHaveCount(0);
         await expect(page.locator(`#document-link-${studentDoc!.id}`)).toHaveCount(0);
+        // Each heading starts closed, saying how many documents it holds for
+        // this viewer; opened, its documents show.
+        const fold = page.locator(`#documents-group-fold-${parentDoc!.headingId} details`);
+        await expect(fold).not.toHaveAttribute('open', /.*/);
+        await expect(page.locator(`#document-link-${parentDoc!.id}`)).toBeHidden();
+        await expect(page.locator(`#documents-group-count-${parentDoc!.headingId}`)).toBeVisible();
+        await expect(page.locator(`#documents-group-count-${parentDoc!.headingId}`)).toHaveText(/^ ?\(\d+ documents?\)$/);
+        await openGroup(page, parentDoc!.headingId);
         await expect(page.locator(`#document-description-${parentDoc!.id}`)).toHaveText('Sign and return by Friday.');
         await expect(page.locator(`#document-meta-${parentDoc!.id}`)).toHaveText(/^PDF, \d/);
         // A parent is shown no "Visible to" line.
@@ -136,6 +154,7 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.locator('#member-documents')).toHaveText('Documents');
         await gotoSettled(page, '/documents');
         await expect(page.locator('main h1')).toHaveText('Documents');
+        await openGroup(page, studentDoc!.headingId);
         await expect(page.locator(`#document-link-${studentDoc!.id}`)).toBeVisible();
         await expect(page.locator(`#document-link-${parentDoc!.id}`)).toHaveCount(0);
         await expect(page.locator(`#documents-group-${parentDoc!.headingId}`)).toHaveCount(0);
@@ -155,6 +174,10 @@ for (const javaScriptEnabled of [true, false]) {
       try {
         await expect(page.locator('#member-documents')).toHaveText('Documents');
         await gotoSettled(page, '/documents');
+        await openGroup(page, parentDoc!.headingId);
+        if (studentDoc!.headingId !== parentDoc!.headingId) {
+          await openGroup(page, studentDoc!.headingId);
+        }
         await expect(page.locator(`#document-link-${parentDoc!.id}`)).toBeVisible();
         await expect(page.locator(`#document-link-${studentDoc!.id}`)).toBeVisible();
         await expect(page.locator(`#document-visible-${parentDoc!.id}`)).toHaveText('Visible to: Parents');

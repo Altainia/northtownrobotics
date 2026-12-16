@@ -126,6 +126,51 @@ TEST_CASE("a parent sees only the documents parents may open, under their headin
 	CHECK(find_by_id<Wt::WText>(*view, "documents-empty") == nullptr);
 }
 
+// Each heading folds, closed at first, its summary the heading's h2 and how many
+// documents under it this viewer may open, shown rather than only read out.
+TEST_CASE("each heading is a closed fold whose summary counts what the viewer may open", "[documents]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-folds"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto trips = add_heading(db, "Field trips");
+	const auto forms = add_heading(db, "Forms");
+	add_document(db, trips, "Permission slip", role_bit(auth::role::parent));
+	add_document(db, trips, "Student packing list", role_bit(auth::role::student));
+	add_document(db, forms, "Medical form", role_bit(auth::role::parent));
+	add_document(db, forms, "Waiver", role_bit(auth::role::parent));
+	add_document(db, forms, "Photo release", role_bit(auth::role::parent));
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+
+	// Two folds, neither open.
+	CHECK(html.find("<details class=\"documents-group-fold\">") != std::string::npos);
+	CHECK(html.find("<details class=\"documents-group-fold\" open") == std::string::npos);
+	CHECK(at(html, "<details") != html.rfind("<details"));
+
+	// The summary holds the h2 (its id kept) and the count, visible.
+	const auto trips_id = "documents-group-" + std::to_string(trips);
+	const auto forms_id = "documents-group-" + std::to_string(forms);
+	CHECK(text_of(*view, trips_id) == "Field trips");
+	CHECK(text_of(*view, "documents-group-count-" + std::to_string(trips)) == " (1 document)");
+	CHECK(text_of(*view, "documents-group-count-" + std::to_string(forms)) == " (3 documents)");
+	const auto summary = html.find("<summary", at(html, "id=\"documents-group-fold-" + std::to_string(trips)));
+	REQUIRE(summary != std::string::npos);
+	CHECK(summary < at(html, "id=\"" + trips_id + "\""));
+	CHECK(at(html, "id=\"" + trips_id + "\"") < at(html, "</summary>"));
+	CHECK(html.find("<h2", summary) == at(html, "<h2"));
+	const auto count_tag_start = html.rfind('<', at(html, "id=\"documents-group-count-" + std::to_string(trips)));
+	CHECK(html.substr(count_tag_start, 120).find("visually-hidden") == std::string::npos);
+	// The list is inside the fold.
+	CHECK(at(html, "</summary>") < at(html, "id=\"documents-list-" + std::to_string(trips) + "\""));
+}
+
 TEST_CASE("a member with nothing to open is told so, under no heading", "[documents]")
 {
 	Wt::Test::WTestEnvironment environment;

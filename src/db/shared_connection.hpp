@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
 
 #include <sys/stat.h>
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "db/immediate_sqlite3.hpp"
+#include "db/immediate_transaction.hpp"
 
 // One Wt::Dbo::Session and connection per (database, domain) per thread
 // (spec 2026-12-11-shared-connections-design.md).
@@ -139,7 +141,9 @@ namespace db
 	// to the event that failed; with one session per thread the next event,
 	// often another visitor's, would flush the failed write (and fail again,
 	// for good, on a constraint) or take the write lock for a read. Each slot
-	// with no transaction open forgets both; a slot that cannot is closed, and
+	// with no transaction open forgets both (through rollback_and_forget,
+	// which db::forget_failed_write wraps: the one way this codebase drops a
+	// failed write's queue); a slot that cannot is closed, and
 	// reopens at its next use. Never from get(): a Dbo transaction reaches the
 	// connection only at its first statement, so in_transaction() is false
 	// inside a live Transaction that has not yet run one.
@@ -154,7 +158,16 @@ namespace db
 			try
 			{
 				slot->conn->clear_immediate_request();
-				slot->session.discardUnflushed();
+				// forget_failed_write's own way (rollback_and_forget over a
+				// transaction of its own), never a bare discardUnflushed(): a
+				// new add() a failed flush left queued behind the object
+				// that failed is in the session's dirty set, where no
+				// re-read reaches it, and the next transaction would write
+				// it. Flushed inside a transaction that is rolled back, it
+				// is gone; with nothing queued no statement runs, and the
+				// transaction never reaches the database.
+				Wt::Dbo::Transaction t{slot->session};
+				rollback_and_forget(t, slot->session);
 			}
 			catch(...)
 			{
