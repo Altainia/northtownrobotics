@@ -764,12 +764,12 @@ namespace tasks
 		m_attachment_error = add_error_summary(form, "attachment-error");
 
 		// What may be attached, and how large: the File field's help, its
-		// circled "?" beside the field's words (ui::add_help_button), read
-		// with the button and never a paragraph under the field. The words
-		// and the "?" are a row above the <label> holding the control, never
-		// inside it (a button in a <label> would be what it labels); the
-		// label names the control with the same word, hidden, and the shown
-		// one is aria-hidden so it is not heard twice.
+		// circled "?" beside the field's label (ui::add_help_button), never a
+		// paragraph under the field, and in the control's aria-describedby
+		// as every field's help is. The label and the "?" are a row above the
+		// control; the "?" is never inside the <label> (a button in a <label>
+		// would be what it labels). The label is a <label for>: clicking it
+		// opens the chooser, and it is the control's one name.
 		const std::string limits = "Images (" + media::kind_list(media::image_file_kinds, " or ") + ") up to " +
 		                           media::request_limit_text(media::stated_upload_limit_bytes()) +
 		                           ", resized and stripped of camera details. Other files (" +
@@ -779,22 +779,26 @@ namespace tasks
 		file_field->setStyleClass("field attachment-file-field");
 		auto* const file_head = file_field->addNew<Wt::WContainerWidget>();
 		file_head->setStyleClass("attachment-file-head");
-		auto* const shown_name = file_head->addNew<Wt::WText>("File");
-		shown_name->setAttributeValue("aria-hidden", "true");
+		auto* const file_label = file_head->addNew<Wt::WContainerWidget>();
+		file_label->setHtmlTagName("label");
+		file_label->setId("attachment-file-label");
+		file_label->addNew<Wt::WText>("File");
 		ui::add_help_button(file_head, "attachment-file", "File", limits);
 
 		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
 		// through add_form_field's setBuddy() wiring — the same wall
 		// media_editor.cpp's build_upload_section() documents at length.
-		// Wrapping it in its own <label> associates the control implicitly,
-		// which holds regardless of what element WFileUpload's Ajax
-		// upgrade renders its real <input> inside.
+		// Without JavaScript its root is the <input> itself, id
+		// "attachment-file", which the label's `for` and the attribute set
+		// here reach directly. Under Ajax the root is a <form> holding the
+		// real <input> as "inattachment-file": the script below points the
+		// label's `for` at it and gives it the description.
 		auto* const file_group = file_field->addNew<Wt::WContainerWidget>();
-		file_group->setHtmlTagName("label");
-		file_group->setStyleClass("attachment-file-label");
-		file_group->addNew<Wt::WText>("File")->setStyleClass("visually-hidden");
+		file_group->setStyleClass("attachment-file-box");
 		m_attachment_upload = file_group->addNew<Wt::WFileUpload>();
 		m_attachment_upload->setId("attachment-file");
+		file_label->setAttributeValue("for", m_attachment_upload->id());
+		m_attachment_upload->setAttributeValue("aria-describedby", m_attachment_upload->id() + "-help-text");
 
 		// Below the file it describes: the file is chosen first.
 		// NOT required — see attachment_entry::alt_text's comment in
@@ -850,6 +854,16 @@ namespace tasks
 		  "var e=document.getElementById('" +
 		  m_attachment_upload->id() +
 		  "');"
+		  "var i=e&&(e.tagName==='INPUT'?e:e.querySelector&&e.querySelector('input[type=file]'));"
+		  "var l=document.getElementById('" +
+		  file_label->id() +
+		  "');"
+		  "if(i&&i.id){"
+		  "if(l)l.htmlFor=i.id;"
+		  "i.setAttribute('aria-describedby','" +
+		  m_attachment_upload->id() +
+		  "-help-text');"
+		  "}"
 		  "var f=e&&e.querySelector&&e.querySelector('iframe');"
 		  "if(!f)return false;"
 		  "f.setAttribute('aria-hidden','true');"

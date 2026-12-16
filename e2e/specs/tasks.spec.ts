@@ -1396,7 +1396,14 @@ test.describe('the board, signed in as a coach', () => {
     const help = page.getByRole('button', { name: 'About File' });
     await expect(help).toBeVisible();
     await expect(help).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
-    await expect(page.locator('.attachment-form input[type="file"]')).toHaveAccessibleName('File');
+    const fileInput = page.locator('.attachment-form input[type="file"]');
+    await expect(fileInput).toHaveAccessibleName('File');
+    // The help's words describe the control too, as every field's help does.
+    await expect(fileInput).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+    // The visible word is the control's label: clicking it opens the chooser.
+    const chooser = page.waitForEvent('filechooser', { timeout: 5_000 });
+    await page.locator('.attachment-file-head').getByText('File', { exact: true }).click();
+    await chooser;
     // The File label sits apart from its box as the comment box's label does
     // from what follows it.
     const gapBelow = (label: string) =>
@@ -1455,6 +1462,23 @@ test.describe('the board, signed in as a coach', () => {
       await expect
         .poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
         .toBeGreaterThan(0);
+    }
+  });
+
+  test('without JavaScript, the File label and its help reach the file control', async ({ browser }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await openTaskByTitle(page, 'Comment and notification fixture');
+      const fileInput = page.locator('.attachment-form input[type="file"]');
+      await expect(fileInput).toHaveAccessibleName('File');
+      await expect(fileInput).toHaveAccessibleDescription(/^Images \(JPEG, PNG, WebP or SVG\) up to 40 MB/);
+      const chooser = page.waitForEvent('filechooser', { timeout: 5_000 });
+      await page.locator('.attachment-file-head').getByText('File', { exact: true }).click();
+      await chooser;
+    } finally {
+      await plain.close();
     }
   });
 

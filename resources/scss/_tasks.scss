@@ -1976,12 +1976,17 @@ html:has(.task-save-bar) {
   margin-bottom: v.$space-xs;
 }
 
-.attachment-file-label {
+// The head holds the gap below it, as a field's own label does.
+.attachment-file-head > label {
+  margin-bottom: 0;
+}
+
+.attachment-file-box {
   display: block;
 }
 
 // WFileUpload's empty iframe span takes no line (see _forms.scss).
-.attachment-file-label form > span:has(> iframe) {
+.attachment-file-box form > span:has(> iframe) {
   position: absolute;
 }
 
