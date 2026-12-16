@@ -1454,8 +1454,10 @@ test.describe('the editing cycle, in a worker of its own', () => {
         await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
         const ids = () => page.locator('#pages-admin-list tr[data-page-id]').evaluateAll((r) => r.map((x) => x.getAttribute('data-page-id')!));
         const mine = (await page.locator('tr[data-page-id]', { has: page.locator(`a[aria-label="Edit ${live}"]`) }).getAttribute('data-page-id'))!;
-        // A new page is drawn last.
-        expect((await ids()).at(-1)).toBe(mine);
+        // A new page is drawn after every older one (another worker's page,
+        // made since, may follow it on the shared server).
+        const order = await ids();
+        expect(order.slice(order.indexOf(mine) + 1).every((id) => Number(id) > Number(mine))).toBe(true);
         const grip = page.locator(`#pages-grip-${mine}`);
         await grip.scrollIntoViewIfNeeded();
         const startScroll = await page.evaluate(() => scrollY);
