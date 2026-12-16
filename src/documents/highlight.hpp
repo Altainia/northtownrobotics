@@ -65,6 +65,12 @@ namespace documents
 	std::expected<std::optional<std::chrono::sys_seconds>, highlight_refusal> highlight_end(
 	  const highlight_choice& c, std::chrono::sys_seconds now, const std::chrono::time_zone* zone);
 
+	// The last day a highlight ending at `until` runs through, in `zone` (null:
+	// UTC): the day before its end's local midnight. How a stored end is shown
+	// as an Until date when the form opens again, a span chosen with For
+	// included, since only the end is stored.
+	std::chrono::year_month_day last_day_of(std::chrono::sys_seconds until, const std::chrono::time_zone* zone);
+
 	// Became highlighted, and (indefinitely, or not yet at its end).
 	inline bool highlighted_now(const document_entry& d, const Wt::WDateTime& now)
 	{

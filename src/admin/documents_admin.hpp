@@ -14,8 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "admin/notice_carrier.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "documents/document.hpp"
 #include "documents/document_db.hpp"
 #include "widgets/form_field.hpp"
@@ -50,7 +52,18 @@ namespace admin
 		// press is honoured.
 		auth::session_data&   session;
 		std::function<void()> on_signed_out;
+		// How a highlight's end is printed on the list ("until Mar 6").
+		display::date_format formats{};
+		// render_context::carry_notice: what a page without JavaScript leaves
+		// for the list it goes back to (the highlight page's save).
+		std::function<void(carried_notice)> carry_notice{};
 	};
+
+	// The re-check every press on the tab runs before it acts: nullopt when
+	// the sign-in has ended (the caller returns at once and does nothing
+	// more), empty to go ahead, else the sentence to report.
+	std::optional<std::string> documents_press_refusal(documents_admin_deps& deps,
+	                                                   const std::string&    what_did_not_happen);
 
 	// The add and edit form for one document, the popup's (#documents-dialog)
 	// and the page's (/admin/documents/new, /admin/documents/<id>), id
@@ -184,9 +197,11 @@ namespace admin
 	// below), each with a
 	// captioned table of its documents (#documents-row-<id>: with scripts a
 	// grip, #documents-grip-<id>, "Move <title>"; title, type and size, the
-	// roles as labels, Edit…, Delete…, then Move up and Move down stacked as
+	// roles as labels, Highlight… (Highlighted… on a document highlighted now,
+	// whose title carries the "Highlighted" pill #documents-highlighted-<id>
+	// and when it ends), Edit…, Delete…, then Move up and Move down stacked as
 	// icon buttons, "Move <title> up" / "down", ids
-	// documents-edit-/-delete-/-up-/-down-<id>; a heading's Move up and Move
+	// documents-highlight-/-edit-/-delete-/-up-/-down-<id>; a heading's Move up and Move
 	// down the same), then "+ Add heading"
 	// (#documents-add-heading) and, under each heading, "+ Add document" (#documents-add-<heading id>).
 	//
@@ -231,6 +246,11 @@ namespace admin
 		// Reads the headings and documents again and redraws the list.
 		void reload();
 
+		// What a page without JavaScript carried back (render_context's
+		// carried_notice, carried_focus and carried_note): announced, and the
+		// control named focused as the page loads.
+		void say_carried(const std::string& notice, const std::string& focus_id, const std::string& note);
+
 	private:
 		// The press's re-check. False when the caller must return at once:
 		// signed out (nothing more is done here), or no longer holding
@@ -248,6 +268,9 @@ namespace admin
 		void delete_heading(long long id, const std::string& title);
 		void ask_delete_document(long long id);
 		void delete_document(long long id, const std::string& title);
+		// Highlight… / Highlighted… (#documents-highlight-<id>): the form in
+		// #documents-highlight-dialog (document_highlight_form.hpp).
+		void open_highlight_form(long long id);
 
 		// The add and edit form for a document in #documents-dialog: `id` is
 		// the document being edited, none for a new one, which starts under
@@ -286,6 +309,7 @@ namespace admin
 		ui::modal_dialog*  m_dialog{nullptr};
 		ui::confirm_popup* m_confirm{nullptr};
 		ui::modal_dialog*  m_document_dialog{nullptr};
+		ui::modal_dialog*  m_highlight_dialog{nullptr};
 		status_region      m_dialog_status;
 		form_field         m_heading_title;
 		// The heading the popup renames, none when it adds.
@@ -294,7 +318,7 @@ namespace admin
 
 	// /admin/documents and the paths under it, each in the admin frame with
 	// the Documents tab current: the list, /new, /<id>, /headings/new,
-	// /headings/<id>, /headings/<id>/delete and /<id>/delete. nullptr for anything else, and
+	// /headings/<id>, /headings/<id>/delete, /<id>/delete and /<id>/highlight. nullptr for anything else, and
 	// with no document store (the site's 404). Callers must already have
 	// checked administer_site.
 	std::unique_ptr<Wt::WWidget> make_documents_screen(const std::string& path, const render_context& ctx);

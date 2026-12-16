@@ -55,7 +55,10 @@ html:has(.editor-bar) {
   color: v.role(pill-off);
 }
 
-.state-pill-draft {
+// "Highlighted" on the Documents tab (documents_admin.cpp) shares the draft's
+// amber pair, which it never sits beside.
+.state-pill-draft,
+.state-pill-highlighted {
   background: v.role(pill-draft-tint);
   color: v.role(pill-draft);
 }

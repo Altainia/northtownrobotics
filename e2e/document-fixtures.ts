@@ -114,6 +114,8 @@ export function seedDocument(opts: {
 export function removeSeededDocument(doc: SeededDocument | undefined) {
   if (doc === undefined) return;
   withDatabase((db) => {
+    // A highlight's role rows go with it, as document_db::remove_row deletes them.
+    db.prepare('delete from document_highlight_role where document_id = ?').run(doc.id);
     db.prepare('delete from "document" where id = ?').run(doc.id);
     db.prepare('delete from document_heading where id = ?').run(doc.headingId);
   });

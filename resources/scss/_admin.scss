@@ -200,6 +200,13 @@ html[data-scripted] .event-when:has(.event-ends-later-day-box input:not(:checked
   display: none;
 }
 
+// A document's highlight (document_highlight_form.cpp): For's count and unit,
+// and Until's date, shown only while their radio is chosen. Without
+// JavaScript every part shows, and the server reads only the chosen one's.
+html[data-scripted] .documents-highlight-option:not(:has(> input[type='radio']:checked)) .documents-highlight-part {
+  display: none;
+}
+
 // A place's Decorative box (placed_image_field.hpp's place_fields, and the
 // picker's placement step): ticked, its Alt text is hidden here and cleared
 // by part_toggle.js. Without JavaScript it shows, and the server ignores it.

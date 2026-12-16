@@ -232,6 +232,64 @@
   }
 }
 
+// A highlighted document's row: the pill and when it ends, under its title.
+.documents-highlight-state {
+  display: block;
+  margin-top: v.$space-xs;
+  font-weight: 400;
+}
+
+.documents-highlight-end {
+  font-size: 0.875rem;
+}
+
+// The highlight form (document_highlight_form.cpp): three radios, each with
+// its word beside it, For's count and unit and Until's date on the same line
+// after it, wrapping on a phone.
+.documents-highlight-choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.documents-highlight-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  min-height: 44px;
+  padding: v.$space-xs 0;
+
+  > input[type='radio'] {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+  }
+}
+
+.documents-highlight-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+
+  .field-help {
+    margin: 0;
+  }
+
+  .field-error:empty {
+    display: none;
+  }
+
+  .field-error {
+    flex-basis: 100%;
+  }
+}
+
+#documents-highlight-count {
+  width: 5rem;
+}
+
 .documents-admin-add {
   margin-top: v.$space-sm;
 }

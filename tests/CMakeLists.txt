@@ -220,6 +220,8 @@ set(NTR_ADMIN_CORE_SRC
   # /admin/documents: the team documents' headings and rows, and the store
   # that deletes a row with its file.
   ${CMAKE_SOURCE_DIR}/src/admin/documents_admin.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/document_highlight_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/documents/highlight.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document_db.cpp
   ${CMAKE_SOURCE_DIR}/src/documents/document_store.cpp
@@ -1687,6 +1689,14 @@ add_executable(test_documents_admin test_documents_admin.cpp
 target_include_directories(test_documents_admin PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_documents_admin PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_documents_admin)
+
+# test_document_highlight_form — highlighting a document on the Documents tab:
+# the popup and its page, the refusals on their fields, Stop highlighting.
+add_executable(test_document_highlight_form test_document_highlight_form.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_document_highlight_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_highlight_form PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_document_highlight_form)
 
 # test_small_copy — the smaller copy's name and size, pure.
 add_executable(test_small_copy test_small_copy.cpp)

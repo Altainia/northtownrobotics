@@ -50,6 +50,13 @@ namespace documents
 		return "";
 	}
 
+	std::chrono::year_month_day last_day_of(sys_seconds until, const std::chrono::time_zone* zone)
+	{
+		// One second before the end is still inside the last day, whatever
+		// its length.
+		return today_in(until - std::chrono::seconds{1}, zone);
+	}
+
 	std::expected<std::optional<sys_seconds>, highlight_refusal> highlight_end(const highlight_choice&       c,
 	                                                                           sys_seconds                   now,
 	                                                                           const std::chrono::time_zone* zone)

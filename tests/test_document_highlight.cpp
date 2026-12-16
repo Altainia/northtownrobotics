@@ -353,3 +353,18 @@ TEST_CASE("document_highlight: signed out sees nothing", "[document_highlight]")
 	CHECK(view.counted == 0);
 	CHECK(view.unseen.empty());
 }
+
+TEST_CASE("document_highlight: a stored end is shown as the last day it runs through", "[document_highlight]")
+{
+	using std::chrono::year;
+	// Until 2027-03-14 in Chicago ends at that day's local midnight (a 23-hour day).
+	const auto chicago_end = documents::highlight_end(until("2027-03-14"), now_utc, chicago());
+	REQUIRE(chicago_end.has_value());
+	CHECK(documents::last_day_of(**chicago_end, chicago()) == year{2027} / 3 / 14);
+	// For 2 days, then shown as Until: today plus two.
+	const auto span_end = documents::highlight_end(for_span(2, span_unit::days), now_utc, chicago());
+	REQUIRE(span_end.has_value());
+	CHECK(documents::last_day_of(**span_end, chicago()) == year{2027} / 3 / 12);
+	// No zone: UTC.
+	CHECK(documents::last_day_of(day_start(2027, 3, 15), nullptr) == year{2027} / 3 / 14);
+}

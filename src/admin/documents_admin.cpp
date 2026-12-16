@@ -23,12 +23,15 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/document_highlight_form.hpp"
 #include "admin/list_order.hpp"
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
+#include "attendance/team_clock.hpp"
 #include "documents/document_store.hpp"
+#include "documents/highlight.hpp"
 #include "media/file_types.hpp"
 #include "media/request_limit.hpp"
 #include "tasks/attachment_limits.hpp"
@@ -95,6 +98,10 @@ namespace admin
 		{
 			return document_path(id) + "/delete";
 		}
+		std::string document_highlight_path(long long id)
+		{
+			return document_path(id) + "/highlight";
+		}
 
 		// A whole path segment as an id: digits only, no sign, no trailing
 		// junk, never an exception on what a visitor typed.
@@ -121,23 +128,39 @@ namespace admin
 			  .users         = ctx.users,
 			  .session       = ctx.session,
 			  .on_signed_out = ctx.on_signed_out,
+			  .formats       = ctx.formats,
+			  .carry_notice  = ctx.carry_notice,
 			};
 		}
 
-		// The re-check every press runs before it acts: nullopt when the
-		// sign-in has ended (the caller returns at once and does nothing
-		// more), empty to go ahead, else the sentence to report.
 		std::optional<std::string> press_refusal(documents_admin_deps& deps, const std::string& what_did_not_happen)
 		{
-			if(refresh_actor(deps.users, deps.session, deps.on_signed_out) == actor_state::signed_out)
+			return documents_press_refusal(deps, what_did_not_happen);
+		}
+
+		// The team's zone a highlight's days are counted in; null for UTC.
+		const std::chrono::time_zone* highlight_zone()
+		{
+			return attendance::team_zone().value_or(nullptr);
+		}
+
+		// When a highlight now running ends, for the coach: "until Mar 6" (the
+		// last day it runs through) or "indefinitely".
+		std::string highlight_end_words(const documents::document_entry& d, const display::date_format& formats)
+		{
+			if(!d.highlight_until.isValid())
 			{
-				return std::nullopt;
+				return "indefinitely";
 			}
-			if(!auth::can(deps.session.capabilities, auth::capability::administer_site))
-			{
-				return access_changed_message(what_did_not_happen, std::string{permission_phrase});
-			}
-			return std::string{};
+			const auto zone  = highlight_zone();
+			const auto until = std::chrono::time_point_cast<std::chrono::seconds>(d.highlight_until.toTimePoint());
+			const auto last  = documents::last_day_of(until, zone);
+			// The day now falls on: the last day of a span ending a second from now.
+			const auto today = documents::last_day_of(
+			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()) +
+			    std::chrono::seconds{1},
+			  zone);
+			return "until " + display::short_date(last, formats, last.year() != today.year());
 		}
 
 		std::optional<documents::heading_entry> find_heading(documents::document_db& db, long long id)
@@ -416,6 +439,20 @@ namespace admin
 			status_region        m_status;
 		};
 	} // namespace
+
+	std::optional<std::string> documents_press_refusal(documents_admin_deps& deps,
+	                                                   const std::string&    what_did_not_happen)
+	{
+		if(refresh_actor(deps.users, deps.session, deps.on_signed_out) == actor_state::signed_out)
+		{
+			return std::nullopt;
+		}
+		if(!auth::can(deps.session.capabilities, auth::capability::administer_site))
+		{
+			return access_changed_message(what_did_not_happen, std::string{permission_phrase});
+		}
+		return std::string{};
+	}
 
 	// ── document_form ────────────────────────────────────────────────────────
 
@@ -833,6 +870,56 @@ namespace admin
 				}
 			}
 		};
+
+		// /admin/documents/<id>/highlight: the popup's form as a page, under
+		// its heading. A save goes back to the list, which says what was
+		// done (render_context::carry_notice) and focuses the row's control.
+		class highlight_page: public Wt::WContainerWidget
+		{
+		public:
+			highlight_page(documents_admin_deps deps, long long id)
+			{
+				setStyleClass("documents-page-form");
+				auto        carry = deps.carry_notice;
+				auto* const form  = addNew<document_highlight_form>(
+          std::move(deps),
+          document_highlight_form::options{
+				     .document   = id,
+				     .popup      = false,
+				     .summary_id = "documents-admin-summary",
+				     .zone       = highlight_zone(),
+				     .saved =
+              [carry, id](const std::string& sentence) {
+                if(carry)
+                {
+                  carry({.text = sentence, .focus_id = "documents-highlight-" + std::to_string(id), .note = {}});
+                }
+                // As northtown_app::navigate_now: marked new but not
+                // rendered, so a post without JavaScript is answered
+                // with a 302 to the list, in this session, which
+                // keeps the carried notice.
+                auto* const app = Wt::WApplication::instance();
+                app->setInternalPath(std::string{list_path}, false);
+                app->internalPathChanged().emit(app->internalPath());
+              },
+				     .gone = {},
+          });
+				if(!form->ready())
+				{
+					const auto sentence = form->sentence();
+					removeWidget(form);
+					ui::add_paragraph(this, sentence)->setId("documents-gone");
+					add_back_link(this);
+					return;
+				}
+				auto* const heading = insertNew<Wt::WText>(0);
+				heading->setTextFormat(Wt::TextFormat::Plain);
+				heading->setText(Wt::WString::fromUTF8(form->heading()));
+				heading->setHtmlTagName("h2");
+				heading->setInline(false);
+				heading->setId("documents-highlight-heading");
+			}
+		};
 	} // namespace
 
 	// ── documents_drop_bridge ────────────────────────────────────────────────
@@ -905,6 +992,7 @@ namespace admin
 		m_dialog           = addNew<ui::modal_dialog>("documents-heading-dialog", "Add a heading");
 		m_confirm          = addNew<ui::confirm_popup>("documents-confirm");
 		m_document_dialog  = addNew<ui::modal_dialog>("documents-dialog", "Add a document");
+		m_highlight_dialog = addNew<ui::modal_dialog>("documents-highlight-dialog", "Highlight");
 		auto* const bridge = addNew<documents_drop_bridge>();
 		bridge->dropped().connect(this,
 		                          [this](const std::string& doc, const std::string& heading, int index,
@@ -1134,7 +1222,21 @@ namespace admin
 			  grip->setAttributeValue("aria-describedby", "documents-grip-help");
 		  },
 		  [](Wt::WContainerWidget*) {});
-		ui::add_row_header(row, d.title)->setStyleClass("documents-admin-title");
+		auto* const title = ui::add_row_header(row, d.title);
+		title->setStyleClass("documents-admin-title");
+		const bool highlighted = documents::highlighted_now(d, Wt::WDateTime::currentDateTime());
+		if(highlighted)
+		{
+			// The state, and for the coach when it ends: a reader is never
+			// told the end (the spec's non-goal), only this tab.
+			auto* const cell  = static_cast<Wt::WContainerWidget*>(title->parent());
+			auto* const state = cell->addNew<Wt::WContainerWidget>();
+			state->setStyleClass("documents-highlight-state");
+			auto* const pill = ui::add_text(state, "Highlighted", "state-pill state-pill-highlighted");
+			pill->setId("documents-highlighted-" + key);
+			ui::add_text(state, " " + highlight_end_words(d, m_deps.formats), "documents-highlight-end")
+			  ->setId("documents-highlight-end-" + key);
+		}
 		ui::add_cell(row, documents::type_and_size(d));
 
 		auto* const roles = ui::add_data_cell(row, "documents-admin-roles");
@@ -1154,8 +1256,20 @@ namespace admin
 		auto* const actions_cell = ui::add_data_cell(row, "documents-admin-row-actions-cell");
 		auto* const actions      = actions_cell->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("documents-admin-row-actions");
-		const auto edit_name   = "Edit… " + d.title;
-		const auto delete_name = "Delete… " + d.title;
+		const auto edit_name      = "Edit… " + d.title;
+		const auto delete_name    = "Delete… " + d.title;
+		const auto highlight_word = std::string{highlighted ? "Highlighted…" : "Highlight…"};
+		actions->addNew<ui::scripted_slot>(
+		  [this, id, key, title = d.title, highlight_word](Wt::WContainerWidget* slot) {
+			  auto* const button = ui::add_button(slot, highlight_word, ui::button_kind::secondary,
+			                                      "documents-highlight-" + key, ui::button_size::small);
+			  ui::set_button_label(button, highlight_word, title);
+			  button->clicked().connect([this, id] { open_highlight_form(id); });
+		  },
+		  [id, key, highlight_word, name = highlight_word + " " + d.title](Wt::WContainerWidget* slot) {
+			  add_link_button(slot, highlight_word, document_highlight_path(id), "documents-highlight-" + key,
+			                  ui::button_kind::secondary, ui::button_size::small, name);
+		  });
 		actions->addNew<ui::scripted_slot>(
 		  [this, id, key, title = d.title](Wt::WContainerWidget* slot) {
 			  auto* const edit = ui::add_button(slot, "Edit…", ui::button_kind::secondary, "documents-edit-" + key,
@@ -1679,6 +1793,81 @@ namespace admin
 		form->title_field()->setFocus();
 	}
 
+	void documents_admin::open_highlight_form(long long id)
+	{
+		if(!may_act("changed"))
+		{
+			return;
+		}
+		auto* const content = m_highlight_dialog->content();
+		content->clear();
+		// One new div, so everything below it is written as HTML.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		const auto  key    = std::to_string(id);
+		auto* const form   = holder->addNew<document_highlight_form>(
+      m_deps, document_highlight_form::options{
+		              .document   = id,
+		              .popup      = true,
+		              .summary_id = "documents-highlight-dialog-summary",
+		              .zone       = highlight_zone(),
+		              .saved =
+                  [this, key](const std::string& sentence) {
+                    reload();
+                    if(const auto* const button = findById("documents-highlight-" + key); button != nullptr)
+                    {
+                      m_highlight_dialog->return_focus_to(*button);
+                    }
+                    m_highlight_dialog->close();
+                    m_status.announce(sentence);
+                  },
+		              .gone =
+                  [this](const std::string& sentence) {
+                    reload();
+                    if(m_add_heading != nullptr)
+                    {
+                      m_highlight_dialog->return_focus_to(*m_add_heading);
+                    }
+                    m_highlight_dialog->close();
+                    m_status.report(sentence);
+                  },
+              });
+		if(!form->ready())
+		{
+			const auto sentence = form->sentence();
+			content->clear();
+			reload();
+			m_status.report(sentence);
+			return;
+		}
+		m_highlight_dialog->set_title(form->heading());
+		m_highlight_dialog->open();
+		if(auto* const radio = form->chosen_radio(); radio != nullptr)
+		{
+			radio->setFocus();
+		}
+	}
+
+	void documents_admin::say_carried(const std::string& notice, const std::string& focus_id,
+	                                  const std::string& note)
+	{
+		if(notice.empty())
+		{
+			return;
+		}
+		m_status.announce(notice, note);
+		if(focus_id.empty())
+		{
+			return;
+		}
+		if(auto* const target = findById(focus_id); target != nullptr)
+		{
+			// The page is plain HTML here, where setFocus writes nothing:
+			// autofocus is what the browser reads on load.
+			target->setAttributeValue("autofocus", "autofocus");
+			target->setFocus();
+		}
+	}
+
 	std::unique_ptr<Wt::WWidget> make_documents_screen(const std::string& path, const render_context& ctx)
 	{
 		if(ctx.documents == nullptr || (path != list_path && !path.starts_with(std::string{list_path} + "/")))
@@ -1691,8 +1880,9 @@ namespace admin
 
 		if(path == list_path)
 		{
-			auto shell = frame("Documents");
-			shell->body()->addNew<documents_admin>(deps_from(ctx));
+			auto        shell  = frame("Documents");
+			auto* const screen = shell->body()->addNew<documents_admin>(deps_from(ctx));
+			screen->say_carried(ctx.carried_notice, ctx.carried_focus, ctx.carried_note);
 			return shell;
 		}
 
@@ -1755,6 +1945,20 @@ namespace admin
 		{
 			auto shell = frame("Edit document");
 			shell->body()->addNew<document_page>(deps_from(ctx), *id);
+			return shell;
+		}
+		constexpr std::string_view highlight = "/highlight";
+		if(rest.ends_with(highlight))
+		{
+			// Exactly /admin/documents/<id>/highlight: anything deeper fails
+			// the id or the ending, and is the 404.
+			const auto id = parse_id(rest.substr(0, rest.size() - highlight.size()));
+			if(!id.has_value())
+			{
+				return nullptr;
+			}
+			auto shell = frame("Highlight a document");
+			shell->body()->addNew<highlight_page>(deps_from(ctx), *id);
 			return shell;
 		}
 		if(rest.ends_with(del))
