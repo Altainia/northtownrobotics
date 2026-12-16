@@ -124,6 +124,11 @@ namespace tasks
 		// first enabled control; null when there is none.
 		Wt::WFormWidget* first_control() const;
 
+		// The task's version as this form last loaded it (construction, its
+		// own writes, a stale refusal's adopt): the quick look's note compares
+		// it with the row to tell another person's change from this form's.
+		int loaded_version() const { return m_loaded_version; }
+
 		// Puts `text` in the comment box and focuses it: the page drawn for
 		// "Comment on this change" (/tasks/<id>/comment/<n>/<change>). The
 		// box is data-dirty-ignore, so the text is no change to the task's

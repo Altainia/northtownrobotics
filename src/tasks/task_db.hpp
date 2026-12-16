@@ -4,6 +4,7 @@
 #include <Wt/Dbo/Transaction.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include "db/migrator.hpp"
 #include "db/shared_connection.hpp"
 #include "db/immediate_transaction.hpp"
+#include "board_revision.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
 
@@ -129,12 +131,27 @@ namespace tasks
 	};
 
 	// The only class that touches the tasks tables.
+	// The bell's tick fingerprint of a member's unread rows (task_db::
+	// unread_summary): how many, the newest id and the ids' sum, so a row
+	// read while another arrives, or an older one marked unread again,
+	// moves it although the count stays.
+	struct unread_summary
+	{
+		std::size_t count{0};
+		long long   newest_id{0};
+		long long   id_sum{0};
+
+		friend bool operator==(const unread_summary&, const unread_summary&) = default;
+	};
+
 	class task_db
 	{
 	public:
 		explicit task_db(const std::string& db_path);
 
 		// ── Reads ─────────────────────────────────────────────────────────
+		// tasks::board_revision_now() (board_revision.hpp).
+		std::int64_t              board_revision() const { return board_revision_now(); }
 		std::optional<task_entry> find_task(long long id);
 		std::vector<task_entry>   list_tasks(bool include_archived);
 		// The archived rows and only those, ordered exactly as list_tasks
@@ -642,6 +659,10 @@ namespace tasks
 		// about what is unread.
 		std::size_t unread_count(long long user_id);
 
+		// One aggregate over the same `where` clause, no rows loaded: what a
+		// tick compares with what the bell last drew.
+		tasks::unread_summary unread_summary(long long user_id);
+
 		// The list's page: `limit` rows (0 = all), unread only unless
 		// `include_read`, older than `before_id` when it is not 0.
 		std::vector<notification_entry> notifications_for(long long user_id, bool include_read, long long before_id,
@@ -870,9 +891,12 @@ namespace tasks
 		// apply_archive_locked answers the note it posted.
 		// create_task's body before its commit and auto-watch: the row, its
 		// assignees, the "created" event and the assignees' "assigned".
-		long long                             create_task_locked(const create_fields& fields, long long actor_id);
+		long long create_task_locked(const create_fields& fields, long long actor_id);
+		// `card_changed`, when given, is set to whether the edit changed
+		// anything a board card draws (the title, type, end date or people).
 		std::optional<std::vector<long long>> apply_update_locked(Wt::Dbo::ptr<task_record>& row,
-		                                                          const update_fields& fields, long long actor_id);
+		                                                          const update_fields& fields, long long actor_id,
+		                                                          bool* card_changed = nullptr);
 		void           apply_move_locked(Wt::Dbo::ptr<task_record>& row, status new_status, int target_index,
 		                                 long long actor_id);
 		posted_comment apply_archive_locked(Wt::Dbo::ptr<task_record>& row, bool archived, long long actor_id,

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "attendance/attendance_db.hpp"
+#include "auth/accounts_revision.hpp"
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
@@ -1085,4 +1086,23 @@ TEST_CASE("each attendance_db keeps its own person lookup on a shared connection
 	CHECK(bare.assign_number(f.sam, "001234") == "Only a student can have an attendance number.");
 	CHECK_FALSE(f.store.assign_number(f.sam, "001234").has_value());
 	CHECK(bare.number_of(f.sam) == "001234");
+}
+
+TEST_CASE("an attendance number given, changed or taken away moves the accounts revision")
+{
+	// /admin/accounts draws a student's number (spec
+	// 2026-12-15-dynamic-updates-design.md): the list's revision is raised
+	// after each write here commits.
+	fixture    f{"ntr-test-attendance-accounts-revision"};
+	const auto moved = [](auto write) {
+		const auto before = auth::accounts_revision_now();
+		write();
+		return auth::accounts_revision_now() != before;
+	};
+	f.store.set_editors([](long long actor) { return actor == 42; });
+	CHECK(moved([&] { REQUIRE_FALSE(f.store.assign_number(f.sam, "001234").has_value()); }));
+	CHECK(moved([&] { REQUIRE_FALSE(f.store.assign_number_as(42, f.sam, "001235").has_value()); }));
+	CHECK(moved([&] { REQUIRE_FALSE(f.store.remove_number_as(42, f.sam).has_value()); }));
+	CHECK(moved([&] { REQUIRE_FALSE(f.store.assign_number(f.ria, "000077").has_value()); }));
+	CHECK(moved([&] { f.store.remove_number(f.ria); }));
 }

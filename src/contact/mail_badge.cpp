@@ -64,22 +64,25 @@ namespace contact
 		  .fill        = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
 		  .count       = [self] { return self->m_total; },
 		  .check       = std::move(check),
+		  // Asked only while the icon is shown (live_refresh's own `shown`
+		  // comes first): the new messages' aggregate, never the rows.
+		  .fingerprint =
+		    [self] {
+			    const auto summary = self->m_db.new_summary_for(self->m_viewer_id);
+			    return std::to_string(summary.count) + ":" + std::to_string(summary.newest_id) + ":" +
+			           std::to_string(summary.id_sum);
+		    },
+		  .load = [self] { self->load(); },
 		};
 	}
 
-	void mail_badge::refresh()
+	void mail_badge::load()
 	{
 		// Asked every time, never cached: whether contact is in use, and
 		// whether this session may still read the inbox, can both change
 		// while the tab stays open.
-		const bool shown = m_shown && m_shown();
-		// Asked before anything is redrawn: the focus the browser reported
-		// with this event, anywhere in this widget (the toggle, or a row or
-		// View inbox in the open panel, all about to leave the page). Only a
-		// visible icon can hold it.
-		const auto focus_id = Wt::WApplication::instance()->focus();
-		const bool focused  = !isHidden() && !focus_id.empty() && findById(focus_id) != nullptr;
-		if(shown)
+		m_loaded_shown = m_shown && m_shown();
+		if(m_loaded_shown)
 		{
 			m_total  = m_db.new_count_for(m_viewer_id);
 			m_newest = m_db.newest_new_for(m_viewer_id, panel_cap);
@@ -91,7 +94,18 @@ namespace contact
 			m_total = 0;
 			m_newest.clear();
 		}
-		ui::header_panel::refresh();
+	}
+
+	void mail_badge::refresh()
+	{
+		// Asked before anything is redrawn: the focus the browser reported
+		// with this event, anywhere in this widget (the toggle, or a row or
+		// View inbox in the open panel, all about to leave the page). Only a
+		// visible icon can hold it.
+		const auto focus_id = Wt::WApplication::instance()->focus();
+		const bool focused  = !isHidden() && !focus_id.empty() && findById(focus_id) != nullptr;
+		ui::header_panel::refresh(); // load() above, then the redraw
+		const bool shown = m_loaded_shown;
 		if(!shown)
 		{
 			// The blank redraw above drew the empty panel's rows; none of
@@ -104,6 +118,29 @@ namespace contact
 			// The icon is leaving the page under the focus; anything focused
 			// outside it stays where it is.
 			m_focus_away();
+		}
+	}
+
+	void mail_badge::live_refresh()
+	{
+		const bool shown = m_shown && m_shown();
+		if(shown == isHidden())
+		{
+			// Appearing or going away: the whole refresh, which hides (and
+			// closes) with the focus rule above, or draws it afresh.
+			refresh();
+			return;
+		}
+		if(!shown)
+		{
+			return;
+		}
+		ui::header_panel::live_refresh();
+		if(!m_loaded_shown)
+		{
+			// Turned off between the question above and the load: hidden
+			// now, as refresh() would.
+			refresh();
 		}
 	}
 

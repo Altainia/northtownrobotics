@@ -296,6 +296,16 @@ the server says so on stderr ("Google endpoints overridden (test-only; must not 
 production)"). Only an `http://` or `https://` address on `localhost` or `127.0.0.1` is honored;
 any other turns Google off, with a line on stderr saying so.
 
+`NORTHTOWN_E2E_LIVE_PERIOD_MS` is test-only too and **never set in production**. Every signed-in
+tab with scripts ticks while it is visible, asking the server what changed: every 5 seconds on the
+task board and the account list, and every minute elsewhere (`docs/known-issues.md`, "Dynamic
+updates"). This variable is a whole number of milliseconds, from 500 to 600000, that caps both
+periods, so a test need not wait a minute for the bell. It is honored only alongside
+`NORTHTOWN_SIGNIN_MAX_PER_HOUR`, which production never sets; set alone, it is ignored with a
+warning. When honored, the server says so on stderr ("… (test-only; must not be set in
+production)"); any other value is refused with a warning and the ordinary periods stand. The e2e
+suite does not set it: its specs shorten one page's period in the page instead.
+
 ## Prerequisites
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)

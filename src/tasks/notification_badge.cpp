@@ -86,9 +86,11 @@ namespace tasks
 			    return notification_badge_name(self->m_entries.size(), self->m_attendance_notices.size(),
 			                                   self->m_document_notice.count);
 		    },
-		  .fill  = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
-		  .count = [self] { return self->total(); },
-		  .check = std::move(check),
+		  .fill        = [self](Wt::WContainerWidget* panel) { self->build_panel(panel); },
+		  .count       = [self] { return self->total(); },
+		  .check       = std::move(check),
+		  .fingerprint = [self] { return self->fingerprint(); },
+		  .load        = [self] { self->reload(); },
 		};
 	}
 
@@ -100,35 +102,48 @@ namespace tasks
 		return m_entries.size() + m_attendance_notices.size() + m_document_notice.count;
 	}
 
-	void notification_badge::refresh()
+	std::string notification_badge::fingerprint()
 	{
-		// header_panel::refresh() collapses the panel rather than leaving it
-		// open, WITHOUT close()'s focus: close()'s setFocus(true) is right for
-		// Escape, where the member's focus is known to be on the panel they
-		// are dismissing, but wrong here. handle_path calls refresh() on
-		// EVERY internal path change, including plain navigation to an
-		// unrelated page that never touched this badge at all, and yanking
-		// focus onto the toggle button on every such navigation would be a
-		// worse bug than the staleness this method fixes. Rebuilding the
-		// panel in place while it stayed open would carry its own focus
-		// hazard anyway: the redraw clears and repopulates the panel's own
-		// children, so a row the member had focused inside it would be
-		// destroyed out from under them mid-navigation.
+		// Read on every tick (header_panel::live_refresh), so only counters:
+		// the unread rows' aggregate, never the rows. A blanked badge says
+		// one constant and so loads nothing; refresh() then draws only the
+		// empty state set_authorized left.
 		if(!m_authorized)
 		{
-			// Wt calls refresh() itself on a reload of a live session and on
-			// setLocale, without asking northtown_app. A badge
-			// set_authorized(false) blanked stays blank: its last load was
-			// emptied there, so this only redraws that empty state.
-			ui::header_panel::refresh();
-			return;
+			return "blank";
 		}
-		reload();
-		ui::header_panel::refresh();
+		std::string out;
+		if(m_task_board)
+		{
+			const auto unread = m_db.unread_summary(m_viewer_id);
+			out += "t" + std::to_string(unread.count) + ":" + std::to_string(unread.newest_id) + ":" +
+			       std::to_string(unread.id_sum);
+		}
+		// Each notice's day and sentence: the sentence follows the reader's
+		// Dates and times, which another tab may have saved.
+		if(m_attendance)
+		{
+			for(const auto& notice: m_attendance())
+			{
+				out += "|a" + notice.date_iso + ":" + notice.sentence;
+			}
+		}
+		out += "|d" + std::to_string(m_documents ? m_documents() : 0);
+		return out;
 	}
 
 	void notification_badge::reload()
 	{
+		// Wt calls refresh() itself on a reload of a live session and on
+		// setLocale, without asking northtown_app: a badge
+		// set_authorized(false) blanked stays blank, loading nothing.
+		if(!m_authorized)
+		{
+			m_entries.clear();
+			m_attendance_notices.clear();
+			m_document_notice = {};
+			return;
+		}
 		// The attendance and documents sources are asked every time, never
 		// cached: each re-checks whether this session is still this member
 		// (and, for attendance, a student's). Without the task board the
@@ -150,10 +165,8 @@ namespace tasks
 			// rebuild. Emptying the last load drives it back to the exact
 			// zero-unread state the empty-panel branch already renders for
 			// a member with nothing unread, so there is nothing new to
-			// reason about on the render side.
-			m_entries.clear();
-			m_attendance_notices.clear();
-			m_document_notice = {};
+			// reason about on the render side. reload() empties it while
+			// m_authorized is false.
 			ui::header_panel::refresh();
 			hide();
 			return;

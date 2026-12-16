@@ -2617,3 +2617,344 @@ TEST_CASE("inside the quick look, Revert changes… and a comment's Delete ask o
 	CHECK_FALSE(confirm->is_open());
 	CHECK(board.dialog_open_for_test());
 }
+
+// ── The board in place (spec 2026-12-15-dynamic-updates-design.md) ──────
+//
+// A tick's live_update() draws another writer's change where it happened:
+// only the cards that differ are redrawn, each tinted for a moment, and a
+// focused card's control follows it. Another writer here is the same file
+// written through task_db while the board is open, as another tab would.
+
+namespace
+{
+	struct live_board
+	{
+		Wt::Test::WTestEnvironment         env;
+		Wt::WApplication                   app{env};
+		test_support::toast_capture        toasts;
+		temp_db                            file;
+		tasks::task_db                     db{file.path()};
+		auth::user_db                      users{file.path()};
+		std::unique_ptr<tasks::board_view> board;
+
+		explicit live_board(const std::string& stem): file{stem} {}
+
+		void open(tasks::board_options options = {}, long long viewer = 1)
+		{
+			board = std::make_unique<tasks::board_view>(
+			  db, users, tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+			  auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), viewer,
+			  std::move(options));
+		}
+
+		// A tick, with the focus and the popups holding work as the browser
+		// would report them.
+		void tick(std::string focused = {}, std::vector<std::string> dirty = {})
+		{
+			board->set_live_facts({.focused_id = std::move(focused), .dirty_dialogs = std::move(dirty)});
+			board->live_update();
+		}
+
+		Wt::WContainerWidget* card(long long id) { return find_card_for(board.get(), id); }
+
+		std::string column_of(long long id)
+		{
+			auto* const c = card(id);
+			return c == nullptr ? std::string{} : c->attributeValue("data-status").toUTF8();
+		}
+
+		void move(long long id, tasks::status to)
+		{
+			REQUIRE(db.move_task(id, to, 0, db.find_task(id).value().version, 2).has_value());
+		}
+	};
+} // namespace
+
+TEST_CASE("live: another writer's move is drawn in place, tinted and counted, and nothing else is redrawn")
+{
+	live_board b{"board-live-move"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+	auto* const wire_card = b.card(wire);
+	REQUIRE(wire_card != nullptr);
+
+	b.move(mount, tasks::status::review);
+	b.tick();
+
+	CHECK(b.column_of(mount) == "review");
+	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
+	// The card that only closed up is the same widget, untinted.
+	CHECK(b.card(wire) == wire_card);
+	CHECK_FALSE(wire_card->hasStyleClass("board-card-updated"));
+	const auto h2s = headings(*b.board);
+	CHECK(h2s[0] == "To do (1)");
+	CHECK(h2s[2] == "Review (1)");
+	// Silent: the focus was not on the card.
+	CHECK(board_says(*b.board).empty());
+	CHECK(b.board->focus_target_id().empty());
+
+	// The next tick with nothing new draws nothing, and the tint is let go.
+	auto* const moved = b.card(mount);
+	b.tick();
+	CHECK(b.card(mount) == moved);
+}
+
+TEST_CASE("live: the focused card's control follows it to its new column, and the move is said")
+{
+	live_board b{"board-live-focus"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+	const auto old_button = b.board->move_button_id_for(mount);
+	REQUIRE_FALSE(old_button.empty());
+
+	b.move(mount, tasks::status::review);
+	b.tick(old_button);
+
+	const auto new_button = b.board->move_button_id_for(mount);
+	CHECK_FALSE(new_button.empty());
+	CHECK(b.board->focus_target_id() == new_button);
+	CHECK(board_says(*b.board) == "Mount moved to Review.");
+	// In place: never setFocus, which scrolls.
+	CHECK(b.app.focus().empty());
+}
+
+TEST_CASE("live: a focused title follows a card changed in place, with nothing said")
+{
+	live_board b{"board-live-title"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	const auto old_title = b.board->card_title_id_for(mount);
+
+	auto       fields = tasks::update_fields{.title = "Mount the chassis"};
+	const auto t      = b.db.find_task(mount).value();
+	REQUIRE(b.db.update_task(mount, fields, t.version, 2).has_value());
+	b.tick(old_title);
+
+	CHECK(b.board->card_title_id_for(mount) != old_title);
+	CHECK(b.board->focus_target_id() == b.board->card_title_id_for(mount));
+	CHECK(b.column_of(mount) == "todo");
+	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
+	CHECK(text_of(b.card(mount)).find("Mount the chassis") != std::string::npos);
+	CHECK(board_says(*b.board).empty());
+}
+
+TEST_CASE("live: an archived focused card sends the focus to its column's heading")
+{
+	live_board b{"board-live-archive"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+	const auto title   = b.board->card_title_id_for(mount);
+	const auto heading = b.board->column_heading_id_for(tasks::status::todo);
+	REQUIRE_FALSE(heading.empty());
+
+	REQUIRE(b.db.archive_task(mount, b.db.find_task(mount).value().version, 2).has_value());
+	b.tick(title);
+
+	CHECK(b.card(mount) == nullptr);
+	CHECK(b.board->focus_target_id() == heading);
+	CHECK(board_says(*b.board) == "Mount was archived.");
+	CHECK(headings(*b.board)[0] == "To do (1)");
+}
+
+TEST_CASE("live: on Mine, a card whose viewer is unassigned elsewhere leaves like an archive, unsaid")
+{
+	live_board b{"board-live-mine"};
+	const auto me = b.users.create_user("me", "Mo Ender", auth::role::coach, auth::actor::system());
+	REQUIRE(me.has_value());
+	auto f                     = minimal_task("Mount");
+	f.assignee_ids             = {me->user_id};
+	const auto           mount = b.db.create_task(f, 1);
+	tasks::board_options options;
+	options.filter = {tasks::board_filter::mine, std::nullopt};
+	b.open(options, me->user_id);
+	const auto title   = b.board->card_title_id_for(mount);
+	const auto heading = b.board->column_heading_id_for(tasks::status::todo);
+
+	const auto t = b.db.find_task(mount).value();
+	REQUIRE(b.db.update_task(mount, tasks::update_fields{.title = t.title}, t.version, 2).has_value());
+	b.tick(title);
+
+	CHECK(b.card(mount) == nullptr);
+	CHECK(b.board->focus_target_id() == heading);
+	// Not archived: it only no longer matches this board.
+	CHECK(board_says(*b.board).find("archived") == std::string::npos);
+	CHECK(text_of(b.board.get()).find("No tasks match these filters.") != std::string::npos);
+}
+
+TEST_CASE("live: a new card is added at its place, tinted")
+{
+	live_board b{"board-live-add"};
+	b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+
+	const auto wire = b.db.create_task(minimal_task("Wire"), 2);
+	b.tick();
+
+	REQUIRE(b.card(wire) != nullptr);
+	CHECK(b.column_of(wire) == "todo");
+	CHECK(b.card(wire)->hasStyleClass("board-card-updated"));
+	CHECK(headings(*b.board)[0] == "To do (2)");
+}
+
+TEST_CASE("live: with a move menu open nothing changes until it closes")
+{
+	live_board b{"board-live-menu"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+	auto* const menu_button = button_with_id(*b.board, b.board->move_button_id_for(wire));
+	REQUIRE(menu_button != nullptr);
+	menu_button->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(b.board->move_menu_open_for_test(wire));
+	auto* const before = b.card(mount);
+
+	b.move(mount, tasks::status::done);
+	b.tick();
+	CHECK(b.card(mount) == before);
+	CHECK(b.column_of(mount) == "todo");
+	CHECK(b.board->move_menu_open_for_test(wire));
+
+	b.board->move_outside_press_for_test().emit();
+	b.tick();
+	CHECK(b.column_of(mount) == "done");
+}
+
+TEST_CASE("live: the New task popup holding typing holds the board; a clean one does not")
+{
+	live_board b{"board-live-new-task"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->open_new_task_for_test(std::nullopt);
+	REQUIRE(b.board->dialog_open_for_test());
+
+	b.move(mount, tasks::status::done);
+	b.tick({}, {"board-dialog"});
+	CHECK(b.column_of(mount) == "todo");
+	CHECK(b.board->dialog_open_for_test());
+
+	b.tick();
+	CHECK(b.column_of(mount) == "done");
+	CHECK(b.board->dialog_open_for_test());
+}
+
+TEST_CASE("live: a moved focused card is said as a toast, and a refusal on show stays in the summary")
+{
+	live_board b{"board-live-refusal-stays"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+
+	// A stale move refused: said in the summary, which stays until the board
+	// next speaks of a press.
+	b.move(mount, tasks::status::done);
+	b.board->move_for_test(mount, tasks::status::review);
+	const std::string refusal = "Mount was not moved: someone else moved it to Done. The board has been updated.";
+	REQUIRE(board_says(*b.board) == refusal);
+
+	b.move(wire, tasks::status::review);
+	b.tick(b.board->move_button_id_for(wire));
+
+	CHECK(b.column_of(wire) == "review");
+	auto* const summary = dynamic_cast<Wt::WText*>(b.board->findById("board-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == refusal);
+	auto* const area = dynamic_cast<ui::toast_area*>(b.app.findWidget("toasts"));
+	REQUIRE(area != nullptr);
+	CHECK(area->said() == "Wire moved to Review.");
+}
+
+TEST_CASE("live: a quick look opened after New task lets go of the New task form, even on a task gone since")
+{
+	live_board b{"board-live-quick-look-form"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->open_new_task_for_test(std::nullopt);
+	REQUIRE(b.board->new_task_form_for_test() != nullptr);
+	b.board->close_dialog_for_test();
+
+	REQUIRE(b.db.archive_task(mount, b.db.find_task(mount).value().version, 2).has_value());
+	b.board->open_quick_look_for_test(mount);
+
+	CHECK(b.board->new_task_form_for_test() == nullptr);
+}
+
+TEST_CASE("live: a change no card draws redraws nothing")
+{
+	live_board b{"board-live-quiet"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	auto* const before = b.card(mount);
+
+	auto t = b.db.find_task(mount).value();
+	REQUIRE(
+	  b.db
+	    .update_task(mount, tasks::update_fields{.title = t.title, .description = "Use 4-40 screws."}, t.version, 2)
+	    .has_value());
+	b.db.post_comment(mount, 2, "Done?", {});
+	b.tick();
+
+	CHECK(b.card(mount) == before);
+	CHECK_FALSE(before->hasStyleClass("board-card-updated"));
+}
+
+TEST_CASE("live: this tab's own move draws nothing again at the next tick")
+{
+	live_board b{"board-live-own"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->move_for_test(mount, tasks::status::review);
+	auto* const moved = b.card(mount);
+
+	b.tick();
+	CHECK(b.card(mount) == moved);
+	CHECK_FALSE(moved->hasStyleClass("board-card-updated"));
+}
+
+TEST_CASE("live: a card still tinted can change again or leave at the next tick")
+{
+	live_board b{"board-live-retint"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+
+	b.move(mount, tasks::status::review);
+	b.move(wire, tasks::status::review);
+	b.tick();
+	REQUIRE(b.card(mount)->hasStyleClass("board-card-updated"));
+
+	// Within its two seconds: moved again, and the other archived.
+	b.move(mount, tasks::status::done);
+	REQUIRE(b.db.archive_task(wire, b.db.find_task(wire).value().version, 2).has_value());
+	b.tick();
+	CHECK(b.column_of(mount) == "done");
+	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
+	CHECK(b.card(wire) == nullptr);
+}
+
+TEST_CASE("live: an open quick look gets its note from the board's tick, even for a change no card draws")
+{
+	live_board b{"board-live-quick-look-note"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->open_quick_look_for_test(mount);
+	auto* const editor = b.board->quick_look_for_test();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Mount, typed");
+
+	auto t = b.db.find_task(mount).value();
+	REQUIRE(
+	  b.db
+	    .update_task(mount, tasks::update_fields{.title = t.title, .description = "Use 4-40 screws."}, t.version, 2)
+	    .has_value());
+	b.tick({}, {"board-dialog"});
+
+	auto* const note = dynamic_cast<Wt::WText*>(b.board->findById("quick-look-changed"));
+	REQUIRE(note != nullptr);
+	CHECK(note->text().toUTF8() == "This task was changed since you opened it. Reload it to see the change.");
+	CHECK(b.board->quick_look_for_test() == editor);
+	CHECK(editor->title_value() == "Mount, typed");
+}

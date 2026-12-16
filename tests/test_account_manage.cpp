@@ -2459,3 +2459,272 @@ TEST_CASE("a refusal that drops the pressed switch focuses the summary, so the f
 	CHECK(manage_failure(*f.widget) == "You cannot change whether 'sam' can create, assign and archive tasks.");
 	CHECK(summary_script(*f.widget).find("focus") != std::string::npos);
 }
+
+// ── Manage in place (spec 2026-12-15-dynamic-updates-design.md) ──────────
+//
+// A tick reaching an open Manage popup draws the account as it is now: every
+// part that holds no typing is rebuilt (facts, switches, Change role's value,
+// the number, the claim-link offer), a part holding typing is left exactly as
+// it is, and the focus stays on the same control by id, else the popup's
+// heading. Another writer here is the same store written while Manage is
+// open, as another coach's tab would.
+
+namespace
+{
+	void tick(admin::account_manage& manage, std::string focused = {})
+	{
+		manage.live_update(ui::live_facts{.focused_id = std::move(focused), .dirty_dialogs = {}});
+	}
+} // namespace
+
+TEST_CASE("live: a claim elsewhere turns Not set up into Password in the open popup")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Not set up");
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + id)->text().toUTF8() ==
+	      "New claim link (with QR code)");
+
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::user(f.coach_id));
+	REQUIRE(token.has_value());
+	REQUIRE(f.db.redeem_claim(*token, "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Password");
+	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Set up: Yes"));
+	// Set up now, so a new link asks first.
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + id)->text().toUTF8() == "New claim link…");
+	// A tick is nobody's press: the screen's own refresh is not asked for,
+	// and nothing is said.
+	CHECK(f.changed == 0);
+	CHECK(manage_failure(*f.widget).empty());
+	CHECK(test_support::toast_said().empty());
+}
+
+TEST_CASE("live: a tick with nothing new rebuilds nothing")
+{
+	manage_fixture f;
+	const auto     id     = std::to_string(f.member_id);
+	auto* const    before = find_by_id<Wt::WText>(*f.widget, "manage-signs-in-value-" + id);
+	// A write to another account moves the revision but not this one.
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.coach_id, "Coach Rivera").has_value());
+	tick(*f.widget);
+	tick(*f.widget);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "manage-signs-in-value-" + id) == before);
+}
+
+TEST_CASE("live: a role change to Parent removes the drafting switch, and Change role shows Parent")
+{
+	grant_fixture f{true};
+	const auto    id = std::to_string(f.mentor_id);
+	f.view(f.coach_id, f.mentor_id);
+	REQUIRE(find_by_id<ui::form_switch>(*f.widget, switch_id("content-drafter-", f.mentor_id)) != nullptr);
+
+	REQUIRE(f.db.change_role(f.mentor_id, auth::role::parent, auth::actor::user(f.admin_id)) ==
+	        auth::admin_error::none);
+	tick(*f.widget);
+
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("content-drafter-", f.mentor_id)) == nullptr);
+	// A parent may still upload, and is no longer offered the task grant.
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("photo-uploader-", f.mentor_id)) != nullptr);
+	CHECK(find_by_id<ui::form_switch>(*f.widget, switch_id("task-creator-", f.mentor_id)) == nullptr);
+	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + id);
+	REQUIRE(picker != nullptr);
+	CHECK(picker->currentIndex() == role_index(auth::role::parent));
+}
+
+TEST_CASE("live: a grant given elsewhere turns its switch on")
+{
+	grant_fixture f{true};
+	f.view(f.coach_id, f.student_id);
+	CHECK_FALSE(checked(*f.widget, switch_id("task-creator-", f.student_id)));
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.admin_id), f.student_id, true));
+	tick(*f.widget);
+	CHECK(checked(*f.widget, switch_id("task-creator-", f.student_id)));
+}
+
+TEST_CASE("live: typing in the attendance number survives a tick, and the rest is drawn as it is now")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	auto* const field = f.field_for(f.student_id);
+	REQUIRE(field != nullptr);
+	field->setText("0012");
+
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.admin_id), f.student_id, "Samwise").has_value());
+	tick(*f.widget);
+
+	// The very same field, with what was typed.
+	CHECK(f.field_for(f.student_id) == field);
+	CHECK(field->text().toUTF8() == "0012");
+	// The name, which holds no typing, is drawn again.
+	CHECK(text_of(*f.widget, "manage-name-value-" + std::to_string(f.student_id)) == "Samwise");
+	// In order: the number's row is still after the role's.
+	const auto html = render(*f.widget);
+	CHECK(html.find("id=\"role-select-") < html.find("id=\"attendance-number-" + std::to_string(f.student_id)));
+	CHECK(html.find("id=\"attendance-number-" + std::to_string(f.student_id)) <
+	      html.find("id=\"manage-name-history\""));
+}
+
+TEST_CASE("live: a focused number field is held too, and an untouched one shows a number given elsewhere")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	const auto  field_id = "attendance-number-" + std::to_string(f.student_id);
+	auto* const field    = f.field_for(f.student_id);
+
+	// Focused: the next keystroke may be on its way.
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "000123").has_value());
+	tick(*f.widget, field_id);
+	CHECK(f.field_for(f.student_id) == field);
+	CHECK(field->text().toUTF8().empty());
+
+	// Untouched and unfocused: drawn again with the number.
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "000124").has_value());
+	tick(*f.widget);
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "000124");
+}
+
+TEST_CASE("live: Change role moved but not saved is left as it is")
+{
+	grant_fixture f{true};
+	f.view(f.coach_id, f.student_id);
+	const auto  id     = std::to_string(f.student_id);
+	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + id);
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.admin_id), f.student_id, true));
+	tick(*f.widget);
+
+	CHECK(find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + id) == picker);
+	CHECK(picker->currentIndex() == role_index(auth::role::mentor));
+	CHECK(checked(*f.widget, switch_id("task-creator-", f.student_id)));
+}
+
+TEST_CASE("live: the focus stays on its control by id, else goes to the popup's heading")
+{
+	grant_fixture f{true};
+	f.view(f.coach_id, f.mentor_id);
+	const auto drafter = switch_id("content-drafter-", f.mentor_id);
+
+	REQUIRE(f.db.set_task_creator(auth::actor::user(f.admin_id), f.mentor_id, true));
+	tick(*f.widget, drafter);
+	CHECK(f.widget->live_focus_target() == drafter);
+
+	// The focused switch goes with the role that allowed it.
+	REQUIRE(f.db.change_role(f.mentor_id, auth::role::parent, auth::actor::user(f.admin_id)) ==
+	        auth::admin_error::none);
+	tick(*f.widget, drafter);
+	CHECK(f.widget->live_focus_target() == "account-dialog-title");
+
+	// Focus outside Manage is none of its business.
+	REQUIRE(f.db.set_photo_uploader(auth::actor::user(f.admin_id), f.mentor_id, true));
+	tick(*f.widget, "accounts-search");
+	CHECK(f.widget->live_focus_target().empty());
+	// In place: never setFocus, which scrolls.
+	CHECK(f.app.focus().empty());
+}
+
+TEST_CASE("live: an account deleted elsewhere says so in the popup, with Close")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	REQUIRE(f.db.remove_user(f.member_id, auth::actor::user(f.coach_id)) == auth::admin_error::none);
+	tick(*f.widget, "role-select-" + id);
+
+	CHECK(text_of(*f.widget, "account-manage-deleted") == "This account was deleted.");
+	auto* const close = find_by_id<Wt::WPushButton>(*f.widget, "account-manage-deleted-close");
+	REQUIRE(close != nullptr);
+	CHECK(close->text().toUTF8() == "Close");
+	CHECK(close->attributeValue("data-dialog-action").toUTF8() == "request-close");
+	CHECK(find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + id) == nullptr);
+	CHECK_FALSE(f.widget->found());
+	CHECK(f.widget->live_focus_target() == "account-dialog-title");
+	// Said once, and never the gone hook a press takes.
+	CHECK(f.gone == 0);
+	tick(*f.widget);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "account-manage-deleted-close") == close);
+}
+
+TEST_CASE("live: a question asked over Manage holds it until the question closes")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	click(*f.widget, "delete-user-" + id);
+	REQUIRE(f.confirm->is_open());
+	auto* const signs_in = find_by_id<Wt::WText>(*f.widget, "manage-signs-in-value-" + id);
+
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::user(f.coach_id));
+	REQUIRE(f.db.redeem_claim(token.value(), "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+	CHECK(find_by_id<Wt::WText>(*f.widget, "manage-signs-in-value-" + id) == signs_in);
+	CHECK(f.confirm->is_open());
+
+	f.confirm->close();
+	tick(*f.widget);
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Password");
+}
+
+TEST_CASE("live: a claim link already shown stays shown")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	const auto link = f.claim_link_text();
+	REQUIRE_FALSE(link.empty());
+	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.member_id, "Ada Q").has_value());
+	tick(*f.widget);
+	CHECK(f.claim_link_text() == link);
+	// Not used: nothing said about it.
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link-used") == nullptr);
+}
+
+TEST_CASE("live: a claim link shown is said to have been used once the account is set up with it")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	const auto url = f.claim_url_from_link_text();
+	const auto at  = url.find("/claim/");
+	REQUIRE(at != std::string::npos);
+	REQUIRE(f.db.redeem_claim(url.substr(at + 7), "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+
+	CHECK(f.claim_link_text() == url);
+	auto* const note = find_by_id<Wt::WWidget>(*f.widget, "claim-link-used");
+	REQUIRE(note != nullptr);
+	CHECK(text_of(*f.widget, "claim-link-used") == "This link has been used.");
+	CHECK(note->attributeValue("aria-live").toUTF8() == "polite");
+}
+
+TEST_CASE("live: Manage holding a focused number field stays pending, and draws the number once it is let go")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	const auto field_id = "attendance-number-" + std::to_string(f.student_id);
+	CHECK_FALSE(f.widget->live_pending());
+
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "000123").has_value());
+	tick(*f.widget, field_id);
+	CHECK(f.widget->live_pending());
+	CHECK(f.field_for(f.student_id)->text().toUTF8().empty());
+
+	// Nothing new written, the focus gone: the held row is drawn as it is now.
+	tick(*f.widget);
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "000123");
+	CHECK_FALSE(f.widget->live_pending());
+}
+
+TEST_CASE("live: Manage waiting beneath a question is pending until it has caught up")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	click(*f.widget, "delete-user-" + id);
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::user(f.coach_id));
+	REQUIRE(f.db.redeem_claim(token.value(), "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+	CHECK(f.widget->live_pending());
+	f.confirm->close();
+	tick(*f.widget);
+	CHECK_FALSE(f.widget->live_pending());
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Password");
+}

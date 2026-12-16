@@ -228,6 +228,7 @@ set(NTR_ADMIN_CORE_SRC
   # /admin/accounts: the table and its Manage and Create bodies, the record
   # link (attendance::record_path) and the claim link's QR.
   ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/accounts_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_QR_SRC}
@@ -393,6 +394,21 @@ add_executable(test_initials test_initials.cpp)
 target_include_directories(test_initials PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_initials PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_initials)
+
+# test_live_tick — how often a signed-in tab ticks (ui::live_period_ms, the
+# test-only ceiling) and what a tick does (ui::live_tick_step_for), pure:
+# northtown_app itself is compiled by no test target.
+# ui::route_verdict_for and ui::member_area_shape_of read attendance's own
+# gates (attendance_routes.cpp).
+add_executable(test_live_tick test_live_tick.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/live_access.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
+target_include_directories(test_live_tick PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_live_tick PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_live_tick)
 
 # test_theme — the theme choice and the return-path guard in src/theme.hpp;
 # header-only, no Wt
@@ -708,6 +724,13 @@ if(NODE_EXECUTABLE)
   add_test(
     NAME    js_gallery_strip
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_gallery_strip.mjs
+  )
+
+  # live_updates.js's tick: when it is sent, skipped and retried, one tick
+  # for a tab shown again after an hour, over fake timers and a fake page.
+  add_test(
+    NAME    js_live_updates
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_live_updates.mjs
   )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
@@ -1911,6 +1934,20 @@ target_link_libraries(test_task_people PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_task_people)
 
+# test_board_diff — what changed on the board between a drawing and a fresh
+# load (moved, added, removed, changed), pure: the live board's diff.
+add_executable(test_board_diff test_board_diff.cpp ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp)
+target_include_directories(test_board_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_board_diff PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_board_diff)
+
+# test_accounts_diff — what changed in /admin/accounts' table between a
+# drawing and a fresh load (added, removed, changed), pure: the live list's diff.
+add_executable(test_accounts_diff test_accounts_diff.cpp ${CMAKE_SOURCE_DIR}/src/admin/accounts_diff.cpp)
+target_include_directories(test_accounts_diff PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_accounts_diff PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_accounts_diff)
+
 # test_board_view — column semantics, the move menu, the live region, and
 # focus restoration after the board re-renders. The focus assertion covers the
 # one failure axe cannot see.
@@ -1924,6 +1961,7 @@ catch_discover_tests(test_task_people)
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
   ${NTR_TASK_PAGE_SRC}
@@ -2286,6 +2324,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_diff.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/quick_look.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp

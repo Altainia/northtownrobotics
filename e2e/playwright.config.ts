@@ -395,6 +395,22 @@ export const helpButtonAdminCredentials = {
 };
 export const helpButtonAdminClaimLinkFile = path.join(TEST_DIR, 'help-button-admin-claim.txt');
 export const helpButtonAdminStateFile = path.join(TEST_DIR, 'help-button-admin-storage-state.json');
+// live-updates.spec.ts's own: it is the other browser that changes the
+// board and the accounts a second coach is watching (it creates that coach
+// and the accounts it changes), which needs manage_users, and every other
+// bootstrap admin's single-use link is claimed by another file, in another
+// worker.
+const LIVE_ADMIN_USERNAME = 'e2e-live-admin';
+export const liveAdminCredentials = {
+  username: LIVE_ADMIN_USERNAME,
+  password: 'e2e-live-updates-passphrase',
+};
+export const liveAdminClaimLinkFile = path.join(TEST_DIR, 'live-admin-claim.txt');
+export const liveAdminStateFile = path.join(TEST_DIR, 'live-admin-storage-state.json');
+// The coach whose open board and Accounts it watches, and that coach's saved
+// session.
+export const liveCoachCredentials = { username: 'e2e-live-coach', password: 'northtown-live-coach-secret' };
+export const liveCoachStateFile = path.join(TEST_DIR, 'live-coach-storage-state.json');
 // notifications.spec.ts's own: it creates a fresh student per test, which
 // needs manage_users, and every other bootstrap admin's single-use link is
 // claimed by another file, in another worker. Its saved session, so each test
@@ -600,7 +616,7 @@ const SETUP_TAG = /@setup\b/;
 // One expression for both projects, so a spec is in exactly one of them; a
 // file not named here is in `main`, which is always correct, only perhaps
 // slower. By measured time, a file over about three minutes belongs here.
-const LONG_SPECS = /\/(a11y-states|admin|tasks|google-sign-in|no-sideways-scroll|page-drafts|sign-out-elsewhere|accounts)\.spec\.ts$/;
+const LONG_SPECS = /\/(a11y-states|admin|tasks|google-sign-in|no-sideways-scroll|page-drafts|sign-out-elsewhere|accounts|live-updates)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './specs',
@@ -741,6 +757,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${GOOGLE_ADMIN_USERNAME} > ${TEST_DIR}/google-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${FORM_PAGES_ADMIN_USERNAME} > ${TEST_DIR}/form-pages-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${HELP_BUTTON_ADMIN_USERNAME} > ${TEST_DIR}/help-button-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${LIVE_ADMIN_USERNAME} > ${TEST_DIR}/live-admin-claim.txt &&`,
       // In braces so the redirections below apply to the server alone.
       `{ ${BINARY}`,
       `--approot ${TEST_DIR}`,

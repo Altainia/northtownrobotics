@@ -19,6 +19,7 @@
 #include <tuple>
 #include <vector>
 
+#include "auth/accounts_revision.hpp"
 #include "auth/auth_schema.hpp"
 #include "auth/display_name_change.hpp"
 #include "auth/display_name_rules.hpp"
@@ -32,10 +33,22 @@
 #include "db/open.hpp"
 #include "password_rules.hpp"
 #include "session_token.hpp"
+#include "tasks/board_revision.hpp"
 #include "user.hpp"
 
 namespace
 {
+	// tasks::raise_board_revision when it goes out of scope, after the
+	// write's transaction (auth::raise_accounts_revision_on_exit's rule): a
+	// display name is on the board's cards, as an assignee's initials.
+	struct raise_board_revision_on_exit
+	{
+		raise_board_revision_on_exit()                                               = default;
+		raise_board_revision_on_exit(const raise_board_revision_on_exit&)            = delete;
+		raise_board_revision_on_exit& operator=(const raise_board_revision_on_exit&) = delete;
+		~raise_board_revision_on_exit() { tasks::raise_board_revision(); }
+	};
+
 	// This function hashes tokens on both sides of the comparison — minting and
 	// verifying — so a failure that silently returned "" would make every
 	// presented token match a stored "" digest: an authentication bypass, not
@@ -482,6 +495,11 @@ namespace auth
 	{
 	}
 
+	std::int64_t user_db::accounts_revision()
+	{
+		return accounts_revision_now();
+	}
+
 	int user_db::schema_version()
 	{
 		return db::migrator::current_version(dbo(), "auth");
@@ -546,6 +564,9 @@ namespace auth
 	                                                                    const std::string& display_name,
 	                                                                    role user_role, const actor& by)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(!valid_username(username))
 		{
 			return std::unexpected{create_error::invalid_username};
@@ -863,6 +884,9 @@ namespace auth
 	std::expected<std::string, admin_error> user_db::mint_claim_token_for(long long user_id, const actor& by,
 	                                                                      int lifetime_days, claim_purpose purpose)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		write_transaction t{conn(), dbo()};
 
 		// Before the user lookup, for create_user's reason: an actor who may
@@ -959,6 +983,11 @@ namespace auth
 	claim_result user_db::redeem_claim(const std::string& raw_token, const std::string& password,
 	                                   std::optional<std::string> display_name)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp),
+		// and a renamed member's initials on a board's cards.
+		const raise_accounts_revision_on_exit raise_after;
+		const raise_board_revision_on_exit    raise_board_after;
+
 		try
 		{
 			return redeem_claim_attempt(raw_token, password, display_name);
@@ -1167,6 +1196,11 @@ namespace auth
 	claim_result user_db::redeem_claim_with_google(const std::string& raw_token, const google_identity& google,
 	                                               std::optional<std::string> display_name)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp),
+		// and a renamed member's initials on a board's cards.
+		const raise_accounts_revision_on_exit raise_after;
+		const raise_board_revision_on_exit    raise_board_after;
+
 		try
 		{
 			return redeem_claim_with_google_attempt(raw_token, google, display_name);
@@ -1334,6 +1368,9 @@ namespace auth
 
 	std::optional<user_db::reset_request> user_db::begin_password_reset(const std::string& username)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(username.empty())
 		{
 			return std::nullopt;
@@ -1678,6 +1715,9 @@ namespace auth
 	                                             const std::string& old_hash, const google_identity& google,
 	                                             bool require_sign_in)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(google.sub.empty())
 		{
 			return refused(credential_error::google_missing, google_missing_sentence);
@@ -1786,6 +1826,9 @@ namespace auth
 	                                               const std::string& keep_browser_id, const std::string& old_hash,
 	                                               bool require_sign_in)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(old_hash.empty())
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
@@ -1856,6 +1899,9 @@ namespace auth
 	                                                 const std::string& keep_browser_id, const std::string& old_hash,
 	                                                 bool require_sign_in)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(old_hash.empty())
 		{
 			return refused(credential_error::stale_proof, stale_proof_sentence);
@@ -1915,6 +1961,9 @@ namespace auth
 
 	email_error user_db::set_email(long long user_id, const std::string& address, const actor& by)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(!looks_like_an_address(address))
 		{
 			return email_error::invalid_address;
@@ -1963,6 +2012,9 @@ namespace auth
 
 	email_error user_db::remove_email(long long user_id, const actor& by)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		write_transaction t{conn(), dbo()};
 
 		// Same order as set_email, for the same reason: an actor who may not
@@ -2088,6 +2140,9 @@ namespace auth
 
 	bool user_db::redeem_verification(const std::string& raw_token)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		if(raw_token.empty())
 		{
 			return false;
@@ -2489,6 +2544,9 @@ namespace auth
 
 	admin_error user_db::change_role(long long user_id, role new_role, const actor& by)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		// Before the guard — see discard_on_unwind.
 		const discard_on_unwind discard{dbo()};
 
@@ -2669,6 +2727,9 @@ namespace auth
 
 	bool user_db::set_attendance_editor(const actor& by, long long user_id, bool granted)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		auto guard = db::begin_immediate(conn(), dbo());
 		if(!guard)
 		{
@@ -2749,6 +2810,9 @@ namespace auth
 
 	bool user_db::set_person_grant(const actor& by, long long user_id, bool granted, person_grant which)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		const auto& rule = [which]() -> const person_grant_rule& {
 			switch(which)
 			{
@@ -2815,6 +2879,11 @@ namespace auth
 	std::expected<std::string, std::string> user_db::set_display_name(const actor& by, long long subject_id,
 	                                                                  std::string_view name)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp),
+		// and a renamed member's initials on a board's cards.
+		const raise_accounts_revision_on_exit raise_after;
+		const raise_board_revision_on_exit    raise_board_after;
+
 		try
 		{
 			return set_display_name_attempt(by, subject_id, normalize_display_name(name));
@@ -2930,6 +2999,9 @@ namespace auth
 
 	admin_error user_db::remove_user(long long user_id, const actor& by)
 	{
+		// After the commit: the list and an open Manage draw again (accounts_revision.hpp).
+		const raise_accounts_revision_on_exit raise_after;
+
 		// Checked before anything else: an admin who deletes themselves takes
 		// the site's last way in with them, and a member who wants to be gone
 		// asks a coach — the same path they already use for a photo or an

@@ -162,6 +162,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ui::modal_dialog's browser half. modal_dialog requires it too; loaded
 	// here as well so it is in place before the first popup opens.
 	app->require("/js/dialog.js?v=" BUILD_VERSION);
+	// The tick (northtown_app's ntrLiveTick): with the page, so its
+	// XMLHttpRequest count is in place before the first press is sent.
+	app->require("/js/live_updates.js?v=" BUILD_VERSION);
 	// The upload form's file preview. upload_form requires it too, but a
 	// script first required inside a response holds that whole response back
 	// until it has loaded, and a later response (a search typed at once) can

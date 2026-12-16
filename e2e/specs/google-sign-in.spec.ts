@@ -11,7 +11,7 @@ import { CLAIM_LINK, createAccount, deleteAccountIfPresent, openManagePage } fro
 import { claimAccount } from '../claim-flow';
 import { useGoogleIdentity, type FakeGoogleIdentity } from '../fake-google';
 import { newContext } from '../fresh-member';
-import { clickSettled, gotoSettled, markUnscripted, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, submitForm } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // Signing in with Google, and setting up an account with Google on the claim
@@ -422,6 +422,7 @@ async function otherBrowser(browser: Browser, username: string) {
   await expect(page.locator('.account-panel')).toBeVisible();
   await gotoSettled(page, '/tasks');
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await holdLiveTicks(page);
   return { context, page };
 }
 
@@ -762,6 +763,7 @@ test.describe('Google', () => {
       await clickSettled(page, '#signin-google');
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // A coach's new claim link, set up with Google in another browser,
@@ -794,6 +796,7 @@ test.describe('Google', () => {
       await clickSettled(page, '#signin-google');
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/tasks');
+      await holdLiveTicks(page);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
       // Another browser ends this tab's sign-in; its next press sends it to

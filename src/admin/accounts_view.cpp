@@ -5,8 +5,11 @@
 #include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/Core/observing_ptr.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <charconv>
 #include <map>
 #include <string>
@@ -14,6 +17,7 @@
 #include <vector>
 
 #include "admin/account_manage.hpp"
+#include "admin/accounts_diff.hpp"
 #include "admin/revocation.hpp"
 #include "admin/admin_shell.hpp"
 #include "attendance/attendance_db.hpp"
@@ -24,6 +28,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -127,8 +132,24 @@ namespace admin
 			return out;
 		}
 
-		// The table, its search, its role chips and the one popup.
-		class accounts_view: public admin_shell
+		// How long an updated row keeps its tint (live_update).
+		constexpr std::chrono::milliseconds tint_lasts{2000};
+
+		// What a row draws besides its name, read once per drawing: its
+		// number, its attendance grant and Set up, and all of it with the name,
+		// username and role as one string (accounts_diff.hpp).
+		struct row_facts
+		{
+			std::string number;
+			std::string attendance;
+			std::string set_up;
+			std::string print;
+		};
+
+		// The table, its search, its role chips and the one popup. It updates
+		// in place on a tick (ui::live_screen; spec
+		// 2026-12-15-dynamic-updates-design.md, "Accounts, updating in place").
+		class accounts_view: public admin_shell, public ui::live_screen
 		{
 		public:
 			accounts_view(const render_context& ctx, account_filter filter):
@@ -199,7 +220,19 @@ namespace admin
 
 				reload();
 				rebuild_rows();
+
+				// The screen a tick updates while it is shown.
+				if(ctx.show_live)
+				{
+					ctx.show_live(this);
+				}
 			}
+
+			void live_update() override;
+			// The rows, when the accounts revision moved: live_update's list half.
+			void live_rows();
+
+			const std::string& live_focus_target() const { return m_live_focus; }
 
 		private:
 			void build_toolbar()
@@ -244,12 +277,80 @@ namespace admin
 				m_chips->setAttributeValue("aria-label", "Show");
 			}
 
-			void reload() { m_all = m_deps.users.list_users(auth::actor::user(m_deps.session.user_id)); }
+			// The revision first: a write landing during the read is drawn by
+			// the next tick rather than missed.
+			void reload()
+			{
+				m_loaded_revision = m_deps.users.accounts_revision();
+				m_all             = m_deps.users.list_users(auth::actor::user(m_deps.session.user_id));
+			}
+
+			row_facts facts_of(const auth::user_entry& user) const
+			{
+				row_facts facts;
+				// Only a student holds an attendance number.
+				facts.number = "—";
+				if(user.user_role == auth::role::student && m_deps.attendance != nullptr)
+				{
+					facts.number = m_deps.attendance->number_of(user.id).value_or("—");
+				}
+				// Only a coach or admin may hold the editing grant.
+				facts.attendance   = auth::may_hold_attendance_grant(user.user_role)
+				                       ? (user.attendance_editor ? "Can correct" : "View only")
+				                       : "—";
+				facts.set_up       = set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone);
+				constexpr char sep = '\x1f';
+				facts.print        = account_name(user) + sep + user.username + sep +
+				              std::string{auth::to_string(user.user_role)} + sep + facts.number + sep + facts.attendance +
+				              sep + facts.set_up;
+				return facts;
+			}
+
+			// The accounts the filter shows, in the list's order, with what each
+			// row draws.
+			std::vector<std::pair<const auth::user_entry*, row_facts>> shown_rows() const
+			{
+				std::vector<std::pair<const auth::user_entry*, row_facts>> shown;
+				for(const auto& user: m_all)
+				{
+					if(account_matches(user, m_filter))
+					{
+						shown.emplace_back(&user, facts_of(user));
+					}
+				}
+				return shown;
+			}
+
+			static std::vector<drawn_account_row> drawn_of(
+			  const std::vector<std::pair<const auth::user_entry*, row_facts>>& shown)
+			{
+				std::vector<drawn_account_row> out;
+				for(const auto& [user, facts]: shown)
+				{
+					out.push_back({.id = user->id, .fingerprint = facts.print});
+				}
+				return out;
+			}
+
+			// The chips' words (their counts), to redraw them only when they moved.
+			std::string chips_print() const
+			{
+				std::string out;
+				for(const auto r: chip_roles(m_all, m_filter))
+				{
+					out += std::string{auth::to_string(r)} + ":" +
+					       std::to_string(
+					         std::ranges::count_if(m_all, [r](const auth::user_entry& u) { return u.user_role == r; })) +
+					       " ";
+				}
+				return out + std::to_string(m_all.size());
+			}
 
 			// Links, not toggle buttons: each is an address (a bookmark, a
 			// new tab, no JavaScript needed), carrying the search as typed.
 			void rebuild_chips()
 			{
+				m_chips_print = chips_print();
 				m_chips->clear();
 				auto* const list = add_tag(m_chips, "ul", "accounts-chips");
 
@@ -284,16 +385,14 @@ namespace admin
 			{
 				rebuild_chips();
 				m_rows_host->clear();
+				m_rows = nullptr;
+				m_row_widgets.clear();
 				m_manage_buttons.clear();
+				m_tinted.clear();
 
-				std::vector<const auth::user_entry*> shown;
-				for(const auto& user: m_all)
-				{
-					if(account_matches(user, m_filter))
-					{
-						shown.push_back(&user);
-					}
-				}
+				const auto shown = shown_rows();
+				m_drawn          = drawn_of(shown);
+				m_drawn_revision = m_loaded_revision;
 
 				if(shown.empty())
 				{
@@ -305,7 +404,14 @@ namespace admin
 				// Scrolls sideways inside its own region on a phone, never the
 				// page; focusable and named by the table's caption.
 				Wt::WContainerWidget* header = nullptr;
-				auto* const rows = ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table");
+				Wt::WContainerWidget* region = nullptr;
+				auto* const           rows =
+				  ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table", {}, &region);
+				// A caption with an id of ours: where the focus goes when a tick
+				// takes away the row that held it.
+				auto* const caption = dynamic_cast<Wt::WContainerWidget*>(rows->parent())->widget(0);
+				caption->setId("accounts-caption");
+				region->setAttributeValue("aria-labelledby", caption->id());
 				ui::add_header_cell(header, "Name");
 				ui::add_header_cell(header, "Role");
 				ui::add_header_cell(header, "Attendance no.");
@@ -322,16 +428,26 @@ namespace admin
 				                    "Whether this person has used their claim link to choose a password.");
 				ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
 
-				for(const auto* const user: shown)
+				m_rows = rows;
+				for(const auto& [user, facts]: shown)
 				{
-					add_row(rows, *user);
+					add_row(rows, *user, facts);
 				}
 			}
 
-			void add_row(Wt::WContainerWidget* rows, const auth::user_entry& user)
+			// At `index` in the table, or last.
+			void add_row(Wt::WContainerWidget* rows, const auth::user_entry& user, const row_facts& facts,
+			             int index = -1)
 			{
-				const auto  id  = std::to_string(user.id);
-				auto* const row = ui::add_row(rows);
+				const auto id  = std::to_string(user.id);
+				auto*      row = ui::add_row(rows);
+				if(index >= 0 && index < rows->count() - 1)
+				{
+					// Built last, moved before it is ever drawn.
+					auto moved = rows->removeWidget(row);
+					row        = dynamic_cast<Wt::WContainerWidget*>(rows->insertWidget(index, std::move(moved)));
+				}
+				m_row_widgets[user.id] = row;
 				row->setId("account-row-" + id);
 				row->setStyleClass("account-row");
 
@@ -344,22 +460,9 @@ namespace admin
 				ui::add_text(role_cell, auth::role_label(user.user_role),
 				             "role-badge role-badge-" + std::string{auth::to_string(user.user_role)});
 
-				// Only a student holds an attendance number.
-				std::string number = "—";
-				if(user.user_role == auth::role::student && m_deps.attendance != nullptr)
-				{
-					number = m_deps.attendance->number_of(user.id).value_or("—");
-				}
-				ui::add_cell(row, number, "account-number");
-
-				// Only a coach or admin may hold the editing grant.
-				ui::add_cell(row,
-				             auth::may_hold_attendance_grant(user.user_role)
-				               ? (user.attendance_editor ? "Can correct" : "View only")
-				               : "—",
-				             "account-attendance");
-
-				ui::add_cell(row, set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone), "account-set-up");
+				ui::add_cell(row, facts.number, "account-number");
+				ui::add_cell(row, facts.attendance, "account-attendance");
+				ui::add_cell(row, facts.set_up, "account-set-up");
 
 				// Not "account-actions": that is My account's row of buttons
 				// (_members.scss, display: flex), and a <td> taking it stops
@@ -478,7 +581,7 @@ namespace admin
 				on.confirm     = m_confirm;
 				on.name_dialog = m_name_dialog;
 
-				holder->addNew<account_manage>(m_deps, id, account_mode::popup, std::move(on));
+				m_manage = holder->addNew<account_manage>(m_deps, id, account_mode::popup, std::move(on));
 				m_dialog->open();
 			}
 
@@ -551,7 +654,192 @@ namespace admin
 			ui::modal_dialog*                 m_name_dialog{nullptr};
 			std::map<long long, Wt::WWidget*> m_manage_buttons;
 			long long                         m_open_id{0};
+			// The Manage the popup shows now, followed only while it exists.
+			Wt::Core::observing_ptr<account_manage> m_manage;
+
+			// What the table drew, for live_update: the revision read before
+			// the load it came from, its rows in order, the <tbody> (null with
+			// no table), each row's <tr>, and the chips' counts.
+			std::int64_t                               m_loaded_revision{0};
+			std::int64_t                               m_drawn_revision{0};
+			std::vector<drawn_account_row>             m_drawn;
+			Wt::WContainerWidget*                      m_rows{nullptr};
+			std::map<long long, Wt::WContainerWidget*> m_row_widgets;
+			std::string                                m_chips_print;
+			// The last update's tinted rows, and when they were tinted.
+			std::vector<long long>                m_tinted;
+			std::chrono::steady_clock::time_point m_tinted_at{};
+			std::string                           m_live_focus;
 		};
+
+		void accounts_view::live_update()
+		{
+			m_live_focus.clear();
+			// Once the last update's tint has had its two seconds (the browser
+			// took it off), the server's copy of the class goes too, so no
+			// later render of the row puts it back.
+			if(!m_tinted.empty() && std::chrono::steady_clock::now() - m_tinted_at >= tint_lasts)
+			{
+				for(const auto id: m_tinted)
+				{
+					if(const auto row = m_row_widgets.find(id); row != m_row_widgets.end())
+					{
+						row->second->removeStyleClass("account-row-updated");
+					}
+				}
+				m_tinted.clear();
+			}
+			const bool rows_new = m_deps.users.accounts_revision() != m_drawn_revision;
+			if(rows_new)
+			{
+				live_rows();
+			}
+
+			// An open Manage draws its account as it is now (it holds its own
+			// waits and its own focus rule), at every tick while it is behind
+			// (it waited beneath a question, or holds a part drawn from an
+			// older account), even when the list has nothing new. The Create
+			// result is never redrawn: m_manage is set only by Manage.
+			if(m_manage && m_dialog->is_open() && (rows_new || m_manage->live_pending()))
+			{
+				// Its row may have been drawn again: the popup's close goes to
+				// the new Manage button by its id, never to <body>.
+				point_focus_back();
+				m_manage->live_update(current_live_facts());
+				if(!m_manage->found())
+				{
+					// Its row has gone: the popup's close goes to the search.
+					m_dialog->return_focus_to(*m_search);
+				}
+				if(!m_manage->live_focus_target().empty())
+				{
+					m_live_focus = m_manage->live_focus_target();
+				}
+			}
+		}
+
+		void accounts_view::live_rows()
+		{
+			const auto& focused = current_live_facts().focused_id;
+			// The row whose Manage button held the focus, if one did.
+			std::optional<long long> focused_row;
+			for(const auto& [id, button]: m_manage_buttons)
+			{
+				if(!focused.empty() && button->id() == focused)
+				{
+					focused_row = id;
+				}
+			}
+
+			reload();
+			const auto shown   = shown_rows();
+			const auto after   = drawn_of(shown);
+			const auto changes = diff_accounts(m_drawn, after);
+
+			if(chips_print() != m_chips_print)
+			{
+				rebuild_chips();
+				// A chip rebuilt under the focus keeps it: the same id.
+				if(focused.starts_with("accounts-chip-"))
+				{
+					ui::focus_in_place_if_lost({focused});
+				}
+			}
+
+			std::vector<long long> tint;
+			if(m_rows == nullptr || shown.empty())
+			{
+				// The table appears, or goes: drawn whole, every row it now
+				// holds that it did not tinted.
+				std::vector<long long> before_ids;
+				for(const auto& row: m_drawn)
+				{
+					before_ids.push_back(row.id);
+				}
+				rebuild_rows();
+				for(const auto& row: m_drawn)
+				{
+					if(!std::ranges::contains(before_ids, row.id) || std::ranges::contains(changes.changed, row.id))
+					{
+						tint.push_back(row.id);
+					}
+				}
+			}
+			else
+			{
+				// Gone, or drawn again elsewhere: out first.
+				for(const auto ids: {&changes.removed, &changes.changed})
+				{
+					for(const auto id: *ids)
+					{
+						if(const auto row = m_row_widgets.find(id); row != m_row_widgets.end())
+						{
+							m_rows->removeWidget(row->second);
+							m_row_widgets.erase(row);
+						}
+						m_manage_buttons.erase(id);
+						std::erase(m_tinted, id);
+					}
+				}
+				// New and changed rows at their places, top first, so every
+				// row above each is already where it belongs.
+				for(std::size_t i = 0; i < shown.size(); ++i)
+				{
+					const auto id = shown[i].first->id;
+					if(std::ranges::contains(changes.added, id) || std::ranges::contains(changes.changed, id))
+					{
+						add_row(m_rows, *shown[i].first, shown[i].second, static_cast<int>(i));
+						tint.push_back(id);
+					}
+				}
+				m_drawn          = after;
+				m_drawn_revision = m_loaded_revision;
+			}
+
+			// The tint: a static class for about two seconds, taken off by the
+			// browser itself, never by a later tick.
+			if(!tint.empty())
+			{
+				m_tinted_at = std::chrono::steady_clock::now();
+				std::string ids;
+				for(const auto id: tint)
+				{
+					auto* const row = m_row_widgets.at(id);
+					row->addStyleClass("account-row-updated");
+					m_tinted.push_back(id);
+					ids += (ids.empty() ? "" : ",") + Wt::WWebWidget::jsStringLiteral(row->id());
+				}
+				Wt::WApplication::instance()->doJavaScript("setTimeout(function(){[" + ids +
+				                                           "].forEach(function(i){var e=document.getElementById(i);"
+				                                           "if(e){e.classList.remove('account-row-updated');}});}," +
+				                                           std::to_string(tint_lasts.count()) + ");");
+			}
+
+			// The focused row's Manage button follows its row; a row gone
+			// sends the focus to the table's caption, or the page's heading
+			// when no table is left. Only while the focus is still lost.
+			if(focused_row.has_value())
+			{
+				if(m_manage_buttons.contains(*focused_row))
+				{
+					if(std::ranges::contains(tint, *focused_row))
+					{
+						m_live_focus = focused;
+						ui::focus_in_place_if_lost({m_live_focus});
+					}
+				}
+				else if(m_rows != nullptr)
+				{
+					m_live_focus = "accounts-caption";
+					ui::focus_in_place_if_lost({m_live_focus});
+				}
+				else
+				{
+					m_live_focus = "main-content";
+					ui::focus_heading_in_place_if_lost(m_live_focus);
+				}
+			}
+		}
 	} // namespace
 
 	std::string accounts_list_path(const account_filter& filter)
@@ -691,5 +979,11 @@ namespace admin
 			return nullptr;
 		}
 		return std::make_unique<accounts_view>(ctx, *filter);
+	}
+
+	std::string accounts_live_focus_target(Wt::WWidget& screen)
+	{
+		const auto* const view = dynamic_cast<const accounts_view*>(&screen);
+		return view == nullptr ? std::string{} : view->live_focus_target();
 	}
 } // namespace admin

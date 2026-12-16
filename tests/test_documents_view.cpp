@@ -487,3 +487,27 @@ TEST_CASE("the Documents link's class and name follow how many highlights count 
 	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents");
 	CHECK(link->text().toUTF8() == "Documents");
 }
+
+TEST_CASE("the Documents link is drawn again only when its count moved", "[documents][live]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	auto* const                link = app.root()->addNew<Wt::WAnchor>(Wt::WLink{"/documents"}, "Documents");
+	std::optional<std::size_t> drawn;
+
+	// Never drawn: drawn whatever the count, 0 included.
+	CHECK(documents::update_documents_link(link, drawn, 0));
+	CHECK(drawn == std::size_t{0});
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents");
+
+	// A stand-in for "nothing was written": an unchanged count leaves it.
+	link->setAttributeValue("aria-label", "untouched");
+	CHECK_FALSE(documents::update_documents_link(link, drawn, 0));
+	CHECK(link->attributeValue("aria-label").toUTF8() == "untouched");
+
+	CHECK(documents::update_documents_link(link, drawn, 3));
+	CHECK(drawn == std::size_t{3});
+	CHECK(link->hasStyleClass("member-link-highlighted"));
+	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents, 3 highlighted");
+	CHECK_FALSE(documents::update_documents_link(link, drawn, 3));
+}

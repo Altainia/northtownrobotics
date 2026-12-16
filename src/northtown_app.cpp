@@ -42,6 +42,8 @@
 #include "contact/mail_badge.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/live_period.hpp"
+#include "widgets/live_tick.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
@@ -86,6 +88,15 @@ namespace
 	std::atomic<const auth::google_sign_in*>& shared_google()
 	{
 		static std::atomic<const auth::google_sign_in*> value{nullptr};
+		return value;
+	}
+
+	// Set once by main.cpp, before the server runs
+	// (set_live_period_ceiling_ms, from NORTHTOWN_E2E_LIVE_PERIOD_MS); 0 is
+	// no ceiling.
+	std::atomic<int>& live_period_ceiling()
+	{
+		static std::atomic<int> value{0};
 		return value;
 	}
 
@@ -353,9 +364,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	// Connected before anything renders, so Wt accepts the browser's emit.
 	m_in_session.connect(this, &northtown_app::navigate_in_session);
+	m_live_tick.connect(this, &northtown_app::live_tick);
 	if(env.ajax())
 	{
 		define_in_session();
+		define_live_tick();
 	}
 	handle_path(internalPath());
 }
@@ -367,6 +380,7 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// screens retired during it can go.
 	m_retired.clear();
 	m_member_area_freshness.event_started();
+	m_document_counts.reset();
 	// This thread's database sessions, shared with every session whose
 	// events run on it, put back to rest after whatever ran here last: a
 	// failed write's queued objects and an unused immediate request belong
@@ -385,6 +399,10 @@ void northtown_app::retire_children(Wt::WContainerWidget& area)
 
 void northtown_app::retire_content()
 {
+	// The screen a tick updates goes with the content it was drawn in; the
+	// next screen says so again (render_context::show_live) if it updates.
+	m_live_screen = nullptr;
+	m_live_screen_owner.reset();
 	retire_children(*m_shell->content());
 }
 
@@ -452,6 +470,130 @@ void northtown_app::enableAjax()
 {
 	Wt::WApplication::enableAjax();
 	define_in_session();
+	define_live_tick();
+	// The plain first response said 0: it had no scripts to tick with.
+	update_live_period();
+}
+
+void northtown_app::define_live_tick()
+{
+	// The focused element's id (none for <body>) and the open popups holding
+	// work, by dialog.js's own rule: what a live screen's update must not
+	// disturb (ui::live_facts).
+	doJavaScript("window.ntrLiveTick=function(){var a=document.activeElement;"
+	             "var f=(a&&a!==document.body&&a.id)||'';"
+	             "var d=(window.ntrDialog&&window.ntrDialog.dirtyOpen)?window.ntrDialog.dirtyOpen():'';" +
+	             m_live_tick.createCall({"f", "d"}) + "};");
+}
+
+void northtown_app::update_live_period()
+{
+	const int period = environment().ajax()
+	                     ? ui::live_period_with_ceiling(ui::live_period_ms(internalPath(), m_session.logged_in),
+	                                                    live_period_ceiling().load())
+	                     : 0;
+	setHtmlAttribute("data-live-period", std::to_string(period));
+}
+
+void northtown_app::show_live(ui::live_screen* screen)
+{
+	// Followed only while the screen's widget exists (live_screen.hpp): a
+	// live_screen that is not a Wt::WObject is never kept.
+	auto* const owner   = dynamic_cast<Wt::WObject*>(screen);
+	m_live_screen       = owner != nullptr ? screen : nullptr;
+	m_live_screen_owner = owner;
+}
+
+void northtown_app::live_tick(const std::string& focused_id, const std::string& dirty_dialogs)
+{
+	// First, whatever follows: this answer lets live_updates.js send the
+	// next tick. Before the re-check, because nothing app-level may follow a
+	// sign-out it finds.
+	doJavaScript("if(window.ntrLive){window.ntrLive.done();}");
+
+	// A tick is an event like a press: the sign-in is re-checked first, and
+	// one found ended retires the tab (end_sign_in) exactly as a press does.
+	const bool was_signed_in = m_session.logged_in;
+	bool       ended         = false;
+	if(was_signed_in)
+	{
+		admin::refresh_actor(*m_users, m_session, [this, &ended] {
+			ended = true;
+			end_sign_in();
+		});
+	}
+	const bool still_signed_in = !ended && m_session.logged_in;
+	const bool route_changed = still_signed_in && ui::route_verdict_for(internalPath(), m_session) != m_drawn_route;
+	const bool area_changed  = still_signed_in && ui::member_area_shape_of(m_session) != m_member_area_shape;
+	const auto step          = ui::live_tick_step_for({.was_signed_in       = was_signed_in,
+	                                                   .still_signed_in     = still_signed_in,
+	                                                   .drawn_user          = m_member_area_user_id,
+	                                                   .user_now            = m_session.user_id,
+	                                                   .route_changed       = route_changed,
+	                                                   .member_area_changed = area_changed});
+	switch(step)
+	{
+	case ui::live_tick_step::ignore:
+	case ui::live_tick_step::signed_out:
+	{
+		return;
+	}
+	case ui::live_tick_step::navigate:
+	{
+		// The route's own answer for this path changed since it was drawn:
+		// draw it again as a navigation would, so the member area is rebuilt
+		// and the route's check decides the screen (the 404 for one they may
+		// no longer open). Never another update of rows they may no longer
+		// read.
+		handle_path(internalPath());
+		return;
+	}
+	case ui::live_tick_step::rebuild_member_area:
+	{
+		// Only the header's links changed (drafting given adds Admin, the
+		// board taken from a parent's bell): the member area alone, with its
+		// own focus rule; the content, its typing and its focus stay.
+		populate_member_area();
+		break;
+	}
+	case ui::live_tick_step::update:
+	{
+		// A grant neither draws (a name grant toggled): recorded, so the
+		// next navigation does not rebuild the member area for it either.
+		m_member_area_capabilities = m_session.capabilities;
+		break;
+	}
+	}
+	// A Dates and times save in another tab came with the refresh.
+	recompute_formats();
+	live_refresh_header();
+	if(m_live_screen != nullptr && m_live_screen_owner)
+	{
+		m_live_screen->set_live_facts({.focused_id = focused_id, .dirty_dialogs = ui::split_ids(dirty_dialogs)});
+		m_live_screen->live_update();
+	}
+}
+
+void northtown_app::live_refresh_header()
+{
+	// Each compares its own few counters with what it drew and redraws only
+	// on a difference, never collapsing an open panel or moving the focus
+	// (header_panel::live_refresh). The bell only while it is still this
+	// session's, as handle_path's set_authorized decides; a tick that found
+	// otherwise has already navigated.
+	if(m_notification_badge != nullptr && bell_is_this_members())
+	{
+		m_notification_badge->live_refresh();
+	}
+	// Its own question (still this member, administer_site, contact in
+	// use) comes first in live_refresh: a no hides it with its focus rule.
+	if(m_mail_badge != nullptr)
+	{
+		m_mail_badge->live_refresh();
+	}
+	// The glow follows the highlights that count now, written only when the
+	// count moved; it holds no panel, so redrawing it moves nothing.
+	refresh_documents_link();
 }
 
 namespace
@@ -584,6 +726,11 @@ void northtown_app::handle_path(const std::string& path)
 	// After any rebuild above, so the links it marks are the ones on screen.
 	// The main nav's equivalent is each route's set_active call.
 	m_shell->set_member_active(attendance::member_link_path(path, m_session));
+	// How often this page ticks, and the route's answer it is drawn under,
+	// for the session as the refresh above left it. A redirect below
+	// (setInternalPath) comes back through here and says both again.
+	update_live_period();
+	m_drawn_route = ui::route_verdict_for(path, m_session);
 
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
@@ -605,10 +752,7 @@ void northtown_app::handle_path(const std::string& path)
 	m_member_area_freshness.refresh_unless_fresh([this] {
 		if(m_notification_badge)
 		{
-			const bool authorized =
-			  tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-			  m_session.user_id == m_notification_badge_owner_id;
-			m_notification_badge->set_authorized(authorized);
+			m_notification_badge->set_authorized(bell_is_this_members());
 		}
 		// The mail icon asks its own question on every refresh -- still this
 		// member, still administer_site, and contact in use -- and goes away
@@ -793,13 +937,47 @@ void northtown_app::recompute_formats()
 	m_formats = display::resolve(m_session.prefs.order, m_session.prefs.clock_24h, m_accept_language);
 }
 
+bool northtown_app::bell_is_this_members() const
+{
+	return tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+	       m_session.user_id == m_notification_badge_owner_id;
+}
+
+const northtown_app::document_counts& northtown_app::document_counts_now()
+{
+	if(!m_document_counts || m_document_counts->user_id != m_session.user_id ||
+	   m_document_counts->role != m_session.user_role)
+	{
+		// One read for both: highlights_for with the last visit gives the
+		// link's counted (seen or not) and the bell's unseen alike.
+		const auto view =
+		  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
+		                            m_documents->seen_at(m_session.user_id), Wt::WDateTime::currentDateTime());
+		m_document_counts = document_counts{.user_id = m_session.user_id,
+		                                    .role    = m_session.user_role,
+		                                    .counted = view.counted,
+		                                    .unseen  = view.unseen.size()};
+	}
+	return *m_document_counts;
+}
+
 void northtown_app::refresh_badge()
 {
+	// Called after a screen wrote (a visit to /documents marks it seen):
+	// the counts read earlier in this event are stale.
+	m_document_counts.reset();
+	// A re-check since the member area was built changed what it draws (the
+	// bell's task half among it): rebuilt, which loads every badge afresh,
+	// rather than refreshed under the old links.
+	if(m_session.logged_in && m_session.user_id == m_member_area_user_id &&
+	   ui::member_area_shape_of(m_session) != m_member_area_shape)
+	{
+		populate_member_area();
+		return;
+	}
 	// The same verdict handle_path hands set_authorized, re-asked here: a
 	// bare refresh() would repopulate a badge that verdict blanked.
-	if(m_notification_badge &&
-	   tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-	   m_session.user_id == m_notification_badge_owner_id)
+	if(m_notification_badge && bell_is_this_members())
 	{
 		m_notification_badge->refresh();
 	}
@@ -818,12 +996,8 @@ void northtown_app::refresh_documents_link()
 		return;
 	}
 	// Counted, seen or not: the glow stays while any highlight with this
-	// member's own role ticked runs, so no last visit is read.
-	const auto counted =
-	  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(), std::nullopt,
-	                            Wt::WDateTime::currentDateTime())
-	    .counted;
-	documents::show_documents_link(m_documents_link, counted);
+	// member's own role ticked runs. Written only when the count moved.
+	documents::update_documents_link(m_documents_link, m_documents_link_drawn, document_counts_now().counted);
 }
 
 void northtown_app::populate_member_area()
@@ -834,8 +1008,14 @@ void northtown_app::populate_member_area()
 	m_notification_badge_owner_id = 0;
 	m_mail_badge                  = nullptr;
 	m_documents_link              = nullptr;
-	m_member_area_user_id         = m_session.user_id;
-	m_member_area_capabilities    = m_session.capabilities;
+	m_documents_link_drawn.reset();
+	m_document_counts.reset();
+	m_member_area_user_id      = m_session.user_id;
+	m_member_area_capabilities = m_session.capabilities;
+	// Every link below is read from this, so a session with the same shape
+	// draws the same area (a tick compares it).
+	const auto shape    = ui::member_area_shape_of(m_session);
+	m_member_area_shape = shape;
 
 	// Asked before they leave the page: the control of the old header the
 	// browser reported the focus in (a link pressed to get here, the mail
@@ -864,27 +1044,27 @@ void northtown_app::populate_member_area()
 	// Documents for every signed-in role, first: for a parent it is the
 	// only link here. try_documents_path's check is the sign-in alone (each
 	// document's own roles decide what the page lists).
-	if(m_session.logged_in)
+	if(shape.documents)
 	{
 		m_documents_link = add_link(paths::documents_path, "Documents", "member-documents");
 		refresh_documents_link();
 	}
-	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
+	if(shape.tasks)
 	{
 		add_link(paths::tasks_path, "Tasks", "member-tasks");
 	}
 	// Attendance: the coach table for whoever may see everyone's, and the
 	// viewer's own record for a student (attendance spec §5) — the two
 	// answers attendance::decide gives /attendance and /attendance/me.
-	if(attendance::may_view_team(m_session))
+	if(shape.attendance == ui::member_area_shape::attendance_link::team)
 	{
 		add_link(attendance::table_root, "Attendance", "member-attendance");
 	}
-	else if(m_session.logged_in && m_session.user_role == auth::role::student)
+	else if(shape.attendance == ui::member_area_shape::attendance_link::own_record)
 	{
 		add_link(attendance::own_record_path, "Attendance", "member-attendance");
 	}
-	if(admin::access_of(m_session) != admin::admin_access::none)
+	if(shape.admin)
 	{
 		add_link(paths::admin_path, "Admin", "member-admin");
 	}
@@ -894,7 +1074,7 @@ void northtown_app::populate_member_area()
 	// /admin/inbox), and shown only while contact is in use. Both halves are
 	// asked again on every refresh, so a lost administer_site or a contact
 	// page taken off the site hides it at the next navigation.
-	if(m_session.logged_in && auth::can(m_session.capabilities, auth::capability::administer_site))
+	if(shape.mail)
 	{
 		const auto owner_id = m_session.user_id;
 		auto       shown    = [this, owner_id] {
@@ -921,10 +1101,10 @@ void northtown_app::populate_member_area()
 	// half is read only for a use_task_board holder (`task_board` below):
 	// task_db::unread_for is never called for a parent. A capability change
 	// rebuilds this area (handle_path), so the flag never outlives it.
-	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
+	if(shape.bell)
 	{
 		const auto owner_id   = m_session.user_id;
-		const bool task_board = auth::can(m_session.capabilities, auth::capability::use_task_board);
+		const bool task_board = shape.bell_tasks;
 		// The Attendance group's source: this student's forgotten sign-outs
 		// this school year, unseen and unresolved (attendance spec §6).
 		// bell_notices re-checks, every refresh, that the session is still
@@ -947,9 +1127,7 @@ void northtown_app::populate_member_area()
 			{
 				return 0;
 			}
-			return documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
-			                                 m_documents->seen_at(owner_id), Wt::WDateTime::currentDateTime())
-			  .unseen.size();
+			return document_counts_now().unseen;
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
 		  *m_tasks, m_session.user_id, *m_users, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
@@ -980,6 +1158,10 @@ void northtown_app::populate_member_area()
 	// would load the same again.
 	m_member_area_freshness.built();
 
+	// A sign-in or sign-out on the page the tab is already on (/members)
+	// navigates nowhere, so the tick's period follows the session here too.
+	update_live_period();
+
 	// The main nav's link to the members page reads "My account" while
 	// signed in, whatever its admin-edited label, and its own label signed
 	// out. Here because this runs on every sign-in, sign-out and identity
@@ -997,6 +1179,11 @@ void northtown_app::set_contact_max_per_hour(int max_per_hour)
 void northtown_app::set_sign_in_max_per_hour(int max_per_hour)
 {
 	sign_in_max_per_hour().store(max_per_hour);
+}
+
+void northtown_app::set_live_period_ceiling_ms(int ceiling_ms)
+{
+	live_period_ceiling().store(ceiling_ms);
 }
 
 void northtown_app::set_google(const auth::google_sign_in* google)
@@ -1114,7 +1301,8 @@ render_context northtown_app::make_render_context()
 		    return auth::tab_return{std::exchange(m_return_path, std::string{}), std::exchange(m_return_user_id, 0)};
 	    },
 	  .account_notice = m_account_notice,
-	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); }};
+	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); },
+	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); }};
 }
 
 void northtown_app::show_not_found()
@@ -1237,9 +1425,11 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 	// capability the account list has always been shown for, rather than on
 	// administer_site. The same 404 for anyone else, and for a path under it
 	// that no accounts screen answers.
+	// The capability half of every gate here is ui::route_verdict_for's,
+	// the answer a tick compares, so the two cannot disagree.
 	if(path == paths::accounts_path || path.starts_with(std::string{paths::accounts_path} + "/"))
 	{
-		if(!auth::can(m_session.capabilities, auth::capability::manage_users))
+		if(!ui::route_verdict_for(path, m_session).opens)
 		{
 			show_not_found();
 			return true;
@@ -1268,7 +1458,7 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 		setInternalPath("/admin/photos", true);
 		return true;
 	}
-	if(!admin::may_open(access, path))
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;
@@ -1320,7 +1510,12 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	// Returning true rather than false matters: falling through would let a
 	// page slugged "tasks" answer instead, and paths::claimed_prefixes
 	// reserves that slug precisely so no such page can exist.
-	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	//
+	// ui::route_verdict_for is the capability half of every task route's
+	// gate (the board, settings, the new-task, archive and comment pages),
+	// the answer a tick compares; render_tasks_screen still checks what a
+	// path names (a task that exists, a review still open).
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;
@@ -1360,7 +1555,8 @@ bool northtown_app::try_notifications_path(const std::string& path)
 	// The task board's own gate and answer: the site's ordinary 404, never a
 	// sign-in prompt or a 403, and true either way, so no page slugged
 	// "notifications" can answer (the prefix is in paths::claimed_prefixes).
-	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	// The capability half is ui::route_verdict_for's, as a tick reads it.
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;

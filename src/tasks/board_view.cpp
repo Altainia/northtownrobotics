@@ -35,6 +35,7 @@
 #include "widgets/outside_press.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -71,6 +72,9 @@ namespace tasks
 		  R"(fill="none" stroke="currentColor" stroke-width="2"/></svg>)";
 
 		constexpr std::size_t shown_initials = 3;
+
+		// How long a card another tab changed keeps its outline.
+		constexpr std::chrono::milliseconds tint_lasts{2000};
 
 		Wt::WContainerWidget* add_tag(Wt::WContainerWidget* parent, const char* tag, const std::string& style)
 		{
@@ -273,6 +277,18 @@ namespace tasks
 		return it == m_move_button_ids.end() ? std::string{} : it->second;
 	}
 
+	std::string board_view::card_title_id_for(long long task_id) const
+	{
+		const auto it = m_card_titles.find(task_id);
+		return it == m_card_titles.end() ? std::string{} : it->second->id();
+	}
+
+	std::string board_view::column_heading_id_for(status column) const
+	{
+		const auto it = m_column_parts.find(column);
+		return it == m_column_parts.end() ? std::string{} : it->second.heading->id();
+	}
+
 	void board_view::move_for_test(long long task_id, status destination)
 	{
 		perform_move(task_id, destination);
@@ -464,6 +480,7 @@ namespace tasks
 	{
 		m_columns->clear();
 		m_no_match->clear();
+		m_no_match_shown = false;
 		// The cards are rebuilt, so no menu is open any more.
 		m_move_outside.disarm();
 		m_open_move.reset();
@@ -473,8 +490,11 @@ namespace tasks
 		m_add_buttons.clear();
 		m_card_titles.clear();
 		m_locked_cards.clear();
-		m_rendered.clear();
-		m_names.clear();
+		m_column_parts.clear();
+		m_card_items.clear();
+		m_card_controls.clear();
+		m_card_people.clear();
+		m_tinted.clear();
 
 		// Whether a card may be lifted, for the drag script and its styles:
 		// always present, "on" or "off", set on every rebuild because a
@@ -482,46 +502,162 @@ namespace tasks
 		// bare [data-drag] selector would match an "off", so the value says it.
 		setAttributeValue("data-drag", m_permissions.move_cards ? "on" : "off");
 
+		const auto loaded = read_board();
+		draw_no_match(loaded.shown.empty());
+		for(const auto column: all_statuses)
+		{
+			build_column(column, loaded);
+		}
+
+		// What this board drew, so a tick after a press of this tab finds
+		// its own change already drawn, and tints nothing.
+		m_drawn          = drawn_of(loaded);
+		m_drawn_revision = loaded.revision;
+		m_drawn_day      = today();
+	}
+
+	board_view::board_load board_view::read_board()
+	{
+		board_load out;
+		// Before any read: a write committed after this is drawn by the next
+		// tick, never missed (board_revision.hpp).
+		out.revision = m_db.board_revision();
+
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
+		m_rendered.clear();
 		for(const auto& t: all)
 		{
 			m_rendered.emplace(t.id, t);
 		}
-		const auto shown = all | std::views::filter([this](const task_entry& t) { return matches(t); }) |
-		                   std::ranges::to<std::vector>();
+		out.shown = all | std::views::filter([this](const task_entry& t) { return matches(t); }) |
+		            std::ranges::to<std::vector>();
 
 		m_live_blockers = m_db.live_blockers();
 		m_holding_up    = m_db.holding_up();
 		m_finished      = m_db.finished_at();
+		m_names.clear();
 
 		std::map<long long, task_type_entry> types;
 		for(const auto& t: m_db.list_types())
 		{
 			types.emplace(t.id, t);
 		}
-
-		const bool filtered = m_options.filter != board_filter{};
-		if(filtered && shown.empty())
+		for(const auto& task: out.shown)
 		{
-			ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
-			auto* const back = m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
-			ui::set_plain_text(back, "Show all tasks");
-			back->setStyleClass("board-no-match-link");
+			out.faces.emplace(task.id, face_of(task, types));
 		}
-
-		for(const auto column: all_statuses)
-		{
-			build_column(column, shown, types);
-		}
+		return out;
 	}
 
-	void board_view::build_column(status column, const std::vector<task_entry>& shown,
-	                              const std::map<long long, task_type_entry>& types)
+	std::vector<drawn_card> board_view::drawn_of(const board_load& loaded) const
+	{
+		std::vector<drawn_card> out;
+		for(const auto column: all_statuses)
+		{
+			int position = 0;
+			for(const auto& task: loaded.shown)
+			{
+				if(task.task_status == column)
+				{
+					out.push_back(drawn_card{.id          = task.id,
+					                         .column      = column,
+					                         .position    = position++,
+					                         .fingerprint = fingerprint_of(loaded.faces.at(task.id))});
+				}
+			}
+		}
+		return out;
+	}
+
+	board_view::card_face board_view::face_of(const task_entry&                           task,
+	                                          const std::map<long long, task_type_entry>& types)
+	{
+		card_face face;
+		face.title  = task.title;
+		face.locked = task.review.has_value();
+		if(const auto type = types.find(task.type_id); type != types.end())
+		{
+			face.type_name = type->second.name;
+			// is_valid_type_color guards this the same way it guards
+			// create_type/update_type's own writes: a colour containing `;`
+			// would terminate the custom-property declaration early and
+			// inject arbitrary CSS. A row saved before that check existed
+			// could still be in the database, so this render site checks
+			// again rather than trust it.
+			face.type_color =
+			  is_valid_type_color(type->second.color) ? type->second.color : std::string{default_card_type_color};
+		}
+		if(const auto blockers = m_live_blockers.find(task.id); blockers != m_live_blockers.end())
+		{
+			face.blockers = static_cast<int>(blockers->second.size());
+		}
+		if(const auto holding = m_holding_up.find(task.id); holding != m_holding_up.end())
+		{
+			face.holding_up = holding->second;
+		}
+		std::vector<std::optional<std::string>> names;
+		for(const auto id: task.assignee_ids)
+		{
+			names.push_back(name_of(id));
+		}
+		const auto finished = m_finished.find(task.id);
+		face.meta =
+		  card_meta_for(task, today(), finished == m_finished.end() ? std::nullopt : local_day(finished->second),
+		                names, m_options.formats);
+		return face;
+	}
+
+	std::string board_view::fingerprint_of(const card_face& face)
+	{
+		// One field after another, each ended by a unit separator, which no
+		// title or name the board draws can hold as a field of its own.
+		std::string out;
+		const auto  field = [&out](std::string_view value) {
+      out += value;
+      out += '\x1f';
+		};
+		field(face.title);
+		field(face.type_name);
+		field(face.type_color);
+		field(std::to_string(face.blockers));
+		field(std::to_string(face.holding_up));
+		field(face.meta.due);
+		field(face.meta.overdue ? "overdue" : "");
+		for(const auto& initials: face.meta.initials)
+		{
+			field(initials);
+		}
+		field(std::to_string(face.meta.more));
+		field(face.meta.assigned_to);
+		field(face.locked ? "locked" : "");
+		return out;
+	}
+
+	void board_view::draw_no_match(bool none)
+	{
+		const bool show = m_options.filter != board_filter{} && none;
+		if(show == m_no_match_shown)
+		{
+			return;
+		}
+		m_no_match_shown = show;
+		m_no_match->clear();
+		if(!show)
+		{
+			return;
+		}
+		ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
+		auto* const back = m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
+		ui::set_plain_text(back, "Show all tasks");
+		back->setStyleClass("board-no-match-link");
+	}
+
+	void board_view::build_column(status column, const board_load& loaded)
 	{
 		// ranges::to rather than copy_if into a back_inserter: `shown` is a
 		// plain vector, not a Wt::Dbo collection, so the range algorithms
 		// apply here. (They do not on a query result — see db/collect.hpp.)
-		const auto mine = shown |
+		const auto mine = loaded.shown |
 		                  std::views::filter([column](const task_entry& t) { return t.task_status == column; }) |
 		                  std::ranges::to<std::vector>();
 
@@ -536,12 +672,14 @@ namespace tasks
 		// The count is in the heading, not a separate badge: a screen-reader
 		// user navigating by heading learns how much is in the column without
 		// entering it.
-		ui::add_heading(section, "h2", std::format("{} ({})", status_label(column), mine.size()));
+		auto* const heading =
+		  ui::add_heading(section, "h2", std::format("{} ({})", status_label(column), mine.size()));
 
-		auto* const list = add_tag(section, "ul", "board-cards");
+		auto* const list       = add_tag(section, "ul", "board-cards");
+		m_column_parts[column] = {heading, list};
 		for(const auto& task: mine)
 		{
-			build_card(list, task, types);
+			build_card(list, -1, task, loaded.faces.at(task.id));
 		}
 
 		build_add_control(section, column);
@@ -571,16 +709,20 @@ namespace tasks
 		  ->setStyleClass("board-add-slot");
 	}
 
-	void board_view::build_card(Wt::WContainerWidget* list, const task_entry& task,
-	                            const std::map<long long, task_type_entry>& types)
+	Wt::WContainerWidget* board_view::build_card(Wt::WContainerWidget* list, int index, const task_entry& task,
+	                                             const card_face& face)
 	{
-		auto* const item = add_tag(list, "li", "board-card");
+		auto* const item =
+		  index < 0 ? list->addNew<Wt::WContainerWidget>() : list->insertNew<Wt::WContainerWidget>(index);
+		item->setHtmlTagName("li");
+		item->setStyleClass("board-card");
+		m_card_items[task.id] = item;
 		item->setAttributeValue("data-task-id", std::to_string(task.id));
 		item->setAttributeValue("data-status", std::string{to_string(task.task_status)});
 		// A review task moves only with its draft: no "⋯" or "Move…" below,
 		// and a drag of it is refused by the server (task_error::
 		// review_locked), the card staying where it is.
-		const bool locked = task.review.has_value();
+		const bool locked = face.locked;
 		if(locked)
 		{
 			item->setAttributeValue("data-locked", "review");
@@ -597,7 +739,8 @@ namespace tasks
 		// default TextFormat is XHTML.
 		ui::set_plain_text(title, task.title);
 		title->setStyleClass("card-title");
-		m_card_titles[task.id] = title;
+		m_card_titles[task.id]       = title;
+		m_card_controls[title->id()] = {task.id, card_control::title};
 		// With JavaScript, a plain click opens the quick look in place (no
 		// page load, no history entry); a modified click still follows the
 		// href, which in_session.js leaves alone, and the handler ignores
@@ -643,49 +786,33 @@ namespace tasks
 
 		auto* const meta = add_tag(item, "div", "card-meta");
 
-		if(const auto type = types.find(task.type_id); type != types.end())
+		if(!face.type_name.empty())
 		{
-			auto* const label = ui::add_text(meta, type->second.name, "card-type");
-			// is_valid_type_color guards this the same way it guards
-			// create_type/update_type's own writes: a colour containing `;`
-			// would terminate the custom-property declaration early and
-			// inject arbitrary CSS. A row saved before that check existed
-			// could still be in the database, so this render site checks
-			// again rather than trust it.
-			label->setAttributeValue("style", "--card-type-color: " + (is_valid_type_color(type->second.color)
-			                                                             ? type->second.color
-			                                                             : std::string{default_card_type_color}));
+			auto* const label = ui::add_text(meta, face.type_name, "card-type");
+			// face_of checked the colour (is_valid_type_color).
+			label->setAttributeValue("style", "--card-type-color: " + face.type_color);
 		}
 
-		if(const auto blockers = m_live_blockers.find(task.id); blockers != m_live_blockers.end())
+		if(face.blockers > 0)
 		{
 			item->addStyleClass("is-blocked");
 			auto* const badge = add_tag(meta, "span", "card-blocked");
 			auto* const icon  = badge->addNew<Wt::WText>();
 			icon->setTextFormat(Wt::TextFormat::XHTML);
 			icon->setText(std::string{blocked_icon_svg});
-			ui::add_text(badge, blocker_mark(static_cast<int>(blockers->second.size())));
+			ui::add_text(badge, blocker_mark(face.blockers));
 		}
 
-		if(const auto holding = m_holding_up.find(task.id); holding != m_holding_up.end())
+		if(face.holding_up > 0)
 		{
 			auto* const badge = add_tag(meta, "span", "card-holding-up");
 			auto* const icon  = badge->addNew<Wt::WText>();
 			icon->setTextFormat(Wt::TextFormat::XHTML);
 			icon->setText(std::string{holding_up_icon_svg});
-			ui::add_text(badge, holding_up_mark(holding->second));
+			ui::add_text(badge, holding_up_mark(face.holding_up));
 		}
 
-		std::vector<std::optional<std::string>> names;
-		for(const auto id: task.assignee_ids)
-		{
-			names.push_back(name_of(id));
-		}
-		const auto finished = m_finished.find(task.id);
-		const auto card =
-		  card_meta_for(task, today(), finished == m_finished.end() ? std::nullopt : local_day(finished->second),
-		                names, m_options.formats);
-
+		const auto& card = face.meta;
 		if(!card.assigned_to.empty())
 		{
 			// One tooltip for the whole group, naming everyone (the sentence
@@ -694,7 +821,9 @@ namespace tasks
 			// name, what a screen reader gets, once, never the letters alone.
 			auto* const people = ui::add_tooltip_group(meta, card.assigned_to);
 			people->addStyleClass("card-people");
-			auto* const faces = add_tag(people, "span", "card-initials");
+			m_card_people[task.id]        = people->id();
+			m_card_controls[people->id()] = {task.id, card_control::people};
+			auto* const faces             = add_tag(people, "span", "card-initials");
 			faces->setAttributeValue("aria-hidden", "true");
 			for(const auto& initials: card.initials)
 			{
@@ -702,8 +831,8 @@ namespace tasks
 				// the person icon rather than an empty circle.
 				if(initials.empty())
 				{
-					auto* const face = add_tag(faces, "span", "card-initial");
-					ui::add_icon(face, ui::icon::person);
+					auto* const face_box = add_tag(faces, "span", "card-initial");
+					ui::add_icon(face_box, ui::icon::person);
 				}
 				else
 				{
@@ -723,6 +852,7 @@ namespace tasks
 		{
 			ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
 		}
+		return item;
 	}
 
 	void board_view::build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
@@ -734,8 +864,9 @@ namespace tasks
 		auto* const move = ui::add_icon_button(slot, ui::icon::ellipsis, "Move " + task_title, "Move");
 		ui::mute_icon_button(move);
 		move->setAttributeValue("aria-expanded", "false");
-		m_move_button_ids[task_id] = move->id();
-		m_move_buttons[task_id]    = move;
+		m_move_button_ids[task_id]  = move->id();
+		m_move_buttons[task_id]     = move;
+		m_card_controls[move->id()] = {task_id, card_control::move};
 
 		// Absolutely positioned against the card (.board-card), so its place
 		// in the slot does not move it.
@@ -904,11 +1035,10 @@ namespace tasks
 	void board_view::open_quick_look(long long task_id)
 	{
 		m_quick_look->open(task_id);
-		// The dialog's content was replaced, the New task form with it.
-		if(m_quick_look->editor() != nullptr)
-		{
-			m_form = nullptr;
-		}
+		// The dialog's content was replaced, the New task form with it; and
+		// when nothing opened (the task gone since), a New task form closed
+		// earlier is no longer one to wait for (live_waits).
+		m_form = nullptr;
 	}
 
 	const Wt::WWidget& board_view::focus_elsewhere() const
@@ -1082,5 +1212,229 @@ namespace tasks
 			m_focus_target_id = focus_elsewhere().id();
 		}
 		ui::focus_in_place({m_focus_target_id});
+	}
+	void board_view::forget_card(long long task_id)
+	{
+		if(const auto item = m_card_items.find(task_id); item != m_card_items.end())
+		{
+			item->second->removeFromParent();
+			m_card_items.erase(item);
+		}
+		m_card_titles.erase(task_id);
+		m_move_button_ids.erase(task_id);
+		m_move_buttons.erase(task_id);
+		m_move_menus.erase(task_id);
+		m_locked_cards.erase(task_id);
+		m_card_people.erase(task_id);
+		std::erase(m_tinted, task_id);
+		std::erase_if(m_card_controls, [task_id](const auto& entry) { return entry.second.first == task_id; });
+	}
+
+	bool board_view::live_waits() const
+	{
+		// A "⋯" menu open: redrawing its card would take the menu from under
+		// the person choosing in it.
+		if(m_open_move.has_value())
+		{
+			return true;
+		}
+		// The New task popup holding typing, by dialog.js's own rule (the
+		// browser says so with the tick). A quick look, or a clean New task,
+		// does not hold the board behind it.
+		return m_form != nullptr && m_dialog->is_open() && current_live_facts().dialog_dirty(m_dialog->id());
+	}
+
+	void board_view::live_update()
+	{
+		// A drag in progress needs no wait here: live_updates.js sends no
+		// tick while html.board-drag-active is set, and the server holds no
+		// drag of its own until the drop.
+		if(live_waits())
+		{
+			return;
+		}
+		// Once the last update's tint has had its two seconds (the browser
+		// took it off), the server's copy of the class goes too, at the next
+		// tick whatever it finds, so no later render of the card (a reload of
+		// the page) puts it back.
+		if(!m_tinted.empty() && std::chrono::steady_clock::now() - m_tinted_at >= tint_lasts)
+		{
+			for(const auto id: m_tinted)
+			{
+				if(const auto item = m_card_items.find(id); item != m_card_items.end())
+				{
+					item->second->removeStyleClass("board-card-updated");
+				}
+			}
+			m_tinted.clear();
+		}
+
+		// The quick look over the board is never redrawn by a tick. Its own
+		// check of the task it shows goes here, before the board's revision
+		// is compared: a description edit changes the open task without
+		// moving the board.
+		m_quick_look->live_check();
+
+		const auto day = today();
+		if(m_db.board_revision() == m_drawn_revision && m_drawn_day == day)
+		{
+			return;
+		}
+
+		// Where the focus was when the browser sent the tick, if on a card.
+		std::optional<std::pair<long long, card_control>> focused;
+		if(const auto& id = current_live_facts().focused_id; !id.empty())
+		{
+			if(const auto found = m_card_controls.find(id); found != m_card_controls.end())
+			{
+				focused = found->second;
+			}
+		}
+		const auto before        = m_drawn;
+		const auto before_titles = [this] {
+			std::map<long long, std::string> titles;
+			for(const auto& [id, task]: m_rendered)
+			{
+				titles.emplace(id, task.title);
+			}
+			return titles;
+		}();
+
+		const auto                             loaded  = read_board();
+		const auto                             after   = drawn_of(loaded);
+		const auto                             changes = diff_board(before, after);
+		std::map<long long, const task_entry*> shown;
+		for(const auto& task: loaded.shown)
+		{
+			shown.emplace(task.id, &task);
+		}
+		std::map<long long, const drawn_card*> placed;
+		for(const auto& card: after)
+		{
+			placed.emplace(card.id, &card);
+		}
+
+		// Gone or going elsewhere: off the board first.
+		for(const auto id: changes.removed)
+		{
+			forget_card(id);
+		}
+		for(const auto id: changes.moved)
+		{
+			forget_card(id);
+		}
+		// Changed: drawn again where it is.
+		for(const auto id: changes.changed)
+		{
+			const auto  item  = m_card_items.find(id);
+			auto* const list  = m_column_parts.at(placed.at(id)->column).list;
+			const int   index = item == m_card_items.end() ? -1 : list->indexOf(item->second);
+			forget_card(id);
+			build_card(list, index, *shown.at(id), loaded.faces.at(id));
+			m_tinted.push_back(id);
+		}
+		// New and moved: inserted at their places, top first, so every card
+		// above each is already where it belongs.
+		std::vector<const drawn_card*> arriving;
+		for(const auto id: changes.added)
+		{
+			arriving.push_back(placed.at(id));
+		}
+		for(const auto id: changes.moved)
+		{
+			arriving.push_back(placed.at(id));
+		}
+		std::ranges::sort(arriving, {}, [](const drawn_card* c) { return std::pair{c->column, c->position}; });
+		for(const auto* card: arriving)
+		{
+			build_card(m_column_parts.at(card->column).list, card->position, *shown.at(card->id),
+			           loaded.faces.at(card->id));
+			m_tinted.push_back(card->id);
+		}
+
+		// The counts in the headings, where they moved.
+		for(const auto column: all_statuses)
+		{
+			const auto count = std::ranges::count(after, column, &drawn_card::column);
+			const auto words = std::format("{} ({})", status_label(column), count);
+			auto*      h     = m_column_parts.at(column).heading;
+			if(h->text().toUTF8() != words)
+			{
+				ui::set_plain_text(h, words);
+			}
+		}
+		draw_no_match(loaded.shown.empty());
+
+		m_drawn          = after;
+		m_drawn_revision = loaded.revision;
+		m_drawn_day      = day;
+
+		// The tint: a static class for about two seconds, taken off by the
+		// browser itself, never by a later tick.
+		if(!m_tinted.empty())
+		{
+			m_tinted_at = std::chrono::steady_clock::now();
+			std::string ids;
+			for(const auto id: m_tinted)
+			{
+				m_card_items.at(id)->addStyleClass("board-card-updated");
+				ids += (ids.empty() ? "" : ",") + Wt::WWebWidget::jsStringLiteral(m_card_items.at(id)->id());
+			}
+			Wt::WApplication::instance()->doJavaScript("setTimeout(function(){[" + ids +
+			                                           "].forEach(function(i){var e=document.getElementById(i);"
+			                                           "if(e){e.classList.remove('board-card-updated');}});}," +
+			                                           std::to_string(tint_lasts.count()) + ");");
+		}
+
+		// The focused card follows itself: the same control in its new
+		// place, or its column's heading once it has left the board, said in
+		// one sentence when it changed column or was archived. Only while the
+		// focus is still lost: the person may have moved it since the tick.
+		if(focused.has_value())
+		{
+			const auto [task_id, control] = *focused;
+			const auto in = [task_id](const std::vector<long long>& ids) { return std::ranges::contains(ids, task_id); };
+			if(in(changes.moved) || in(changes.changed))
+			{
+				std::string target = card_title_id_for(task_id);
+				if(control == card_control::move && m_move_button_ids.contains(task_id))
+				{
+					target = m_move_button_ids.at(task_id);
+				}
+				else if(control == card_control::people && m_card_people.contains(task_id))
+				{
+					target = m_card_people.at(task_id);
+				}
+				m_focus_target_id = target;
+				ui::focus_in_place_if_lost({target});
+				const auto was = std::ranges::find(before, task_id, &drawn_card::id);
+				const auto now = placed.at(task_id)->column;
+				if(was != before.end() && was->column != now)
+				{
+					// A toast, never announce(): a refusal still on show in
+					// the summary is the person's own press's, and stays.
+					ui::toast(shown.at(task_id)->title + " moved to " + std::string{status_label(now)} + ".");
+				}
+			}
+			else if(in(changes.removed))
+			{
+				const auto was = std::ranges::find(before, task_id, &drawn_card::id);
+				if(was != before.end())
+				{
+					m_focus_target_id = column_heading_id_for(was->column);
+					ui::focus_in_place_if_lost({m_focus_target_id});
+				}
+				// Archived (or gone): not in the fresh load at all. A card
+				// only filtered out (no longer "mine") is still live, and was
+				// not archived.
+				if(!m_rendered.contains(task_id))
+				{
+					if(const auto title = before_titles.find(task_id); title != before_titles.end())
+					{
+						ui::toast(title->second + " was archived.");
+					}
+				}
+			}
+		}
 	}
 } // namespace tasks

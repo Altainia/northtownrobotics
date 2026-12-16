@@ -5,13 +5,16 @@
 #include <Wt/WJavaScript.h>
 
 #include <filesystem>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
 #include "attendance/attendance_db.hpp"
+#include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "documents/document_db.hpp"
@@ -24,6 +27,8 @@
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
 #include "widgets/member_area_focus.hpp"
+#include "widgets/live_access.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/member_area_freshness.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
@@ -131,6 +136,29 @@ private:
 	// The member area's Documents link, non-owning and reset with the
 	// badges: its glow and ", N highlighted" follow refresh_documents_link.
 	Wt::WAnchor* m_documents_link{nullptr};
+	// The count the link was last drawn with (documents::update_documents_link),
+	// so a tick that finds it unchanged sends nothing; nullopt for a link
+	// populate_member_area has just built.
+	std::optional<std::size_t> m_documents_link_drawn;
+	// The highlights that count for this member, read once per event and
+	// shared by the Documents link and the bell's document notice (each used
+	// to read every document and highlight role on its own, at every
+	// navigation and tick). Keyed by the account and role they were read
+	// for; forgotten at the start of each event, at every refresh_badge (a
+	// screen just wrote, a visit to /documents among them) and at every
+	// member-area rebuild.
+	struct document_counts
+	{
+		long long   user_id{0};
+		auth::role  role{};
+		std::size_t counted{0};
+		std::size_t unseen{0};
+	};
+	std::optional<document_counts> m_document_counts;
+	const document_counts&         document_counts_now();
+	// Whether the bell is still this session's: signed in as the member it
+	// was built for (handle_path, refresh_badge and a tick all ask it).
+	bool bell_is_this_members() const;
 	// Whether the badges above were built in this event, so handle_path's
 	// own refresh would load what their constructors just did: marked by
 	// populate_member_area, forgotten by notify at the next event.
@@ -146,6 +174,14 @@ private:
 	// next navigation rather than at the next reload.
 	long long            m_member_area_user_id{0};
 	auth::capability_set m_member_area_capabilities{0};
+	// What that build drew (ui::member_area_shape_of, which
+	// populate_member_area reads its links from): a tick or a badge refresh
+	// finding a different shape rebuilds the member area alone.
+	ui::member_area_shape m_member_area_shape;
+	// The route's answer for the path handle_path last drew
+	// (ui::route_verdict_for): a tick finding a different one draws the path
+	// again as a navigation.
+	ui::route_verdict m_drawn_route;
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
 	std::string   m_session_token;
@@ -195,6 +231,10 @@ public:
 	// null while Google is off. Lives for the server's lifetime, so every
 	// session's render_context::google may point at it.
 	static void set_google(const auth::google_sign_in* google);
+	// The test-only ceiling on the tick's period, resolved once by main.cpp
+	// from NORTHTOWN_E2E_LIVE_PERIOD_MS (ui::resolve_live_period_ceiling)
+	// and set before the server starts; 0, the default, is none.
+	static void set_live_period_ceiling_ms(int ceiling_ms);
 
 private:
 	static contact::rate_limiter& shared_login_username_limiter();
@@ -305,6 +345,33 @@ private:
 	// (a definition sent with the plain first response never arrives).
 	void define_in_session();
 	void enableAjax() override;
+
+	// The tick (spec 2026-12-15-dynamic-updates-design.md): emitted by
+	// resources/js/live_updates.js through window.ntrLiveTick, defined like
+	// window.ntrInSession, on the period <html data-live-period> names. It
+	// carries the focused element's id and the open popups holding work
+	// (ui::live_facts), which the live screen is handed before live_update.
+	Wt::JSignal<std::string, std::string> m_live_tick{this, "liveTick"};
+	void                                  define_live_tick();
+	// The handler: re-checks the sign-in (a tick finding it ended retires the
+	// tab as a press does), then, when the viewer is still whom and what the
+	// member area was drawn for (ui::live_tick_step_for), refreshes the
+	// header and asks the current live screen for live_update(); otherwise it
+	// is handle_path for the same path, as a navigation.
+	void live_tick(const std::string& focused_id, const std::string& dirty_dialogs);
+	// The header's icons and the Documents link on a tick, never collapsing
+	// an open panel or moving the focus.
+	void live_refresh_header();
+	// <html data-live-period> for this tab now (ui::live_period_ms with the
+	// test-only ceiling): 0 signed out, and before the page has scripts.
+	void update_live_period();
+	// The screen live_tick asks to update in place, set through
+	// render_context::show_live and forgotten by retire_content. Followed
+	// only while m_live_screen_owner, the same object as a Wt::WObject,
+	// still exists.
+	ui::live_screen*                     m_live_screen{nullptr};
+	Wt::Core::observing_ptr<Wt::WObject> m_live_screen_owner;
+	void                                 show_live(ui::live_screen* screen);
 
 	void show_page(const page_entry& page);
 	void show_not_found();

@@ -661,6 +661,35 @@ html.board-pen-near .section-list > [data-drag='on'] > details > summary {
   text-align: right;
 }
 
+// A row another tab's change has just redrawn here (accounts_view's live
+// update): an outline in its own colour, inside the row so the scroll region
+// does not clip it, for about two seconds, then the browser takes the class
+// off. Static: no transition and no animation. Never a fill, so no colour in
+// the row needs a second pair.
+// Drawn on the cells, not the <tr>: WebKit draws no outline on a table row.
+// Top and bottom on every cell, the sides on the first and last, inset so the
+// scroll region never clips them.
+.accounts-table .account-row.account-row-updated > td,
+.accounts-table .account-row.account-row-updated > th {
+  box-shadow:
+    inset 0 3px 0 v.role(account-updated),
+    inset 0 -3px 0 v.role(account-updated);
+}
+
+.accounts-table .account-row.account-row-updated > :first-child {
+  box-shadow:
+    inset 3px 0 0 v.role(account-updated),
+    inset 0 3px 0 v.role(account-updated),
+    inset 0 -3px 0 v.role(account-updated);
+}
+
+.accounts-table .account-row.account-row-updated > :last-child {
+  box-shadow:
+    inset -3px 0 0 v.role(account-updated),
+    inset 0 3px 0 v.role(account-updated),
+    inset 0 -3px 0 v.role(account-updated);
+}
+
 // The role, in words; the fill only reinforces it.
 .role-badge {
   display: inline-block;

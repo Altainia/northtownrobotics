@@ -560,6 +560,17 @@
       bind(dialog);
       dialog.ntrDirty = true;
     },
+    // The ids of the open popups holding work, space-separated, for the
+    // live tick (northtown_app's ntrLiveTick): a screen updating in place
+    // waits while one of its own popups holds typing.
+    dirtyOpen: function () {
+      var open = document.querySelectorAll('dialog[open]');
+      var ids = [];
+      for (var i = 0; i < open.length; i++) {
+        if (open[i].id && dirty(open[i])) ids.push(open[i].id);
+      }
+      return ids.join(' ');
+    },
     // modal_dialog::mark_clean(): what was typed has been used.
     clean: function (id) {
       var dialog = byId(id);

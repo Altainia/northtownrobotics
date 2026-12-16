@@ -22,6 +22,7 @@
 #include "auth/display_name.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
+#include "tasks/board_revision.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/focus.hpp"
@@ -403,9 +404,27 @@ namespace admin
 		return true;
 	}
 
-	void account_manage::build_from(const auth::user_entry& entry)
+	void account_manage::clear_body()
 	{
 		m_body->clear();
+		m_controls    = nullptr;
+		m_role_row    = nullptr;
+		m_role_picker = nullptr;
+		m_role_drawn  = -1;
+		m_number_row  = nullptr;
+		m_number_edit = nullptr;
+		m_number_drawn.clear();
+		m_drawn_print.clear();
+		m_held_stale = false;
+	}
+
+	void account_manage::build_from(const auth::user_entry& entry)
+	{
+		build_keeping(entry, false, false);
+	}
+
+	void account_manage::build_keeping(const auth::user_entry& entry, bool keep_role, bool keep_number)
+	{
 		const auto* const user = &entry;
 		m_label                = user->username;
 
@@ -418,16 +437,100 @@ namespace admin
 			ui::set_plain_text(m_heading, account_name(*user));
 		}
 
-		build_header(*user);
+		keep_role   = keep_role && m_controls != nullptr && m_role_row != nullptr;
+		keep_number = keep_number && m_controls != nullptr && m_number_row != nullptr;
+		// A part kept is drawn from an older account until it is let go.
+		m_held_stale = keep_role || keep_number;
+		if(!keep_role && !keep_number)
+		{
+			clear_body();
+			build_header(*user);
+			auto* const controls = add_div(m_body, "account-manage-controls");
+			m_controls           = controls;
+			build_name(controls, *user);
+			build_signs_in(controls, *user);
+			build_role(controls, *user);
+			build_number(controls, *user);
+			build_grant(controls, *user);
+			build_content_grants(controls, *user);
+			build_person_grants(controls, *user);
+		}
+		else
+		{
+			// A tick with typing in the role's row or the number's: those rows
+			// stay in the page as they are (their elements, their values, the
+			// caret), and everything around them is built again and put in
+			// its place, new widgets moved before they are ever drawn.
+			auto* const controls = m_controls;
+			for(int i = m_body->count() - 1; i >= 0; --i)
+			{
+				if(m_body->widget(i) != controls)
+				{
+					m_body->removeWidget(m_body->widget(i));
+				}
+			}
+			for(int i = controls->count() - 1; i >= 0; --i)
+			{
+				auto* const w = controls->widget(i);
+				if(!(keep_role && w == m_role_row) && !(keep_number && w == m_number_row))
+				{
+					controls->removeWidget(w);
+				}
+			}
+			if(!keep_role)
+			{
+				m_role_row    = nullptr;
+				m_role_picker = nullptr;
+				m_role_drawn  = -1;
+			}
+			if(!keep_number)
+			{
+				m_number_row  = nullptr;
+				m_number_edit = nullptr;
+				m_number_drawn.clear();
+			}
 
-		auto* const controls = add_div(m_body, "account-manage-controls");
-		build_name(controls, *user);
-		build_signs_in(controls, *user);
-		build_role(controls, *user);
-		build_number(controls, *user);
-		build_grant(controls, *user);
-		build_content_grants(controls, *user);
-		build_person_grants(controls, *user);
+			// Whatever `build` appends to `parent` moves to `index`, onwards.
+			const auto build_at = [](Wt::WContainerWidget* parent, int& index, const std::function<void()>& build) {
+				const int before = parent->count();
+				build();
+				const int added = parent->count() - before;
+				for(int k = 0; k < added; ++k)
+				{
+					auto moved = parent->removeWidget(parent->widget(before + k));
+					parent->insertWidget(index++, std::move(moved));
+				}
+			};
+			int top = 0;
+			build_at(m_body, top, [&] { build_header(*user); });
+
+			int index = 0;
+			build_at(controls, index, [&] {
+				build_name(controls, *user);
+				build_signs_in(controls, *user);
+			});
+			if(keep_role)
+			{
+				++index;
+			}
+			else
+			{
+				build_at(controls, index, [&] { build_role(controls, *user); });
+			}
+			if(keep_number)
+			{
+				++index;
+			}
+			else
+			{
+				build_at(controls, index, [&] { build_number(controls, *user); });
+			}
+			build_at(controls, index, [&] {
+				build_grant(controls, *user);
+				build_content_grants(controls, *user);
+				build_person_grants(controls, *user);
+			});
+		}
 		build_name_history(m_body, *user);
 
 		build_links(m_body, *user);
@@ -437,6 +540,43 @@ namespace admin
 		{
 			add_back_link(m_body, "account-manage-back");
 		}
+		m_drawn_print = print_of(*user);
+	}
+
+	std::string account_manage::print_of(const auth::user_entry& user)
+	{
+		// Everything a build draws, as one string, so a tick redraws only
+		// when one of them moved. The viewer's own role and grants too: they
+		// decide which rows are drawn.
+		constexpr char sep = '\x1f';
+		std::string    out;
+		const auto     add = [&out](std::string_view part) {
+      out += part;
+      out += sep;
+		};
+		add(account_name(user));
+		add(user.username);
+		add(auth::to_string(user.user_role));
+		add(set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone));
+		add(user.user_role == auth::role::student ? std::string{} : email_text(m_deps.users, user.id));
+		add(signs_in_with_text(user, m_deps.google_on));
+		add(m_deps.attendance != nullptr ? m_deps.attendance->number_of(user.id).value_or("") : std::string{});
+		for(const bool held:
+		    {user.attendance_editor, user.photo_uploader, user.content_drafter, user.name_self_service,
+		     user.task_creator, m_deps.users.has_usable_credential(user.id), m_deps.users.manager_count() <= 1})
+		{
+			add(held ? "1" : "0");
+		}
+		add(auth::to_string(m_deps.session.user_role));
+		add(std::to_string(m_deps.session.capabilities));
+		for(const auto& change: m_deps.users.name_history(user.id))
+		{
+			add(change.old_name);
+			add(change.new_name);
+			add(changed_by(m_deps.users, change));
+			add(ui::short_when(change.at, m_deps.formats, m_deps.zone));
+		}
+		return out;
 	}
 
 	void account_manage::build_header(const auth::user_entry& user)
@@ -621,7 +761,7 @@ namespace admin
 
 		// A page: in place of the sections, Cancel a link back to the
 		// account's page.
-		m_body->clear();
+		clear_body();
 		ui::add_heading(m_body, "h3", "Change name", "account-manage-name-heading");
 		auto* const form = m_body->addNew<ui::name_form>(std::move(options));
 		form->saved().connect([this](const std::string& stored) { name_saved(stored); });
@@ -723,6 +863,9 @@ namespace admin
 			picker->addItem(std::string{auth::role_label(r)});
 		}
 		picker->setCurrentIndex(role_index(user.user_role));
+		m_role_row    = row;
+		m_role_picker = picker;
+		m_role_drawn  = role_index(user.user_role);
 
 		auto* const apply = ui::add_button(add_div(row, "account-manage-action"), "Change role",
 		                                   ui::button_kind::secondary, "apply-role-" + id);
@@ -811,8 +954,12 @@ namespace admin
 		ui::set_plain_text(label, "Attendance number");
 		label->setStyleClass("attendance-number-label account-manage-label");
 		auto* const value = add_div(row, "account-manage-value");
-		auto* const edit =
-		  value->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
+
+		const auto  number = m_deps.attendance->number_of(user.id).value_or("");
+		auto* const edit   = value->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(number));
+		m_number_row       = row;
+		m_number_edit      = edit;
+		m_number_drawn     = number;
 		edit->setId("attendance-number-" + id);
 		edit->setStyleClass("attendance-number");
 		label->setBuddy(edit);
@@ -1194,6 +1341,15 @@ namespace admin
 			// constructions of "the site plus the path" can drift, and then a
 			// coach reads out one URL while the phone opens another.
 			add_claim_link(parent, m_deps.site_url + m_last_claim_path);
+			// The member set up with it since (another tab's tick drew this):
+			// the link is spent, and the coach should not hand it out again.
+			const auto token = m_last_claim_path.substr(paths::claim_prefix.size());
+			if(m_deps.users.has_usable_credential(m_user_id) && !m_deps.users.claim_token_user(token).has_value())
+			{
+				auto* const used = ui::add_paragraph(parent, "This link has been used.", "claim-link-used");
+				used->setId("claim-link-used");
+				used->setAttributeValue("aria-live", "polite");
+			}
 		}
 	}
 
@@ -1291,7 +1447,7 @@ namespace admin
         app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
       }
 		};
-		m_body->clear();
+		clear_body();
 		// A page puts the reader at its top; in Manage, the safe button
 		// first, as the popup has it.
 		ui::add_inline_confirmation(m_body, std::move(c), page ? ui::inline_focus::none : ui::inline_focus::safe);
@@ -1456,6 +1612,10 @@ namespace admin
 		{
 		case auth::admin_error::none:
 		{
+			// Its task assignments went with it (tasks::purge_assignments_on,
+			// in the removal's transaction): now that it has committed, a board
+			// open elsewhere draws them gone.
+			tasks::raise_board_revision();
 			const auto message = "Deleted the account '" + m_label + "'.";
 			if(m_mode == account_mode::popup && m_on.deleted)
 			{
@@ -1464,7 +1624,7 @@ namespace admin
 				deleted(message);
 				return;
 			}
-			m_body->clear();
+			clear_body();
 			if(m_heading != nullptr)
 			{
 				ui::set_plain_text(m_heading, "Account deleted");
@@ -1498,6 +1658,85 @@ namespace admin
 			break;
 		}
 		refresh();
+	}
+
+	void account_manage::live_update(const ui::live_facts& facts)
+	{
+		m_live_focus.clear();
+		// A popup only, drawing its sections (not a question asked in place
+		// of them, nor the deleted note already said).
+		if(m_mode != account_mode::popup || m_controls == nullptr)
+		{
+			return;
+		}
+		// A question or the name form over Manage: Manage waits beneath it,
+		// so the question's way back (its opener, by id) is still there when
+		// it closes. The first tick after draws what changed meanwhile.
+		if((m_on.confirm != nullptr && m_on.confirm->is_open()) ||
+		   (m_on.name_dialog != nullptr && m_on.name_dialog->is_open()))
+		{
+			// The list may have drawn this change already: the screen asks
+			// again at every tick until Manage has caught up (live_pending).
+			m_live_waited = true;
+			return;
+		}
+		m_live_waited = false;
+
+		// Whether the focus was in Manage, by the id the browser sent.
+		const auto& focused    = facts.focused_id;
+		const bool  focus_here = !focused.empty() && m_body->findById(focused) != nullptr;
+
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			show_deleted();
+			if(focus_here)
+			{
+				m_live_focus = "account-dialog-title";
+				ui::focus_in_place_if_lost({m_live_focus});
+			}
+			return;
+		}
+
+		// The parts holding typing stay: Change role moved and not saved, and
+		// the number typed, or focused (its next keystroke may be on its way).
+		const bool keep_role   = m_role_picker != nullptr && m_role_picker->currentIndex() != m_role_drawn;
+		const bool keep_number = m_number_edit != nullptr && (m_number_edit->text().toUTF8() != m_number_drawn ||
+		                                                      (!focused.empty() && focused == m_number_edit->id()));
+		// Nothing new: done, unless a part kept last time from an older
+		// account can now be let go.
+		if(print_of(*user) == m_drawn_print && (!m_held_stale || keep_role || keep_number))
+		{
+			return;
+		}
+		const bool focus_kept = focus_here && ((keep_role && m_role_row->findById(focused) != nullptr) ||
+		                                       (keep_number && m_number_row->findById(focused) != nullptr));
+		build_keeping(*user, keep_role, keep_number);
+
+		if(!focus_here || focus_kept)
+		{
+			return;
+		}
+		// The same control drawn again, else the heading: never <body>.
+		m_live_focus = m_body->findById(focused) != nullptr ? focused : std::string{"account-dialog-title"};
+		ui::focus_in_place_if_lost({m_live_focus});
+	}
+
+	void account_manage::show_deleted()
+	{
+		// Nothing of the account stays: a claim link shown is a secret for an
+		// account that no longer exists.
+		clear_body();
+		m_found = false;
+		m_last_claim_path.clear();
+		auto* const note = add_div(m_body, "account-manage-deleted");
+		ui::add_paragraph(note, "This account was deleted.", "account-manage-deleted-text")
+		  ->setId("account-manage-deleted");
+		// A close request, answered by dialog.js, whose close the screen hears
+		// as any other.
+		auto* const close = ui::add_button(note, "Close", ui::button_kind::secondary, "account-manage-deleted-close",
+		                                   ui::button_size::small);
+		close->setAttributeValue("data-dialog-action", "request-close");
 	}
 
 	void account_manage::point_confirm_focus(Wt::WWidget* target)
@@ -1591,7 +1830,7 @@ namespace admin
 			gone();
 			return;
 		}
-		m_body->clear();
+		clear_body();
 		m_status.report(account_gone);
 		if(m_heading != nullptr)
 		{

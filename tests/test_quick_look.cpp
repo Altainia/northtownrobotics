@@ -3,6 +3,8 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
@@ -14,6 +16,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/quick_look.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
@@ -29,8 +32,9 @@ namespace
 		                   std::string where = "timeline"):
 		  where_text{std::move(where)}
 		{
-			dialog = root.addNew<ui::modal_dialog>("timeline-dialog", "Task");
-			anchor = root.addNew<Wt::WAnchor>();
+			dialog  = root.addNew<ui::modal_dialog>("timeline-dialog", "Task");
+			confirm = root.addNew<ui::confirm_popup>("timeline-confirm");
+			anchor  = root.addNew<Wt::WAnchor>();
 			anchor->setId("task-name");
 			fallback = root.addNew<Wt::WAnchor>();
 			fallback->setId("today-link");
@@ -44,7 +48,8 @@ namespace
 			                         .site_url  = {},
 			                         .formats   = {},
 			                         .zone      = nullptr,
-			                         .on_viewed = [this] { ++viewed; }},
+			                         .on_viewed = [this] { ++viewed; },
+			                         .confirm   = confirm},
 			  tasks::quick_look_host{
 			    .where          = where_text,
 			    .redraw         = [this] { ++redraws; },
@@ -61,6 +66,7 @@ namespace
 		std::string                        where_text;
 		Wt::WContainerWidget               root;
 		ui::modal_dialog*                  dialog{nullptr};
+		ui::confirm_popup*                 confirm{nullptr};
 		Wt::WAnchor*                       anchor{nullptr};
 		Wt::WAnchor*                       fallback{nullptr};
 		std::unique_ptr<tasks::quick_look> look;
@@ -75,6 +81,32 @@ namespace
 	ui::actor_check coach()
 	{
 		return fixed_actor(auth::capabilities_for(auth::role::coach));
+	}
+
+	// Another person's edit of the task's description: it moves the task's
+	// version and nothing on the board.
+	void edit_elsewhere(tasks::task_db& db, long long id, const std::string& description)
+	{
+		const auto           now = db.find_task(id);
+		tasks::update_fields edit;
+		edit.title        = now->title;
+		edit.description  = description;
+		edit.type_id      = now->type_id;
+		edit.start_date   = now->start_date;
+		edit.end_date     = now->end_date;
+		edit.assignee_ids = now->assignee_ids;
+		REQUIRE(db.update_task(id, edit, now->version, 2).has_value());
+	}
+
+	std::string text_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const text = dynamic_cast<Wt::WText*>(root.findById(id));
+		return text == nullptr ? std::string{"<absent>"} : text->text().toUTF8();
+	}
+
+	Wt::WPushButton* button_in(Wt::WWidget& root, const std::string& id)
+	{
+		return dynamic_cast<Wt::WPushButton*>(root.findById(id));
 	}
 } // namespace
 
@@ -215,4 +247,244 @@ TEST_CASE("a signed-out check opens nothing")
 	CHECK(host.viewed == 0);
 	CHECK(host.held_calls == 0);
 	CHECK(host.announced.empty());
+}
+
+TEST_CASE("live: a task changed elsewhere gets the note once, and the typing is left alone", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-changed"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+
+	// Nothing changed: no note.
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+
+	editor->set_title_for_test("Fix the intake, half typed");
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+
+	CHECK(text_of(host.root, "quick-look-changed") ==
+	      "This task was changed since you opened it. Reload it to see the change.");
+	auto* const reload = button_in(host.root, "quick-look-reload");
+	REQUIRE(reload != nullptr);
+	CHECK(reload->text().toUTF8() == "Reload");
+	// The editor is the same one, holding what was typed.
+	CHECK(host.look->editor() == editor);
+	CHECK(editor->title_value() == "Fix the intake, half typed");
+	CHECK(editor->has_unsaved_work());
+	CHECK(host.dialog->is_open());
+	CHECK(host.redraws == 0);
+
+	// Once: another change and another tick draw nothing more.
+	edit_elsewhere(db, id, "Use the newer roller.");
+	host.look->live_check();
+	host.look->live_check();
+	CHECK(host.look->notes_drawn_for_test() == 1);
+	CHECK(editor->title_value() == "Fix the intake, half typed");
+}
+
+TEST_CASE("live: the editor's own save is no change", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-own"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Fix the intake now");
+	editor->save_for_test();
+	REQUIRE(db.find_task(id)->title == "Fix the intake now");
+
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+	CHECK(host.look->notes_drawn_for_test() == 0);
+}
+
+TEST_CASE("live: a task archived elsewhere says so and offers Close", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-archived"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Typed before the archive");
+
+	SECTION("straight from the open") {}
+	SECTION("after the changed note")
+	{
+		edit_elsewhere(db, id, "First a change.");
+		host.look->live_check();
+		REQUIRE(button_in(host.root, "quick-look-reload") != nullptr);
+	}
+
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+	host.look->live_check();
+
+	CHECK(text_of(host.root, "quick-look-archived") == "This task was archived since you opened it.");
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+	auto* const close = button_in(host.root, "quick-look-archived-close");
+	REQUIRE(close != nullptr);
+	CHECK(close->text().toUTF8() == "Close");
+	// A close request: dialog.js asks first when something is typed.
+	CHECK(close->attributeValue("data-dialog-action").toUTF8() == "request-close");
+	CHECK(host.look->editor() == editor);
+	CHECK(editor->title_value() == "Typed before the archive");
+
+	// Once.
+	const auto drawn = host.look->notes_drawn_for_test();
+	host.look->live_check();
+	CHECK(host.look->notes_drawn_for_test() == drawn);
+
+	// The page no longer shows it once redrawn.
+	host.link_shown = false;
+	host.browser_close();
+	CHECK_FALSE(host.dialog->is_open());
+	CHECK(host.redraws == 1);
+	CHECK(host.announced.empty());
+	CHECK(host.look->focus_returned_to_for_test() == "today-link");
+}
+
+TEST_CASE("live: Reload with nothing typed draws the task again in place", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-reload"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	Wt::Core::observing_ptr<tasks::task_editor> before{host.look->editor()};
+	REQUIRE(before);
+
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	auto* const reload = button_in(host.root, "quick-look-reload");
+	REQUIRE(reload != nullptr);
+	reload->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK_FALSE(host.confirm->is_open());
+	CHECK(host.dialog->is_open());
+	auto* const after = host.look->editor();
+	REQUIRE(after != nullptr);
+	CHECK(after != before.get());
+	CHECK(after->description_value() == "Use the new roller.");
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	CHECK(button_in(host.root, "quick-look-reload") == nullptr);
+	// Not a close: the page behind is not redrawn.
+	CHECK(host.redraws == 0);
+	CHECK(host.viewed == 2);
+
+	// The new drawing is the baseline: no note until the next change.
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed").empty());
+	edit_elsewhere(db, id, "Use the newest roller.");
+	host.look->live_check();
+	CHECK(text_of(host.root, "quick-look-changed") ==
+	      "This task was changed since you opened it. Reload it to see the change.");
+}
+
+TEST_CASE("live: Reload with something typed asks first", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-reload-ask"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	editor->set_title_for_test("Half typed");
+
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	auto* const reload = button_in(host.root, "quick-look-reload");
+	REQUIRE(reload != nullptr);
+	reload->clicked().emit(Wt::WMouseEvent{});
+
+	auto* const question = dynamic_cast<ui::modal_dialog*>(host.confirm->findById("timeline-confirm"));
+	REQUIRE(question != nullptr);
+	CHECK(question->is_open());
+	CHECK(question->title() == "Discard what you've entered?");
+	CHECK(host.look->editor() == editor);
+
+	auto* const keep = button_in(*host.confirm, "quick-look-reload-confirm-safe");
+	REQUIRE(keep != nullptr);
+	CHECK(keep->text().toUTF8() == "Keep editing");
+	keep->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(question->is_open());
+	CHECK(host.look->editor() == editor);
+	CHECK(editor->title_value() == "Half typed");
+	CHECK(button_in(host.root, "quick-look-reload") != nullptr);
+
+	reload->clicked().emit(Wt::WMouseEvent{});
+	auto* const discard = button_in(*host.confirm, "quick-look-reload-confirm-action");
+	REQUIRE(discard != nullptr);
+	CHECK(discard->text().toUTF8() == "Discard");
+	CHECK(discard->hasStyleClass("button-destructive"));
+	discard->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(question->is_open());
+	REQUIRE(host.look->editor() != nullptr);
+	CHECK(host.look->editor() != editor);
+	CHECK(host.look->editor()->title_value() == "Fix the intake");
+	CHECK(host.look->editor()->description_value() == "Use the new roller.");
+	CHECK(host.dialog->is_open());
+	CHECK(db.find_task(id)->title == "Fix the intake");
+}
+
+TEST_CASE("live: a closed quick look checks nothing", "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-closed"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->live_check();
+	host.look->open(id);
+	host.browser_close();
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	CHECK(host.look->notes_drawn_for_test() == 0);
+	CHECK(host.redraws == 1);
 }

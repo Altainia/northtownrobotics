@@ -23,7 +23,7 @@ import {
   openManagePopup,
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
 import { expectToast, expectToastContaining, toastContaining } from '../toasts';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
@@ -867,6 +867,9 @@ test.describe('accounts', () => {
     try {
       await createAccount(page, username, 'Gone Soon', 'Student');
       await openManagePopup(page, username);
+      // Manage stays as it was drawn, as before its next tick: the press
+      // below is what finds the account gone.
+      await holdLiveTicks(page);
       const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
 
       await deleteAccountIfPresent(other.page, username);

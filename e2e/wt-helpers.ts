@@ -118,6 +118,30 @@ export async function gotoSettled(page: Page, url: string) {
   return response;
 }
 
+// Stop this page's live tick (resources/js/live_updates.js), as a tab whose
+// next tick has not come yet: for a test of what a press finds when another
+// browser changed something since the page was drawn, which a tick would
+// otherwise draw first. live_updates.js watches the attribute; the next
+// navigation's response sets it again.
+//
+// It waits for the page's own period first: the Ajax upgrade's response sets
+// it, and a hold written before that response would be overwritten by it.
+export async function holdLiveTicks(page: Page) {
+  await page.waitForFunction(() => /^[1-9][0-9]*$/.test(document.documentElement.getAttribute('data-live-period') ?? ''));
+  await page.evaluate(() => document.documentElement.setAttribute('data-live-period', '0'));
+}
+
+// Make this page's live tick come every `ms` milliseconds, for a test of what a
+// tick draws on a page whose own period is a minute (the bell, the mail icon,
+// the Documents link): the page-local stand-in for the server's test-only
+// NORTHTOWN_E2E_LIVE_PERIOD_MS, which would shorten every page's period for
+// every spec on the shared server. The server answers a tick the same way
+// whatever its period; the period itself is live_updates.js's unit test's and
+// ui::live_period_ms's. The next navigation's response may set it again.
+export async function hurryLiveTicks(page: Page, ms: number) {
+  await page.evaluate((period) => document.documentElement.setAttribute('data-live-period', String(period)), ms);
+}
+
 export async function reloadSettled(page: Page) {
   const response = await page.reload();
   await settle(page);

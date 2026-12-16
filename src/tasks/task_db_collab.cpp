@@ -979,6 +979,24 @@ namespace tasks
 		return out;
 	}
 
+	tasks::unread_summary task_db::unread_summary(long long user_id)
+	{
+		using row_t = std::tuple<long long, long long, long long>;
+		Wt::Dbo::Transaction t{dbo()};
+		const auto           row =
+		  bind_notification_filter(dbo()
+		                             .query<row_t>(std::string{"select count(*), coalesce(max(n.id), 0), "
+		                                                       "coalesce(sum(n.id), 0)"} +
+		                                           notification_from)
+		                             .where(notification_where(false, 0)),
+		                           user_id, 0)
+		    .resultValue();
+		t.commit();
+		return tasks::unread_summary{.count     = static_cast<std::size_t>(std::get<0>(row)),
+		                             .newest_id = std::get<1>(row),
+		                             .id_sum    = std::get<2>(row)};
+	}
+
 	std::vector<notification_entry> task_db::notifications_for(long long user_id, bool include_read,
 	                                                           long long before_id, std::size_t limit)
 	{

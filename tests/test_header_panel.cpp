@@ -52,6 +52,13 @@ namespace
 	{
 		std::size_t count{0};
 		int         fills{0};
+		// What the host says it shows, and how often it was asked to load,
+		// count and name: a live_refresh() with an unchanged fingerprint
+		// asks none of the last three.
+		std::string fingerprint{"0"};
+		int         loads{0};
+		int         counts{0};
+		int         names{0};
 
 		ui::header_panel_config config(ui::actor_check check)
 		{
@@ -60,14 +67,23 @@ namespace
 			  .glyph       = ui::icon::envelope,
 			  .outside_key = "ntThingOutside",
 			  .name_for =
-			    [](std::size_t n) { return n == 0 ? std::string{"Things"} : "Things: " + std::to_string(n) + " new"; },
+			    [this](std::size_t n) {
+				    ++names;
+				    return n == 0 ? std::string{"Things"} : "Things: " + std::to_string(n) + " new";
+			    },
 			  .fill =
 			    [this](Wt::WContainerWidget* panel) {
 				    ++fills;
 				    ui::add_block(panel, "Row count " + std::to_string(count), "thing-row");
 			    },
-			  .count = [this] { return count; },
-			  .check = std::move(check),
+			  .count =
+			    [this] {
+				    ++counts;
+				    return count;
+			    },
+			  .check       = std::move(check),
+			  .fingerprint = [this] { return fingerprint; },
+			  .load        = [this] { ++loads; },
 			};
 		}
 	};
@@ -202,4 +218,137 @@ TEST_CASE("a press whose actor_check answers signed-out opens nothing", "[header
 	CHECK(panel.toggle()->attributeValue("aria-expanded") == "false");
 	CHECK_FALSE(panel.outside_listener_armed());
 	CHECK(render(panel).find("Row count 4") == std::string::npos);
+}
+
+TEST_CASE("live_refresh() with the panel open renames the button and leaves the panel and its rows as they are",
+          "[header_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	fake_host host;
+	host.count = 2;
+	ui::header_panel panel{host.config(live_actor())};
+	panel.refresh();
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(panel.is_open());
+	REQUIRE(host.fills == 1);
+
+	// The person is reading a row of the open panel.
+	auto* const row = panel.panel()->widget(0);
+	row->setFocus(true);
+
+	// Something new arrived.
+	host.count       = 3;
+	host.fingerprint = "1";
+	panel.live_refresh();
+
+	CHECK(span_text(*panel.toggle(), "visually-hidden") == "Things: 3 new");
+	CHECK(span_text(*panel.toggle(), "notification-count") == "3");
+	CHECK(panel.is_open());
+	CHECK(panel.toggle()->attributeValue("aria-expanded") == "true");
+	CHECK(panel.outside_listener_armed());
+	// The rows are the ones the person is reading, the focus with them.
+	CHECK(host.fills == 1);
+	CHECK(panel.panel()->widget(0) == row);
+	CHECK(render(panel).find("Row count 2") != std::string::npos);
+	CHECK(Wt::WApplication::instance()->focusedWidget() == row);
+
+	// Closed and opened again, the rows are the new ones.
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE_FALSE(panel.is_open());
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(panel.is_open());
+	CHECK(host.fills == 2);
+	CHECK(render(panel).find("Row count 3") != std::string::npos);
+	CHECK(render(panel).find("Row count 2") == std::string::npos);
+
+	// An open with nothing new since keeps the rows it has.
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	CHECK(host.fills == 2);
+}
+
+TEST_CASE("live_refresh() with the panel closed redraws the rows at once, so the next open shows the new row",
+          "[header_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	fake_host host;
+	host.count = 1;
+	ui::header_panel panel{host.config(live_actor())};
+	panel.refresh();
+	REQUIRE(host.loads == 1);
+
+	host.count       = 2;
+	host.fingerprint = "2";
+	panel.live_refresh();
+
+	CHECK(host.loads == 2);
+	CHECK(host.fills == 2);
+	CHECK_FALSE(panel.is_open());
+	CHECK(span_text(*panel.toggle(), "visually-hidden") == "Things: 2 new");
+
+	panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	CHECK(host.fills == 2);
+	CHECK(render(panel).find("Row count 2") != std::string::npos);
+}
+
+TEST_CASE("live_refresh() with an unchanged fingerprint loads, asks and redraws nothing", "[header_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	fake_host host;
+	host.count = 4;
+	ui::header_panel panel{host.config(live_actor())};
+	panel.refresh();
+	const auto before = render(panel);
+	const auto loads  = host.loads;
+	const auto counts = host.counts;
+	const auto names  = host.names;
+	const auto fills  = host.fills;
+
+	SECTION("closed")
+	{
+		panel.live_refresh();
+		CHECK_FALSE(panel.is_open());
+	}
+	SECTION("open")
+	{
+		panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(panel.is_open());
+		panel.live_refresh();
+		CHECK(panel.is_open());
+		panel.toggle()->clicked().emit(Wt::WMouseEvent{});
+	}
+	CHECK(host.loads == loads);
+	CHECK(host.counts == counts);
+	CHECK(host.names == names);
+	CHECK(host.fills == fills);
+	CHECK(render(panel) == before);
+}
+
+TEST_CASE("refresh() reads the fingerprint before it loads, so a change during the load is seen by the next tick",
+          "[header_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	fake_host               host;
+	ui::header_panel_config config = host.config(live_actor());
+	// A write lands while the host loads: the load sees count 1, and the
+	// fingerprint moves on to "after".
+	config.load = [&host] {
+		++host.loads;
+		host.count       = 1;
+		host.fingerprint = "after";
+	};
+	ui::header_panel panel{std::move(config)};
+	panel.refresh();
+	REQUIRE(host.loads == 1);
+
+	panel.live_refresh();
+	CHECK(host.loads == 2);
 }

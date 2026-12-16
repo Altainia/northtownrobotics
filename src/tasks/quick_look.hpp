@@ -2,6 +2,12 @@
 
 #include <Wt/WWidget.h>
 
+namespace Wt
+{
+	class WContainerWidget;
+	class WText;
+}
+
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -116,21 +122,62 @@ namespace tasks
 		// The open task's title, following a save that renames it.
 		const std::string& title() const { return m_title; }
 
+		// A tick's check of the open task (the board's live_update; the
+		// timeline has no ticks). The editor is never redrawn and nothing
+		// typed is touched: when the row's version has moved past the one the
+		// editor last loaded, a note at the top of the popup says so, once,
+		// in a polite region (#quick-look-changed) with Reload
+		// (#quick-look-reload), which asks "Discard what you've entered?" in
+		// deps.confirm first when the editor holds unsaved work. Archived or
+		// gone, the note says so (#quick-look-archived) with Close, a close
+		// request (dialog.js asks before discarding typing), in place of the
+		// changed note. Nothing while no quick look is open.
+		void live_check();
+		// How many notes this use has drawn: 0, 1, or 2 (changed, then archived).
+		int notes_drawn_for_test() const { return m_notes_drawn; }
+
 		// The DOM id the last close sent focus to.
 		const std::string& focus_returned_to_for_test() const { return m_returned_focus; }
 
 	private:
+		enum class note_kind
+		{
+			none,
+			changed,
+			archived,
+		};
+
+		// Draws the task's editor (and its empty note) in a new holder in the
+		// open dialog's content: open()'s and Reload's shared half.
+		void fill(const task_entry& task, const auth::capability_set& held);
 		void closed(long long task_id, Wt::WWidget* holder);
 		void return_focus_to(const Wt::WWidget& target);
+		void show_note(note_kind kind);
+		void reload_pressed();
+		// Draws the task again in the open popup, retiring the current
+		// holder (the press may be running inside it). Returns the control
+		// the focus belongs on, or null when nothing was drawn.
+		Wt::WWidget* reload();
 
-		ui::modal_dialog&          m_dialog;
-		quick_look_deps            m_deps;
-		quick_look_host            m_host;
-		task_editor*               m_editor{nullptr};
+		ui::modal_dialog& m_dialog;
+		quick_look_deps   m_deps;
+		quick_look_host   m_host;
+		task_editor*      m_editor{nullptr};
+		long long         m_task_id{0};
+		// The use's holder (note and editor), and the note's parts.
+		Wt::WContainerWidget*      m_holder{nullptr};
+		Wt::WContainerWidget*      m_note{nullptr};
+		Wt::WText*                 m_changed_text{nullptr};
+		Wt::WText*                 m_archived_text{nullptr};
+		Wt::WContainerWidget*      m_note_actions{nullptr};
+		note_kind                  m_note_kind{note_kind::none};
+		int                        m_notes_drawn{0};
 		std::string                m_title;
 		std::optional<std::string> m_archived_title;
 		std::string                m_returned_focus;
-		// Last, so it goes before anything it might reach.
+		// Last, so they go before anything they might reach.
 		std::unique_ptr<Wt::WWidget> m_retired;
+		// The note's previous actions, replaced by the archived note.
+		std::unique_ptr<Wt::WWidget> m_retired_actions;
 	};
 } // namespace tasks

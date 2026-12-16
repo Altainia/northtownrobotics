@@ -63,6 +63,13 @@ namespace contact
 		// calls `focus_away`.
 		void refresh() override;
 
+		// A tick's refresh: asks `shown` first. An icon appearing or going
+		// away is a refresh() (with its focus rule: a hidden icon has no
+		// panel to keep open); one staying hidden reads nothing more; one
+		// staying shown is header_panel::live_refresh(), which renames it
+		// only when new_summary_for moved and never closes its open panel.
+		void live_refresh() override;
+
 	private:
 		contact_db& m_db;
 		long long   m_viewer_id{0};
@@ -72,13 +79,19 @@ namespace contact
 		shown_source                m_shown;
 		focus_away_action           m_focus_away;
 
-		// The last load: the uncapped count and the rows the panel shows.
+		// The last load: whether the icon is shown, the uncapped count and
+		// the rows the panel shows.
+		bool                        m_loaded_shown{false};
 		std::size_t                 m_total{0};
 		std::vector<contact_notice> m_newest;
 
 		// Static, because it runs in the base initializer, before `self` is
 		// constructed (notification_badge::config_for's reason).
 		static ui::header_panel_config config_for(mail_badge* self, ui::actor_check check);
+
+		// header_panel_config::load: asks `shown`, then the count and the
+		// newest rows, or blanks them.
+		void load();
 
 		void build_panel(Wt::WContainerWidget* panel);
 	};

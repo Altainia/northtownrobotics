@@ -35,31 +35,3 @@ nightly from cron, taking the database with `sqlite3 … ".backup"` (never a cop
 it with `media/`, `data/content` and `data/wt_config.xml` (which holds secrets: the destination must be
 private) into one dated archive, sending it off the server, keeping a set number of days, and the restore
 steps in the README, tried once on a scratch server.
-
-## Dynamic site updates
-
-Found by the partner on 2026-12-15 with two sessions open: a notification, a new contact message or a
-claim link used in one did not show in the other until it was clicked. That is by design today. Nothing
-on the site is pushed: there is no server push (no `WServer::post`, no `enableUpdates`), so the bell, the
-mail icon and their counts, the task board, and every list update at the tab's next navigation or press
-(`render_context::refresh_notifications`, the member area's refresh), and an idle tab shows what it showed
-when it was drawn (`docs/known-issues.md`, "An idle tab learns at its next click").
-
-The next step is Wt's server push for the places where waiting for a click misleads: the bell's and the mail
-icon's counts and panels; the task board (a card moved, added or archived by someone else); and the coach's
-`/admin/accounts`, whose "Signs in with" and Not set up should change when a claim link is used. Each
-session that wants updates calls `enableUpdates(true)`; a write that changes what another session shows
-posts to each affected session (`WServer::post` with its session id, which needs a server-wide registry of
-live sessions by account and by screen, kept under a lock and emptied as sessions end), and that session
-redraws only what changed, then `triggerUpdate()`. Never a redraw that moves the focus, scrolls, closes an
-open popup or panel, or discards typing: an update arriving while someone types in the task page or a
-drafted editor must wait or touch only the counts.
-
-Costs and risks: each pushed session holds a long poll (or a WebSocket) open to the server, so the number
-of open connections and file descriptors grows with open tabs, on a server that has already run out of
-open files once (`2026-12-11-shared-connections-design.md`); the posted function runs in the target
-session's own event, on whatever thread Wt gives it, so it must take the stores through
-`db::settle_this_thread` and the shared connections like any other event, and must never hold another
-session's widgets. Caddy must pass the long poll through without buffering or a short timeout. The e2e suite
-would need two-context tests for each pushed screen, and the screen reader checks (a count changing under
-the reader, said politely or not at all) before release.

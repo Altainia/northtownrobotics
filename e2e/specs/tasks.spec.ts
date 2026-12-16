@@ -17,6 +17,7 @@ import {
   answerLeave,
   clickSettled,
   gotoSettled,
+  holdLiveTicks,
   markUnscripted,
   nativeDialogs,
   setForm,
@@ -4217,6 +4218,8 @@ test.describe('a student holding the task grant', () => {
       await signIn(page, captain);
       await gotoSettled(page, '/tasks');
       await expect(page.locator('#board-new-task')).toBeVisible();
+      // The press is what finds the change here, so no tick may draw it first.
+      await holdLiveTicks(page);
 
       const admin = await grantMembers.adminPage(browser);
       try {
