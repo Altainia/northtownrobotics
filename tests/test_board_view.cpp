@@ -2840,6 +2840,48 @@ TEST_CASE("live: the New task popup holding typing holds the board; a clean one 
 	CHECK(b.board->dialog_open_for_test());
 }
 
+TEST_CASE("live: a moved focused card is said as a toast, and a refusal on show stays in the summary")
+{
+	live_board b{"board-live-refusal-stays"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	b.open();
+
+	// A stale move refused: said in the summary, which stays until the board
+	// next speaks of a press.
+	b.move(mount, tasks::status::done);
+	b.board->move_for_test(mount, tasks::status::review);
+	const std::string refusal = "Mount was not moved: someone else moved it to Done. The board has been updated.";
+	REQUIRE(board_says(*b.board) == refusal);
+
+	b.move(wire, tasks::status::review);
+	b.tick(b.board->move_button_id_for(wire));
+
+	CHECK(b.column_of(wire) == "review");
+	auto* const summary = dynamic_cast<Wt::WText*>(b.board->findById("board-summary"));
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->text().toUTF8() == refusal);
+	auto* const area = dynamic_cast<ui::toast_area*>(b.app.findWidget("toasts"));
+	REQUIRE(area != nullptr);
+	CHECK(area->said() == "Wire moved to Review.");
+}
+
+TEST_CASE("live: a quick look opened after New task lets go of the New task form, even on a task gone since")
+{
+	live_board b{"board-live-quick-look-form"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	b.open();
+	b.board->open_new_task_for_test(std::nullopt);
+	REQUIRE(b.board->new_task_form_for_test() != nullptr);
+	b.board->close_dialog_for_test();
+
+	REQUIRE(b.db.archive_task(mount, b.db.find_task(mount).value().version, 2).has_value());
+	b.board->open_quick_look_for_test(mount);
+
+	CHECK(b.board->new_task_form_for_test() == nullptr);
+}
+
 TEST_CASE("live: a change no card draws redraws nothing")
 {
 	live_board b{"board-live-quiet"};

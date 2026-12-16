@@ -118,6 +118,15 @@ export async function gotoSettled(page: Page, url: string) {
   return response;
 }
 
+// Stop this page's live tick (resources/js/live_updates.js), as a tab whose
+// next tick has not come yet: for a test of what a press finds when another
+// browser changed something since the page was drawn, which a tick would
+// otherwise draw first. live_updates.js watches the attribute; the next
+// navigation's response sets it again.
+export async function holdLiveTicks(page: Page) {
+  await page.evaluate(() => document.documentElement.setAttribute('data-live-period', '0'));
+}
+
 export async function reloadSettled(page: Page) {
   const response = await page.reload();
   await settle(page);

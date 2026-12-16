@@ -35,6 +35,7 @@
 #include "widgets/outside_press.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/toast.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -1034,11 +1035,10 @@ namespace tasks
 	void board_view::open_quick_look(long long task_id)
 	{
 		m_quick_look->open(task_id);
-		// The dialog's content was replaced, the New task form with it.
-		if(m_quick_look->editor() != nullptr)
-		{
-			m_form = nullptr;
-		}
+		// The dialog's content was replaced, the New task form with it; and
+		// when nothing opened (the task gone since), a New task form closed
+		// earlier is no longer one to wait for (live_waits).
+		m_form = nullptr;
 	}
 
 	const Wt::WWidget& board_view::focus_elsewhere() const
@@ -1410,7 +1410,9 @@ namespace tasks
 				const auto now = placed.at(task_id)->column;
 				if(was != before.end() && was->column != now)
 				{
-					m_status.announce(shown.at(task_id)->title + " moved to " + std::string{status_label(now)} + ".");
+					// A toast, never announce(): a refusal still on show in
+					// the summary is the person's own press's, and stays.
+					ui::toast(shown.at(task_id)->title + " moved to " + std::string{status_label(now)} + ".");
 				}
 			}
 			else if(in(changes.removed))
@@ -1428,7 +1430,7 @@ namespace tasks
 				{
 					if(const auto title = before_titles.find(task_id); title != before_titles.end())
 					{
-						m_status.announce(title->second + " was archived.");
+						ui::toast(title->second + " was archived.");
 					}
 				}
 			}
