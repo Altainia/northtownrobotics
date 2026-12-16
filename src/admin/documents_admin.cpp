@@ -155,11 +155,8 @@ namespace admin
 			const auto zone  = highlight_zone();
 			const auto until = std::chrono::time_point_cast<std::chrono::seconds>(d.highlight_until.toTimePoint());
 			const auto last  = documents::last_day_of(until, zone);
-			// The day now falls on: the last day of a span ending a second from now.
-			const auto today = documents::last_day_of(
-			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()) +
-			    std::chrono::seconds{1},
-			  zone);
+			const auto today = documents::today_in(
+			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()), zone);
 			return "until " + display::short_date(last, formats, last.year() != today.year());
 		}
 
@@ -1173,7 +1170,12 @@ namespace admin
 			auto* const           rows = ui::add_scrolling_table(body, "Documents under " + heading.title, &header_row);
 			// The grips' column: named, but only for a screen reader.
 			ui::add_header_cell(header_row, "Move")->setStyleClass("visually-hidden");
-			for(const auto* const label: {"Document", "Type and size", "Who can open it", "Actions"})
+			ui::add_header_cell(header_row, "Document");
+			// The highlight's column: named only for a screen reader too, so a
+			// list with nothing highlighted is no wider than it was; a pill
+			// in it reads beside the title.
+			ui::add_header_cell(header_row, "Highlight")->setStyleClass("visually-hidden");
+			for(const auto* const label: {"Type and size", "Who can open it", "Actions"})
 			{
 				ui::add_header_cell(header_row, label);
 			}
@@ -1225,13 +1227,13 @@ namespace admin
 		auto* const title = ui::add_row_header(row, d.title);
 		title->setStyleClass("documents-admin-title");
 		const bool highlighted = documents::highlighted_now(d, Wt::WDateTime::currentDateTime());
+		// The state, and for the coach when it ends: a reader is never told
+		// the end (the spec's non-goal), only this tab. A cell of its own,
+		// never inside the row header, which names the row by its title alone
+		// for every cell a screen reader reads.
+		auto* const state = ui::add_data_cell(row, "documents-admin-highlight");
 		if(highlighted)
 		{
-			// The state, and for the coach when it ends: a reader is never
-			// told the end (the spec's non-goal), only this tab.
-			auto* const cell  = static_cast<Wt::WContainerWidget*>(title->parent());
-			auto* const state = cell->addNew<Wt::WContainerWidget>();
-			state->setStyleClass("documents-highlight-state");
 			auto* const pill = ui::add_text(state, "Highlighted", "state-pill state-pill-highlighted");
 			pill->setId("documents-highlighted-" + key);
 			ui::add_text(state, " " + highlight_end_words(d, m_deps.formats), "documents-highlight-end")

@@ -108,6 +108,31 @@
   padding: v.$space-xs 0;
 }
 
+// The Documents link while a highlight counts for the viewer
+// (documents::show_documents_link): a light gold fill and a steady soft glow,
+// never animated or transitioned at any motion setting. Its words are measured
+// on the fill (body-highlight); the glow is decoration, and its name says
+// ", N highlighted". Under forced colours the fill and glow are discarded, so
+// an outline stands in.
+.member-area a.member-link-highlighted {
+  padding: v.$space-xs v.$space-sm;
+  border-radius: 4px;
+  background: v.role(highlight-surface);
+  color: v.role(text);
+  box-shadow: 0 0 0.5rem 0.125rem v.role(highlight-glow);
+}
+
+@media (forced-colors: active) {
+  .member-area a.member-link-highlighted {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .member-area a.member-link-highlighted:focus-visible {
+    outline-color: CanvasText;
+  }
+}
+
 // The Menu button: hidden on a wide screen. Its look is the header toggle
 // family (_buttons.scss).
 #nav-toggle {

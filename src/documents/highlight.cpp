@@ -7,22 +7,32 @@
 
 namespace documents
 {
+	using std::chrono::sys_seconds;
+	using std::chrono::year_month_day;
+
+	year_month_day today_in(sys_seconds now, const std::chrono::time_zone* zone)
+	{
+		if(zone == nullptr)
+		{
+			return year_month_day{std::chrono::floor<std::chrono::days>(now)};
+		}
+		return attendance::local_day(now, zone);
+	}
+
+	documents_link documents_link_for(std::size_t counted)
+	{
+		if(counted == 0)
+		{
+			return {.style_class = {}, .name = "Documents", .hidden_rest = {}};
+		}
+		auto rest = ", " + std::to_string(counted) + " highlighted";
+		return {.style_class = "member-link-highlighted", .name = "Documents" + rest, .hidden_rest = std::move(rest)};
+	}
+
 	namespace
 	{
-		using std::chrono::sys_seconds;
-		using std::chrono::year_month_day;
-
 		constexpr int most_days  = 365;
 		constexpr int most_weeks = 52;
-
-		year_month_day today_in(sys_seconds now, const std::chrono::time_zone* zone)
-		{
-			if(zone == nullptr)
-			{
-				return year_month_day{std::chrono::floor<std::chrono::days>(now)};
-			}
-			return attendance::local_day(now, zone);
-		}
 
 		// The day's next local midnight: day_bounds' end, or UTC's.
 		sys_seconds end_of(year_month_day day, const std::chrono::time_zone* zone)

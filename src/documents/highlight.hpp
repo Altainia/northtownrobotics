@@ -71,6 +71,9 @@ namespace documents
 	// included, since only the end is stored.
 	std::chrono::year_month_day last_day_of(std::chrono::sys_seconds until, const std::chrono::time_zone* zone);
 
+	// The day `now` falls on in `zone` (null: UTC).
+	std::chrono::year_month_day today_in(std::chrono::sys_seconds now, const std::chrono::time_zone* zone);
+
 	// Became highlighted, and (indefinitely, or not yet at its end).
 	inline bool highlighted_now(const document_entry& d, const Wt::WDateTime& now)
 	{
@@ -95,4 +98,17 @@ namespace documents
 	highlight_view highlights_for(const auth::session_data& viewer, const std::vector<document_entry>& docs,
 	                              const std::vector<highlight_role_entry>& roles,
 	                              const std::optional<Wt::WDateTime>& seen_at, const Wt::WDateTime& now);
+
+	// The member area's Documents link (spec "The Documents link"): while any
+	// highlight counts for the viewer (highlight_view::counted, seen or not),
+	// the class `member-link-highlighted` and the name "Documents, N
+	// highlighted", its ", N highlighted" visually hidden; else no class and
+	// plain "Documents".
+	struct documents_link
+	{
+		std::string style_class;
+		std::string name;
+		std::string hidden_rest;
+	};
+	documents_link documents_link_for(std::size_t counted);
 } // namespace documents

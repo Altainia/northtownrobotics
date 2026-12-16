@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WJavaScript.h>
 
@@ -127,6 +128,9 @@ private:
 	// session is still the member it was built for, holding
 	// administer_site) every time, and hides itself while the answer is no.
 	contact::mail_badge* m_mail_badge{nullptr};
+	// The member area's Documents link, non-owning and reset with the
+	// badges: its glow and ", N highlighted" follow refresh_documents_link.
+	Wt::WAnchor* m_documents_link{nullptr};
 	// Whether the badges above were built in this event, so handle_path's
 	// own refresh would load what their constructors just did: marked by
 	// populate_member_area, forgotten by notify at the next event.
@@ -280,6 +284,11 @@ private:
 	// session still owns them. One body for
 	// render_context::refresh_notifications and the Dates and times save.
 	void refresh_badge();
+
+	// The Documents link's class and name for the highlights that count for
+	// this member now (documents::show_documents_link). On every refresh
+	// the member area already does, and at its build.
+	void refresh_documents_link();
 
 	void handle_path(const std::string& path);
 

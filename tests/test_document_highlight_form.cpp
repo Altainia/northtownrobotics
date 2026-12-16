@@ -398,3 +398,33 @@ TEST_CASE("document_highlight_form: the page answers on its path and nowhere und
 	CHECK(admin::make_documents_screen("/admin/documents/x/highlight", ctx) == nullptr);
 	CHECK(has(render(*f.open("/admin/documents/999999/highlight")), "That document no longer exists."));
 }
+
+// The row's header names the document by its title alone, highlighted or not:
+// the pill and the end words sit in a cell of their own, never inside the
+// <th scope="row"> a screen reader repeats for every cell of the row.
+TEST_CASE("document_highlight_form: the Highlighted pill and its end are outside the row header",
+          "[document_highlight_form]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	highlight_fixture           f;
+	highlight_until(f, day_from_today(10));
+	auto       screen = f.open();
+	const auto html   = render(*screen);
+
+	const auto pill = html.find("id=\"documents-highlighted-" + f.key() + "\"");
+	const auto end  = html.find("id=\"documents-highlight-end-" + f.key() + "\"");
+	REQUIRE(pill != std::string::npos);
+	REQUIRE(end != std::string::npos);
+	const auto row_start = html.rfind("<tr", pill);
+	const auto th_start  = html.find("<th", row_start);
+	const auto th_end    = html.find("</th>", th_start);
+	REQUIRE(th_start != std::string::npos);
+	CHECK(html.substr(th_start, th_end - th_start).find("Permission slip") != std::string::npos);
+	CHECK((pill < th_start || pill > th_end));
+	CHECK((end < th_start || end > th_end));
+	// In a cell of the same row.
+	CHECK(pill < html.find("</tr>", row_start));
+	CHECK(html.rfind("<td", pill) > th_end);
+}

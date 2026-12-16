@@ -618,6 +618,7 @@ void northtown_app::handle_path(const std::string& path)
 		{
 			m_mail_badge->refresh();
 		}
+		refresh_documents_link();
 	});
 
 	// Retired, not destroyed: this may be running inside a handler of a widget
@@ -807,6 +808,22 @@ void northtown_app::refresh_badge()
 	{
 		m_mail_badge->refresh();
 	}
+	refresh_documents_link();
+}
+
+void northtown_app::refresh_documents_link()
+{
+	if(m_documents_link == nullptr || !m_session.logged_in || m_session.user_id != m_member_area_user_id)
+	{
+		return;
+	}
+	// Counted, seen or not: the glow stays while any highlight with this
+	// member's own role ticked runs, so no last visit is read.
+	const auto counted =
+	  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(), std::nullopt,
+	                            Wt::WDateTime::currentDateTime())
+	    .counted;
+	documents::show_documents_link(m_documents_link, counted);
 }
 
 void northtown_app::populate_member_area()
@@ -816,6 +833,7 @@ void northtown_app::populate_member_area()
 	m_notification_badge          = nullptr;
 	m_notification_badge_owner_id = 0;
 	m_mail_badge                  = nullptr;
+	m_documents_link              = nullptr;
 	m_member_area_user_id         = m_session.user_id;
 	m_member_area_capabilities    = m_session.capabilities;
 
@@ -841,13 +859,15 @@ void northtown_app::populate_member_area()
 		auto* const link = area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{path}}, label);
 		link->setId(id);
 		m_member_controls.push_back({id, link});
+		return link;
 	};
 	// Documents for every signed-in role, first: for a parent it is the
 	// only link here. try_documents_path's check is the sign-in alone (each
 	// document's own roles decide what the page lists).
 	if(m_session.logged_in)
 	{
-		add_link(paths::documents_path, "Documents", "member-documents");
+		m_documents_link = add_link(paths::documents_path, "Documents", "member-documents");
+		refresh_documents_link();
 	}
 	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{

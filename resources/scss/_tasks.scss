@@ -2100,7 +2100,22 @@ html:has(.task-save-bar) {
   border-bottom: 1px solid v.role(divider);
 }
 
+// The document notice (notification_badge::build_document_row): one row,
+// its sentence a link that wraps, set apart from what follows by the same
+// rule as a group.
+.notification-documents-row {
+  margin-bottom: v.$space-sm;
+  padding: v.$space-xs 0 v.$space-sm;
+  border-bottom: 1px solid v.role(divider);
+}
+
+.notification-documents-link {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .notification-attendance-group:last-child,
+.notification-documents-row:last-child,
 .mail-group:last-child {
   margin-bottom: 0;
   padding-bottom: 0;
@@ -2118,6 +2133,7 @@ html:has(.task-save-bar) {
 }
 
 .notification-attendance-group + .notifications-view-all,
+.notification-documents-row + .notifications-view-all,
 .mail-group + .mail-view-inbox {
   margin-top: 0;
   padding-top: 0;
