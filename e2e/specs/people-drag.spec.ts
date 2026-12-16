@@ -10,7 +10,8 @@ import {
   peopleDragWebkitAdminStateFile,
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { gotoPersonPage, personCard } from '../people';
 import { expectToast } from '../toasts';
 
 // Dragging a person's card to a new place in its grid on /admin/media/people
@@ -169,6 +170,55 @@ test.describe('dragging a card', () => {
     await expect(page.locator('dialog#person-dialog[open]')).toHaveCount(0);
 
     expect(await publicOrder(page, '/frc', '.staff-card h3', prefix)).toEqual(after);
+  });
+
+  // A drop is refused only when the people drawn either side of it are gone or
+  // swapped (list_order::place_in_list, as on the Pages list): a coach added
+  // to the shared staff list after this page drew it, by another browser,
+  // refuses nothing.
+  test('a drop lands when someone was added to the grid since it was drawn', async ({ page, browser }) => {
+    test.skip(onWebkit(), 'the mouse path is Chromium’s; WebKit runs the touch test');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openPeople(page);
+    const grid = page.locator('#people-staff-grid');
+    const prefix = coachPrefix();
+    const before = await ownOrder(grid, prefix);
+    expect(before).toHaveLength(3);
+
+    // Another browser, without scripts, adds a coach (last in the list).
+    const added = 'E2E Drag Added Coach';
+    const other = await browser.newContext({ storageState: accounts().state, javaScriptEnabled: false });
+    markUnscripted(other);
+    const otherPage = await other.newPage();
+    try {
+      await gotoSettled(otherPage, '/admin/media/people/staff/new');
+      await otherPage.locator('#staff-add-name').fill(added);
+      await clickSettled(otherPage, '#staff-add-save');
+      await expectToast(otherPage, `Added ${added}. They are not on the site until you publish them.`);
+      // Not yet on the page that drags.
+      await expect(personCard(page, 'staff', added)).toHaveCount(0);
+
+      await card(grid, before[0]).scrollIntoViewIfNeeded();
+      await mouseDrag(page, card(grid, before[0]), await afterCard(card(grid, before[2])));
+      await waitForDomQuiet(page);
+
+      const after = moved(before, 0, 2);
+      await expect.poll(() => ownOrder(grid, prefix)).toEqual(after);
+      await expectToast(page, new RegExp(`^Moved ${before[0]} to position \\d+ of \\d+\\.$`));
+      await expect(card(grid, before[0])).toBeFocused();
+      // The redraw shows the coach added meanwhile.
+      await expect(personCard(page, 'staff', added)).toHaveCount(1);
+    } finally {
+      await gotoSettled(otherPage, '/admin/media/people');
+      if ((await personCard(otherPage, 'staff', added).count()) > 0) {
+        const i = await gotoPersonPage(otherPage, 'staff', added);
+        await clickSettled(otherPage, `#staff-delete-${i}`);
+        await clickSettled(otherPage, `#staff-delete-confirm-${i}-action`);
+        await gotoSettled(otherPage, '/admin/media/people');
+        await expect(personCard(otherPage, 'staff', added)).toHaveCount(0);
+      }
+      await other.close();
+    }
   });
 
   test('Escape, and a drop where it already is, leave the order as it was', async ({ page }) => {

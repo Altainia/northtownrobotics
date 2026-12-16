@@ -249,3 +249,211 @@ TEST_CASE("the position sentences", "[people_order]")
 	CHECK(admin::alumni_position_sentence({"A"}, 0, 2024) == "The only alumnus in Class of 2024");
 	CHECK(admin::alumni_position_sentence({"A"}, 0, 0) == "The only alumnus with no year");
 }
+
+namespace
+{
+	std::vector<admin::person_key> staff_keys(const std::vector<staff_entry>& staff)
+	{
+		std::vector<admin::person_key> out;
+		for(const auto i: admin::staff_order(staff))
+		{
+			out.push_back(admin::staff_key(staff[i].name, staff[i].role));
+		}
+		return out;
+	}
+
+	std::vector<admin::person_key> alumni_keys(const std::vector<alumni_entry>& alumni, int year)
+	{
+		std::vector<admin::person_key> out;
+		for(const auto& group: admin::alumni_groups(alumni))
+		{
+			if(group.grad_year == year)
+			{
+				for(const auto i: group.indices)
+				{
+					out.push_back(admin::alumni_key(alumni[i].name, alumni[i].grad_year));
+				}
+			}
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a drop lands when someone was added or removed elsewhere in the grid", "[people_order][drop]")
+{
+	const std::vector<staff_entry> drawn_staff{coach("A", 1), coach("B", 2), coach("C", 3), coach("D", 4)};
+	const auto                     drawn = staff_keys(drawn_staff);
+
+	SECTION("a coach added last since: C dropped between A and B")
+	{
+		auto now = drawn_staff;
+		now.push_back(coach("E", 5));
+		const auto place = admin::place_drop(drawn, staff_keys(now), 2, 1);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 2);
+		CHECK(place->to == 1);
+		CHECK(place->count == 5);
+	}
+	SECTION("a coach added first since: the positions follow the grid as it is now")
+	{
+		auto now = drawn_staff;
+		now.push_back(coach("Z", 0));
+		// Now Z, A, B, C, D: C (now 3) lands after A (now 1), at 2.
+		const auto place = admin::place_drop(drawn, staff_keys(now), 2, 1);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 3);
+		CHECK(place->to == 2);
+		CHECK(place->count == 5);
+	}
+	SECTION("a coach not beside the drop removed since")
+	{
+		auto now = drawn_staff;
+		now.erase(now.begin() + 3); // D
+		// A dropped between B and C as drawn: B, A, C now.
+		const auto place = admin::place_drop(drawn, staff_keys(now), 0, 1);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 0);
+		CHECK(place->to == 1);
+		CHECK(place->count == 3);
+	}
+	SECTION("dropped first, with a coach added before the old first since")
+	{
+		auto now = drawn_staff;
+		now.push_back(coach("Z", 0));
+		// Before A as drawn: Z stays first, D lands before A.
+		const auto place = admin::place_drop(drawn, staff_keys(now), 3, 0);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 4);
+		CHECK(place->to == 1);
+	}
+}
+
+TEST_CASE("a drop is refused when its neighbours are gone or swapped", "[people_order][drop]")
+{
+	const std::vector<staff_entry> drawn_staff{coach("A", 1), coach("B", 2), coach("C", 3), coach("D", 4)};
+	const auto                     drawn = staff_keys(drawn_staff);
+
+	SECTION("the coach drawn before the drop is gone")
+	{
+		auto now = drawn_staff;
+		now.erase(now.begin()); // A
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+	SECTION("the coach drawn after the drop is gone")
+	{
+		auto now = drawn_staff;
+		now.erase(now.begin() + 1); // B
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+	SECTION("the two neighbours swapped")
+	{
+		auto now       = drawn_staff;
+		now[0].ordinal = 2;
+		now[1].ordinal = 1;
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+	SECTION("the moved coach is gone")
+	{
+		auto now = drawn_staff;
+		now.erase(now.begin() + 2); // C
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+	SECTION("a place or a person past the drawn grid")
+	{
+		CHECK_FALSE(admin::place_drop(drawn, drawn, 4, 0).has_value());
+		CHECK_FALSE(admin::place_drop(drawn, drawn, 0, 4).has_value());
+	}
+	SECTION("a neighbour sharing its name and role with another coach now")
+	{
+		auto now = drawn_staff;
+		now.push_back(coach("A", 5));
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+	SECTION("a neighbour sharing only its name with another coach now, whose role changed since")
+	{
+		auto now    = drawn_staff;
+		now[0].role = "Mentor";
+		auto other  = coach("A", 5);
+		other.role  = "Parent";
+		now.push_back(other);
+		CHECK_FALSE(admin::place_drop(drawn, staff_keys(now), 2, 1).has_value());
+	}
+}
+
+TEST_CASE("a role edited since moves nobody", "[people_order][drop]")
+{
+	const std::vector<staff_entry> drawn_staff{coach("A", 1), coach("B", 2), coach("C", 3)};
+	auto                           now = drawn_staff;
+	now[0].role                        = "Mentor"; // the neighbour before the drop
+	now[2].role                        = "Mentor"; // the moved coach
+	const auto place                   = admin::place_drop(staff_keys(drawn_staff), staff_keys(now), 2, 1);
+	REQUIRE(place.has_value());
+	CHECK(place->from == 2);
+	CHECK(place->to == 1);
+
+	// Two coaches of one name told apart by their roles, as drawn.
+	auto twins   = drawn_staff;
+	auto other_a = coach("A", 4);
+	other_a.role = "Mentor";
+	twins.push_back(other_a);
+	const auto pair = admin::place_drop(staff_keys(twins), staff_keys(twins), 3, 0);
+	REQUIRE(pair.has_value());
+	CHECK(pair->from == 3);
+	CHECK(pair->to == 0);
+}
+
+TEST_CASE("a drop back in its own place lands where it is", "[people_order][drop]")
+{
+	const std::vector<staff_entry> drawn_staff{coach("A", 1), coach("B", 2), coach("C", 3)};
+	auto                           now = drawn_staff;
+	now.push_back(coach("Z", 0));
+	// B between A and C again, with Z added first since: no move.
+	const auto place = admin::place_drop(staff_keys(drawn_staff), staff_keys(now), 1, 1);
+	REQUIRE(place.has_value());
+	CHECK(place->from == place->to);
+}
+
+TEST_CASE("an alumnus's drop stays in their year", "[people_order][drop]")
+{
+	const std::vector<alumni_entry> drawn_alumni{grad("A", 2024), grad("B", 2024), grad("C", 2024), grad("X", 2020)};
+	const auto                      drawn = alumni_keys(drawn_alumni, 2024);
+	REQUIRE(drawn.size() == 3);
+
+	SECTION("an alumnus added to another year since")
+	{
+		auto now = drawn_alumni;
+		now.insert(now.begin(), grad("N", 2030));
+		const auto place = admin::place_drop(drawn, alumni_keys(now, 2024), 2, 0);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 2);
+		CHECK(place->to == 0);
+		CHECK(place->count == 3);
+	}
+	SECTION("an alumnus added to the same year since")
+	{
+		auto now = drawn_alumni;
+		now.insert(now.begin() + 3, grad("D", 2024));
+		const auto place = admin::place_drop(drawn, alumni_keys(now, 2024), 0, 2);
+		REQUIRE(place.has_value());
+		CHECK(place->from == 0);
+		CHECK(place->to == 2); // after C, before D
+		CHECK(place->count == 4);
+	}
+	SECTION("the moved alumnus changed year since")
+	{
+		auto now         = drawn_alumni;
+		now[2].grad_year = 2020;
+		CHECK_FALSE(admin::place_drop(drawn, alumni_keys(now, 2024), 2, 0).has_value());
+	}
+	SECTION("a neighbour changed year since")
+	{
+		auto now         = drawn_alumni;
+		now[0].grad_year = 2020;
+		CHECK_FALSE(admin::place_drop(drawn, alumni_keys(now, 2024), 2, 1).has_value());
+	}
+	SECTION("the same name in another year is another person")
+	{
+		CHECK_FALSE(admin::alumni_key("A", 2024) == admin::alumni_key("A", 2020));
+		CHECK_FALSE(admin::staff_key("A", "Coach") == admin::staff_key("A", "Mentor"));
+	}
+}

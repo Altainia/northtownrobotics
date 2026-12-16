@@ -5,6 +5,8 @@
 #include <numeric>
 #include <utility>
 
+#include "list_placement.hpp"
+
 namespace admin
 {
 	namespace
@@ -208,5 +210,63 @@ namespace admin
 			return "The only alumnus " + where;
 		}
 		return position_with(names_in_group, position, " " + where);
+	}
+	person_key staff_key(const std::string& name, const std::string& role)
+	{
+		return {.name = name, .detail = role};
+	}
+
+	person_key alumni_key(const std::string& name, int grad_year)
+	{
+		return {.name = name, .detail = std::to_string(grad_year)};
+	}
+
+	std::optional<drop_place> place_drop(const std::vector<person_key>& drawn,
+	                                     const std::vector<person_key>& current, std::size_t from, std::size_t to)
+	{
+		if(from >= drawn.size() || to >= drawn.size())
+		{
+			return std::nullopt;
+		}
+		// list_order::place_in_list reads ids: the drawn people are 1…N by
+		// drawn position, and a person now takes the id of the one drawn
+		// with their key, else their name, when it is held once in each
+		// list; anyone else takes an id nobody was drawn with.
+		const auto keyed = [](const std::vector<person_key>& people, const person_key& key) {
+			return std::ranges::count(people, key);
+		};
+		const auto named = [](const std::vector<person_key>& people, const std::string& name) {
+			return std::ranges::count(people, name, &person_key::name);
+		};
+		std::vector<long long> drawn_ids(drawn.size());
+		std::iota(drawn_ids.begin(), drawn_ids.end(), 1LL);
+		std::vector<long long> current_ids;
+		auto                   fresh = static_cast<long long>(drawn.size());
+		const auto             id_of = [&](auto at) { return static_cast<long long>(at - drawn.begin()) + 1; };
+		for(const auto& person: current)
+		{
+			if(keyed(drawn, person) == 1 && keyed(current, person) == 1)
+			{
+				current_ids.push_back(id_of(std::ranges::find(drawn, person)));
+			}
+			else if(named(drawn, person.name) == 1 && named(current, person.name) == 1)
+			{
+				current_ids.push_back(id_of(std::ranges::find(drawn, person.name, &person_key::name)));
+			}
+			else
+			{
+				current_ids.push_back(++fresh);
+			}
+		}
+		const auto moved  = static_cast<long long>(from) + 1;
+		const auto placed = list_order::place_in_list(current_ids, drawn_ids, moved, to);
+		if(!placed.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto position = [moved](const std::vector<long long>& ids) {
+			return static_cast<std::size_t>(std::ranges::find(ids, moved) - ids.begin());
+		};
+		return drop_place{.from = position(current_ids), .to = position(*placed), .count = current.size()};
 	}
 } // namespace admin
