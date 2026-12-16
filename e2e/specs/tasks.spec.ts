@@ -1971,7 +1971,9 @@ test.describe('the board, signed in as a coach', () => {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await page.unroute(/\?wtd=/);
+    // Wait for every request still held (a board tick among them): removing the
+    // route under one fails its continue() and loses that request's answer.
+    await page.unrouteAll({ behavior: 'wait' });
     await waitForDomQuiet(page);
 
     // With work typed: Escape with the list open still closes only the list,
