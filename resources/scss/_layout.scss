@@ -122,6 +122,13 @@
   box-shadow: 0 0 0.5rem 0.125rem v.role(highlight-glow);
 }
 
+// Focused, the glow goes, so the focus ring is drawn on member-bg, where it
+// is measured (focus-member), and never over the glow. A plain swap, no
+// transition.
+.member-area a.member-link-highlighted:focus-visible {
+  box-shadow: none;
+}
+
 @media (forced-colors: active) {
   .member-area a.member-link-highlighted {
     outline: 2px solid Highlight;

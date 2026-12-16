@@ -392,8 +392,15 @@ TEST_CASE("a parent's unseen highlight: the section first and open, a dot in bot
 		const auto open = html.rfind('<', dot);
 		CHECK(html.substr(open, html.find('>', dot) - open).find("document-unseen-dot") != std::string::npos);
 		CHECK(text_of(*view, prefix + "-unseen-text-" + key) == "Highlighted since your last visit");
+		// Heard with the title when the link is reached by Tab or a links list.
+		auto* const titled = find_by_id<Wt::WAnchor>(*view, prefix + "-link-" + key);
+		REQUIRE(titled != nullptr);
+		CHECK(titled->attributeValue("aria-describedby").toUTF8() == prefix + "-unseen-text-" + key);
 	}
 	CHECK(html.find("id=\"document-unseen-" + std::to_string(other) + "\"") == std::string::npos);
+	CHECK(find_by_id<Wt::WAnchor>(*view, "document-link-" + std::to_string(other))
+	        ->attributeValue("aria-describedby")
+	        .empty());
 
 	// Recorded, then the bell refreshed.
 	CHECK(db.seen_at(parent).has_value());

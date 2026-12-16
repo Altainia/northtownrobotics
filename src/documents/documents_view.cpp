@@ -27,8 +27,9 @@ namespace documents
 		// One document as the page draws it, under its heading (ids
 		// "document-…") or in the Highlighted section ("highlighted-document-…",
 		// with "Under <heading>"). `unseen`: the dot before the title, its
-		// words visually hidden there (read just before the title, never
-		// colour alone) and shown on hover or focus.
+		// words visually hidden there (read just before the title in reading
+		// order, and the link's description), never colour alone, and shown
+		// on hover or focus.
 		void add_document(Wt::WContainerWidget* list, const document_entry& d, const auth::session_data& session,
 		                  const std::string& prefix, bool unseen, const std::string& under = {})
 		{
@@ -66,6 +67,9 @@ namespace documents
 			ui::set_plain_text(link, d.title);
 			if(unseen)
 			{
+				// Heard with the title when the link is reached by Tab or
+				// from a list of links, not only in reading order.
+				link->setAttributeValue("aria-describedby", prefix + "-unseen-text-" + id);
 				ui::add_tooltip_beside(line, std::string{unseen_words});
 			}
 
