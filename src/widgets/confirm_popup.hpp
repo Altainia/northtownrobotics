@@ -92,6 +92,8 @@ namespace ui
 		// A server close: on_cancel is not called (the server chose it).
 		void close();
 		bool is_open() const;
+		// Open, asking the question whose id is `id`.
+		bool is_asking(std::string_view id) const;
 
 		// For this question's close only: focus `target` instead of the
 		// opener — for an on_confirm that removes the row its opener sat in.

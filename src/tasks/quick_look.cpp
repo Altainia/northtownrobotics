@@ -16,6 +16,12 @@
 
 namespace tasks
 {
+	namespace
+	{
+		// Reload's "Discard what you've entered?" in the shared confirm popup.
+		constexpr std::string_view reload_confirm_id = "quick-look-reload-confirm";
+	}
+
 	quick_look::quick_look(ui::modal_dialog& dialog, quick_look_deps deps, quick_look_host host):
 	  m_dialog{dialog}, m_deps{std::move(deps)}, m_host{std::move(host)}
 	{
@@ -102,7 +108,6 @@ namespace tasks
 		m_task_id          = task_id;
 		m_title            = task.title;
 		m_note_kind        = note_kind::none;
-		m_asking_reload    = false;
 		m_notes_drawn      = 0;
 		m_note_actions     = nullptr;
 
@@ -214,6 +219,14 @@ namespace tasks
 		}
 		m_note->removeStyleClass("is-shown");
 		m_changed_text->setText("");
+		// Reload goes with the note: a focus it held, now lost, goes to the
+		// editor's first field, else the popup's heading.
+		if(m_note_kind == note_kind::changed)
+		{
+			const auto* const first = m_editor != nullptr ? m_editor->first_control() : nullptr;
+			m_live_focus            = first != nullptr ? first->id() : m_dialog.id() + "-title";
+			ui::focus_in_place_if_lost({m_live_focus, m_dialog.id() + "-title"});
+		}
 		m_note_kind = note_kind::none;
 	}
 
@@ -252,7 +265,7 @@ namespace tasks
 		++m_notes_drawn;
 		// Archived while Reload's question is open: Reload is gone, so
 		// whichever way the question is answered the focus comes here.
-		if(kind == note_kind::archived && m_asking_reload && m_deps.confirm != nullptr && m_deps.confirm->is_open())
+		if(kind == note_kind::archived && m_deps.confirm != nullptr && m_deps.confirm->is_asking(reload_confirm_id))
 		{
 			m_deps.confirm->return_focus_to(*m_note_actions->widget(0));
 		}
@@ -282,7 +295,6 @@ namespace tasks
 				return;
 			}
 			const auto& opener = *m_note_actions->widget(0);
-			m_asking_reload    = true;
 			m_deps.confirm->ask(
 			  ui::confirmation{
 			    .question     = "Discard what you've entered?",
@@ -290,11 +302,10 @@ namespace tasks
 			    .safe_label   = "Keep editing",
 			    .action_label = "Discard",
 			    .action_kind  = ui::button_kind::destructive,
-			    .id           = "quick-look-reload-confirm",
+			    .id           = std::string{reload_confirm_id},
 			    .must_type    = std::nullopt,
 			    .on_confirm =
 			      [this, holder](const std::string&) {
-				      m_asking_reload = false;
 				      // The same use, still open: a question answered late
 				      // reloads nothing else.
 				      if(m_holder != holder || !m_dialog.is_open())
@@ -306,7 +317,7 @@ namespace tasks
 					      m_deps.confirm->return_focus_to(*target);
 				      }
 			      },
-			    .on_cancel = [this] { m_asking_reload = false; },
+			    .on_cancel = {},
 			    .details   = {},
 			  },
 			  opener);

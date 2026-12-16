@@ -138,6 +138,8 @@ namespace tasks
 
 		// The DOM id the last close sent focus to.
 		const std::string& focus_returned_to_for_test() const { return m_returned_focus; }
+		// The DOM id the last note taken away sent a lost focus to (empty: none).
+		const std::string& live_focus_target() const { return m_live_focus; }
 
 	private:
 		enum class note_kind
@@ -179,10 +181,10 @@ namespace tasks
 		note_kind             m_note_kind{note_kind::none};
 		int                   m_notes_drawn{0};
 		// Reload's "Discard what you've entered?" is open.
-		bool                       m_asking_reload{false};
 		std::string                m_title;
 		std::optional<std::string> m_archived_title;
 		std::string                m_returned_focus;
+		std::string                m_live_focus;
 		// Last, so they go before anything they might reach.
 		std::unique_ptr<Wt::WWidget> m_retired;
 		// The note's previous actions, replaced by the archived note.

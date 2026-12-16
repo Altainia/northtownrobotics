@@ -563,6 +563,81 @@ TEST_CASE("live: the changed note goes once a save refused as stale has adopted 
 	      "This task was changed since you opened it. Reload it to see the change.");
 }
 
+TEST_CASE("live: another question in the shared popup keeps its own way back when the task is archived",
+          "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-other-question"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	host.look->editor()->set_title_for_test("Half typed");
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	button_in(host.root, "quick-look-reload")->clicked().emit(Wt::WMouseEvent{});
+	auto* const question = dynamic_cast<ui::modal_dialog*>(host.confirm->findById("timeline-confirm"));
+	REQUIRE(question != nullptr);
+	REQUIRE(question->is_open());
+
+	// Reload's question closed by the server (no on_cancel), then another
+	// question asked in the same popup.
+	host.confirm->close();
+	host.confirm->ask(ui::confirmation{.question     = "Delete this comment?",
+	                                   .explanation  = "",
+	                                   .safe_label   = "Cancel",
+	                                   .action_label = "Delete",
+	                                   .action_kind  = ui::button_kind::destructive,
+	                                   .id           = "comment-delete",
+	                                   .must_type    = std::nullopt,
+	                                   .on_confirm   = {},
+	                                   .on_cancel    = {},
+	                                   .details      = {}},
+	                  *host.anchor);
+	REQUIRE(question->is_open());
+
+	REQUIRE(db.archive_task(id, db.find_task(id)->version, 2).has_value());
+	host.look->live_check();
+	auto* const close = button_in(host.root, "quick-look-archived-close");
+	REQUIRE(close != nullptr);
+	// Not Reload's question: its close goes back where it was asked from.
+	CHECK(question->focus_after_for_test() == host.anchor->id());
+	CHECK(question->focus_after_for_test() != close->id());
+}
+
+TEST_CASE("live: the changed note taken away with the focus lost sends it to the editor's first control",
+          "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-clear-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fix the intake"), 1);
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	REQUIRE(button_in(host.root, "quick-look-reload") != nullptr);
+	CHECK(host.look->live_focus_target().empty());
+
+	editor->set_title_for_test("Fix the intake now");
+	editor->save_for_test();
+	REQUIRE(button_in(host.root, "quick-look-reload") == nullptr);
+	// Only while lost (the browser decides): Reload may have held it.
+	REQUIRE(editor->first_control() != nullptr);
+	CHECK(host.look->live_focus_target() == editor->first_control()->id());
+}
+
 TEST_CASE("live: a closed quick look checks nothing", "[quick_look][live]")
 {
 	Wt::Test::WTestEnvironment  env;

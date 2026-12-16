@@ -307,6 +307,11 @@ namespace ui
 		return m_dialog->is_open();
 	}
 
+	bool confirm_popup::is_asking(std::string_view id) const
+	{
+		return is_open() && m_current.id == id;
+	}
+
 	void confirm_popup::return_focus_to(const Wt::WWidget& target)
 	{
 		m_dialog->return_focus_to(target);
