@@ -916,6 +916,14 @@ TEST_CASE("live: an open Manage shows a claim made elsewhere, and the row behind
 	CHECK(dialog_of(*screen)->is_open());
 	CHECK(text_of(*screen, "manage-signs-in-value-" + std::to_string(f.ben_id)) == "Password");
 	CHECK(row_text(*screen, f.ben_id).find(">Yes<") != std::string::npos);
+
+	// The row behind it was drawn again, its Manage button a new element
+	// under the same id: closing the popup returns the focus there by id,
+	// never to <body>.
+	dialog_of(*screen)->close();
+	CHECK(script_of(*dialog_of(*screen))
+	        .find("ntrDialog.close('account-dialog','manage-" + std::to_string(f.ben_id) + "')") !=
+	      std::string::npos);
 }
 
 TEST_CASE("live: Manage open on an account deleted elsewhere says so and stays open; its close goes to the search")
@@ -957,4 +965,56 @@ TEST_CASE("live: the last row a search shows going sends the focus to the page's
 	CHECK_FALSE(has_row(*screen, f.ben_id));
 	CHECK(text_of(*screen, "accounts-matches") == "No accounts match.");
 	CHECK(admin::accounts_live_focus_target(*screen) == "main-content");
+}
+
+namespace
+{
+	// The question popup stacked over Manage (Delete account…), closed as
+	// the browser closes it.
+	void close_question(Wt::WWidget& screen)
+	{
+		auto* const question = find_by_id<ui::modal_dialog>(screen, "account-confirm");
+		REQUIRE(question != nullptr);
+		REQUIRE(question->is_open());
+		question->browser_closed().emit(question->open_serial());
+	}
+} // namespace
+
+TEST_CASE("live: a change made while a question is over Manage is drawn once the question closes")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	const auto       ben    = std::to_string(f.ben_id);
+	click(*screen, "manage-" + ben);
+	click(*screen, "delete-user-" + ben);
+
+	const auto token = f.fixture.users.mint_claim_token(f.ben_id, auth::actor::user(f.admin_id));
+	REQUIRE(f.fixture.users.redeem_claim(token.value(), "a-perfectly-fine-passphrase").error ==
+	        auth::claim_error::none);
+	tick(*screen);
+	// Manage waits beneath the question; the row behind is already drawn.
+	CHECK(text_of(*screen, "manage-signs-in-value-" + ben) == "Not set up");
+	CHECK(row_text(*screen, f.ben_id).find(">Yes<") != std::string::npos);
+
+	close_question(*screen);
+	tick(*screen);
+	CHECK(text_of(*screen, "manage-signs-in-value-" + ben) == "Password");
+}
+
+TEST_CASE("live: an account deleted while a question is over Manage is said once the question closes")
+{
+	accounts_fixture f;
+	const auto       screen = f.screen();
+	const auto       ben    = std::to_string(f.ben_id);
+	click(*screen, "manage-" + ben);
+	click(*screen, "delete-user-" + ben);
+
+	f.fixture.remove_account(f.ben_id);
+	tick(*screen);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "account-manage-deleted") == nullptr);
+
+	close_question(*screen);
+	tick(*screen);
+	CHECK(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "account-manage-deleted") == "This account was deleted.");
 }

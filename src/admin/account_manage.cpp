@@ -415,6 +415,7 @@ namespace admin
 		m_number_edit = nullptr;
 		m_number_drawn.clear();
 		m_drawn_print.clear();
+		m_held_stale = false;
 	}
 
 	void account_manage::build_from(const auth::user_entry& entry)
@@ -438,6 +439,8 @@ namespace admin
 
 		keep_role   = keep_role && m_controls != nullptr && m_role_row != nullptr;
 		keep_number = keep_number && m_controls != nullptr && m_number_row != nullptr;
+		// A part kept is drawn from an older account until it is let go.
+		m_held_stale = keep_role || keep_number;
 		if(!keep_role && !keep_number)
 		{
 			clear_body();
@@ -1338,6 +1341,15 @@ namespace admin
 			// constructions of "the site plus the path" can drift, and then a
 			// coach reads out one URL while the phone opens another.
 			add_claim_link(parent, m_deps.site_url + m_last_claim_path);
+			// The member set up with it since (another tab's tick drew this):
+			// the link is spent, and the coach should not hand it out again.
+			const auto token = m_last_claim_path.substr(paths::claim_prefix.size());
+			if(m_deps.users.has_usable_credential(m_user_id) && !m_deps.users.claim_token_user(token).has_value())
+			{
+				auto* const used = ui::add_paragraph(parent, "This link has been used.", "claim-link-used");
+				used->setId("claim-link-used");
+				used->setAttributeValue("aria-live", "polite");
+			}
 		}
 	}
 
@@ -1663,8 +1675,12 @@ namespace admin
 		if((m_on.confirm != nullptr && m_on.confirm->is_open()) ||
 		   (m_on.name_dialog != nullptr && m_on.name_dialog->is_open()))
 		{
+			// The list may have drawn this change already: the screen asks
+			// again at every tick until Manage has caught up (live_pending).
+			m_live_waited = true;
 			return;
 		}
+		m_live_waited = false;
 
 		// Whether the focus was in Manage, by the id the browser sent.
 		const auto& focused    = facts.focused_id;
@@ -1681,18 +1697,20 @@ namespace admin
 			}
 			return;
 		}
-		if(print_of(*user) == m_drawn_print)
-		{
-			return;
-		}
 
 		// The parts holding typing stay: Change role moved and not saved, and
 		// the number typed, or focused (its next keystroke may be on its way).
 		const bool keep_role   = m_role_picker != nullptr && m_role_picker->currentIndex() != m_role_drawn;
 		const bool keep_number = m_number_edit != nullptr && (m_number_edit->text().toUTF8() != m_number_drawn ||
 		                                                      (!focused.empty() && focused == m_number_edit->id()));
-		const bool focus_kept  = focus_here && ((keep_role && m_role_row->findById(focused) != nullptr) ||
-                                           (keep_number && m_number_row->findById(focused) != nullptr));
+		// Nothing new: done, unless a part kept last time from an older
+		// account can now be let go.
+		if(print_of(*user) == m_drawn_print && (!m_held_stale || keep_role || keep_number))
+		{
+			return;
+		}
+		const bool focus_kept = focus_here && ((keep_role && m_role_row->findById(focused) != nullptr) ||
+		                                       (keep_number && m_number_row->findById(focused) != nullptr));
 		build_keeping(*user, keep_role, keep_number);
 
 		if(!focus_here || focus_kept)

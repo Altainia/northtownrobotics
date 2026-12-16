@@ -176,6 +176,11 @@ namespace admin
 		// Test seam: where the last tick sent the focus ("" for nowhere).
 		const std::string& live_focus_target() const { return m_live_focus; }
 
+		// Whether a tick must reach this Manage although the list has nothing
+		// new: it waited beneath a question, or holds a part drawn from an
+		// older account (Change role moved, the number typed or focused).
+		bool live_pending() const { return m_live_waited || m_held_stale; }
+
 		status_region& status() { return m_status; }
 
 		// Test seam: run once by the constructor straight after it reads the
@@ -293,6 +298,10 @@ namespace admin
 		Wt::WLineEdit*        m_number_edit{nullptr};
 		std::string           m_number_drawn;
 		std::string           m_live_focus;
+		// live_pending(): a tick skipped beneath a question, and a part kept
+		// by the last build.
+		bool m_live_waited{false};
+		bool m_held_stale{false};
 	};
 
 	// The create form, shared by the popup and /admin/accounts/new. The

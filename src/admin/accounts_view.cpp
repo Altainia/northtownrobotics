@@ -229,6 +229,8 @@ namespace admin
 			}
 
 			void live_update() override;
+			// The rows, when the accounts revision moved: live_update's list half.
+			void live_rows();
 
 			const std::string& live_focus_target() const { return m_live_focus; }
 
@@ -687,11 +689,37 @@ namespace admin
 				}
 				m_tinted.clear();
 			}
-			if(m_deps.users.accounts_revision() == m_drawn_revision)
+			const bool rows_new = m_deps.users.accounts_revision() != m_drawn_revision;
+			if(rows_new)
 			{
-				return;
+				live_rows();
 			}
 
+			// An open Manage draws its account as it is now (it holds its own
+			// waits and its own focus rule), at every tick while it is behind
+			// (it waited beneath a question, or holds a part drawn from an
+			// older account), even when the list has nothing new. The Create
+			// result is never redrawn: m_manage is set only by Manage.
+			if(m_manage && m_dialog->is_open() && (rows_new || m_manage->live_pending()))
+			{
+				// Its row may have been drawn again: the popup's close goes to
+				// the new Manage button by its id, never to <body>.
+				point_focus_back();
+				m_manage->live_update(current_live_facts());
+				if(!m_manage->found())
+				{
+					// Its row has gone: the popup's close goes to the search.
+					m_dialog->return_focus_to(*m_search);
+				}
+				if(!m_manage->live_focus_target().empty())
+				{
+					m_live_focus = m_manage->live_focus_target();
+				}
+			}
+		}
+
+		void accounts_view::live_rows()
+		{
 			const auto& focused = current_live_facts().focused_id;
 			// The row whose Manage button held the focus, if one did.
 			std::optional<long long> focused_row;
@@ -809,23 +837,6 @@ namespace admin
 				{
 					m_live_focus = "main-content";
 					ui::focus_heading_in_place_if_lost(m_live_focus);
-				}
-			}
-
-			// An open Manage draws its account as it is now (it holds its own
-			// waits and its own focus rule). The Create result is never
-			// redrawn: m_manage is set only by Manage.
-			if(m_manage && m_dialog->is_open())
-			{
-				m_manage->live_update(current_live_facts());
-				if(!m_manage->found())
-				{
-					// Its row has gone: the popup's close goes to the search.
-					m_dialog->return_focus_to(*m_search);
-				}
-				if(!m_manage->live_focus_target().empty())
-				{
-					m_live_focus = m_manage->live_focus_target();
 				}
 			}
 		}

@@ -2675,4 +2675,56 @@ TEST_CASE("live: a claim link already shown stays shown")
 	REQUIRE(f.db.set_display_name(auth::actor::user(f.coach_id), f.member_id, "Ada Q").has_value());
 	tick(*f.widget);
 	CHECK(f.claim_link_text() == link);
+	// Not used: nothing said about it.
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link-used") == nullptr);
+}
+
+TEST_CASE("live: a claim link shown is said to have been used once the account is set up with it")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	const auto url = f.claim_url_from_link_text();
+	const auto at  = url.find("/claim/");
+	REQUIRE(at != std::string::npos);
+	REQUIRE(f.db.redeem_claim(url.substr(at + 7), "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+
+	CHECK(f.claim_link_text() == url);
+	auto* const note = find_by_id<Wt::WWidget>(*f.widget, "claim-link-used");
+	REQUIRE(note != nullptr);
+	CHECK(text_of(*f.widget, "claim-link-used") == "This link has been used.");
+	CHECK(note->attributeValue("aria-live").toUTF8() == "polite");
+}
+
+TEST_CASE("live: Manage holding a focused number field stays pending, and draws the number once it is let go")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	const auto field_id = "attendance-number-" + std::to_string(f.student_id);
+	CHECK_FALSE(f.widget->live_pending());
+
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "000123").has_value());
+	tick(*f.widget, field_id);
+	CHECK(f.widget->live_pending());
+	CHECK(f.field_for(f.student_id)->text().toUTF8().empty());
+
+	// Nothing new written, the focus gone: the held row is drawn as it is now.
+	tick(*f.widget);
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "000123");
+	CHECK_FALSE(f.widget->live_pending());
+}
+
+TEST_CASE("live: Manage waiting beneath a question is pending until it has caught up")
+{
+	manage_fixture f;
+	const auto     id = std::to_string(f.member_id);
+	click(*f.widget, "delete-user-" + id);
+	const auto token = f.db.mint_claim_token(f.member_id, auth::actor::user(f.coach_id));
+	REQUIRE(f.db.redeem_claim(token.value(), "a-fine-passphrase").error == auth::claim_error::none);
+	tick(*f.widget);
+	CHECK(f.widget->live_pending());
+	f.confirm->close();
+	tick(*f.widget);
+	CHECK_FALSE(f.widget->live_pending());
+	CHECK(text_of(*f.widget, "manage-signs-in-value-" + id) == "Password");
 }
