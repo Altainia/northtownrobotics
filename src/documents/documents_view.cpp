@@ -228,4 +228,15 @@ namespace documents
 		ui::set_plain_text(link, "Documents");
 		link->setAttributeValue("aria-label", Wt::WString::fromUTF8(state.name));
 	}
+
+	bool update_documents_link(Wt::WAnchor* link, std::optional<std::size_t>& drawn, std::size_t counted)
+	{
+		if(drawn == counted)
+		{
+			return false;
+		}
+		show_documents_link(link, counted);
+		drawn = counted;
+		return true;
+	}
 } // namespace documents

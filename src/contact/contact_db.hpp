@@ -13,6 +13,18 @@
 #include "db/immediate_sqlite3.hpp"
 #include "db/shared_connection.hpp"
 
+// The mail icon's tick fingerprint of a member's new messages
+// (contact_db::new_summary_for): how many, the newest id and the ids' sum, so
+// one read while another arrives moves it although the count stays.
+struct contact_new_summary
+{
+	std::size_t count{0};
+	long long   newest_id{0};
+	long long   id_sum{0};
+
+	friend bool operator==(const contact_new_summary&, const contact_new_summary&) = default;
+};
+
 // Submissions are stored here and read by the admin inbox
 // (src/admin/inbox_view.cpp). No outbound email: a form that silently fails to
 // deliver is worse than one that visibly stores.
@@ -63,6 +75,10 @@ public:
 	// SQL: the mail icon asks on every page an administrator opens, and must
 	// not load every new message's body to show five subjects.
 	std::vector<contact_notice> newest_new_for(long long user_id, std::size_t limit);
+
+	// One aggregate over new_count_for's set, no rows loaded: what a tick
+	// compares with what the mail icon last drew.
+	contact_new_summary new_summary_for(long long user_id);
 
 	bool is_read_by(long long submission_id, long long user_id);
 

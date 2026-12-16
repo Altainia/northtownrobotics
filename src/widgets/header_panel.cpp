@@ -37,6 +37,12 @@ namespace ui
 			{
 				return;
 			}
+			// A tick loaded while it was open last: the rows it kept are
+			// replaced now, before anyone reads them.
+			if(m_rows_stale)
+			{
+				draw_rows();
+			}
 			m_panel->show();
 			m_toggle->setAttributeValue("aria-expanded", "true");
 			m_outside.arm(*this);
@@ -81,6 +87,35 @@ namespace ui
 		m_toggle->setFocus(true);
 	}
 
+	std::string header_panel::current_fingerprint() const
+	{
+		return m_config.fingerprint ? m_config.fingerprint() : std::string{};
+	}
+
+	void header_panel::draw_toggle()
+	{
+		// The numeral only for a non-zero count: a "0" beside the icon reads
+		// as something to look at when there is nothing.
+		const auto n       = m_config.count();
+		auto       name    = m_config.name_for(n);
+		auto       numeral = n == 0 ? std::string{} : std::to_string(n);
+		if(m_toggle_drawn && name == m_drawn_name && numeral == m_drawn_numeral)
+		{
+			return;
+		}
+		ui::set_icon_button(m_toggle, m_config.glyph, name, numeral);
+		m_drawn_name    = std::move(name);
+		m_drawn_numeral = std::move(numeral);
+		m_toggle_drawn  = true;
+	}
+
+	void header_panel::draw_rows()
+	{
+		m_panel->clear();
+		m_config.fill(m_panel);
+		m_rows_stale = false;
+	}
+
 	void header_panel::refresh()
 	{
 		// Closed first, and without close()'s focus: a refresh runs on every
@@ -88,13 +123,34 @@ namespace ui
 		// row focused inside the panel is about to be destroyed by the redraw.
 		collapse();
 
-		// The numeral only for a non-zero count: a "0" beside the icon reads
-		// as something to look at when there is nothing.
-		const auto n = m_config.count();
-		ui::set_icon_button(m_toggle, m_config.glyph, m_config.name_for(n),
-		                    n == 0 ? std::string{} : std::to_string(n));
+		// Read before the load (see header_panel_config::load).
+		m_drawn_fingerprint = current_fingerprint();
+		if(m_config.load)
+		{
+			m_config.load();
+		}
+		draw_toggle();
+		draw_rows();
+	}
 
-		m_panel->clear();
-		m_config.fill(m_panel);
+	void header_panel::live_refresh()
+	{
+		auto fingerprint = current_fingerprint();
+		if(m_config.fingerprint && fingerprint == m_drawn_fingerprint)
+		{
+			return;
+		}
+		m_drawn_fingerprint = std::move(fingerprint);
+		if(m_config.load)
+		{
+			m_config.load();
+		}
+		draw_toggle();
+		if(is_open())
+		{
+			m_rows_stale = true;
+			return;
+		}
+		draw_rows();
 	}
 } // namespace ui

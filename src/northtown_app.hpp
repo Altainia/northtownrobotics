@@ -5,13 +5,16 @@
 #include <Wt/WJavaScript.h>
 
 #include <filesystem>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
 #include "attendance/attendance_db.hpp"
+#include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "documents/document_db.hpp"
@@ -133,6 +136,29 @@ private:
 	// The member area's Documents link, non-owning and reset with the
 	// badges: its glow and ", N highlighted" follow refresh_documents_link.
 	Wt::WAnchor* m_documents_link{nullptr};
+	// The count the link was last drawn with (documents::update_documents_link),
+	// so a tick that finds it unchanged sends nothing; nullopt for a link
+	// populate_member_area has just built.
+	std::optional<std::size_t> m_documents_link_drawn;
+	// The highlights that count for this member, read once per event and
+	// shared by the Documents link and the bell's document notice (each used
+	// to read every document and highlight role on its own, at every
+	// navigation and tick). Keyed by the account and role they were read
+	// for; forgotten at the start of each event, at every refresh_badge (a
+	// screen just wrote, a visit to /documents among them) and at every
+	// member-area rebuild.
+	struct document_counts
+	{
+		long long   user_id{0};
+		auth::role  role{};
+		std::size_t counted{0};
+		std::size_t unseen{0};
+	};
+	std::optional<document_counts> m_document_counts;
+	const document_counts&         document_counts_now();
+	// Whether the bell is still this session's: signed in as the member it
+	// was built for (handle_path, refresh_badge and a tick all ask it).
+	bool bell_is_this_members() const;
 	// Whether the badges above were built in this event, so handle_path's
 	// own refresh would load what their constructors just did: marked by
 	// populate_member_area, forgotten by notify at the next event.

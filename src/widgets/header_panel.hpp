@@ -40,6 +40,17 @@ namespace ui
 		// The sign-in re-check a press that opens the panel runs first
 		// (ui::actor_check's call-site rule: the open sends the panel's rows).
 		actor_check check;
+		// What the panel would show, in a few cheap words read without
+		// loading the rows (the bell: its unread count, newest and id sum,
+		// the attendance notices, the documents count). live_refresh() asks it
+		// on every tick and does nothing more while it is what was drawn.
+		// Empty: a live_refresh() always loads and redraws.
+		std::function<std::string()> fingerprint;
+		// Loads what count(), name_for() and fill() read. Asked by refresh()
+		// and by a live_refresh() whose fingerprint moved, always AFTER the
+		// fingerprint, so a write landing during the load is seen again by
+		// the next tick rather than missed. Empty: nothing to load.
+		std::function<void()> load;
 	};
 
 	// An icon button in the site header with a count beside it and a panel
@@ -82,6 +93,15 @@ namespace ui
 		// never moves focus.
 		void refresh() override;
 
+		// A tick's refresh (northtown_app::live_refresh_header): asks the
+		// fingerprint and, only when it differs from what was drawn, loads and
+		// redraws the numeral and the name where they changed. It NEVER closes
+		// an open panel or moves the focus: an open panel keeps the rows the
+		// person is reading, which are redrawn at its next open; a closed one
+		// is redrawn at once. Virtual: the mail icon also appears and goes
+		// away by it.
+		virtual void live_refresh();
+
 		// Closes the panel and returns focus to the button (Escape's close).
 		void close();
 
@@ -106,6 +126,23 @@ namespace ui
 		Wt::WContainerWidget* m_panel{nullptr};
 
 		ui::outside_press m_outside;
+
+		// What the last refresh() or live_refresh() drew: the fingerprint read
+		// before its load, the name and the numeral on the toggle.
+		std::string m_drawn_fingerprint;
+		std::string m_drawn_name;
+		std::string m_drawn_numeral;
+		bool        m_toggle_drawn{false};
+		// A live_refresh() loaded while the panel was open: its rows are
+		// redrawn at the next open, not under the person reading them.
+		bool m_rows_stale{false};
+
+		std::string current_fingerprint() const;
+		// Names the toggle and sets its numeral from count() and name_for(),
+		// writing them only when they differ from what is drawn.
+		void draw_toggle();
+		// Empties the panel and asks fill() for its rows.
+		void draw_rows();
 
 		// Hides the panel, sets aria-expanded="false" and disarms the
 		// listener, without touching focus: every close route's shared half.

@@ -380,6 +380,7 @@ void northtown_app::notify(const Wt::WEvent& event)
 	// screens retired during it can go.
 	m_retired.clear();
 	m_member_area_freshness.event_started();
+	m_document_counts.reset();
 	// This thread's database sessions, shared with every session whose
 	// events run on it, put back to rest after whatever ran here last: a
 	// failed write's queued objects and an unused immediate request belong
@@ -568,8 +569,23 @@ void northtown_app::live_tick()
 
 void northtown_app::live_refresh_header()
 {
-	// The Documents link's glow follows the highlights that count now; it
-	// holds no panel, so redrawing it moves nothing.
+	// Each compares its own few counters with what it drew and redraws only
+	// on a difference, never collapsing an open panel or moving the focus
+	// (header_panel::live_refresh). The bell only while it is still this
+	// session's, as handle_path's set_authorized decides; a tick that found
+	// otherwise has already navigated.
+	if(m_notification_badge != nullptr && bell_is_this_members())
+	{
+		m_notification_badge->live_refresh();
+	}
+	// Its own question (still this member, administer_site, contact in
+	// use) comes first in live_refresh: a no hides it with its focus rule.
+	if(m_mail_badge != nullptr)
+	{
+		m_mail_badge->live_refresh();
+	}
+	// The glow follows the highlights that count now, written only when the
+	// count moved; it holds no panel, so redrawing it moves nothing.
 	refresh_documents_link();
 }
 
@@ -729,10 +745,7 @@ void northtown_app::handle_path(const std::string& path)
 	m_member_area_freshness.refresh_unless_fresh([this] {
 		if(m_notification_badge)
 		{
-			const bool authorized =
-			  tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-			  m_session.user_id == m_notification_badge_owner_id;
-			m_notification_badge->set_authorized(authorized);
+			m_notification_badge->set_authorized(bell_is_this_members());
 		}
 		// The mail icon asks its own question on every refresh -- still this
 		// member, still administer_site, and contact in use -- and goes away
@@ -917,8 +930,35 @@ void northtown_app::recompute_formats()
 	m_formats = display::resolve(m_session.prefs.order, m_session.prefs.clock_24h, m_accept_language);
 }
 
+bool northtown_app::bell_is_this_members() const
+{
+	return tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+	       m_session.user_id == m_notification_badge_owner_id;
+}
+
+const northtown_app::document_counts& northtown_app::document_counts_now()
+{
+	if(!m_document_counts || m_document_counts->user_id != m_session.user_id ||
+	   m_document_counts->role != m_session.user_role)
+	{
+		// One read for both: highlights_for with the last visit gives the
+		// link's counted (seen or not) and the bell's unseen alike.
+		const auto view =
+		  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
+		                            m_documents->seen_at(m_session.user_id), Wt::WDateTime::currentDateTime());
+		m_document_counts = document_counts{.user_id = m_session.user_id,
+		                                    .role    = m_session.user_role,
+		                                    .counted = view.counted,
+		                                    .unseen  = view.unseen.size()};
+	}
+	return *m_document_counts;
+}
+
 void northtown_app::refresh_badge()
 {
+	// Called after a screen wrote (a visit to /documents marks it seen):
+	// the counts read earlier in this event are stale.
+	m_document_counts.reset();
 	// A re-check since the member area was built changed what it draws (the
 	// bell's task half among it): rebuilt, which loads every badge afresh,
 	// rather than refreshed under the old links.
@@ -930,9 +970,7 @@ void northtown_app::refresh_badge()
 	}
 	// The same verdict handle_path hands set_authorized, re-asked here: a
 	// bare refresh() would repopulate a badge that verdict blanked.
-	if(m_notification_badge &&
-	   tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-	   m_session.user_id == m_notification_badge_owner_id)
+	if(m_notification_badge && bell_is_this_members())
 	{
 		m_notification_badge->refresh();
 	}
@@ -951,12 +989,8 @@ void northtown_app::refresh_documents_link()
 		return;
 	}
 	// Counted, seen or not: the glow stays while any highlight with this
-	// member's own role ticked runs, so no last visit is read.
-	const auto counted =
-	  documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(), std::nullopt,
-	                            Wt::WDateTime::currentDateTime())
-	    .counted;
-	documents::show_documents_link(m_documents_link, counted);
+	// member's own role ticked runs. Written only when the count moved.
+	documents::update_documents_link(m_documents_link, m_documents_link_drawn, document_counts_now().counted);
 }
 
 void northtown_app::populate_member_area()
@@ -967,8 +1001,10 @@ void northtown_app::populate_member_area()
 	m_notification_badge_owner_id = 0;
 	m_mail_badge                  = nullptr;
 	m_documents_link              = nullptr;
-	m_member_area_user_id         = m_session.user_id;
-	m_member_area_capabilities    = m_session.capabilities;
+	m_documents_link_drawn.reset();
+	m_document_counts.reset();
+	m_member_area_user_id      = m_session.user_id;
+	m_member_area_capabilities = m_session.capabilities;
 	// Every link below is read from this, so a session with the same shape
 	// draws the same area (a tick compares it).
 	const auto shape    = ui::member_area_shape_of(m_session);
@@ -1084,9 +1120,7 @@ void northtown_app::populate_member_area()
 			{
 				return 0;
 			}
-			return documents::highlights_for(m_session, m_documents->documents(), m_documents->highlight_roles(),
-			                                 m_documents->seen_at(owner_id), Wt::WDateTime::currentDateTime())
-			  .unseen.size();
+			return document_counts_now().unseen;
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
 		  *m_tasks, m_session.user_id, *m_users, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),

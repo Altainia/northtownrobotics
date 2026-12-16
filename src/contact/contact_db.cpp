@@ -192,6 +192,24 @@ std::size_t contact_db::new_count_for(long long user_id)
 	return static_cast<std::size_t>(n);
 }
 
+contact_new_summary contact_db::new_summary_for(long long user_id)
+{
+	using row = std::tuple<long long, long long, long long>;
+	Wt::Dbo::Transaction transaction{dbo()};
+	const auto           r =
+	  dbo()
+	    .query<row>(
+	      std::string{"select count(*), coalesce(max(id), 0), coalesce(sum(id), 0) from contact_submission "
+	                  "where "} +
+	      new_for_condition)
+	    .bind(false)
+	    .bind(user_id)
+	    .resultValue();
+	transaction.commit();
+	return contact_new_summary{
+	  .count = static_cast<std::size_t>(std::get<0>(r)), .newest_id = std::get<1>(r), .id_sum = std::get<2>(r)};
+}
+
 std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::size_t limit)
 {
 	using row = std::tuple<long long, std::string, std::string, Wt::WDateTime>;

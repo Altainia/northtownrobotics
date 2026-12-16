@@ -85,15 +85,13 @@ namespace tasks
 		                   attendance_source attendance = {}, documents_source documents = {}, bool task_board = true);
 		~notification_badge() override;
 
-		// Reloads the unread list and the attendance group, then header_panel::refresh():
-		// the panel collapses WITHOUT moving focus (unlike Escape's close()),
-		// and the count, name and rows are redrawn from that one load.
-		// Overrides header_panel::refresh(), itself an override of
-		// Wt::WWidget::refresh(), which Wt calls on a reload of a live
-		// session and on setLocale. While set_authorized(false) holds, it
-		// loads nothing and redraws the blank state. outside_listener_armed()
-		// and outside_click() are header_panel's.
-		void refresh() override;
+		// refresh() and live_refresh() are header_panel's: refresh() (every
+		// navigation, and Wt's own on a reload of a live session) collapses the
+		// panel WITHOUT moving focus and redraws the count, name and rows from
+		// one reload(); live_refresh() (a tick) compares fingerprint() with what
+		// was drawn and, only when it moved, reloads and renames the bell,
+		// keeping an open panel's rows until its next open. While
+		// set_authorized(false) holds, neither loads anything.
 
 		// This widget is bound to one member's id for its whole life.
 		// northtown_app::populate_member_area destroys it and builds a new one
@@ -153,8 +151,14 @@ namespace tasks
 		// none runs until the constructor body's refresh().
 		static ui::header_panel_config config_for(notification_badge* self, ui::actor_check check);
 
-		// Asks every source once and keeps the result.
+		// Asks every source once and keeps the result; empties it while
+		// unauthorized.
 		void reload();
+
+		// The tick's cheap read (header_panel_config::fingerprint): the unread
+		// rows' task_db::unread_summary (task board holders only), each
+		// attendance notice's day and sentence, and the documents count.
+		std::string fingerprint();
 
 		// The toggle's count: task unread, attendance notices and documents.
 		std::size_t total() const;

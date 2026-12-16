@@ -4,6 +4,7 @@
 #include <Wt/WContainerWidget.h>
 
 #include <cstddef>
+#include <optional>
 
 #include "documents/document_db.hpp"
 
@@ -32,4 +33,9 @@ namespace documents
 	// says: its class on or off, and its name (an aria-label over the word
 	// "Documents").
 	void show_documents_link(Wt::WAnchor* link, std::size_t counted);
+
+	// show_documents_link only when `counted` differs from `drawn` (nullopt:
+	// never drawn), which it then records; answers whether it drew. A tick
+	// asks it every time, so an unchanged count sends nothing.
+	bool update_documents_link(Wt::WAnchor* link, std::optional<std::size_t>& drawn, std::size_t counted);
 } // namespace documents

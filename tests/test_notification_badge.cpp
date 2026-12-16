@@ -70,6 +70,16 @@ namespace
 		return markup.substr(body, markup.find("</span>", body) - body);
 	}
 
+	std::vector<Wt::WWidget*> children_of(Wt::WContainerWidget& container)
+	{
+		std::vector<Wt::WWidget*> out;
+		for(int i = 0; i < container.count(); ++i)
+		{
+			out.push_back(container.widget(i));
+		}
+		return out;
+	}
+
 	std::string hidden_name(const Wt::WPushButton& toggle)
 	{
 		return span_text(toggle, "visually-hidden");
@@ -978,4 +988,208 @@ TEST_CASE("the document notice sits before the task rows and counts into the num
 	CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
 	CHECK(anchors[1]->text().toUTF8() == "Chassis mount");
 	CHECK(anchors[2]->id() == "notifications-view-all");
+}
+
+TEST_CASE("unread_summary moves with every unread row in or out, and only then", "[badge][live]")
+{
+	temp_db        file{"badge-unread-summary"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+
+	CHECK(db.unread_summary(99) == tasks::unread_summary{});
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
+	REQUIRE(db.post_comment(id, actor->user_id, "two", {}) != 0);
+	const auto two = db.unread_summary(99);
+	CHECK(two.count == 2);
+	const auto rows = db.unread_for(99, 0);
+	REQUIRE(rows.size() == 2);
+	CHECK(two.newest_id == rows.front().id);
+	CHECK(two.id_sum == rows.front().id + rows.back().id);
+
+	// Another member's rows and a second read are not this one's.
+	CHECK(db.unread_summary(98) == tasks::unread_summary{});
+	CHECK(db.unread_summary(99) == two);
+
+	// The older one read and a newer one arriving keep the count, never the
+	// summary; the older one marked unread again keeps the count and the
+	// newest, never the summary.
+	REQUIRE(db.mark_notification_read(99, rows.back().id));
+	REQUIRE(db.post_comment(id, actor->user_id, "three", {}) != 0);
+	const auto three = db.unread_summary(99);
+	CHECK(three.count == 2);
+	CHECK(three != two);
+	REQUIRE(db.mark_notification_read(99, rows.front().id));
+	REQUIRE(db.mark_notification_unread(99, rows.back().id));
+	const auto back = db.unread_summary(99);
+	CHECK(back.count == 2);
+	CHECK(back.newest_id == three.newest_id);
+	CHECK(back != three);
+}
+
+TEST_CASE("a tick with the bell open renames it and keeps the rows being read; the next open shows the new one",
+          "[badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-live-open"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	tasks::notification_badge badge{db, 99, users, live_actor()};
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+
+	const auto bumper = db.create_task(minimal_task("Bumper"), actor->user_id);
+	db.set_watching(99, bumper, true);
+	REQUIRE(db.post_comment(bumper, actor->user_id, "new", {}) != 0);
+
+	badge.live_refresh();
+
+	CHECK(hidden_name(*toggle) == "Notifications: 2 unread");
+	CHECK(badge.is_open());
+	CHECK(toggle->attributeValue("aria-expanded") == "true");
+	CHECK(render(badge).find("Chassis mount") != std::string::npos);
+	CHECK(render(badge).find("Bumper") == std::string::npos);
+
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+	CHECK(render(badge).find("Bumper") != std::string::npos);
+}
+
+TEST_CASE("a tick with nothing new changes nothing in the bell", "[badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-live-same"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 2);
+
+	int                       attendance_asked = 0;
+	tasks::notification_badge badge{db,
+	                                99,
+	                                users,
+	                                live_actor(),
+	                                [&attendance_asked] {
+		                                ++attendance_asked;
+		                                return forgotten(1);
+	                                },
+	                                [] { return std::size_t{1}; }};
+	auto* const               toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	SECTION("closed") {}
+	SECTION("open")
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(badge.is_open());
+	}
+	// Compared by what is drawn, not by rendering twice: Wt's htmlText adds
+	// a class to an anchor at each render, so two renders never match.
+	auto* const panel     = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
+	const auto  rows      = children_of(*panel);
+	const auto  name      = toggle->text().toUTF8();
+	const auto  was_open  = badge.is_open();
+	const auto  attendees = attendance_asked;
+	badge.live_refresh();
+	CHECK(children_of(*panel) == rows);
+	CHECK(toggle->text().toUTF8() == name);
+	CHECK(badge.is_open() == was_open);
+	// The tick asked the attendance source for its fingerprint, and no load
+	// asked it again.
+	CHECK(attendance_asked == attendees + 1);
+}
+
+TEST_CASE("a tick redraws the bell for a notification read and another arriving, an attendance notice and a "
+          "document",
+          "[badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-live-parts"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	int                       notices   = 0;
+	std::size_t               documents = 0;
+	tasks::notification_badge badge{
+	  db, 99, users, live_actor(), [&notices] { return forgotten(notices); }, [&documents] { return documents; }};
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+
+	SECTION("one read, another arriving: the count is the same, the row is new")
+	{
+		db.mark_all_read(99);
+		const auto bumper = db.create_task(minimal_task("Bumper"), actor->user_id);
+		db.set_watching(99, bumper, true);
+		REQUIRE(db.post_comment(bumper, actor->user_id, "new", {}) != 0);
+		badge.live_refresh();
+		CHECK(hidden_name(*toggle) == "Notifications: 1 unread");
+		CHECK(render(badge).find("Bumper") == std::string::npos); // closed: rows hidden
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		CHECK(render(badge).find("Bumper") != std::string::npos);
+		CHECK(render(badge).find("Chassis mount") == std::string::npos);
+	}
+	SECTION("an attendance notice")
+	{
+		notices = 1;
+		badge.live_refresh();
+		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 1 attendance notice");
+	}
+	SECTION("a document highlighted")
+	{
+		documents = 2;
+		badge.live_refresh();
+		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 2 documents highlighted since your last visit");
+	}
+}
+
+TEST_CASE("a tick reads nothing for a bell set_authorized(false) blanked", "[badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-live-unauthorized"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	int                       asked = 0;
+	tasks::notification_badge badge{db, 99, users, live_actor(), {}, [&asked] {
+		                                ++asked;
+		                                return std::size_t{3};
+	                                }};
+	badge.set_authorized(false);
+	const auto  before = asked;
+	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
+	const auto  rows   = children_of(*panel);
+	badge.live_refresh();
+	CHECK(asked == before);
+	CHECK(children_of(*panel) == rows);
+	CHECK(badge.isHidden());
 }

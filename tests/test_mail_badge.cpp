@@ -108,6 +108,17 @@ namespace
 		return store.record(entry);
 	}
 
+	std::vector<Wt::WWidget*> children_of(Wt::WWidget* widget)
+	{
+		std::vector<Wt::WWidget*> out;
+		auto* const               container = dynamic_cast<Wt::WContainerWidget*>(widget);
+		for(int i = 0; container != nullptr && i < container->count(); ++i)
+		{
+			out.push_back(container->widget(i));
+		}
+		return out;
+	}
+
 	contact::mail_badge::shown_source always()
 	{
 		return [] { return true; };
@@ -461,4 +472,160 @@ TEST_CASE("a rebuild's badges are not refreshed again in the same event", "[mail
 		freshness.refresh_unless_fresh([&] { badge.refresh(); });
 		CHECK(loads == 3);
 	}
+}
+
+TEST_CASE("new_summary_for moves with every new message in or out", "[mail_badge][live]")
+{
+	contact_db store{":memory:"};
+	CHECK(store.new_summary_for(viewer) == contact_new_summary{});
+
+	const auto first  = add_message(store, 1, "First");
+	const auto second = add_message(store, 2, "Second");
+	const auto two    = store.new_summary_for(viewer);
+	CHECK(two.count == 2);
+	CHECK(two.newest_id == second);
+	CHECK(two.id_sum == first + second);
+	CHECK(store.new_summary_for(viewer) == two);
+
+	// One read and another arriving keep the count, never the summary.
+	store.mark_read(first, viewer);
+	add_message(store, 3, "Third");
+	const auto three = store.new_summary_for(viewer);
+	CHECK(three.count == 2);
+	CHECK(three != two);
+	// Handled is no longer new.
+	REQUIRE(store.set_handled(second, true));
+	CHECK(store.new_summary_for(viewer).count == 1);
+}
+
+TEST_CASE("a tick with the mail panel open renames the icon and keeps its rows until the next open",
+          "[mail_badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "First");
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+
+	add_message(store, 2, "Sponsorship question");
+	badge.live_refresh();
+
+	CHECK(hidden_name(*toggle) == "Contact messages: 2 new");
+	CHECK(badge.is_open());
+	CHECK(badge.outside_listener_armed());
+	CHECK(render(badge).find("Sponsorship question") == std::string::npos);
+
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.is_open());
+	CHECK(render(badge).find("Sponsorship question") != std::string::npos);
+}
+
+TEST_CASE("a tick with nothing new changes nothing in the mail icon", "[mail_badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "First");
+
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), always()};
+	auto* const         toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+	SECTION("closed") {}
+	SECTION("open")
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(badge.is_open());
+	}
+	const auto rows     = children_of(find_by_id(&badge, "mail-panel"));
+	const auto name     = toggle->text().toUTF8();
+	const auto was_open = badge.is_open();
+	badge.live_refresh();
+	CHECK(children_of(find_by_id(&badge, "mail-panel")) == rows);
+	CHECK(toggle->text().toUTF8() == name);
+	CHECK(badge.is_open() == was_open);
+	CHECK_FALSE(badge.isHidden());
+}
+
+TEST_CASE("a tick after contact_in_use turns false hides the icon; the focus inside it goes away",
+          "[mail_badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "Hello");
+
+	bool                shown = true;
+	int                 moved = 0;
+	contact::mail_badge badge{
+	  store, viewer, default_formats, live_actor(), [&shown] { return shown; }, [&moved] { ++moved; }};
+	auto* const toggle = toggle_of(badge);
+	REQUIRE(toggle != nullptr);
+
+	SECTION("closed, the focus elsewhere: hidden and blanked, nothing moved")
+	{
+		Wt::WPushButton elsewhere{"Elsewhere"};
+		elsewhere.setFocus(true);
+		shown = false;
+		badge.live_refresh();
+		CHECK(badge.isHidden());
+		CHECK(moved == 0);
+		std::vector<Wt::WAnchor*> anchors;
+		collect_anchors(find_by_id(&badge, "mail-panel"), anchors);
+		CHECK(anchors.empty());
+
+		// Back once contact is in use again, at the next tick.
+		shown = true;
+		badge.live_refresh();
+		CHECK_FALSE(badge.isHidden());
+		CHECK(hidden_name(*toggle) == "Contact messages: 1 new");
+	}
+	SECTION("the toggle focused: hidden, and the focus sent on once")
+	{
+		toggle->setFocus(true);
+		shown = false;
+		badge.live_refresh();
+		CHECK(badge.isHidden());
+		CHECK(moved == 1);
+		badge.live_refresh();
+		CHECK(moved == 1);
+	}
+	SECTION("open with View inbox focused: closed, hidden, and the focus sent on once")
+	{
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		REQUIRE(badge.is_open());
+		find_by_id(&badge, "mail-view-inbox")->setFocus(true);
+		shown = false;
+		badge.live_refresh();
+		CHECK(badge.isHidden());
+		CHECK_FALSE(badge.is_open());
+		CHECK_FALSE(badge.outside_listener_armed());
+		CHECK(moved == 1);
+	}
+}
+
+TEST_CASE("a hidden mail icon reads no messages at a tick", "[mail_badge][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	contact_db                 store{":memory:"};
+	add_message(store, 1, "Hello");
+
+	int                 asked = 0;
+	contact::mail_badge badge{store, viewer, default_formats, live_actor(), [&asked] {
+		                          ++asked;
+		                          return false;
+	                          }};
+	REQUIRE(badge.isHidden());
+	const auto rows = children_of(find_by_id(&badge, "mail-panel"));
+	asked           = 0;
+	badge.live_refresh();
+	CHECK(asked == 1);
+	CHECK(badge.isHidden());
+	CHECK(children_of(find_by_id(&badge, "mail-panel")) == rows);
 }

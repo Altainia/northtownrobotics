@@ -129,6 +129,19 @@ namespace tasks
 	};
 
 	// The only class that touches the tasks tables.
+	// The bell's tick fingerprint of a member's unread rows (task_db::
+	// unread_summary): how many, the newest id and the ids' sum, so a row
+	// read while another arrives, or an older one marked unread again,
+	// moves it although the count stays.
+	struct unread_summary
+	{
+		std::size_t count{0};
+		long long   newest_id{0};
+		long long   id_sum{0};
+
+		friend bool operator==(const unread_summary&, const unread_summary&) = default;
+	};
+
 	class task_db
 	{
 	public:
@@ -641,6 +654,10 @@ namespace tasks
 		// function writes it), so a badge total and a list never disagree
 		// about what is unread.
 		std::size_t unread_count(long long user_id);
+
+		// One aggregate over the same `where` clause, no rows loaded: what a
+		// tick compares with what the bell last drew.
+		tasks::unread_summary unread_summary(long long user_id);
 
 		// The list's page: `limit` rows (0 = all), unread only unless
 		// `include_read`, older than `before_id` when it is not 0.
