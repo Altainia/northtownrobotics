@@ -5444,19 +5444,23 @@ TEST_CASE("a drop whose place or person changed since moves nothing", "[people_e
 	auto widget = admin::make_people_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	auto changed = seeded;
+	auto        changed = seeded;
+	std::string first_card;
 	SECTION("the coach drawn before the place removed")
 	{
 		changed.staff.erase(changed.staff.begin() + 1); // Bob
+		first_card = "Alice Coach";
 	}
 	SECTION("the coaches drawn either side of the place swapped")
 	{
 		changed.staff[1].ordinal = 3;
 		changed.staff[2].ordinal = 2;
+		first_card               = "Alice Coach";
 	}
 	SECTION("the moved coach removed")
 	{
 		changed.staff.erase(changed.staff.begin()); // Alice
+		first_card = "Bob Mentor";
 	}
 	REQUIRE(fixture.seed_manifest(changed).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
@@ -5465,6 +5469,11 @@ TEST_CASE("a drop whose place or person changed since moves nothing", "[people_e
 	drop(*widget, "people-staff-grid", 0, 1);
 	CHECK(fixture.manifest.load().on_disk_text == before);
 	CHECK(text_of(*widget, "people-editor-summary") == "This list changed since it was shown. Nothing was moved.");
+	// Redrawn as the list is now: a card per coach left, and the first one
+	// the coach now at index 0.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-" + std::to_string(changed.staff.size() - 1)) != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "staff-card-" + std::to_string(changed.staff.size())) == nullptr);
+	CHECK(attribute_of(*widget, "staff-card-0", "aria-label").starts_with(first_card + ", "));
 }
 
 TEST_CASE("a drop naming an unknown grid or index moves nothing", "[people_editor][people_drag]")

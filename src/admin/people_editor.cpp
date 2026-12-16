@@ -2973,6 +2973,7 @@ namespace admin
 			};
 			std::string sentence;
 			std::string card;
+			bool        in_place = false;
 
 			const auto mutate = [&](media::manifest_document& document) -> bool {
 				const bool staff     = ref.kind == person_kind::staff;
@@ -2998,13 +2999,17 @@ namespace admin
 					report(popup_stale_move_sentence);
 					return false;
 				}
-				// Back in its own place: nothing to write or say.
+				const auto index = current[place->from].index;
+				// Back in its own place (someone made the same move first):
+				// nothing to write or say, and the focus kept on their card
+				// through the redraw.
 				if(place->from == place->to)
 				{
+					card     = person_card_anchor(staff, index);
+					in_place = true;
 					return false;
 				}
-				const auto index = current[place->from].index;
-				sentence         = "Moved " + ref.name + " to position " + std::to_string(place->to + 1) + " of " +
+				sentence = "Moved " + ref.name + " to position " + std::to_string(place->to + 1) + " of " +
 				           std::to_string(place->count) + ".";
 				if(staff)
 				{
@@ -3017,7 +3022,7 @@ namespace admin
 				}
 				return true;
 			};
-			if(apply(mutate, [&sentence] { return sentence; }).saved)
+			if(apply(mutate, [&sentence] { return sentence; }).saved || in_place)
 			{
 				ui::focus_in_place({card});
 			}
