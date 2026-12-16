@@ -4,8 +4,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
 
 import { scanBothSchemes } from '../axe-scan';
+import { createAccount } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { deleteContactMessages } from '../contact-fixtures';
+import { clickSettled, gotoSettled, hurryLiveTicks, submitForm } from '../wt-helpers';
 
 // The overview's tiles with nothing to show: "Nothing needs attention right
 // now." (layout overhaul spec §7 keeps today's sentence).
@@ -268,6 +270,69 @@ test('the inbox with contact not set up explains itself, with no accessibility v
 
   await clickSettled(page, link);
   await expect(page).toHaveURL(/\/admin\/pages$/);
+});
+
+// The mail icon going away at a tick, with its panel open and the focus in it
+// (spec 2026-12-15-dynamic-updates-design.md): contact stops being in use when
+// the last message is deleted on a server with no contact form, which only this
+// server is. A second coach watches with the panel open on View inbox; the
+// admin deletes the message through the inbox; at the coach's next tick the
+// icon hides and the focus goes to the bell's toggle
+// (ui::focus_after_mail_hides). The message is the setup, written into this
+// server's database before the coach's page is drawn; the change watched is the
+// admin's delete, through the app. After the inbox test above, which needs no
+// message, and before the image list is broken below.
+test('the mail icon hides at a tick with its panel focused, and the focus goes to the bell', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await signInAdmin(page);
+  const coach = { username: 'e2e-glance-coach', password: 'northtown-mail-watcher-secret' };
+  const coachClaim = await createAccount(page, coach.username, coach.username, 'Coach');
+  const context = await browser.newContext({ baseURL: BASE });
+  try {
+    const watcher = await context.newPage();
+    await claimAccount(watcher, coachClaim, coach.password, { spentAfterPendingIsClaimed: true });
+
+    const sender = 'Glance live sender';
+    const db = new (loadSqlite().DatabaseSync)(joinPath(ROOT, 'app', 'northtown.db'));
+    try {
+      db.exec('PRAGMA busy_timeout = 10000');
+      db.prepare(
+        'insert into contact_submission (version, name, email, subject, body, received_at, source_ip, handled) ' +
+          "values (0, ?, 'glance-live@example.invalid', 'Hello', 'A message.', ?, '127.0.0.1', 0)",
+      ).run(sender, new Date().toISOString().replace('Z', ''));
+    } finally {
+      db.close();
+    }
+
+    await gotoSettled(watcher, '/members');
+    await submitForm(
+      watcher,
+      [
+        ['#signin-username', coach.username],
+        ['#signin-password', coach.password],
+      ],
+      'main .button-primary',
+    );
+    await expect(watcher.locator('.account-panel')).toBeVisible();
+    await expect(watcher.locator('#mail-toggle')).toBeVisible();
+    await watcher.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await hurryLiveTicks(watcher, 2_000);
+    await clickSettled(watcher, '#mail-toggle');
+    await expect(watcher.locator('#mail-panel')).toBeVisible();
+    await watcher.locator('#mail-view-inbox').focus();
+    await expect(watcher.locator('#mail-view-inbox')).toBeFocused();
+
+    await deleteContactMessages(page, sender);
+
+    await expect(watcher.locator('#mail-toggle')).toBeHidden({ timeout: 15_000 });
+    await expect(watcher.locator('#mail-panel')).toBeHidden();
+    await expect(watcher.locator('#notification-toggle')).toBeFocused();
+  } finally {
+    await context.close();
+  }
 });
 
 // The tile an unreadable image list gets in place of its three counts: a link

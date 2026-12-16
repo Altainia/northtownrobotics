@@ -4066,11 +4066,14 @@ Spec `docs/superpowers/specs/2026-11-28-change-password-design.md`.
   sibling tabs, which hold the old raw token and cannot read a new HttpOnly cookie. So someone
   holding a copy of this browser's session cookie is indistinguishable from a sibling tab and
   survives a change. They do not survive a claim or a reset, which end every sign-in.
-- **An idle tab learns at its next click.** There is no server push. A tab signed out elsewhere
+- **An idle tab learns at its next tick, or its next click.** There is no server push, but every
+  signed-in tab with scripts ticks while it is visible (every 5 seconds on the task board and the
+  account list, every minute elsewhere: "Dynamic updates" below), and a tick re-checks the sign-in as a
+  press does. So a visible tab signed out elsewhere moves to `/members` with the notice within a minute
+  (5 seconds on those two screens) without anyone touching it; a hidden tab, or one without scripts,
   keeps showing its page until a press (a navigation, a task save, an admin save, opening the bell,
-  Sign out) re-checks and moves it to `/members` with the notice; after signing in again it returns
-  to the page it was on, but only for the same account. Presses that merely reveal what the page
-  already holds are not re-checked.
+  Sign out) re-checks. After signing in again it returns to the page it was on, but only for the same
+  account. Presses that merely reveal what the page already holds are not re-checked.
 - **A stale tab never removes the cookie.** A tab whose token was deleted does not clear the
   cookie, because a newer sign-in in the same browser may have replaced it. That includes its Sign
   out: the button re-checks first, and a sign-in already ended takes `end_sign_in`'s path (cookie
@@ -5099,3 +5102,64 @@ lack sizes or copies, such as a library restored from a backup) decodes each suc
 large library that can take minutes. It is one-time per image: later starts find the size and the copy
 and do nothing. A file named like a copy (`x.800.jpg`) that another entry lists is never treated as
 `x`'s copy, and is never written over or deleted by `x`'s upload or delete.
+
+## Dynamic updates
+
+Every signed-in tab with scripts asks its own Wt session, now and then, whether anything it shows has changed
+(spec `2026-12-15-dynamic-updates-design.md`): `resources/js/live_updates.js` calls the app's `liveTick`
+`JSignal` every 5 seconds on the task board (its filters included) and the account list, and every minute on
+every other signed-in page, only while the tab is visible. These are the behaviours that follow from that.
+
+- **A visible tab keeps its Wt session alive.** Each tick is an event, so Wt's session timeout is never reached
+  while a tab is visible: an abandoned tab left showing keeps its session (and a tick a minute) until it is
+  closed or hidden. **The sign-in still expires**: the token's lifetime is absolute (14 days,
+  `auth::session_lifetime_days`), and the tick that finds it ended (or ended elsewhere) retires the tab to
+  `/members` as a press would. A hidden tab sends nothing, so Wt ends its session as before.
+- **"Pending" is a count over `XMLHttpRequest.prototype.send`.** A tick is skipped while any request of the
+  tab's own is open, so it never queues behind a slow press; Wt keeps its event queue private, so
+  `live_updates.js` wraps `send` and counts each request from its send to its `loadend`. Any open XHR pauses the
+  ticks, Wt's server-push long poll included (held open while an upload reports progress). **On a Wt upgrade,
+  re-check** that Wt still sends its events over `XMLHttpRequest` (not `fetch`) and that `wt_config` still has
+  no WebSockets: either change makes "pending" read 0, and a tick could then wait behind a press (still
+  correct, since Wt runs one event at a time, but no longer skipped). Like `history_path.js`'s `pushState`
+  wrapper, nothing fails loudly when it stops matching.
+- **The board's and the accounts' revisions are in memory, one per process** (`tasks::board_revision_now`,
+  `auth::accounts_revision_now`), raised after the commit of every write the board or the account list shows.
+  A write to `northtown.db` from outside the running server (by hand, a script, an e2e fixture writing the
+  database) moves neither, so an open board or account list does not show it until the next in-process write
+  of that kind or a page load. The site runs as one process; a second process writing the same database would
+  need a stored counter. An e2e test that changes a card or an account for another browser to see does it
+  through the app.
+- **A tick that navigates on a route that redirects pushes a history entry.** When a tick finds that the
+  viewer's access to the current page changed (a coach demoted while on `/admin/accounts`, which is then the
+  ordinary 404), it draws the page again as a navigation to the same path. On a path that answers by
+  redirecting (`/admin` for an uploader, `/attendance/me`) that goes through `setInternalPath(…, true)`, which
+  adds a history entry, as a click on that route would.
+- **The bell's rows wait for a navigation when only their words changed.** The bell redraws when its
+  counters move (the unread count, the newest notification, the attendance notices, the highlighted
+  documents); a task renamed, or an actor renamed, under an unread row changes none of them, so the row keeps
+  the old words until the next navigation or the bell's next open after another change. An open panel is
+  never redrawn by a tick: its numeral and name are, and the rows are redrawn at its next open.
+- **What an open board does not redraw.** A member's display name changed elsewhere does raise the board's
+  revision (their initials on cards), but the type filter's select is drawn at the page's load: a type created,
+  renamed or deleted elsewhere is there at the next navigation (the cards' chips update at once). Board
+  settings' toggles (who may move cards) are in neither the revision nor the route's verdict: the "⋯" and the
+  drag stay as drawn until a press re-derives the permissions and refuses.
+- **What each tick reads.** An unchanged tick is small, but it is not free. Every tick re-checks the sign-in
+  (the token's row) and, for a page with the bell: one aggregate over the viewer's unread notifications
+  (`task_db::unread_summary`), the attendance notices (a student's attendance read), and the documents with
+  their highlight roles and the viewer's last visit (every document row, read once per event for the bell and
+  the Documents link); for an `administer_site` holder also `contact::contact_in_use` and one aggregate over
+  their new messages. The board and the account list compare an in-memory counter and read nothing more until
+  it moves. On the board and the account list that is every 5 seconds per visible tab; a documents counter
+  would be the next step if the documents read ever shows.
+- **A tick in flight when a drag begins.** The script sends no tick while `html.*-drag-active` is set, but one
+  already sent before the lift can still be answered under the drag; if the lifted card changed in that same
+  instant its card is redrawn beneath the pointer. The drop still reports the task by id. Not observed.
+- **Testing on the shared e2e server.** The board and the account list tick every 5 seconds there as in
+  production, and every other signed-in page every minute: `NORTHTOWN_E2E_LIVE_PERIOD_MS` (README) is not set
+  for the suite, so no spec's page ticks sooner than it would in production. A test that needs a page stale
+  against another browser's write stops that page's ticks (`holdLiveTicks`, `e2e/wt-helpers.ts`) or makes the
+  write while the page holds a drag; `e2e/specs/live-updates.spec.ts` shortens one page's own period instead
+  (`hurryLiveTicks`) for the bell and the Documents link. Headless Chromium reports every page visible, a page
+  behind another included, so the hidden-tab test sets `document.visibilityState` and its event in the page.

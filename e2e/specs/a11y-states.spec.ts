@@ -33,9 +33,17 @@ import {
   trayPhotosOf,
 } from '../draft-fixtures';
 import { openSeededRobotEditor } from '../robot-editor';
-import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
+import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { E2E_SENDER_DOMAIN, deleteContactMessages, messageLinkName, submitContactMessage } from '../contact-fixtures';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  clickSettled,
+  gotoSettled,
+  holdLiveTicks,
+  markUnscripted,
+  setForm,
+  submitForm,
+  waitForDomQuiet,
+} from '../wt-helpers';
 import { openSection, revealSection, sectionIds } from '../sections';
 import { expectToast, expectToastContaining, holdToasts, raiseToast } from '../toasts';
 import {
@@ -7468,6 +7476,127 @@ const states: PageState[] = [
     },
     present: ['#toast-list .toast .toast-text', '#toast-list .toast .toast-dismiss button'],
   },
+  {
+    // Dynamic updates: a card another browser added, drawn by a tick with its
+    // tint (.board-card-updated, the board-updated role). The other browser is
+    // the coach's own second context, so nobody's bell changes, and the view is
+    // the coach's /tasks/mine. The tint is the browser's to take off after two
+    // seconds, and a scan takes longer, so it is held on (holdTint) and the
+    // ticks stopped once it is drawn.
+    name: '/tasks/mine with a card another browser added, tinted',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await gotoSettled(page, '/tasks/mine');
+      await holdTint(page, 'board-card-updated');
+      const title = liveTaskTitle('tinted', scheme);
+      liveTaskIds.set(`tinted ${scheme}`, await asCoachElsewhere(page, (other) => createOwnTask(other, title)));
+      await expect(page.locator('.board-card.board-card-updated', { hasText: title })).toBeVisible(LIVE_TICK);
+      await holdLiveTicks(page);
+    },
+    present: ['.board-card.board-card-updated', '.board-card.board-card-updated a.card-title'],
+    undo: async (page, scheme) => archiveLiveTask(page, `tinted ${scheme}`),
+  },
+  {
+    // The quick look's note when its task was changed elsewhere since it
+    // opened (#quick-look-changed, a polite region, and Reload).
+    name: 'the quick look with its task changed elsewhere',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const id = await openLiveQuickLook(page, 'changed', scheme);
+      await asCoachElsewhere(page, async (other) => {
+        await gotoSettled(other, `/tasks/${id}`);
+        await setForm(other, [['#task-editor-description', 'Changed in another browser.']]);
+        await clickSettled(other, '#save-task');
+        await expectToastContaining(other, 'Saved.');
+      });
+      await expect(page.locator('#quick-look-changed')).toHaveText(
+        'This task was changed since you opened it. Reload it to see the change.',
+        LIVE_TICK,
+      );
+    },
+    present: ['#board-dialog #quick-look-changed', '#board-dialog #quick-look-reload'],
+    undo: async (page, scheme) => archiveLiveTask(page, `changed ${scheme}`),
+  },
+  {
+    // ...and archived elsewhere: the note and its Close.
+    name: 'the quick look with its task archived elsewhere',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const id = await openLiveQuickLook(page, 'archived', scheme);
+      await asCoachElsewhere(page, async (other) => {
+        await gotoSettled(other, `/tasks/${id}`);
+        await archiveTask(other);
+      });
+      await expect(page.locator('#quick-look-archived')).toHaveText(
+        'This task was archived since you opened it.',
+        LIVE_TICK,
+      );
+    },
+    present: ['#board-dialog #quick-look-archived', '#board-dialog #quick-look-archived-close'],
+  },
+  {
+    // An account another browser created, drawn in the open Accounts search
+    // by a tick with its tint (.account-row-updated, the account-updated role),
+    // held on for the scan as the board's is.
+    name: '/admin/accounts with a row another browser added, tinted',
+    session: 'admin',
+    lane: 'accounts',
+    reach: async (page, scheme) => {
+      const username = liveAccount('row', scheme);
+      await deleteAccountIfPresent(page, username);
+      await gotoSettled(page, `/admin/accounts/find/${username}`);
+      await holdTint(page, 'account-row-updated');
+      await asAdmin(page, (admin) => createAccount(admin, username, username, 'Student'));
+      await expect(accountRow(page, username)).toHaveClass(/account-row-updated/, LIVE_TICK);
+      await holdLiveTicks(page);
+    },
+    present: ['tr.account-row.account-row-updated', 'tr.account-row.account-row-updated .account-manage-button'],
+    undo: async (page, scheme) => deleteAccountIfPresent(page, liveAccount('row', scheme)),
+  },
+  {
+    // Manage open on an account another browser deleted: the note and Close
+    // in place of the sections.
+    name: '/admin/accounts, Manage on an account deleted elsewhere',
+    session: 'admin',
+    lane: 'accounts',
+    reach: async (page, scheme) => {
+      const username = liveAccount('deleted', scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      await asAdmin(page, (admin) => deleteAccountIfPresent(admin, username));
+      await expect(page.locator('#account-manage-deleted')).toHaveText('This account was deleted.', LIVE_TICK);
+    },
+    present: [`${ACCOUNT_DIALOG} #account-manage-deleted`, `${ACCOUNT_DIALOG} #account-manage-deleted-close`],
+  },
+  {
+    // Manage still showing the claim link it made, which a browser of its own
+    // has since used: "This link has been used." under it.
+    name: '/admin/accounts, Manage with its claim link used elsewhere',
+    session: 'admin',
+    lane: 'accounts',
+    reach: async (page, scheme) => {
+      const username = liveAccount('used', scheme);
+      await deleteAccountIfPresent(page, username);
+      await createAccount(page, username, username, 'Student');
+      await openManagePopup(page, username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      const claim = ((await page.locator('#claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+      expect(claim).toMatch(CLAIM_LINK);
+      const claimer = await page.context().browser()!.newContext();
+      try {
+        await claimAccount(await claimer.newPage(), claim, A11Y_BELL_STUDENT_PASSWORD);
+      } finally {
+        await claimer.close();
+      }
+      await expect(page.locator('#claim-link-used')).toHaveText('This link has been used.', LIVE_TICK);
+    },
+    present: [`${ACCOUNT_DIALOG} #claim-link-used`, `${ACCOUNT_DIALOG} #claim-link`],
+    undo: async (page, scheme) => deleteAccountIfPresent(page, liveAccount('used', scheme)),
+  },
   // "documents page, empty" is not here: a parent with nothing to open is
   // global state that documents.spec.ts changes from another worker. It is
   // scanned by the serial-after-all project (empty-documents.spec.ts).
@@ -7482,6 +7611,84 @@ const states: PageState[] = [
   // by specs/glance-empty.spec.ts, against a server of its own that has
   // nothing to do.
 ];
+
+// The dynamic-update states (spec 2026-12-15-dynamic-updates-design.md): a
+// tick within the board's and Accounts' five seconds, its round trip and the
+// page holding still.
+const LIVE_TICK = { timeout: 20_000 };
+
+// The tasks those states make, per state and scheme, for their undo().
+const liveTaskIds = new Map<string, string>();
+
+function liveTaskTitle(what: string, scheme: Scheme): string {
+  return `A11y live ${what} (${scheme}) ${randomUUID().slice(0, 8)}`;
+}
+
+function liveAccount(what: string, scheme: Scheme): string {
+  return `e2e-a11y-live-${what}-${scheme}`;
+}
+
+// The same coach in a browser of its own: a change made there is another
+// browser's to the page under scan (the tick draws any change this tab did not
+// make), and it notifies nobody.
+async function asCoachElsewhere<T>(page: Page, work: (other: Page) => Promise<T>): Promise<T> {
+  const context = await page.context().browser()!.newContext({ storageState: a11yCoachStateFile });
+  try {
+    return await work(await context.newPage());
+  } finally {
+    await context.close();
+  }
+}
+
+// A task assigned to the coach, made in the New task popup; its id.
+async function createOwnTask(page: Page, title: string): Promise<string> {
+  await gotoSettled(page, '/tasks');
+  await openNewTaskPopup(page);
+  await addAssignee(page, a11yCoachCredentials.username, '#task-assignees');
+  await submitForm(page, [['#task-title', title]], '#task-create');
+  await expect(page.locator('#board-dialog')).toBeHidden();
+  await expectToast(page, 'Created.');
+  const href = await page.locator('.board-card', { hasText: title }).locator('a.card-title').getAttribute('href');
+  const id = new URL(href!, page.url()).pathname.match(/\/tasks\/(\d+)$/)?.[1];
+  expect(id, `no task id in the ${title} card's href`).toBeTruthy();
+  return id!;
+}
+
+// A task of the coach's own, opened in the quick look over /tasks/mine; its id.
+async function openLiveQuickLook(page: Page, what: string, scheme: Scheme): Promise<string> {
+  const title = liveTaskTitle(what, scheme);
+  const id = await createOwnTask(page, title);
+  liveTaskIds.set(`${what} ${scheme}`, id);
+  await gotoSettled(page, '/tasks/mine');
+  await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+  await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+  await waitForDomQuiet(page);
+  return id;
+}
+
+async function archiveLiveTask(page: Page, key: string) {
+  const id = liveTaskIds.get(key);
+  liveTaskIds.delete(key);
+  if (id === undefined) return;
+  await gotoSettled(page, `/tasks/${id}`);
+  await archiveTask(page);
+}
+
+// Keeps `cls` on every element that has had it from now on: a tick's tint is
+// taken off by the browser after two seconds, and a scan in two palettes
+// takes longer than that. Only the class the server drew is held.
+async function holdTint(page: Page, cls: string) {
+  await page.evaluate((name) => {
+    const held = new WeakSet<Element>();
+    new MutationObserver((records) => {
+      document.querySelectorAll(`.${name}`).forEach((el) => held.add(el));
+      for (const record of records) {
+        const el = record.target as Element;
+        if (record.type === 'attributes' && held.has(el) && !el.classList.contains(name)) el.classList.add(name);
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }, cls);
+}
 
 // Per scheme, because each state runs once per scheme against one server.
 function inboxFixtureName(what: string, scheme: Scheme): string {
