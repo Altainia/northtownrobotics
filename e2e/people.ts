@@ -24,6 +24,9 @@ export async function personIndex(page: Page, kind: PersonKind, name: string): P
 // answers their index. The popup's first field takes the focus.
 export async function openPerson(page: Page, kind: PersonKind, name: string): Promise<number> {
   const i = await personIndex(page, kind, name);
+  // A button only once Wt has upgraded the page: before that the card is a
+  // link to the person's own page, and a click on it opens no popup.
+  await expect(personCard(page, kind, name)).toHaveJSProperty('tagName', 'BUTTON');
   await personCard(page, kind, name).click();
   await expect(page.locator('dialog#person-dialog[open]')).toBeVisible();
   await expect(page.locator(`#${kind}-name-${i}`)).toBeFocused();

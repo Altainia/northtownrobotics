@@ -6519,7 +6519,12 @@ test.describe('adding people', () => {
   // Adds a person through the screen's Add popup, scripted; answers nothing.
   async function addPerson(page: Page, kind: 'staff' | 'alumni', name: string, year?: string) {
     await gotoSettled(page, '/admin/media/people');
-    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    // The Add button exists only once Wt has upgraded the page (a
+    // scripted_slot): before that `#<kind>-add` is a link to the add page,
+    // which loads and upgrades in its turn and drops a name typed into it
+    // first, so the Add is refused and says nothing. data-scripted is no
+    // sign of the upgrade (nav.js sets it as the page loads).
+    await expect(page.locator(`button#${kind}-add`)).toBeVisible();
     await clickSettled(page, `#${kind}-add`);
     await expect(page.locator(`#${kind}-add-name`)).toBeFocused();
     await page.locator(`#${kind}-add-name`).fill(name);
