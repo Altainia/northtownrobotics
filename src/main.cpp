@@ -632,8 +632,10 @@ int main(int argc, char** argv)
 		// (resources/js/live_updates.js): NORTHTOWN_E2E_LIVE_PERIOD_MS holds
 		// the 5 s and 60 s periods to at most its value, so the e2e suite need
 		// not wait a minute for the bell. Test-only, like
-		// NORTHTOWN_E2E_GOOGLE_BASE, and said on stderr whenever it is set.
-		const auto live_ceiling = ui::resolve_live_period_ceiling(std::getenv(ui::live_period_variable.data()));
+		// NORTHTOWN_E2E_GOOGLE_BASE, said on stderr whenever it is set, and
+		// ignored unless NORTHTOWN_SIGNIN_MAX_PER_HOUR (the suite's) is too.
+		const auto live_ceiling = ui::resolve_live_period_ceiling(std::getenv(ui::live_period_variable.data()),
+		                                                          std::getenv("NORTHTOWN_SIGNIN_MAX_PER_HOUR"));
 		if(live_ceiling.message.has_value())
 		{
 			std::cerr << *live_ceiling.message << "\n";

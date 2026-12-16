@@ -18,6 +18,8 @@
 // html.<name>-drag-active). A skipped tick is tried again a moment later, so
 // a tick is never more than one at a time. A tab hidden past its due time
 // sends one tick when it is shown again, then keeps its period: never a burst.
+// A period that starts or changes counts from that moment (the navigation
+// that changed it has just drawn the page).
 //
 // window.ntrLiveTick is defined by the application (northtown_app.cpp, in its
 // constructor and again in enableAjax()), because only the server can write a
@@ -28,7 +30,8 @@
 // "Pending" is counted by wrapping XMLHttpRequest.prototype.send: Wt keeps its
 // own queue private, and every Ajax request this site makes is Wt's, over
 // XMLHttpRequest (no WebSockets in wt_config). A request counts from its send
-// to its loadend.
+// to its loadend, so any XHR at all pauses ticks while it is open, Wt's
+// server-push long poll included (held open while an upload has updates on).
 (function () {
   'use strict';
 
@@ -154,9 +157,9 @@
 
   function periodChanged() {
     var period = readPeriod(html);
-    // A period that starts (a sign-in) counts from now, not from the page's
-    // load; one that changes keeps the last tick.
-    if (!(lastPeriod > 0) && period > 0) lastTick = Date.now();
+    // A period that starts or changes (a sign-in, a navigation to or from
+    // the board) counts from now: the navigation has just drawn the page.
+    if (period !== lastPeriod && period > 0) lastTick = Date.now();
     lastPeriod = period;
     stop();
     if (period > 0) attempt();

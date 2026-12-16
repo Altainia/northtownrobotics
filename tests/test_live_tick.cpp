@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "auth/capability.hpp"
+#include "auth/session_data.hpp"
+#include "widgets/live_access.hpp"
 #include "widgets/live_period.hpp"
 #include "widgets/live_tick.hpp"
 
@@ -68,15 +70,15 @@ TEST_CASE("the test-only override is a ceiling on a period, never a tick for a t
 
 TEST_CASE("NORTHTOWN_E2E_LIVE_PERIOD_MS is read as a whole number of milliseconds, and said when set", "[live]")
 {
-	const auto unset = ui::resolve_live_period_ceiling(nullptr);
+	const auto unset = ui::resolve_live_period_ceiling(nullptr, "2000");
 	CHECK(unset.ceiling_ms == 0);
 	CHECK_FALSE(unset.message.has_value());
 
-	const auto blank = ui::resolve_live_period_ceiling("  ");
+	const auto blank = ui::resolve_live_period_ceiling("  ", "2000");
 	CHECK(blank.ceiling_ms == 0);
 	CHECK_FALSE(blank.message.has_value());
 
-	const auto set = ui::resolve_live_period_ceiling("2000");
+	const auto set = ui::resolve_live_period_ceiling("2000", "2000");
 	CHECK(set.ceiling_ms == 2000);
 	REQUIRE(set.message.has_value());
 	CHECK(set.message->find("NORTHTOWN_E2E_LIVE_PERIOD_MS") != std::string::npos);
@@ -85,74 +87,189 @@ TEST_CASE("NORTHTOWN_E2E_LIVE_PERIOD_MS is read as a whole number of millisecond
 	// Anything else is refused, and said: the ordinary periods stand.
 	for(const char* bad: {"abc", "2000ms", "-5", "0", "100", "600001", "99999999999999999999"})
 	{
-		const auto refused = ui::resolve_live_period_ceiling(bad);
+		const auto refused = ui::resolve_live_period_ceiling(bad, "2000");
 		CHECK(refused.ceiling_ms == 0);
 		REQUIRE(refused.message.has_value());
 		CHECK(refused.message->starts_with("warning: "));
 	}
 }
 
+TEST_CASE("NORTHTOWN_E2E_LIVE_PERIOD_MS counts only beside the e2e suite's sign-in cap", "[live]")
+{
+	// The suite always sets NORTHTOWN_SIGNIN_MAX_PER_HOUR; production never
+	// does, so a stray ceiling there is ignored, and said.
+	const auto alone = ui::resolve_live_period_ceiling("2000", nullptr);
+	CHECK(alone.ceiling_ms == 0);
+	REQUIRE(alone.message.has_value());
+	CHECK(alone.message->starts_with("warning: "));
+	CHECK(alone.message->find("NORTHTOWN_SIGNIN_MAX_PER_HOUR") != std::string::npos);
+
+	const auto blank_cap = ui::resolve_live_period_ceiling("2000", " ");
+	CHECK(blank_cap.ceiling_ms == 0);
+	CHECK(blank_cap.message.has_value());
+
+	const auto beside = ui::resolve_live_period_ceiling("2000", "2000");
+	CHECK(beside.ceiling_ms == 2000);
+
+	// Unset says nothing, whatever the cap.
+	CHECK_FALSE(ui::resolve_live_period_ceiling(nullptr, nullptr).message.has_value());
+}
+
 namespace
 {
-	constexpr auth::capability_set coach =
-	  auth::to_set(auth::capability::manage_users) | auth::to_set(auth::capability::use_task_board);
-	constexpr auth::capability_set mentor = auth::to_set(auth::capability::use_task_board);
+	using auth::capability;
+	constexpr auth::capability_set bit(capability c)
+	{
+		return auth::to_set(c);
+	}
+
+	auth::session_data session_with(auth::role r, auth::capability_set caps)
+	{
+		auth::session_data s;
+		s.logged_in    = true;
+		s.user_id      = 7;
+		s.user_role    = r;
+		s.capabilities = caps;
+		return s;
+	}
+
+	const auth::capability_set coach_caps = bit(capability::manage_users) | bit(capability::administer_site) |
+	                                        bit(capability::use_task_board) | bit(capability::manage_tasks) |
+	                                        bit(capability::view_attendance) | bit(capability::change_own_name);
+	const auth::capability_set student_caps = bit(capability::use_task_board) | bit(capability::change_own_name);
+
+	bool route_changed(std::string_view path, const auth::session_data& before, const auth::session_data& after)
+	{
+		return ui::route_verdict_for(path, before) != ui::route_verdict_for(path, after);
+	}
+} // namespace
+
+TEST_CASE("a grant that changes nothing a route checks leaves its verdict alone", "[live]")
+{
+	// The ruling's case: a coach turns off a student's "Changing their own
+	// name" while the student has a task page open with a comment typed.
+	const auto before = session_with(auth::role::student, student_caps);
+	const auto after  = session_with(auth::role::student, student_caps & ~bit(capability::change_own_name));
+	for(const auto* path: {"/tasks/12", "/tasks", "/tasks/mine", "/members", "/documents", "/", "/frc",
+	                       "/notifications", "/account/name"})
+	{
+		INFO(path);
+		CHECK_FALSE(route_changed(path, before, after));
+	}
+	// Creating tasks granted: the board and a task page open as before.
+	const auto captain = session_with(auth::role::student, student_caps | bit(capability::create_tasks));
+	CHECK_FALSE(route_changed("/tasks/12", before, captain));
+	CHECK_FALSE(route_changed("/tasks", before, captain));
+	CHECK_FALSE(route_changed("/tasks/timeline", before, captain));
+}
+
+TEST_CASE("a route the viewer may no longer open, or may now open, changes its verdict", "[live]")
+{
+	const auto coach    = session_with(auth::role::coach, coach_caps);
+	const auto demoted  = session_with(auth::role::mentor, bit(capability::use_task_board));
+	const auto student  = session_with(auth::role::student, student_caps);
+	const auto captain  = session_with(auth::role::student, student_caps | bit(capability::create_tasks));
+	const auto drafter  = session_with(auth::role::student, student_caps | bit(capability::draft_content));
+	const auto uploader = session_with(auth::role::student, student_caps | bit(capability::upload_photos));
+
+	// Review Focus 4: Accounts under a coach demoted.
+	CHECK(route_changed("/admin/accounts", coach, demoted));
+	CHECK(route_changed("/admin/accounts/find/sam", coach, demoted));
+	CHECK(route_changed("/admin/media", coach, demoted));
+	CHECK(route_changed("/tasks/settings", coach, demoted));
+	CHECK(route_changed("/tasks/settings/types/new", coach, demoted));
+	CHECK(route_changed("/attendance/", coach, demoted));
+	// A public page a coach could preview unpublished.
+	CHECK(route_changed("/contact", coach, demoted));
+	// The board itself, for someone who lost it.
+	CHECK(route_changed("/tasks", student, session_with(auth::role::parent, 0)));
+	CHECK(route_changed("/notifications", student, session_with(auth::role::parent, 0)));
+	// The task grant opens and closes the new-task and archive pages.
+	CHECK(route_changed("/tasks/new", student, captain));
+	CHECK(route_changed("/tasks/12/archive", captain, student));
+	// The drafting and uploading grants change what /admin opens.
+	CHECK(route_changed("/admin/pages", drafter, student));
+	CHECK(route_changed("/admin", drafter, uploader));
+	CHECK(route_changed("/admin/photos", uploader, student));
+	// Unchanged access is unchanged.
+	CHECK_FALSE(route_changed("/admin/accounts", coach, coach));
+	CHECK_FALSE(route_changed("/admin/photos", drafter, uploader));
+}
+
+TEST_CASE("the member area's shape follows exactly what it draws", "[live]")
+{
+	const auto student = session_with(auth::role::student, student_caps);
+	const auto shape   = ui::member_area_shape_of(student);
+	CHECK(shape.documents);
+	CHECK(shape.tasks);
+	CHECK(shape.attendance == ui::member_area_shape::attendance_link::own_record);
+	CHECK_FALSE(shape.admin);
+	CHECK_FALSE(shape.mail);
+	CHECK(shape.bell);
+	CHECK(shape.bell_tasks);
+
+	// A name grant changes nothing drawn; drafting adds Admin; losing the
+	// board takes Tasks and the bell's task half (the stale-bell case).
+	CHECK(ui::member_area_shape_of(
+	        session_with(auth::role::student, student_caps & ~bit(capability::change_own_name))) == shape);
+	CHECK(ui::member_area_shape_of(session_with(auth::role::student, student_caps | bit(capability::draft_content)))
+	        .admin);
+	const auto parent = ui::member_area_shape_of(session_with(auth::role::parent, 0));
+	CHECK_FALSE(parent.tasks);
+	CHECK_FALSE(parent.bell_tasks);
+	CHECK(parent.bell);
+	CHECK(parent.attendance == ui::member_area_shape::attendance_link::none);
+
+	const auto coach = ui::member_area_shape_of(session_with(auth::role::coach, coach_caps));
+	CHECK(coach.admin);
+	CHECK(coach.mail);
+	CHECK(coach.attendance == ui::member_area_shape::attendance_link::team);
+
+	CHECK(ui::member_area_shape_of(auth::session_data{}) == ui::member_area_shape{});
+}
+
+namespace
+{
+	ui::live_tick_facts facts(bool route, bool area)
+	{
+		return {.was_signed_in       = true,
+		        .still_signed_in     = true,
+		        .drawn_user          = 7,
+		        .user_now            = 7,
+		        .route_changed       = route,
+		        .member_area_changed = area};
+	}
 } // namespace
 
 TEST_CASE("a tick from a signed-out tab does nothing", "[live]")
 {
-	CHECK(ui::live_tick_step_for({.was_signed_in      = false,
-	                              .still_signed_in    = false,
-	                              .drawn_user         = 0,
-	                              .drawn_capabilities = 0,
-	                              .user_now           = 0,
-	                              .capabilities_now   = 0}) == ui::live_tick_step::ignore);
+	CHECK(ui::live_tick_step_for({.was_signed_in = false}) == ui::live_tick_step::ignore);
 }
 
 TEST_CASE("a tick finding the sign-in ended stops there: the tab has been retired", "[live]")
 {
-	CHECK(ui::live_tick_step_for({.was_signed_in      = true,
-	                              .still_signed_in    = false,
-	                              .drawn_user         = 7,
-	                              .drawn_capabilities = coach,
-	                              .user_now           = 0,
-	                              .capabilities_now   = 0}) == ui::live_tick_step::signed_out);
+	CHECK(ui::live_tick_step_for({.was_signed_in = true, .still_signed_in = false, .drawn_user = 7}) ==
+	      ui::live_tick_step::signed_out);
 }
 
-TEST_CASE("a tick finding the viewer demoted acts as a navigation to the same path", "[live]")
+TEST_CASE("a tick finding the route's access changed acts as a navigation to the same path", "[live]")
 {
-	// Review Focus 4: a coach demoted while on /admin/accounts is sent
-	// through handle_path, which draws the ordinary 404 and the member area
-	// without Admin, never another row.
-	CHECK(ui::live_tick_step_for({.was_signed_in      = true,
-	                              .still_signed_in    = true,
-	                              .drawn_user         = 7,
-	                              .drawn_capabilities = coach,
-	                              .user_now           = 7,
-	                              .capabilities_now   = mentor}) == ui::live_tick_step::navigate);
-	// A grant given counts as a change too: the board draws the controls.
-	CHECK(ui::live_tick_step_for({.was_signed_in      = true,
-	                              .still_signed_in    = true,
-	                              .drawn_user         = 7,
-	                              .drawn_capabilities = mentor,
-	                              .user_now           = 7,
-	                              .capabilities_now   = coach}) == ui::live_tick_step::navigate);
-	// Someone else now (never expected without a sign-in, but never drawn
-	// over another member's screen either).
-	CHECK(ui::live_tick_step_for({.was_signed_in      = true,
-	                              .still_signed_in    = true,
-	                              .drawn_user         = 7,
-	                              .drawn_capabilities = coach,
-	                              .user_now           = 8,
-	                              .capabilities_now   = coach}) == ui::live_tick_step::navigate);
+	// Review Focus 4: the demoted coach on /admin/accounts.
+	CHECK(ui::live_tick_step_for(facts(true, true)) == ui::live_tick_step::navigate);
+	CHECK(ui::live_tick_step_for(facts(true, false)) == ui::live_tick_step::navigate);
+	// Someone else now: never drawn over another member's screen.
+	auto other     = facts(false, false);
+	other.user_now = 8;
+	CHECK(ui::live_tick_step_for(other) == ui::live_tick_step::navigate);
 }
 
-TEST_CASE("a tick with nothing changed about the viewer updates in place", "[live]")
+TEST_CASE("a tick finding only the member area changed rebuilds the member area alone", "[live]")
 {
-	CHECK(ui::live_tick_step_for({.was_signed_in      = true,
-	                              .still_signed_in    = true,
-	                              .drawn_user         = 7,
-	                              .drawn_capabilities = coach,
-	                              .user_now           = 7,
-	                              .capabilities_now   = coach}) == ui::live_tick_step::update);
+	CHECK(ui::live_tick_step_for(facts(false, true)) == ui::live_tick_step::rebuild_member_area);
+}
+
+TEST_CASE("a grant changed with the route and the member area unaffected redraws nothing", "[live]")
+{
+	// The comment typed on /tasks/12 survives a coach's name-grant toggle.
+	CHECK(ui::live_tick_step_for(facts(false, false)) == ui::live_tick_step::update);
 }

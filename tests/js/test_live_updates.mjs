@@ -285,16 +285,24 @@ function page({ period = '5000', visible = true, upgraded = true } = {}) {
   assert.equal(p.ticks, 1);
 }
 
-// A shorter period set mid-wait (the board opened from another page) is
-// measured from the last tick.
+// A period changed mid-wait (the board opened from another page) counts from
+// the change: the navigation has just drawn the page, so the board does not
+// tick a moment after it opens.
 {
   const p = page({ period: '60000' });
   p.advance(10000);
   p.setPeriod('5000');
-  p.advance(0);
-  assert.equal(p.ticks, 1, 'already past the new period: due now');
+  p.advance(4999);
+  assert.equal(p.ticks, 0, 'no tick right after the navigation that changed the period');
+  p.advance(1);
+  assert.equal(p.ticks, 1, 'one period after the change');
   p.live.done();
-  p.advance(5000);
+  // And back to a minute: counted from that change too.
+  p.advance(3000);
+  p.setPeriod('60000');
+  p.advance(59999);
+  assert.equal(p.ticks, 1);
+  p.advance(1);
   assert.equal(p.ticks, 2);
 }
 

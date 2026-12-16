@@ -515,12 +515,15 @@ void northtown_app::live_tick()
 			end_sign_in();
 		});
 	}
-	const auto step = ui::live_tick_step_for({.was_signed_in      = was_signed_in,
-	                                          .still_signed_in    = !ended && m_session.logged_in,
-	                                          .drawn_user         = m_member_area_user_id,
-	                                          .drawn_capabilities = m_member_area_capabilities,
-	                                          .user_now           = m_session.user_id,
-	                                          .capabilities_now   = m_session.capabilities});
+	const bool still_signed_in = !ended && m_session.logged_in;
+	const bool route_changed = still_signed_in && ui::route_verdict_for(internalPath(), m_session) != m_drawn_route;
+	const bool area_changed  = still_signed_in && ui::member_area_shape_of(m_session) != m_member_area_shape;
+	const auto step          = ui::live_tick_step_for({.was_signed_in       = was_signed_in,
+	                                                   .still_signed_in     = still_signed_in,
+	                                                   .drawn_user          = m_member_area_user_id,
+	                                                   .user_now            = m_session.user_id,
+	                                                   .route_changed       = route_changed,
+	                                                   .member_area_changed = area_changed});
 	switch(step)
 	{
 	case ui::live_tick_step::ignore:
@@ -530,16 +533,27 @@ void northtown_app::live_tick()
 	}
 	case ui::live_tick_step::navigate:
 	{
-		// The viewer's capabilities changed since the member area (and the
-		// screen under it) was drawn: draw the same path again as a
-		// navigation would, so the member area is rebuilt and the route's
-		// own check decides the screen (the 404 for one they may no longer
-		// open). Never another update of rows they may no longer read.
+		// The route's own answer for this path changed since it was drawn:
+		// draw it again as a navigation would, so the member area is rebuilt
+		// and the route's check decides the screen (the 404 for one they may
+		// no longer open). Never another update of rows they may no longer
+		// read.
 		handle_path(internalPath());
 		return;
 	}
+	case ui::live_tick_step::rebuild_member_area:
+	{
+		// Only the header's links changed (drafting given adds Admin, the
+		// board taken from a parent's bell): the member area alone, with its
+		// own focus rule; the content, its typing and its focus stay.
+		populate_member_area();
+		break;
+	}
 	case ui::live_tick_step::update:
 	{
+		// A grant neither draws (a name grant toggled): recorded, so the
+		// next navigation does not rebuild the member area for it either.
+		m_member_area_capabilities = m_session.capabilities;
 		break;
 	}
 	}
@@ -689,10 +703,11 @@ void northtown_app::handle_path(const std::string& path)
 	// After any rebuild above, so the links it marks are the ones on screen.
 	// The main nav's equivalent is each route's set_active call.
 	m_shell->set_member_active(attendance::member_link_path(path, m_session));
-	// How often this page ticks, for the session as the refresh above left
-	// it. A redirect below (setInternalPath) comes back through here and
-	// says it again.
+	// How often this page ticks, and the route's answer it is drawn under,
+	// for the session as the refresh above left it. A redirect below
+	// (setInternalPath) comes back through here and says both again.
 	update_live_period();
+	m_drawn_route = ui::route_verdict_for(path, m_session);
 
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
@@ -904,6 +919,15 @@ void northtown_app::recompute_formats()
 
 void northtown_app::refresh_badge()
 {
+	// A re-check since the member area was built changed what it draws (the
+	// bell's task half among it): rebuilt, which loads every badge afresh,
+	// rather than refreshed under the old links.
+	if(m_session.logged_in && m_session.user_id == m_member_area_user_id &&
+	   ui::member_area_shape_of(m_session) != m_member_area_shape)
+	{
+		populate_member_area();
+		return;
+	}
 	// The same verdict handle_path hands set_authorized, re-asked here: a
 	// bare refresh() would repopulate a badge that verdict blanked.
 	if(m_notification_badge &&
@@ -945,6 +969,10 @@ void northtown_app::populate_member_area()
 	m_documents_link              = nullptr;
 	m_member_area_user_id         = m_session.user_id;
 	m_member_area_capabilities    = m_session.capabilities;
+	// Every link below is read from this, so a session with the same shape
+	// draws the same area (a tick compares it).
+	const auto shape    = ui::member_area_shape_of(m_session);
+	m_member_area_shape = shape;
 
 	// Asked before they leave the page: the control of the old header the
 	// browser reported the focus in (a link pressed to get here, the mail
@@ -973,27 +1001,27 @@ void northtown_app::populate_member_area()
 	// Documents for every signed-in role, first: for a parent it is the
 	// only link here. try_documents_path's check is the sign-in alone (each
 	// document's own roles decide what the page lists).
-	if(m_session.logged_in)
+	if(shape.documents)
 	{
 		m_documents_link = add_link(paths::documents_path, "Documents", "member-documents");
 		refresh_documents_link();
 	}
-	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
+	if(shape.tasks)
 	{
 		add_link(paths::tasks_path, "Tasks", "member-tasks");
 	}
 	// Attendance: the coach table for whoever may see everyone's, and the
 	// viewer's own record for a student (attendance spec §5) — the two
 	// answers attendance::decide gives /attendance and /attendance/me.
-	if(attendance::may_view_team(m_session))
+	if(shape.attendance == ui::member_area_shape::attendance_link::team)
 	{
 		add_link(attendance::table_root, "Attendance", "member-attendance");
 	}
-	else if(m_session.logged_in && m_session.user_role == auth::role::student)
+	else if(shape.attendance == ui::member_area_shape::attendance_link::own_record)
 	{
 		add_link(attendance::own_record_path, "Attendance", "member-attendance");
 	}
-	if(admin::access_of(m_session) != admin::admin_access::none)
+	if(shape.admin)
 	{
 		add_link(paths::admin_path, "Admin", "member-admin");
 	}
@@ -1003,7 +1031,7 @@ void northtown_app::populate_member_area()
 	// /admin/inbox), and shown only while contact is in use. Both halves are
 	// asked again on every refresh, so a lost administer_site or a contact
 	// page taken off the site hides it at the next navigation.
-	if(m_session.logged_in && auth::can(m_session.capabilities, auth::capability::administer_site))
+	if(shape.mail)
 	{
 		const auto owner_id = m_session.user_id;
 		auto       shown    = [this, owner_id] {
@@ -1030,10 +1058,10 @@ void northtown_app::populate_member_area()
 	// half is read only for a use_task_board holder (`task_board` below):
 	// task_db::unread_for is never called for a parent. A capability change
 	// rebuilds this area (handle_path), so the flag never outlives it.
-	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
+	if(shape.bell)
 	{
 		const auto owner_id   = m_session.user_id;
-		const bool task_board = auth::can(m_session.capabilities, auth::capability::use_task_board);
+		const bool task_board = shape.bell_tasks;
 		// The Attendance group's source: this student's forgotten sign-outs
 		// this school year, unseen and unresolved (attendance spec §6).
 		// bell_notices re-checks, every refresh, that the session is still

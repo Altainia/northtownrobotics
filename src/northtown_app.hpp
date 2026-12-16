@@ -24,6 +24,7 @@
 #include "tasks/task_db.hpp"
 #include "theme.hpp"
 #include "widgets/member_area_focus.hpp"
+#include "widgets/live_access.hpp"
 #include "widgets/live_screen.hpp"
 #include "widgets/member_area_freshness.hpp"
 #include "widgets/render_context.hpp"
@@ -147,6 +148,14 @@ private:
 	// next navigation rather than at the next reload.
 	long long            m_member_area_user_id{0};
 	auth::capability_set m_member_area_capabilities{0};
+	// What that build drew (ui::member_area_shape_of, which
+	// populate_member_area reads its links from): a tick or a badge refresh
+	// finding a different shape rebuilds the member area alone.
+	ui::member_area_shape m_member_area_shape;
+	// The route's answer for the path handle_path last drew
+	// (ui::route_verdict_for): a tick finding a different one draws the path
+	// again as a navigation.
+	ui::route_verdict m_drawn_route;
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
 	std::string   m_session_token;

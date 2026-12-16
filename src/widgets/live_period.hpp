@@ -80,12 +80,21 @@ namespace ui
 	// live_ceiling_min_ms to live_ceiling_max_ms is the ceiling, said on
 	// stderr as test-only (the e2e suite's, like NORTHTOWN_E2E_GOOGLE_BASE,
 	// never set in production); anything else is refused, said as a warning,
-	// and the ordinary periods stand.
-	inline live_period_ceiling resolve_live_period_ceiling(const char* configured)
+	// and the ordinary periods stand. Honoured only beside
+	// NORTHTOWN_SIGNIN_MAX_PER_HOUR (`sign_in_cap`, its raw value), which the
+	// e2e suite always sets and production never does: alone, it is ignored
+	// and said.
+	inline live_period_ceiling resolve_live_period_ceiling(const char* configured, const char* sign_in_cap)
 	{
 		if(configured == nullptr || text::is_blank(configured))
 		{
 			return {};
+		}
+		if(sign_in_cap == nullptr || text::is_blank(sign_in_cap))
+		{
+			return {0, "warning: " + std::string{live_period_variable} +
+			             " is set without NORTHTOWN_SIGNIN_MAX_PER_HOUR, so it is ignored: it is the e2e "
+			             "suite's (test-only); ticking at the ordinary periods"};
 		}
 		const std::string_view text_value = text::trim(std::string_view{configured});
 		int                    value      = 0;

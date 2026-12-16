@@ -397,9 +397,15 @@ catch_discover_tests(test_initials)
 # test_live_tick — how often a signed-in tab ticks (ui::live_period_ms, the
 # test-only ceiling) and what a tick does (ui::live_tick_step_for), pure:
 # northtown_app itself is compiled by no test target.
-add_executable(test_live_tick test_live_tick.cpp)
+# ui::route_verdict_for and ui::member_area_shape_of read attendance's own
+# gates (attendance_routes.cpp).
+add_executable(test_live_tick test_live_tick.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/live_access.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 target_include_directories(test_live_tick PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_live_tick PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(test_live_tick PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_live_tick)
 
 # test_theme — the theme choice and the return-path guard in src/theme.hpp;
