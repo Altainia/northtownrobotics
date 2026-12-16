@@ -1733,7 +1733,8 @@ the inbox, Terminals, My account), **never in an Ajax update** (see the `<dialog
 by pointer to widgets built later (`task_editor`, `comment_thread`, `account_manage`). Without
 JavaScript, **`ui::add_inline_confirmation(parent, c, focus)`** draws the same question, words and ids in
 place (`role="group"`, labelled by `<id>-question`), or on a page of its own where one exists; the caller
-removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does.
+removes it once answered, and `ui::inline_focus::safe` focuses its safe button as the popup does (without JavaScript by `autofocus`, since `setFocus` writes nothing into a plain page; the focus scroll keeps it
+clear of a sticky bar's `scroll-padding-bottom`).
 `must_type` asks for exact text (the username, Delete account)
 in a field labelled "Type <text> to confirm.": `confirm.js` keeps the action disabled until the field
 holds it, and the server checks **`ui::typed_matches`** (surrounding ASCII whitespace ignored, else
@@ -2149,7 +2150,7 @@ banner (with "Preview the draft", `/preview/draft`), the working copy's note (`a
 Try again `#working-retry`, Discard my changes… `#discard-mine` while a copy is stored, Discard draft…,
 Preview, Submit for review `#save-draft`, Publish… or "Publish draft…"), the "This <kind>" block
 (Unpublish…, Delete <kind>…) and the confirmation host (a `ui::modal_dialog` with JavaScript, the
-inline `#editor-confirm` box without, the same ids either way). Its form is an `admin::working_form`
+inline `#editor-confirm` box without, Keep editing `autofocus`ed, the same ids either way). Its form is an `admin::working_form`
 (the store `JSignal`), handed with `working_hooks` (owner, kind, id, `may_store`, `payload`, `rebuilt`,
 `report`, `alert`, `withdraw`). Every store goes through `store_now()`, which re-checks first and handles each
 `store_outcome` (`other_tab` stops the frame; `photo_removed` takes the key out of the typing, stores
