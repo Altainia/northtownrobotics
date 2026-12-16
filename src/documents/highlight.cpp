@@ -23,10 +23,10 @@ namespace documents
 	{
 		if(counted == 0)
 		{
-			return {.style_class = {}, .name = "Documents", .hidden_rest = {}};
+			return {.style_class = {}, .name = "Documents"};
 		}
-		auto rest = ", " + std::to_string(counted) + " highlighted";
-		return {.style_class = "member-link-highlighted", .name = "Documents" + rest, .hidden_rest = std::move(rest)};
+		return {.style_class = "member-link-highlighted",
+		        .name        = "Documents, " + std::to_string(counted) + " highlighted"};
 	}
 
 	namespace

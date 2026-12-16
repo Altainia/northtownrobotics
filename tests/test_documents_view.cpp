@@ -468,12 +468,10 @@ TEST_CASE("the Documents link's class and name follow how many highlights count 
 	const auto none = documents::documents_link_for(0);
 	CHECK(none.style_class.empty());
 	CHECK(none.name == "Documents");
-	CHECK(none.hidden_rest.empty());
 
 	const auto two = documents::documents_link_for(2);
 	CHECK(two.style_class == "member-link-highlighted");
 	CHECK(two.name == "Documents, 2 highlighted");
-	CHECK(two.hidden_rest == ", 2 highlighted");
 
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};

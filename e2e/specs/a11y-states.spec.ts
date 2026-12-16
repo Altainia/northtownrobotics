@@ -179,7 +179,10 @@ const adminDocuments = new Map<string, SeededDocument>();
 
 // `highlighted`: highlighted now, and ticked for no role, so the highlight
 // counts for nobody's bell or Documents link (document-highlights.spec.ts
-// reads its parents' exactly).
+// reads its parents' exactly). A highlight with no role rows is a
+// fixture-only shape: through the app a document always has a role ticked,
+// and its highlight a row for each. It is enough for the coach's side, which
+// reads only the document's own columns.
 function seedAdminDocument(state: string, scheme: Scheme, highlighted = false): SeededDocument {
   const doc = seedDocument({
     heading: `E2E a11y documents admin ${state} (${scheme})`,
@@ -205,6 +208,11 @@ function removeAdminDocument(state: string, scheme: Scheme) {
 // asserts its parents' bells exactly once they have looked).
 const highlightDocuments = new Map<string, SeededDocument>();
 const LONG_AGO = new Date('2020-01-06T12:00:00Z');
+
+// The document the highlight state now running seeded, for its `present`
+// getter: a lane runs its states one after another in one worker, so this is
+// that state's own document, never another worker's.
+let reachedHighlight: SeededDocument | undefined;
 
 function highlightReader(what: string, scheme: Scheme): string {
   return `e2e-a11y-hl-${what}-${scheme}`;
@@ -7187,10 +7195,17 @@ const states: PageState[] = [
     lane: 'site',
     reach: async (page, scheme) => {
       const doc = seedAdminDocument('highlight-list', scheme, true);
+      reachedHighlight = doc;
       await gotoSettled(page, '/admin/documents');
       await expect(page.locator(`#documents-highlight-end-${doc.id}`)).toContainText('indefinitely');
     },
-    present: ['.documents-admin-highlight .state-pill-highlighted', '.documents-highlight-end'],
+    get present() {
+      const id = reachedHighlight?.id;
+      return [
+        `#documents-row-${id} .documents-admin-highlight #documents-highlighted-${id}.state-pill-highlighted`,
+        `#documents-highlight-end-${id}`,
+      ];
+    },
     cleanup: (scheme) => removeAdminDocument('highlight-list', scheme),
   },
   {
@@ -7224,6 +7239,7 @@ const states: PageState[] = [
     lane: 'site',
     reach: async (page, scheme) => {
       const doc = await highlightedForNewParent(page, 'page', scheme);
+      reachedHighlight = doc;
       await gotoSettled(page, '/documents');
       await expect(page.locator('#documents-highlighted details')).toHaveAttribute('open', /.*/);
       await expect(page.locator(`#highlighted-document-unseen-${doc.id}`)).toBeVisible();
@@ -7231,14 +7247,17 @@ const states: PageState[] = [
       await page.locator(`#documents-group-${doc.headingId}`).click();
       await expect(page.locator(`#document-unseen-${doc.id}`)).toBeVisible();
     },
-    present: [
-      '#documents-highlighted-heading',
-      '#documents-highlighted-count',
-      '#documents-highlighted-list a.document-title[aria-describedby]',
-      '#documents-highlighted-list .document-unseen-dot',
-      '#documents-highlighted-list .document-under',
-      '.documents-group details[open] .document-unseen-dot',
-    ],
+    get present() {
+      const id = reachedHighlight?.id;
+      return [
+        '#documents-highlighted-heading',
+        '#documents-highlighted-count',
+        `#documents-highlighted-list #highlighted-document-link-${id}[aria-describedby="highlighted-document-unseen-text-${id}"]`,
+        `#documents-highlighted-list #highlighted-document-unseen-${id}.document-unseen-dot`,
+        `#documents-highlighted-list #highlighted-document-under-${id}`,
+        `#documents-group-fold-${reachedHighlight?.headingId} details[open] #document-unseen-${id}.document-unseen-dot`,
+      ];
+    },
     undo: (page, scheme) => removeHighlightReader(page, 'page', scheme),
     cleanup: (scheme) => removeHighlightDocument('page', scheme),
   },

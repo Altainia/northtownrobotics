@@ -79,13 +79,31 @@ export function seedDocument(opts: {
   description?: string;
   // Highlighted now (spec 2026-12-15-document-highlights-design.md):
   // highlighted_at and each ticked role's row at `since` (default now), by
-  // `by` (default 0, nobody), ending at `until` (default never). A `since`
-  // in the past is a highlight that reaches only a reader who has never
-  // opened /documents: anyone who has looked since has seen it, so it rings
-  // no other spec's parent's bell.
+  // `by` (default 0, nobody), ending at `until` (default never).
+  //
+  // THE SHARED-SERVER RULE. A highlight reaches the bell and the Documents
+  // link of EVERY account of a ticked role on the one server all workers
+  // share, and other specs assert students', coaches' and admins' bells
+  // exactly. So a highlight dated now (seeded here, or made through the
+  // Documents tab) may tick only Parents or Mentors, and only in a spec whose
+  // readers are its own accounts (document-highlights.spec.ts, which asserts
+  // its parents' bells exactly once they have looked). Anything else is dated
+  // long ago (a11y-states.spec.ts's LONG_AGO): it reaches only a reader who
+  // has never opened /documents, so it rings nobody else's bell. A highlight
+  // ticked for no role counts for nobody at all. Refused below when broken.
   highlight?: { since?: Date; until?: Date; by?: number };
 }): SeededDocument {
   const kind = opts.kind ?? 'pdf';
+  if (opts.highlight !== undefined) {
+    const recent = (opts.highlight.since ?? new Date()).getTime() > Date.now() - 60 * 60 * 1000;
+    const loud = opts.roles.filter((r) => r !== 'parent' && r !== 'mentor');
+    if (recent && loud.length > 0) {
+      throw new Error(
+        `e2e: a highlight dated now may tick only Parents or Mentors, not ${loud.join(', ')}: ` +
+          'it would ring every such account on the shared server (see seedDocument). Date it long ago.',
+      );
+    }
+  }
   const roles = opts.roles.reduce((set, r) => set | ROLE_BITS[r], 0);
   const seeded = withDatabase((db) => {
     db.exec('BEGIN IMMEDIATE');
