@@ -135,6 +135,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-14-draft-changes-review-design.md` — what a draft changes (words struck and
   underlined, photos as cards, the whole album), each submission kept, review on the task board with Send back and
   "Comment on this change", and why parents no longer draft
+- `docs/superpowers/specs/2026-12-15-document-highlights-design.md` — highlighting a team document (Indefinitely,
+  For, Until), the Highlighted section on `/documents` with its dots, the Documents link's steady glow, and the bell for
+  every role
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -276,7 +279,7 @@ to `/notifications`. **Notifications are a page of their own** (since the naviga
 `tasks::render_notifications_screen` (`tasks_shell.hpp`) outside `tasks_shell`, its one `h1` the
 view's "Notifications" (`#notifications-heading`) and each task's group an `h2`, routed by
 `northtown_app::try_notifications_path` for `use_task_board` and the ordinary 404 for anyone else
-(a parent included). It groups rows under their task, each with its own "Mark read" or "Mark unread"
+(a parent included: a parent has the bell, for the document notice, but no View all notifications). It groups rows under their task, each with its own "Mark read" or "Mark unread"
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
 saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show
@@ -917,6 +920,36 @@ refuses under its write lock only when the headings drawn either side of the dro
 (`ntrDocumentsDrag.takesDrop`, pointer and keyboard alike). `reload()` draws the list in a new container, because Wt
 cannot create a `<details>` in an Ajax update.
 
+Document highlights (spec `2026-12-15-document-highlights-design.md`) is complete. **Highlighted now** is `highlighted_at`
+set and `highlight_until` unset or later than now; **counted** for a viewer is highlighted now with the viewer's own role
+ticked (never `administer_site`), **listed** is highlighted now and `documents::may_open`, and **unseen** is counted, with a
+`document_highlight_role` row for the viewer's role whose `since` is after their `seen_at` (or none) and whose `by_user_id`
+is not theirs: all in `documents::highlights_for` (`src/documents/highlight.{hpp,cpp}`, pure). Becoming highlighted sets
+`highlighted_at` and writes a row per ticked role; a role ticked later while highlighted gets its own row (only it is
+notified); changing the end notifies nobody; nobody is notified of their own action. No mail, no History. **On the
+Documents tab**, each document has **Highlight…** (`#documents-highlight-<id>`, "Highlighted…" on one highlighted now, whose
+row shows the `Highlighted` pill `#documents-highlighted-<id>` and its end, `#documents-highlight-end-<id>`, in a Highlight
+cell after the title under a visually hidden header, never in the row header), opening `admin::document_highlight_form`
+(`src/admin/document_highlight_form.{hpp,cpp}`) in `#documents-highlight-dialog`, or `/admin/documents/<id>/highlight`
+without JavaScript (exact; anything under it the 404): Indefinitely, For N days (1–365) or weeks (1–52), or Until a date
+(through the end of that day in `attendance::team_zone()`, UTC unset; a past day refused), radios in one `WButtonGroup`,
+each part shown for its choice with scripts and every part without, only the chosen one's fields read; Stop highlighting
+on one highlighted now; a span reopens as Until (`documents::last_day_of`). The no-JavaScript save carries its toast to
+the list (`documents_admin::say_carried`), and every press re-checks through `admin::documents_press_refusal`. **On
+`/documents`**, when the viewer may open any document highlighted now, the page starts with `#documents-highlighted`, an
+open `ui::add_disclosure` whose summary is `h2#documents-highlighted-heading` "Highlighted" and the visible count
+(`#documents-highlighted-count`, " (N documents)"), listing them most recently highlighted first with "Under <heading>"
+(ids `highlighted-document-…`) and no end date; an unseen one carries `.document-unseen-dot` before its title there and under
+its heading, "Highlighted since your last visit" visually hidden (`<prefix>-unseen-text-<id>`, the link's
+`aria-describedby`) and as a tooltip. The page reads `seen_at`, draws, then `mark_seen`s and refreshes the bell.
+**The Documents link** (`#member-documents`) carries `member-link-highlighted`, a steady gold glow (never animated; dropped
+while focused, so the focus ring sits on the member band), and the `aria-label` "Documents, N highlighted" while counted
+is above 0 (`documents::documents_link_for` / `show_documents_link`, from `northtown_app::refresh_documents_link` on every
+member-area refresh); its text stays "Documents", and the `aria-label` is always set, since Wt cannot remove one. The
+colour roles are `highlight-surface`, `highlight-link` and `highlight-glow` (the glow and the section's gold edge are
+decoration, with no pair; the words carry the state), with the pairs `*-highlight` and `ui-brand-highlight`. **Every
+signed-in role has the bell** (the header_panel paragraph, below).
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1335,18 +1368,21 @@ contact submission, every contact read mark, every account's email address and v
 state, every account's Google link, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
 person's working copies of them (`unsaved_copy`), each item's revision (`item_revision`), and the photo tray's rows (without
 which the files in `media/tray/` are nobody's), every team document's row and heading (without which
-the files in `media/documents/` are nobody's), the mail outbox, and attendance: every student's
+the files in `media/documents/` are nobody's), every document highlight, which role it reached when, and when each
+person last opened `/documents`, the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`media`, `draft`, `tasks` and `auth` are at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`media`, `draft`, `tasks`, `auth` and `documents` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
 `tasks`' adds `task_review` and `task_review_settings` (each under a `sqlite_master` guard), and `auth`'s sets every
-parent holding the drafting grant to upload-only (`auth::auth_migrations()`); a first start after the draft review
+parent holding the drafting grant to upload-only (`auth::auth_migrations()`), and `documents`' adds
+`document.highlighted_at` / `highlight_until` (each under a `pragma_table_info` guard), `document_highlight_role` and
+`document_seen` (each under a `sqlite_master` guard); a first start after the draft review
 release takes up to three backups, one per domain. **A database stamped above what the build knows
 is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
 and exit 1. So **rolling back a release that migrated means restoring the backup its upgrade wrote**: before the first
@@ -1364,7 +1400,7 @@ database file keeps it in a directory of its own, or the backup lands in the sha
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item`, `idx_copy_counter_item`, `idx_draft_submission_item` and
 `idx_draft_sent_back_item`, `task_db` `idx_task_review_task` and `idx_task_review_item`, `media_db`
-`idx_place_place`, and `task_db` (the rest), `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
+`idx_place_place`, `document_db` `idx_document_highlight_role_doc_role` and `idx_document_seen_user`, and `task_db` (the rest), `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
 `adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
 migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards,
 and the migrator backs it up first. Event JSON without the three flag keys (`content/events.json`, a
@@ -1990,7 +2026,12 @@ The constructor asks the host nothing (a subclass's members are what the callbac
 calls `refresh()` once its sources are ready. `refresh()` overrides `Wt::WWidget::refresh()`, which Wt
 itself calls on a page reload of a live session or a locale change, so it must stay cheap and must not
 move focus. `tasks::notification_badge` is built on it (prefix
-`notification`, `ntNotifOutside`), and so is `contact::mail_badge` (prefix `mail`, `ntMailOutside`). A
+`notification`, `ntNotifOutside`), **for every signed-in role**: its sources are the task notifications (read only
+for a `use_task_board` holder; without it `task_db` is never asked and `#notifications-view-all` is not drawn, since
+`/notifications` is their 404), the attendance notice (a student's) and the **document notice** (`documents_source`, the
+unseen count from `documents::highlights_for`; one row, `#notification-documents`, "Documents: N highlighted since your
+last visit", a page link to `/documents`, after the Attendance group and before the task rows,
+`widgets/document_notice.hpp`), and so is `contact::mail_badge` (prefix `mail`, `ntMailOutside`). A
 third header icon with a panel uses it, never a copy of the bell. The bell's `refresh()` loads nothing
 while `set_authorized(false)` holds (Wt's reload refresh never asks the host). The one exception to
 "never moves focus" is the mail icon hiding with the focus inside it (its toggle, or a row or View
@@ -2488,6 +2529,15 @@ Two more, `webkit-dialogs` and `firefox-dialogs`, exist only under `NORTHTOWN_E2
 is an error), and are run by hand before a release, one per invocation: the popup Escape and
 Revert-focus tests in WebKit and Firefox (`docs/known-issues.md`, "Popups in WebKit and Firefox",
 has the command).
+
+**A document highlight reaches every account of a ticked role**, on the one server every worker shares, and other
+specs assert students', coaches' and admins' bells exactly. So a highlight dated now (made through the Documents tab,
+or seeded with `seedDocument({ highlight })`, `e2e/document-fixtures.ts`) ticks only Parents or Mentors, and only in a
+spec whose readers are its own accounts: `document-highlights.spec.ts`, which asserts its parents' bells exactly once
+they have opened `/documents`. Any other highlight either ticks no role (the coach's side alone:
+`documents-admin.spec.ts`, the admin a11y states) or is dated long ago (`a11y-states.spec.ts`'s `LONG_AGO`), which
+reaches only a reader who has never opened `/documents`. `seedDocument` refuses a highlight dated now that ticks any
+other role. A student's highlights are therefore unit-tested only (`test_document_highlight.cpp`).
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all. It also

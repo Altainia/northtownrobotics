@@ -217,13 +217,15 @@ link exactly must tolerate ", N highlighted" only if it signs in as a parent; th
   documents but lists all; For → end-of-day in a zone (including a DST change day); Until today accepted, yesterday refused;
   unseen count by role (`may_open`) and by `seen_at`; seen marking; account removal deletes `document_seen`; migration
   from a v1 database with rows (columns added, data kept, backup taken).
-- e2e: a coach highlights (each of the three choices) and stops; a student and a parent see the link's class, the
+- e2e: a coach highlights (each of the three choices) and stops; a parent sees the link's class, the
   section, the dot and the bell row, then open `/documents` and the bell clears and the dots go (link stays); a
   document whose roles exclude the parent is never counted for them; without JavaScript the highlight page works; a
   parent's bell has no "View all notifications".
 - `a11y-states.spec.ts` entries (scanned in both palettes): the highlight popup, its no-JS page, `/documents` with a
-  Highlighted section and dots, the bell open with a document notice (a student's and a parent's), the glowing link.
+  Highlighted section and dots, the bell open with a document notice (a parent's), the glowing link.
   New states take the lane of the documents states.
+- Builder's note (2026-12-16): the student cases are unit-tested only (`test_document_highlight.cpp`): a Students
+  highlight on the shared e2e server would ring every student's bell, which other specs assert exactly.
 - `no-sideways-scroll.spec.ts`: `/admin/documents/<id>/highlight` in its list.
 - `test_switch_system` / `test_button_system` gates stay green (radios are not checkboxes; buttons through
   `ui::add_button`).
