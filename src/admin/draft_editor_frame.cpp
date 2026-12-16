@@ -509,6 +509,13 @@ namespace admin
 		auto* const actions = box->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("admin-actions");
 		auto* const keep = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
+		if(!in_popup)
+		{
+			// The safe answer takes the focus, as ui::inline_focus::safe has
+			// it: the page is plain HTML, so autofocus, which also scrolls it
+			// into view clear of the bar (_editor_bar.scss).
+			keep->setAttributeValue("autofocus", "autofocus");
+		}
 		keep->clicked().connect([this, in_popup] {
 			if(in_popup)
 			{

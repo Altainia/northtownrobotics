@@ -1,3 +1,4 @@
+import { expectClearOfEditorBar } from '../editor-bar';
 import { expectAlbumTagLayout } from '../album-tag';
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -1401,8 +1402,12 @@ test.describe('Page drafts', () => {
       await expect(page.locator('#draft-banner')).toBeVisible();
 
       // A confirmation is part of the page: Keep editing leaves the draft.
+      await page.setViewportSize({ width: 1280, height: 720 });
       await clickSettled(page, '#discard-draft');
       await expect(page.locator('#editor-confirm')).toContainText('Discard this draft? The live page is not affected.');
+      // Keep editing has the focus, and the answers are clear of the sticky bar.
+      await expect(page.locator('#confirm-keep')).toBeFocused();
+      await expectClearOfEditorBar(page, ['#editor-confirm-question', '#confirm-keep', '#discard-draft-confirm']);
       await clickSettled(page, '#confirm-keep');
       await expect(page.locator('#editor-confirm')).toHaveCount(0);
       await expect(page.locator('#draft-banner')).toBeVisible();

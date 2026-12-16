@@ -12,6 +12,7 @@ import { claimAccount } from '../claim-flow';
 import { freshMembers, newContext } from '../fresh-member';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
+import { expectClearOfEditorBar } from '../editor-bar';
 
 // Review on the task board (draft changes and review spec): a student drafter
 // submits a page; the coach finds the review task on the board in Review, of
@@ -243,9 +244,14 @@ test.describe('Review on the task board', () => {
     await submitTitle(browser, slug, `Review ${stamp} without scripts`);
     const { context, page } = await as(browser, 'coach', false);
     try {
+      await page.setViewportSize({ width: 1280, height: 720 });
       await gotoSettled(page, `/admin/pages/${slug}`);
       await clickSettled(page, '#send-back');
       await expect(page.locator('#send-back-confirm-question')).toHaveText(`Send this draft back to ${studentName}?`);
+      // Arriving on the question: its safe answer has the focus, and the note
+      // and both answers are on screen, none of them under the sticky bar.
+      await expect(page.locator('#send-back-confirm-safe')).toBeFocused();
+      await expectClearOfEditorBar(page, ['#send-back-note', '#send-back-confirm-safe', '#send-back-confirm-action']);
       await page.locator('#send-back-note').fill(`No scripts ${stamp}.`);
       await clickSettled(page, '#send-back-confirm-action');
       await expect(page.locator('#sent-back-note')).toContainText('Sent back by Member coach');
