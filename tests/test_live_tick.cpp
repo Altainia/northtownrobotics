@@ -156,11 +156,52 @@ TEST_CASE("a grant that changes nothing a route checks leaves its verdict alone"
 		INFO(path);
 		CHECK_FALSE(route_changed(path, before, after));
 	}
-	// Creating tasks granted: the board and a task page open as before.
+}
+
+TEST_CASE("the board's own permission bits are part of every task route's verdict", "[live]")
+{
+	// The board and the task page draw New task, Archive and Settings by
+	// tasks::permissions_for's create_tasks, archive_tasks and
+	// manage_settings: a change in any is a redraw, so no control the viewer
+	// may no longer use stays drawn.
+	const auto student = session_with(auth::role::student, student_caps);
 	const auto captain = session_with(auth::role::student, student_caps | bit(capability::create_tasks));
-	CHECK_FALSE(route_changed("/tasks/12", before, captain));
-	CHECK_FALSE(route_changed("/tasks", before, captain));
-	CHECK_FALSE(route_changed("/tasks/timeline", before, captain));
+	const auto manager = session_with(auth::role::mentor, student_caps | bit(capability::manage_tasks));
+	for(const auto* path: {"/tasks", "/tasks/mine", "/tasks/12", "/tasks/timeline", "/tasks/archive"})
+	{
+		INFO(path);
+		CHECK(route_changed(path, student, captain));
+		CHECK(route_changed(path, captain, manager));
+		CHECK(ui::route_verdict_for(path, student).opens);
+	}
+}
+
+TEST_CASE("a review's comment route opens only for whoever may view a draft's changes", "[live]")
+{
+	// The gate admin::review_comment_prefill asks (admin::may_view_changes):
+	// draft_content or administer_site.
+	const auto path    = "/tasks/12/comment/1/abc";
+	const auto student = session_with(auth::role::student, student_caps);
+	const auto drafter = session_with(auth::role::student, student_caps | bit(capability::draft_content));
+	CHECK_FALSE(ui::route_verdict_for(path, student).opens);
+	CHECK(ui::route_verdict_for(path, drafter).opens);
+	CHECK(ui::route_verdict_for(path, session_with(auth::role::coach, coach_caps)).opens);
+	CHECK(route_changed(path, drafter, student));
+}
+
+TEST_CASE("every admin path's verdict carries the viewer's admin access", "[live]")
+{
+	// A coach made a drafting mentor while on a page's editor: may_open is
+	// unchanged, but the editor draws a coach's controls and a drafter's
+	// withheld images differently, so it is drawn again.
+	const auto coach = session_with(auth::role::coach, coach_caps);
+	const auto mentor =
+	  session_with(auth::role::mentor, bit(capability::use_task_board) | bit(capability::draft_content));
+	CHECK(ui::route_verdict_for("/admin/pages/frc", coach).opens);
+	CHECK(ui::route_verdict_for("/admin/pages/frc", mentor).opens);
+	CHECK(route_changed("/admin/pages/frc", coach, mentor));
+	CHECK(route_changed("/admin/robots/3/preview", coach, mentor));
+	CHECK_FALSE(route_changed("/admin/pages/frc", coach, coach));
 }
 
 TEST_CASE("a route the viewer may no longer open, or may now open, changes its verdict", "[live]")
@@ -193,7 +234,8 @@ TEST_CASE("a route the viewer may no longer open, or may now open, changes its v
 	CHECK(route_changed("/admin/photos", uploader, student));
 	// Unchanged access is unchanged.
 	CHECK_FALSE(route_changed("/admin/accounts", coach, coach));
-	CHECK_FALSE(route_changed("/admin/photos", drafter, uploader));
+	// Both open the photo tray, but under a different tab bar.
+	CHECK(route_changed("/admin/photos", drafter, uploader));
 }
 
 TEST_CASE("the member area's shape follows exactly what it draws", "[live]")

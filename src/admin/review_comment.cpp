@@ -1,5 +1,7 @@
 #include "review_comment.hpp"
 
+#include "admin/review_access.hpp"
+
 #include <Wt/WAnchor.h>
 
 #include <format>
@@ -249,12 +251,6 @@ namespace admin
 				out += " · “" + cut_words(as_typed(s.heading), heading_limit) + "”";
 			}
 			return out;
-		}
-
-		bool may_view_changes(const auth::session_data& session)
-		{
-			return auth::can(session.capabilities, auth::capability::draft_content) ||
-			       auth::can(session.capabilities, auth::capability::administer_site);
 		}
 
 		constexpr std::string_view anchor_prefix = "change-";

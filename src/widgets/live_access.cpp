@@ -1,9 +1,11 @@
 #include "widgets/live_access.hpp"
 
 #include "admin/admin_routes.hpp"
+#include "admin/review_access.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "auth/capability.hpp"
 #include "paths.hpp"
+#include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 
 namespace ui
@@ -20,45 +22,59 @@ namespace ui
 			return s.logged_in && auth::can(s.capabilities, c);
 		}
 
-		// The task routes' own gates (tasks_shell.cpp's render_tasks_screen
-		// over tasks::permissions_for): the board for use_task_board, Board
-		// settings and its type pages for manage_tasks, the new-task and
-		// archive pages for whoever may create or archive. Everything else
-		// under /tasks is the board's gate alone; what a page draws for a
-		// lesser permission (a Save, an Archive item) is checked at its press.
+		// The task routes' own gates (tasks_shell.cpp's render_tasks_screen),
+		// from tasks::permissions_for itself: the board for view_board, Board
+		// settings and its type pages for manage_settings, the new-task page
+		// for create_tasks, an archive page for archive_tasks, a review's
+		// comment route for admin::may_view_changes. The variant is the bits
+		// the board and the task page draw controls by (and the comment
+		// route's), so a viewer who lost one is drawn again without it. Those
+		// three never depend on Board settings' toggles, so the defaults
+		// stand in for the stored settings.
 		route_verdict tasks_verdict(std::string_view path, const auth::session_data& s)
 		{
-			if(!holds(s, auth::capability::use_task_board))
+			const auto p = tasks::permissions_for(s.logged_in ? s.capabilities : 0, tasks::settings_entry{});
+			if(!p.view_board)
 			{
 				return {};
 			}
-			const bool manages = holds(s, auth::capability::manage_tasks);
+			const bool changes = admin::may_view_changes(s);
+			const int  variant =
+			  (p.manage_settings ? 1 : 0) | (p.create_tasks ? 2 : 0) | (p.archive_tasks ? 4 : 0) | (changes ? 8 : 0);
+			bool opens = true;
 			if(at_or_under(path, "/tasks/settings"))
 			{
-				return {.opens = manages};
+				opens = p.manage_settings;
 			}
-			if(tasks::new_task_route_from(path).has_value() || tasks::archive_task_id_from_path(path) != 0)
+			else if(tasks::new_task_route_from(path).has_value())
 			{
-				return {.opens = manages || holds(s, auth::capability::create_tasks)};
+				opens = p.create_tasks;
 			}
-			return {.opens = true};
+			else if(tasks::archive_task_id_from_path(path) != 0)
+			{
+				opens = p.archive_tasks;
+			}
+			else if(tasks::task_comment_route_from(path).has_value())
+			{
+				opens = changes;
+			}
+			return {.opens = opens, .variant = variant};
 		}
 	} // namespace
 
 	route_verdict route_verdict_for(std::string_view path, const auth::session_data& s)
 	{
+		// Every admin screen is drawn by the viewer's admin access (its tab
+		// bar, a coach's controls, a drafter's withheld images; /admin itself
+		// the dashboard or a redirect to the photo tray): the variant.
 		if(at_or_under(path, paths::accounts_path))
 		{
-			return {.opens = holds(s, auth::capability::manage_users)};
+			return {.opens = holds(s, auth::capability::manage_users), .variant = static_cast<int>(admin::access_of(s))};
 		}
 		if(at_or_under(path, paths::admin_path))
 		{
-			// /admin itself is the dashboard for a drafter and a redirect to
-			// the photo tray for an uploader: which one is the variant. Any
-			// other admin path is open or not.
 			const auto access = admin::access_of(s);
-			return {.opens   = admin::may_open(access, path),
-			        .variant = path == paths::admin_path ? static_cast<int>(access) : 0};
+			return {.opens = admin::may_open(access, path), .variant = static_cast<int>(access)};
 		}
 		if(at_or_under(path, paths::tasks_path))
 		{

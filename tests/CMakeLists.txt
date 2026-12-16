@@ -401,6 +401,7 @@ catch_discover_tests(test_initials)
 # gates (attendance_routes.cpp).
 add_executable(test_live_tick test_live_tick.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/live_access.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)

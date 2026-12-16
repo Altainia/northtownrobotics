@@ -1384,9 +1384,11 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 	// capability the account list has always been shown for, rather than on
 	// administer_site. The same 404 for anyone else, and for a path under it
 	// that no accounts screen answers.
+	// The capability half of every gate here is ui::route_verdict_for's,
+	// the answer a tick compares, so the two cannot disagree.
 	if(path == paths::accounts_path || path.starts_with(std::string{paths::accounts_path} + "/"))
 	{
-		if(!auth::can(m_session.capabilities, auth::capability::manage_users))
+		if(!ui::route_verdict_for(path, m_session).opens)
 		{
 			show_not_found();
 			return true;
@@ -1415,7 +1417,7 @@ bool northtown_app::try_admin_path(const std::string& path, const std::optional<
 		setInternalPath("/admin/photos", true);
 		return true;
 	}
-	if(!admin::may_open(access, path))
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;
@@ -1467,7 +1469,12 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	// Returning true rather than false matters: falling through would let a
 	// page slugged "tasks" answer instead, and paths::claimed_prefixes
 	// reserves that slug precisely so no such page can exist.
-	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	//
+	// ui::route_verdict_for is the capability half of every task route's
+	// gate (the board, settings, the new-task, archive and comment pages),
+	// the answer a tick compares; render_tasks_screen still checks what a
+	// path names (a task that exists, a review still open).
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;
@@ -1507,7 +1514,8 @@ bool northtown_app::try_notifications_path(const std::string& path)
 	// The task board's own gate and answer: the site's ordinary 404, never a
 	// sign-in prompt or a 403, and true either way, so no page slugged
 	// "notifications" can answer (the prefix is in paths::claimed_prefixes).
-	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	// The capability half is ui::route_verdict_for's, as a tick reads it.
+	if(!ui::route_verdict_for(path, m_session).opens)
 	{
 		show_not_found();
 		return true;
