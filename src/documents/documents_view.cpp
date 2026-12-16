@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "auth/capability.hpp"
@@ -139,7 +140,7 @@ namespace documents
 	{
 	}
 
-	documents_view::documents_view(const render_context& ctx, document_db& db, const documents_reads& reads,
+	documents_view::documents_view(const render_context& ctx, document_db& db, documents_reads reads,
 	                               std::function<void(bool recorded)> seen)
 	{
 		setStyleClass("documents-page");
@@ -147,7 +148,7 @@ namespace documents
 
 		const auto& session  = ctx.session;
 		const auto  now      = Wt::WDateTime::currentDateTime();
-		auto        all      = reads.documents;
+		auto        all      = std::move(reads.documents);
 		const auto  headings = db.headings();
 		// Read before the page records this visit: the dots are what reached
 		// the viewer since the last one.

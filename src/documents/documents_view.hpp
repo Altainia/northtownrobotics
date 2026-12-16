@@ -40,8 +40,9 @@ namespace documents
 		// (whether the visit was recorded), when given, rather than
 		// ctx.refresh_notifications: a recorded visit leaves nothing unseen,
 		// so the caller can redraw the bell and the link from what it already
-		// read.
-		documents_view(const render_context& ctx, document_db& db, const documents_reads& reads,
+		// read. `reads` is taken by value: `seen` may drop the caller's copy
+		// (northtown_app's counts, reset by a refresh).
+		documents_view(const render_context& ctx, document_db& db, documents_reads reads,
 		               std::function<void(bool recorded)> seen);
 	};
 

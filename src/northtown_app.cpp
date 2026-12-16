@@ -1610,16 +1610,17 @@ bool northtown_app::try_documents_path(const std::string& path)
 	// documents per visit. The visit then leaves nothing unseen, so the bell
 	// and the link are drawn again from the same counts, not read a third
 	// time; a visit the database did not record is read again.
-	const auto& counts = document_counts_now();
-	m_shell->content()->addNew<documents::documents_view>(ctx, *m_documents, counts.reads, [this](bool recorded) {
-		if(recorded && m_document_counts)
-		{
-			m_document_counts->unseen = 0;
-			refresh_header_keeping_counts();
-			return;
-		}
-		refresh_badge();
-	});
+	// A copy: `seen`'s refresh_badge resets m_document_counts.
+	m_shell->content()->addNew<documents::documents_view>(ctx, *m_documents, document_counts_now().reads,
+	                                                      [this](bool recorded) {
+		                                                      if(recorded && m_document_counts)
+		                                                      {
+			                                                      m_document_counts->unseen = 0;
+			                                                      refresh_header_keeping_counts();
+			                                                      return;
+		                                                      }
+		                                                      refresh_badge();
+	                                                      });
 	m_shell->set_active("");
 	return true;
 }
