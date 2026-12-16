@@ -521,8 +521,13 @@
     var dx = event.clientX - armed.x;
     var dy = event.clientY - armed.y;
     if (dx * dx + dy * dy <= DRAG_THRESHOLD * DRAG_THRESHOLD) return;
-    // Held until the tick's answer is in; the next move lifts.
-    if (tickInFlight()) return;
+    // Held until the tick's answer is in; the next move lifts. Past the
+    // threshold it is a drag either way, so a release before then swallows
+    // its click as a lift's would (pointerup).
+    if (tickInFlight()) {
+      armed.moved = true;
+      return;
+    }
     var card = current(armed.card);
     armed = null;
     if (!card) return;
@@ -530,6 +535,7 @@
   });
 
   document.addEventListener('pointerup', function (event) {
+    if (armed && armed.moved && event.pointerId === armed.pointerId) markEnded();
     armed = null;
     if (!drag || event.pointerId !== drag.pointerId) return;
     moveTo(event.clientX, event.clientY);
