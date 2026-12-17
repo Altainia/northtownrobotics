@@ -1381,17 +1381,24 @@ TEST_CASE("an attendance editor sees a number field for students only")
 	}
 }
 
-TEST_CASE("the attendance number field has a hint that its aria-describedby names")
+TEST_CASE("the attendance number's rule is a help button beside its label, named by the field's aria-describedby")
 {
 	number_fixture f;
 	f.view(f.editor_id, f.student_id, &f.store);
 	const auto id = std::to_string(f.student_id);
 	REQUIRE(f.field_for(f.student_id) != nullptr);
-	CHECK(f.field_for(f.student_id)->attributeValue("aria-describedby").toUTF8() == "attendance-number-hint-" + id);
-	const auto* const hint = find_by_id<Wt::WText>(*f.widget, "attendance-number-hint-" + id);
-	REQUIRE(hint != nullptr);
-	CHECK(hint->text().toUTF8() == "The student's 6-digit school ID.");
-	CHECK(hint->textFormat() == Wt::TextFormat::Plain);
+	const auto field_id = "attendance-number-" + id;
+	CHECK(f.field_for(f.student_id)->attributeValue("aria-describedby").toUTF8() == field_id + "-help-text");
+	const auto* const help = find_by_id<Wt::WText>(*f.widget, field_id + "-help-text");
+	REQUIRE(help != nullptr);
+	CHECK(help->text().toUTF8() == "The student's 6-digit school ID.");
+	CHECK(help->textFormat() == Wt::TextFormat::Plain);
+	const auto* const button = find_by_id<Wt::WPushButton>(*f.widget, field_id + "-help-button");
+	REQUIRE(button != nullptr);
+	// Beside the label, in the label's cell: not a line under the field.
+	REQUIRE(button->parent() != nullptr);
+	CHECK(dynamic_cast<const Wt::WWebWidget*>(button->parent())->hasStyleClass("account-manage-label"));
+	CHECK(find_by_id<Wt::WText>(*f.widget, "attendance-number-hint-" + id) == nullptr);
 }
 
 TEST_CASE("a viewer without edit_attendance sees no number field")
@@ -1596,6 +1603,33 @@ TEST_CASE("after creating, the form gives way to what was created")
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-create-another") != nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "account-created-manage") != nullptr);
+}
+
+TEST_CASE("Enter in Username or Display name is the same press as Create account")
+{
+	for(const auto* const field_id: {"new-user-username", "new-user-display-name"})
+	{
+		INFO(field_id);
+		create_fixture f;
+		find_by_id<Wt::WLineEdit>(*f.widget, "new-user-username")->setValueText("sam");
+		find_by_id<Wt::WLineEdit>(*f.widget, "new-user-display-name")->setValueText("Sam Rivera");
+		find_by_id<Wt::WComboBox>(*f.widget, "new-user-role")->setCurrentIndex(role_index(auth::role::student));
+		find_by_id<Wt::WLineEdit>(*f.widget, field_id)->enterPressed().emit();
+		CHECK(f.db.find_user("sam").has_value());
+		CHECK(f.created == 1);
+		CHECK(text_of(*f.widget, "account-created") == "Created sam (Sam Rivera), Student.");
+	}
+	{
+		// A refusal is the press's refusal: the field marked, the typing kept.
+		create_fixture f;
+		find_by_id<Wt::WLineEdit>(*f.widget, "new-user-username")->setValueText("Not Valid");
+		find_by_id<Wt::WLineEdit>(*f.widget, "new-user-username")->enterPressed().emit();
+		CHECK(f.created == 0);
+		auto* const username = find_by_id<Wt::WLineEdit>(*f.widget, "new-user-username");
+		REQUIRE(username != nullptr);
+		CHECK(username->valueText().toUTF8() == "Not Valid");
+		CHECK(username->attributeValue("aria-invalid").toUTF8() == "true");
+	}
 }
 
 TEST_CASE("Create another account brings back an empty form with no claim link")

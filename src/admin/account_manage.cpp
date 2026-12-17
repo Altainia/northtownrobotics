@@ -26,6 +26,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
@@ -952,9 +953,12 @@ namespace admin
 		const auto form_id = "attendance-number-form-" + id;
 		ui::track_dirty(row, form_id);
 
-		auto* const label = row->addNew<Wt::WLabel>();
+		// The label and its circled "?" in the label's cell, so the label, the
+		// field and Save number line up on one row.
+		auto* const label_cell = add_div(row, "account-manage-label account-manage-label-help");
+		auto* const label      = label_cell->addNew<Wt::WLabel>();
 		ui::set_plain_text(label, "Attendance number");
-		label->setStyleClass("attendance-number-label account-manage-label");
+		label->setStyleClass("attendance-number-label");
 		auto* const value = add_div(row, "account-manage-value");
 
 		const auto  number = m_deps.attendance->number_of(user.id).value_or("");
@@ -970,11 +974,11 @@ namespace admin
 		// No maxlength: a pasted seven-digit number cut to six would be
 		// saved as somebody's real number. assign_number refuses it with a
 		// sentence instead.
-		// The rule in a line under the field, named by it. Server-built, so
-		// a browser without scripts has it too.
-		auto* const hint = ui::add_paragraph(value, "The student's 6-digit school ID.", "field-help");
-		hint->setId("attendance-number-hint-" + id);
-		edit->setAttributeValue("aria-describedby", "attendance-number-hint-" + id);
+		// The rule behind the label's "?", and in the field's description
+		// (`attendance-number-<id>-help-text`). Server-built, so a browser
+		// without scripts has it too (shown on hover and focus).
+		ui::add_help_button(label_cell, edit->id(), "Attendance number", "The student's 6-digit school ID.");
+		edit->setAttributeValue("aria-describedby", edit->id() + "-help-text");
 
 		auto* const save = ui::add_button(add_div(row, "account-manage-action"), "Save number",
 		                                  ui::button_kind::secondary, "attendance-number-save-" + id);
@@ -1896,7 +1900,9 @@ namespace admin
 			add_claim_link(m_body, m_deps.site_url + m_last_claim_path);
 		}
 
-		auto* const actions = add_div(m_body, "account-created-actions");
+		// What next: links after a result, aligned left with room between.
+		auto* const actions = ui::add_form_actions(m_body, {}, ui::actions_align::start);
+		actions->setId("account-created-actions");
 		auto* const another =
 		  ui::add_button(actions, "Create another account", ui::button_kind::secondary, "account-create-another");
 		another->clicked().connect([this] {
@@ -1946,9 +1952,15 @@ namespace admin
 		}
 		m_role = add_form_field(form, "new-user-role", "Role", std::move(picker), true);
 
-		auto* const submit = ui::add_button(form, "Create account", ui::button_kind::primary, "new-user-submit");
+		auto* const submit =
+		  ui::add_button(ui::add_form_actions(form), "Create account", ui::button_kind::primary, "new-user-submit");
 		submit->addStyleClass("create-user-submit");
 		submit->clicked().connect(this, &account_create::submit);
+		// Enter in either text field is the same press as Create account, so
+		// a refusal behaves the same. Without JavaScript the page's form posts
+		// as it always has.
+		m_username.control->enterPressed().connect(this, &account_create::submit);
+		m_display_name.control->enterPressed().connect(this, &account_create::submit);
 	}
 
 	void account_create::submit()

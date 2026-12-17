@@ -182,12 +182,10 @@
 }
 
 // The one string on the page that cannot be recovered if it is missed, so it
-// is given weight and allowed to wrap rather than being truncated.
+// is given weight, on one line, scrolling inside its box (.claim-link-region)
+// rather than being truncated.
 .claim-link {
   padding: v.$space-sm;
-  background: v.role(surface);
-  color: v.role(surface-text);
-  border: 2px solid v.role(brand);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -196,17 +194,23 @@
   margin-top: v.$space-md;
 }
 
-// The link in its scrolling box, with Copy beside it.
+// The link in its scrolling box, with Copy beside it on the same line. The
+// border and fill are the scrolling box's own, so the box fits the column and
+// the link scrolls inside it; its basis is 0, so the link's width never pushes
+// Copy onto a line of its own.
 .claim-link-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 0 v.$space-sm;
 }
 
 .claim-link-region {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border: 2px solid v.role(brand);
 }
 
 // The slot dissolves so the button sits beside the link and the status
@@ -239,6 +243,7 @@
 // palette inherited onto it would invert the code.
 .claim-qr {
   margin-top: v.$space-sm;
+  text-align: center;
 }
 
 .claim-qr svg {
@@ -246,6 +251,7 @@
   width: 16rem;
   max-width: 100%;
   height: auto;
+  margin-inline: auto;
 }
 
 .claim-qr-caption {
@@ -254,13 +260,6 @@
 }
 
 // Change password, in My account's popup and on /account/password.
-.change-password-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  margin-top: v.$space-md;
-}
-
 .change-password-page .members-form {
   margin-top: v.$space-md;
 }
@@ -271,12 +270,6 @@
   max-width: 36rem;
 }
 
-.name-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  margin-top: v.$space-md;
-}
 
 .change-name-page .name-form {
   margin-top: v.$space-md;

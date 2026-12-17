@@ -487,6 +487,129 @@ test.describe('accounts', () => {
     }
   });
 
+  // Forms polish (spec 2026-12-17-forms-polish, Accounts): Enter in Username
+  // or Display name is the same press as Create account.
+  test('Enter in Create account\'s Username or Display name creates the account', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    const first = `${PREFIX}enter-name`;
+    const second = `${PREFIX}enter-display`;
+    try {
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator('#new-user-username')).toBeFocused();
+      await page.locator('#new-user-role').selectOption({ label: 'Mentor' });
+      await page.locator('#new-user-username').fill(first);
+      await page.locator('#new-user-username').press('Enter');
+      await expect(page.locator('#account-created')).toContainText(`Created ${first}`);
+      await expect(accountRow(page, first)).toHaveCount(1);
+
+      await clickSettled(page, '#account-create-another');
+      await expect(page.locator('#new-user-username')).toBeFocused();
+      await page.locator('#new-user-role').selectOption({ label: 'Mentor' });
+      await page.locator('#new-user-username').fill(second);
+      await page.locator('#new-user-display-name').fill('Enter Display');
+      await page.locator('#new-user-display-name').press('Enter');
+      await expect(page.locator('#account-created')).toHaveText(`Created ${second} (Enter Display), Mentor.`);
+    } finally {
+      await deleteAccountIfPresent(page, first);
+      await deleteAccountIfPresent(page, second);
+      await context.close();
+    }
+  });
+
+  // The claim link's box (forms polish, Accounts): the border and fill are the
+  // scrolling region's, the region fits the popup, the link scrolls inside it,
+  // Copy sits on the same line to its right, and the QR is centered.
+  async function expectClaimLinkFits(page: Page, what: string) {
+    const region = page.locator(`${ACCOUNT_DIALOG} .claim-link-region`);
+    const copy = page.locator(`${ACCOUNT_DIALOG} #claim-link-copy`);
+    await expect(copy).toBeVisible();
+    const facts = await page.evaluate(() => {
+      const dialog = document.querySelector('#account-dialog') as HTMLElement;
+      const region = dialog.querySelector('.claim-link-region') as HTMLElement;
+      const copy = dialog.querySelector('#claim-link-copy') as HTMLElement;
+      const qr = dialog.querySelector('#claim-qr svg') as SVGElement | null;
+      const body = (region.parentElement as HTMLElement).getBoundingClientRect();
+      const r = region.getBoundingClientRect();
+      const c = copy.getBoundingClientRect();
+      const style = getComputedStyle(region);
+      const q = qr?.getBoundingClientRect();
+      const qrParent = qr ? (qr.parentElement as HTMLElement).getBoundingClientRect() : null;
+      return {
+        regionLeft: r.left,
+        regionRight: r.right,
+        rowLeft: body.left,
+        rowRight: body.right,
+        borderWidth: parseFloat(style.borderTopWidth),
+        scrolls: region.scrollWidth > region.clientWidth,
+        copyLeft: c.left,
+        copyRight: c.right,
+        copyMiddle: c.top + c.height / 2,
+        regionTop: r.top,
+        regionBottom: r.bottom,
+        dialogFits: dialog.scrollWidth <= dialog.clientWidth,
+        pageFits: document.documentElement.scrollWidth <= window.innerWidth,
+        qrOffset: q && qrParent ? Math.abs(q.left - qrParent.left - (qrParent.right - q.right)) : 0,
+      };
+    });
+    expect(facts.borderWidth, `${what}: the box's border`).toBeGreaterThan(0);
+    expect(facts.regionLeft, `${what}: the box starts in the row`).toBeGreaterThanOrEqual(facts.rowLeft - 1);
+    expect(facts.copyRight, `${what}: Copy inside the row`).toBeLessThanOrEqual(facts.rowRight + 1);
+    expect(facts.copyLeft, `${what}: Copy to the right of the box`).toBeGreaterThanOrEqual(facts.regionRight);
+    expect(facts.copyMiddle, `${what}: Copy on the box's line`).toBeGreaterThan(facts.regionTop);
+    expect(facts.copyMiddle, `${what}: Copy on the box's line`).toBeLessThan(facts.regionBottom);
+    expect(facts.dialogFits && facts.pageFits, `${what}: nothing scrolls sideways but the box`).toBe(true);
+    expect(facts.qrOffset, `${what}: the QR centered`).toBeLessThanOrEqual(2);
+    return facts.scrolls;
+  }
+
+  test('the claim link sits in its box with Copy on the same line, after Create and in Manage, at 1280 and 390', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const made = `${PREFIX}link-box`;
+    try {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/admin/accounts');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await clickSettled(page, '#accounts-create');
+        const username = `${made}-${width}`;
+        await submitForm(
+          page,
+          [
+            ['#new-user-username', username],
+            ['#new-user-role', { option: 'Student' }],
+          ],
+          '#new-user-submit',
+        );
+        await expect(page.locator('#account-created')).toBeVisible();
+        const scrolls = await expectClaimLinkFits(page, `after Create at ${width}`);
+        // At 390 the 100-character link cannot fit: it scrolls inside its box.
+        if (width === 390) expect(scrolls).toBe(true);
+        // Create another and Manage this account are apart.
+        const another = (await page.locator('#account-create-another').boundingBox())!;
+        const manage = (await page.locator('#account-created-manage').boundingBox())!;
+        if (Math.abs(another.y - manage.y) <= 1) {
+          expect(manage.x - (another.x + another.width)).toBeGreaterThanOrEqual(16);
+        }
+
+        await page.keyboard.press('Escape');
+        await expect(page.locator(`${ACCOUNT_DIALOG}`)).toHaveCount(0);
+        await openManagePopup(page, username);
+        await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+        await expect(page.locator(`${ACCOUNT_DIALOG} #claim-link`)).toBeVisible();
+        await expectClaimLinkFits(page, `in Manage at ${width}`);
+        await page.keyboard.press('Escape');
+      }
+    } finally {
+      await deleteAccountIfPresent(page, `${made}-1280`);
+      await deleteAccountIfPresent(page, `${made}-390`);
+      await context.close();
+    }
+  });
+
   // A claim link is a full account-takeover secret, and this screen is used
   // on a shared shop laptop: once its popup is closed, by any route, the
   // token is in neither the closed <dialog> nor anywhere else in the page.
@@ -1455,6 +1578,31 @@ test.describe('accounts', () => {
         await expect(page.locator(`${ACCOUNT_DIALOG} #attendance-number-form-${id}`)).toHaveCount(1);
         await expect(save).toBeDisabled();
         await expect(save).toHaveText('Save number');
+
+        // On a wide screen the label (with its circled "?"), the field and Save
+        // number are one row, centered on one line (forms polish, Accounts).
+        await page.setViewportSize({ width: 1280, height: 900 });
+        const label = page.locator(`${ACCOUNT_DIALOG} label[for="attendance-number-${id}"]`);
+        const help = page.locator(`#attendance-number-${id}-help-button`);
+        await expect(help).toBeVisible();
+        await expect(input).toHaveAttribute('aria-describedby', `attendance-number-${id}-help-text`);
+        const middle = async (l: Locator) => {
+          const b = (await l.boundingBox())!;
+          return b.y + b.height / 2;
+        };
+        const line = await middle(input);
+        for (const [what, l] of [
+          ['label', label],
+          ['help', help],
+          ['Save number', save],
+        ] as const) {
+          expect(Math.abs((await middle(l)) - line), `${what} centered on the field's line`).toBeLessThanOrEqual(2);
+        }
+        const labelBox = (await label.boundingBox())!;
+        const inputBox = (await input.boundingBox())!;
+        const saveBox = (await save.boundingBox())!;
+        expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(inputBox.x);
+        expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(saveBox.x);
 
         await input.pressSequentially('404190');
         await expect(save).toBeEnabled();
