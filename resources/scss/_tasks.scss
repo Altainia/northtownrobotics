@@ -658,13 +658,6 @@ html.board-pen-near .board[data-drag="on"] .board-card {
   overflow-wrap: anywhere;
 }
 
-.new-task-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: v.$space-sm;
-  padding-top: v.$space-sm;
-}
 
 .new-task-page {
   max-width: 36rem;
@@ -1198,11 +1191,14 @@ html:has(.task-save-bar) {
   border-top: 1px solid v.role(divider);
 }
 
+// The status at the bar's left, Revert changes… at the right beside Save
+// changes, which is last (ui::add_form_actions' rule for the sticky bars).
 .task-save-bar-status {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: v.$space-sm;
 }
 
@@ -1227,12 +1223,6 @@ html:has(.task-save-bar) {
   margin-bottom: 0;
 }
 
-.archive-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm;
-}
 
 .archive-task-page {
   max-width: 36rem;
@@ -1663,8 +1653,7 @@ html:has(.task-save-bar) {
 }
 
 .settings-card-foot {
-  display: flex;
-  justify-content: flex-end;
+  margin-top: 0;
   padding: v.$space-sm v.$space-md;
   background: v.role(surface);
 }
@@ -1818,12 +1807,6 @@ html:has(.task-save-bar) {
   font-weight: 600;
 }
 
-.type-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: v.$space-sm v.$space-md;
-}
 
 .type-page {
   max-width: 36rem;
@@ -1999,10 +1982,6 @@ html:has(.task-save-bar) {
   position: absolute;
 }
 
-.comment-box-actions {
-  display: flex;
-  justify-content: flex-end;
-}
 
 // ── The notification badge (notification_badge.cpp) and the mail icon
 // beside it (contact/mail_badge.cpp), in site_shell's member area. Both are

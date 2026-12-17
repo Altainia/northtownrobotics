@@ -17,6 +17,7 @@
 
 #include "media/file_types.hpp"
 #include "media/request_limit.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/upload_send.hpp"
 #include "media/upload_guard.hpp"
@@ -603,8 +604,12 @@ namespace tasks
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
 
-		auto* const actions = form->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("comment-actions");
+		// Cancel first and Save edit last, one size (ui::add_form_actions).
+		auto* const     actions    = ui::add_form_actions(form);
+		const long long comment_id = c.id;
+		auto* const     cancel_btn =
+		  ui::add_button(actions, "Cancel", ui::button_kind::secondary, "comment-cancel-" + std::to_string(c.id));
+		cancel_btn->clicked().connect([this, comment_id] { cancel_edit(comment_id); });
 		auto* const save_btn =
 		  ui::add_button(actions, "Save edit", ui::button_kind::primary, "comment-save-" + std::to_string(c.id));
 		// Disabled while the text is as stored; focus on it then goes to
@@ -614,7 +619,6 @@ namespace tasks
 		{
 			ui::mark_changed(form_id);
 		}
-		const long long comment_id = c.id;
 		// c.version is captured HERE, when the form is (re)built showing
 		// this comment's CURRENT state -- not re-derived inside
 		// perform_edit right before the write. Passing a freshly re-read
@@ -628,11 +632,6 @@ namespace tasks
 		save_btn->clicked().connect([this, comment_id, input, expected_version] {
 			perform_edit(comment_id, input->text().toUTF8(), expected_version);
 		});
-
-		auto* const cancel_btn = ui::add_button(actions, "Cancel", ui::button_kind::secondary,
-		                                        "comment-cancel-" + std::to_string(c.id), ui::button_size::small);
-		cancel_btn->addStyleClass("activity-action");
-		cancel_btn->clicked().connect([this, comment_id] { cancel_edit(comment_id); });
 	}
 
 	void comment_thread::cancel_edit(long long comment_id)
@@ -875,7 +874,8 @@ namespace tasks
 		  "obs.observe(container,{childList:true,subtree:true});"
 		  "})();");
 
-		auto* const submit = ui::add_button(form, "Add attachment", ui::button_kind::primary, "attachment-submit");
+		auto* const submit =
+		  ui::add_button(ui::add_form_actions(form), "Add attachment", ui::button_kind::primary, "attachment-submit");
 
 		// Mirrors media_editor's identical wiring: upload() only actually
 		// starts an async upload when JavaScript is present; without it,
@@ -1167,8 +1167,7 @@ namespace tasks
 
 		build_attachment_form(form);
 
-		auto* const actions = form->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("comment-box-actions");
+		auto* const actions  = ui::add_form_actions(form);
 		auto* const post_btn = ui::add_button(actions, "Post comment", ui::button_kind::primary, "comment-post");
 		post_btn->clicked().connect(this, &comment_thread::post);
 	}

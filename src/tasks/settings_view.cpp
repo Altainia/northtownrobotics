@@ -25,7 +25,9 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -400,10 +402,8 @@ namespace tasks
 		m_hex.control->setValueText(Wt::WString::fromUTF8(color));
 		m_hex.control->setAttributeValue("autocomplete", "off");
 		m_hex.control->setAttributeValue("spellcheck", "false");
-		// In the hex field's own group, under its error line.
-		ui::add_block(dynamic_cast<Wt::WContainerWidget*>(m_hex.control->parent()), "Like #5b7fd6.", "field-help")
-		  ->setId("type-form-hex-help");
-		m_hex.control->setAttributeValue("aria-describedby", "type-form-hex-help type-form-hex-error");
+		// Its example behind the label's "?", and in the field's description.
+		ui::add_field_help(m_hex, "Hex code", "Like #5b7fd6.");
 
 		auto* const preview = add_div(this, "type-form-preview");
 		ui::add_text(preview, "Preview", "type-form-preview-label");
@@ -426,7 +426,20 @@ namespace tasks
 			edit->textInput().connect(this, &type_form::hex_typed);
 		}
 
-		auto* const actions = add_div(this, "type-form-actions");
+		auto* const actions = ui::add_form_actions(this);
+		if(mode == type_form_mode::popup)
+		{
+			// A close request, as the dialog's own Close is: it asks first
+			// when something has been typed (dialog.js).
+			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "type-form-cancel");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+		}
+		else
+		{
+			ui::style_as_button(add_back_link(actions, "type-form-back"), ui::button_kind::secondary);
+		}
+
 		auto* const save =
 		  ui::add_button(actions, is_new ? "Add type" : "Save type", ui::button_kind::primary, "type-form-save");
 		// Without JavaScript the page is one form: the browser's own
@@ -443,19 +456,6 @@ namespace tasks
 				m_on_save();
 			}
 		});
-
-		if(mode == type_form_mode::popup)
-		{
-			// A close request, as the dialog's own Close is: it asks first
-			// when something has been typed (dialog.js).
-			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "type-form-cancel");
-			cancel->setAttributeValue("type", "button");
-			cancel->setAttributeValue("data-dialog-action", "request-close");
-		}
-		else
-		{
-			add_back_link(actions, "type-form-back");
-		}
 	}
 
 	std::string type_form::name() const
@@ -646,7 +646,7 @@ namespace tasks
 			ui::add_block(words, spec.help, "tasks-settings-toggle-help")->setId(id + "-help");
 		}
 
-		auto* const foot = add_div(perms.section, "settings-card-foot");
+		auto* const foot = ui::add_form_actions(perms.section, "settings-card-foot");
 		m_save           = ui::add_button(foot, "Save permissions", ui::button_kind::primary, "tasks-settings-save");
 		// Focus on it when a save disables it goes to the card's heading:
 		// the summary is hidden after a success.
@@ -685,7 +685,7 @@ namespace tasks
 		m_limit.control->setAttributeValue("aria-describedby",
 		                                   "tasks-settings-max-attachment-help tasks-settings-max-attachment-error");
 
-		auto* const foot = add_div(card.section, "settings-card-foot");
+		auto* const foot = ui::add_form_actions(card.section, "settings-card-foot");
 		m_limit_save = ui::add_button(foot, "Save limit", ui::button_kind::primary, "tasks-settings-attachments-save");
 		// The server says what is wrong in the site's words, not the
 		// browser's own range check.
