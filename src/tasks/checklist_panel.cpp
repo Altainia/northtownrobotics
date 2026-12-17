@@ -368,7 +368,8 @@ namespace tasks
 			found->second.drawn_ticks[item.id] = item.checked;
 		}
 		bool shown = item.checked;
-		if(const auto posted = m_posted_ticks.find(item.id); posted != m_posted_ticks.end())
+		if(const auto posted = m_posted_ticks.find(item.id);
+		   posted != m_posted_ticks.end() && !Wt::WApplication::instance()->environment().ajax())
 		{
 			if(posted->second == item.checked)
 			{
@@ -1574,6 +1575,7 @@ namespace tasks
 			focus_after_question();
 			return;
 		}
+		forget_posted(checklist_id);
 		redraw_checklist(checklist_id);
 		m_status.announce(*result == 1 ? std::string{"Unchecked 1 item."}
 		                               : "Unchecked " + std::to_string(*result) + " items.",
@@ -1629,6 +1631,7 @@ namespace tasks
 		{
 			m_edit.reset();
 		}
+		forget_posted(checklist_id);
 		draw_list();
 		m_status.announce("Deleted the checklist " + quoted(std::as_const(name)) + ".",
 		                  std::exchange(m_moved_note, {}));
@@ -1743,6 +1746,8 @@ namespace tasks
 	void checklist_panel::enableAjax()
 	{
 		Wt::WContainerWidget::enableAjax();
+		// With scripts every box is drawn as stored.
+		m_posted_ticks.clear();
 		// The name form drawn open for a page without scripts becomes
 		// "+ Add checklist" again, unless it holds typing.
 		if(m_drawn && m_editable && !m_add_open)
@@ -1784,6 +1789,27 @@ namespace tasks
 				{
 					m_posted_ticks.erase(item_id);
 				}
+			}
+		}
+	}
+
+	void checklist_panel::forget_posted(long long checklist_id)
+	{
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		auto& b = found->second;
+		for(const auto& item: b.drawn.items)
+		{
+			m_posted_ticks.erase(item.id);
+			// The box as drawn, so the redraw's capture finds nothing to keep.
+			const auto r     = b.rows.find(item.id);
+			const auto drawn = b.drawn_ticks.find(item.id);
+			if(r != b.rows.end() && r->second.box != nullptr && drawn != b.drawn_ticks.end())
+			{
+				r->second.box->setChecked(drawn->second);
 			}
 		}
 	}

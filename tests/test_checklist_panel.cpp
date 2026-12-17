@@ -1142,3 +1142,23 @@ TEST_CASE("without scripts another press keeps the boxes as posted and writes no
 	CHECK(fx.item(fx.items[0]).checked);
 	CHECK_FALSE(fx.item(fx.items[1]).checked);
 }
+
+TEST_CASE("without scripts Uncheck all also unticks a box ticked and not saved", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-no-script-uncheck", {"a", "b"}};
+	REQUIRE(fx.db.set_ticked(fx.items[1], true, 1).has_value());
+	auto* const panel = fx.panel(app, coach_caps());
+
+	// The question's post carries a ticked a; its answer unchecks everything.
+	panel->set_box_for_test(fx.items[0], true);
+	panel->uncheck_all_for_test(fx.checklist);
+	CHECK_FALSE(fx.item(fx.items[1]).checked);
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*panel, id_of("checklist-item-", fx.items[0], "-box"))->isChecked());
+	panel->save_ticks_for_test(fx.checklist);
+	CHECK(toasts.said() == "Nothing to save.");
+	CHECK_FALSE(fx.item(fx.items[0]).checked);
+}

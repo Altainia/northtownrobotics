@@ -192,12 +192,17 @@ namespace tasks
 		// item, as its last post left it. Wt posts every box on the page with
 		// any press, so a redraw for another press (Add, Rename, a move) draws
 		// the box as posted rather than losing it, and writes nothing.
+		// An entry for an item or checklist deleted elsewhere is inert: ids are
+		// never reused, so no box is ever drawn from it.
 		std::map<long long, bool> m_posted_ticks;
 
 		void enableAjax() override;
 		// The boxes' posted states that differ from what was drawn, into
 		// m_posted_ticks (without scripts only): one checklist's, or every one.
 		void capture_posted(std::optional<long long> only_checklist = std::nullopt);
+		// A write that set every box of the checklist (Uncheck all, Delete):
+		// its posted states are forgotten, so the redraw draws what is stored.
+		void forget_posted(long long checklist_id);
 		// Save ticks: the boxes that differ from what was drawn, in one write.
 		void save_ticks(long long checklist_id);
 		// The menu's actions as plain buttons in the header, without scripts.
