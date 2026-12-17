@@ -220,3 +220,10 @@ TEST_CASE("a deleted empty checklist names no count", "[activity_feed]")
 	CHECK(describe(event("checklist_deleted", {{"checklist", "Shopping", ""}, {"items", "0", ""}})) ==
 	      "deleted the checklist Shopping");
 }
+
+TEST_CASE("a checklist event without its name says a checklist", "[activity_feed]")
+{
+	CHECK(describe(event("checklist_added")) == "added a checklist");
+	CHECK(describe(event("checklist_renamed")) == "renamed a checklist");
+	CHECK(describe(event("checklist_deleted")) == "deleted a checklist");
+}

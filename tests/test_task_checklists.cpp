@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <latch>
 #include <map>
 #include <string>
 #include <thread>
@@ -541,14 +542,23 @@ TEST_CASE("checklists: two writers ticking different items both keep their ticks
 	const auto        path = fx.db.path();
 
 	std::atomic<int> failures{0};
+	std::latch       start{2};
 	const auto       writer = [&](long long item, long long who) {
-    tasks::task_db own{path};
-    for(int i = 0; i < 25; ++i)
+    try
     {
-      if(!own.set_ticked(item, i % 2 == 0, who).has_value())
+      tasks::task_db own{path};
+      start.arrive_and_wait();
+      for(int i = 0; i < 25; ++i)
       {
-        ++failures;
+        if(!own.set_ticked(item, i % 2 == 0, who).has_value())
+        {
+          ++failures;
+        }
       }
+    }
+    catch(...)
+    {
+      ++failures;
     }
 	};
 	std::thread one{writer, ids[0], 7};
@@ -677,4 +687,35 @@ TEST_CASE("checklists: copy brings every checklist unticked, in order, and leave
 	  fx.store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", actor, {actor});
 	REQUIRE(review.has_value());
 	CHECK(fx.store.copy_checklists(target, review->id).error() == review_locked);
+}
+
+TEST_CASE("checklists: a copy past 20 checklists writes nothing, an empty source raises nothing",
+          "[task_checklists]")
+{
+	checklist_fixture fx;
+	for(int i = 0; i < 15; ++i)
+	{
+		fx.checklist("Source " + std::to_string(i));
+	}
+	const long long target = fx.store.create_task(minimal_task("Target"), actor);
+	for(int i = 0; i < 6; ++i)
+	{
+		REQUIRE(fx.store.add_checklist(target, "Own " + std::to_string(i), actor).has_value());
+	}
+	CHECK(fx.store.copy_checklists(fx.task, target).error() == tasks::checklist_error::too_many_checklists);
+	CHECK(fx.names_on(target).size() == 6);
+
+	const long long fits = fx.store.create_task(minimal_task("Fits"), actor);
+	for(int i = 0; i < 5; ++i)
+	{
+		REQUIRE(fx.store.add_checklist(fits, "Own " + std::to_string(i), actor).has_value());
+	}
+	REQUIRE(fx.store.copy_checklists(fx.task, fits).has_value());
+	CHECK(fx.names_on(fits).size() == 20);
+
+	const long long empty    = fx.store.create_task(minimal_task("Empty"), actor);
+	const auto      revision = fx.store.board_revision();
+	CHECK(fx.store.copy_checklists(empty, target).has_value());
+	CHECK(fx.store.board_revision() == revision);
+	CHECK(fx.names_on(target).size() == 6);
 }

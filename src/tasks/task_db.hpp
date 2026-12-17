@@ -782,7 +782,9 @@ namespace tasks
 		std::expected<int, checklist_error> uncheck_all(long long checklist_id);
 
 		// Every checklist of the source onto the target, after any it has,
-		// in order, every item unticked. not_found for either task missing;
+		// in order, every item unticked; too_many_checklists, writing
+		// nothing, when the two together would pass checklists_per_task_max.
+		// not_found for either task missing;
 		// archived and review_locked for the TARGET only (an archived source
 		// is copyable). No event; the source is untouched.
 		std::expected<void, checklist_error> copy_checklists(long long source_task_id, long long target_task_id);

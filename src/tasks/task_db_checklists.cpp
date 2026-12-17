@@ -677,8 +677,13 @@ namespace tasks
 			{
 				return std::unexpected{*refused};
 			}
+			const auto copied = checklists_of_locked(dbo(), source_task_id).size();
+			if(checklists_of_locked(dbo(), target_task_id).size() + copied > checklists_per_task_max)
+			{
+				return std::unexpected{checklist_error::too_many_checklists};
+			}
 			copy_checklists_locked(source_task_id, target_task_id);
-			wrote = true;
+			wrote = copied > 0;
 			return {};
 		});
 	}
