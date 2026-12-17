@@ -84,8 +84,12 @@ namespace tasks
 		void rename_for_test(long long checklist_id, const std::string& name);
 		void move_checklist_for_test(long long checklist_id, int step); // the menu's Move up (-1) or down (+1)
 		// The menu item, then the question's action (the popup's, else in place).
-		void           uncheck_all_for_test(long long checklist_id);
-		void           delete_checklist_for_test(long long checklist_id);
+		void uncheck_all_for_test(long long checklist_id);
+		void delete_checklist_for_test(long long checklist_id);
+		// Without scripts: Save ticks pressed; a box set as a plain post sets
+		// it, without its changed().
+		void           save_ticks_for_test(long long checklist_id);
+		void           set_box_for_test(long long item_id, bool ticked);
 		bool           menu_outside_armed_for_test() const { return m_menu_outside.armed(); }
 		Wt::JSignal<>& menu_outside_press_for_test() { return m_menu_outside.pressed(); }
 		std::string    summary_text() const;
@@ -114,6 +118,9 @@ namespace tasks
 			Wt::WWidget*             uncheck_item{nullptr}; // shown while an item is ticked
 			checklist_entry          drawn;
 			std::map<long long, row> rows;
+			// Each item's state as stored when the block was drawn: Save ticks
+			// (without scripts) writes only the boxes that differ from it.
+			std::map<long long, bool> drawn_ticks;
 		};
 
 		// The item whose words are being edited.
@@ -181,6 +188,22 @@ namespace tasks
 		// What a redraw did with an edit's words whose item went, said with
 		// the press's own sentence (status_region's note), then emptied.
 		std::string m_moved_note;
+		// Without scripts: a box the person changed and has not saved, by
+		// item, as its last post left it. Wt posts every box on the page with
+		// any press, so a redraw for another press (Add, Rename, a move) draws
+		// the box as posted rather than losing it, and writes nothing.
+		std::map<long long, bool> m_posted_ticks;
+
+		void enableAjax() override;
+		// The boxes' posted states that differ from what was drawn, into
+		// m_posted_ticks (without scripts only): one checklist's, or every one.
+		void capture_posted(std::optional<long long> only_checklist = std::nullopt);
+		// Save ticks: the boxes that differ from what was drawn, in one write.
+		void save_ticks(long long checklist_id);
+		// The menu's actions as plain buttons in the header, without scripts.
+		void draw_plain_actions(Wt::WContainerWidget* slot, long long checklist_id);
+		// The checklist's "⋯" when it is drawn, else the plain button `suffix`.
+		std::string actions_focus(long long checklist_id, std::string_view suffix) const;
 
 		// The whole list, in a new container, from the database now; typing kept.
 		void draw_list();

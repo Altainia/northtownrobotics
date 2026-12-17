@@ -11,7 +11,7 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
@@ -361,5 +361,47 @@ test.describe('checklists', () => {
     await expect(question).toBeHidden();
     await expect(dialog).toBeVisible();
     await expect(dialog.locator(`#checklist-${cid}`)).toHaveCount(0);
+  });
+
+  test('without scripts every action is a post, and Save ticks keeps another\'s tick', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const path = await checklistTask(page, uniqueTitle('plain'));
+    const context = await browser.newContext({ storageState: checklistsCoachStateFile, javaScriptEnabled: false });
+    markUnscripted(context);
+    try {
+      const plain = await context.newPage();
+      await gotoSettled(plain, path);
+      // "+ Add checklist" is its name form, drawn open; no "⋯" anywhere.
+      await expect(plain.locator('#checklist-add-open')).toHaveCount(0);
+      await plain.locator('#checklist-add-name').fill('Kit');
+      await plain.locator('#checklist-add-confirm').click();
+      await expect(checklistBlock(plain, 'Kit')).toBeVisible();
+      const cid = await checklistId(plain, 'Kit');
+      await expect(plain.locator(`#checklist-${cid}-more`)).toHaveCount(0);
+      await expect(plain.locator(`#checklist-${cid}-rename`)).toBeVisible();
+
+      // Two lines, two items: Enter is a newline here.
+      await plain.locator(`#checklist-${cid}-new`).fill('One\nTwo');
+      await plain.locator(`#checklist-${cid}-add`).click();
+      await expect(plain.locator(`#checklist-${cid}-items > li`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('0 of 2');
+
+      // Another tab ticks Two.
+      await gotoSettled(page, path);
+      await itemRow(page, cid, 'Two').locator('input[type="checkbox"]').check();
+      await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('1 of 2');
+
+      // This page, not reloaded, ticks One and saves: Two, drawn unticked
+      // here, is left as the other tab made it.
+      await itemRow(plain, cid, 'One').locator('input[type="checkbox"]').check();
+      await plain.locator(`#checklist-${cid}-save-ticks`).click();
+      await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('2 of 2');
+
+      await gotoSettled(plain, path);
+      await expect(itemRow(plain, cid, 'One').locator('input[type="checkbox"]')).toBeChecked();
+      await expect(itemRow(plain, cid, 'Two').locator('input[type="checkbox"]')).toBeChecked();
+    } finally {
+      await context.close();
+    }
   });
 });

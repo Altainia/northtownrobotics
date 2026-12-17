@@ -41,6 +41,19 @@
   position: relative;
 }
 
+// Without scripts, the menu's actions as a row of buttons in its place.
+.checklist-plain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: v.$space-xs;
+}
+
+// Without scripts, Save ticks under the items.
+.checklist-save-ticks .form-actions {
+  margin: 0 0 v.$space-xs;
+}
+
 .checklist-menu {
   position: absolute;
   z-index: 20;

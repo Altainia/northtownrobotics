@@ -1017,3 +1017,128 @@ TEST_CASE("a refusal inside a checklist question keeps the focus somewhere", "[c
 	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
 	CHECK(focus_after == "task-checklists-summary");
 }
+
+TEST_CASE("Save ticks writes only the boxes changed from what was drawn", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-save-ticks", {"a", "b", "c"}};
+	REQUIRE(fx.db.set_ticked(fx.items[2], true, 1).has_value());
+	auto* const panel = fx.panel(app, coach_caps());
+	const auto  a     = fx.items[0];
+	const auto  b     = fx.items[1];
+	const auto  c     = fx.items[2];
+
+	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-save-ticks")) != nullptr);
+	CHECK(contains(render(*panel), "in Shopping"));
+
+	// Another tab ticks b and unticks c after this page was drawn.
+	REQUIRE(fx.db.set_ticked(b, true, 9).has_value());
+	REQUIRE(fx.db.set_ticked(c, false, 9).has_value());
+	// This page's post: a ticked, b and c as they were drawn.
+	panel->set_box_for_test(a, true);
+	panel->save_ticks_for_test(fx.checklist);
+
+	CHECK(fx.item(a).checked);
+	CHECK(fx.item(a).checked_by == 1);
+	CHECK(fx.item(b).checked);
+	CHECK(fx.item(b).checked_by == 9);
+	CHECK_FALSE(fx.item(c).checked);
+	CHECK(toasts.said() == "Saved.");
+	// Redrawn as stored.
+	CHECK(find_by_id<Wt::WCheckBox>(*panel, id_of("checklist-item-", a, "-box"))->isChecked());
+	CHECK(find_by_id<Wt::WCheckBox>(*panel, id_of("checklist-item-", b, "-box"))->isChecked());
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(*panel, id_of("checklist-item-", c, "-box"))->isChecked());
+	CHECK(text_of(*panel, id_of("checklist-", fx.checklist, "-count")) == "2 of 3");
+
+	// Nothing changed since: nothing written.
+	panel->save_ticks_for_test(fx.checklist);
+	CHECK(toasts.said() == "Nothing to save.");
+}
+
+TEST_CASE("Save ticks after an item was deleted elsewhere says so and saves the rest", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	seeded           fx{"checklist-panel-save-ticks-gone", {"a", "b"}};
+	auto* const      panel = fx.panel(app, coach_caps());
+
+	REQUIRE(fx.db.delete_item(fx.items[1], "b").has_value());
+	panel->set_box_for_test(fx.items[0], true);
+	panel->set_box_for_test(fx.items[1], true);
+	panel->save_ticks_for_test(fx.checklist);
+
+	CHECK(fx.item(fx.items[0]).checked);
+	CHECK(panel->summary_text() == "This checklist changed since it was shown.");
+	CHECK(find_by_id<Wt::WWidget>(*panel, id_of("checklist-item-", fx.items[1])) == nullptr);
+}
+
+TEST_CASE("no menu without scripts: the actions are buttons and the questions in place", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-no-menu", {"a"}};
+	const auto                  tools = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	const auto html = render(panel);
+	CHECK_FALSE(contains(html, id_of("checklist-", fx.checklist, "-more")));
+	CHECK_FALSE(contains(html, id_of("checklist-", fx.checklist, "-menu")));
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-rename")) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-move-up")) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-move-down")) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", tools, "-move-up")) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-delete")) != nullptr);
+	// "+ Add checklist" is its name form, drawn open.
+	CHECK(find_by_id<Wt::WPushButton>(panel, "checklist-add-open") == nullptr);
+	CHECK(find_by_id<Wt::WFormWidget>(panel, "checklist-add-name") != nullptr);
+
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	CHECK_FALSE(page.popup.is_open());
+	auto* const block = find_by_id<Wt::WContainerWidget>(panel, id_of("checklist-", fx.checklist));
+	REQUIRE(block != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*block, "checklist-delete-safe") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*block, "checklist-delete-action") != nullptr);
+	click(panel, "checklist-delete-action");
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Tools"});
+	CHECK(toasts.said() == "Deleted the checklist “Shopping”.");
+}
+
+TEST_CASE("without scripts a box change alone writes nothing", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	seeded           fx{"checklist-panel-no-script-tick", {"a"}};
+	auto* const      panel = fx.panel(app, coach_caps());
+
+	panel->tick_for_test(fx.items[0], true);
+	CHECK_FALSE(fx.item(fx.items[0]).checked);
+}
+
+TEST_CASE("without scripts another press keeps the boxes as posted and writes no tick", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	seeded           fx{"checklist-panel-no-script-keep", {"a", "b"}};
+	auto* const      panel = fx.panel(app, coach_caps());
+
+	// The post that adds an item carries a ticked box with it.
+	panel->set_box_for_test(fx.items[0], true);
+	panel->type_new_item_for_test(fx.checklist, "c");
+	panel->add_item_for_test(fx.checklist);
+	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "c"});
+	CHECK_FALSE(fx.item(fx.items[0]).checked);
+	// Still ticked on the page, unsaved; Save ticks saves it.
+	CHECK(find_by_id<Wt::WCheckBox>(*panel, id_of("checklist-item-", fx.items[0], "-box"))->isChecked());
+	panel->save_ticks_for_test(fx.checklist);
+	CHECK(fx.item(fx.items[0]).checked);
+	CHECK_FALSE(fx.item(fx.items[1]).checked);
+}

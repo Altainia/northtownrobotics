@@ -121,6 +121,7 @@ namespace tasks
 		}
 		const auto edit_text = typed_edit();
 		capture_names();
+		capture_posted();
 		close_menu();
 
 		int index = -1;
@@ -177,6 +178,7 @@ namespace tasks
 		  add_text.value_or(at->second.add_field != nullptr ? at->second.add_field->text().toUTF8() : std::string{});
 		const auto edit_text = typed_edit();
 		capture_names(checklist_id);
+		capture_posted(checklist_id);
 		if(m_menu_open == checklist_id)
 		{
 			close_menu();
@@ -255,12 +257,12 @@ namespace tasks
 		if(m_editable)
 		{
 			// "⋯" and its menu need scripts; without them, the menu's actions
-			// are offered in place (plan, Task 5).
+			// are plain buttons in the header.
 			const auto checklist_id = c.id;
 			header
 			  ->addNew<ui::scripted_slot>(
 			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_menu(slot, checklist_id); },
-			    [](Wt::WContainerWidget*) {})
+			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_plain_actions(slot, checklist_id); })
 			  ->setStyleClass("checklist-more-slot");
 		}
 		if(m_editable && m_inline && m_inline->checklist_id == c.id)
@@ -283,6 +285,24 @@ namespace tasks
 		for(std::size_t i = 0; i < c.items.size(); ++i)
 		{
 			draw_row(b, list, c.items[i], i, edit_text);
+		}
+		if(m_editable && !c.items.empty())
+		{
+			// A box ticked without scripts is a field of the page's form:
+			// written only by Save ticks, never by another press's post.
+			const auto checklist_id = c.id;
+			const auto name         = c.name;
+			container
+			  ->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+			                              [this, checklist_id, name](Wt::WContainerWidget* slot) {
+				                              auto* const actions = ui::add_form_actions(slot);
+				                              auto* const save =
+				                                ui::add_button(actions, "Save ticks", ui::button_kind::primary,
+				                                               checklist_id_of(checklist_id, "-save-ticks"));
+				                              ui::set_button_label(save, "Save ticks", "in " + name);
+				                              save->clicked().connect([this, checklist_id] { save_ticks(checklist_id); });
+			                              })
+			  ->setStyleClass("checklist-save-ticks");
 		}
 
 		if(m_editable)
@@ -341,7 +361,25 @@ namespace tasks
 		// A box drawn as a box: an item is ticked, not a setting turned on.
 		auto* const box = r.li->addNew<ui::form_checkbox>();
 		box->setId(box_id);
-		box->setChecked(item.checked);
+		// Compared at Save ticks with the box as posted; a box changed and not
+		// saved is drawn as the person left it.
+		if(const auto found = m_blocks.find(item.checklist_id); found != m_blocks.end())
+		{
+			found->second.drawn_ticks[item.id] = item.checked;
+		}
+		bool shown = item.checked;
+		if(const auto posted = m_posted_ticks.find(item.id); posted != m_posted_ticks.end())
+		{
+			if(posted->second == item.checked)
+			{
+				m_posted_ticks.erase(posted);
+			}
+			else
+			{
+				shown = posted->second;
+			}
+		}
+		box->setChecked(shown);
 		box->setEnabled(m_editable);
 		box->setAttributeValue("data-dialog-ignore", "");
 		box->setAttributeValue("aria-describedby", by_id);
@@ -352,6 +390,11 @@ namespace tasks
 
 		const auto item_id = item.id;
 		box->changed().connect([this, item_id] {
+			// Without scripts a box is a field: Save ticks writes it.
+			if(!Wt::WApplication::instance()->environment().ajax())
+			{
+				return;
+			}
 			for(const auto& [cid, b]: m_blocks)
 			{
 				const auto found = b.rows.find(item_id);
@@ -1039,9 +1082,16 @@ namespace tasks
 			m_add_open = false;
 			return;
 		}
+		const bool scripted = Wt::WApplication::instance()->environment().ajax();
+		// Typing kept from before the page was upgraded stays open.
+		if(scripted && !m_add_open && !text::is_blank(m_add_text))
+		{
+			m_add_open = true;
+		}
 		m_add_area = m_list->addNew<Wt::WContainerWidget>();
 		m_add_area->setStyleClass("checklist-add-checklist");
-		if(!m_add_open)
+		// Without scripts there is nothing to reveal: the name form is drawn open.
+		if(!m_add_open && scripted)
 		{
 			ui::add_button(m_add_area, "+ Add checklist", ui::button_kind::secondary, "checklist-add-open")
 			  ->clicked()
@@ -1061,9 +1111,12 @@ namespace tasks
 		auto* const error = ui::add_text(field_row, "", "field-error");
 		error->setId("checklist-add-name-error");
 		auto* const actions = ui::add_form_actions(m_add_area);
-		ui::add_button(actions, "Cancel", ui::button_kind::secondary, "checklist-add-cancel")
-		  ->clicked()
-		  .connect([this] { cancel_add_checklist(); });
+		if(scripted)
+		{
+			ui::add_button(actions, "Cancel", ui::button_kind::secondary, "checklist-add-cancel")
+			  ->clicked()
+			  .connect([this] { cancel_add_checklist(); });
+		}
 		ui::add_button(actions, "Add checklist", ui::button_kind::primary, "checklist-add-confirm")
 		  ->clicked()
 		  .connect([this] { add_checklist(); });
@@ -1234,7 +1287,7 @@ namespace tasks
 
 	void checklist_panel::add_checklist()
 	{
-		if(!m_add_open || m_add_field == nullptr)
+		if(m_add_field == nullptr)
 		{
 			return;
 		}
@@ -1316,7 +1369,7 @@ namespace tasks
 		const auto checklist_id = m_rename->checklist_id;
 		m_rename.reset();
 		redraw_checklist(checklist_id);
-		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		focus_or_fallback(actions_focus(checklist_id, "-rename"), checklist_id);
 	}
 
 	void checklist_panel::save_rename()
@@ -1350,7 +1403,7 @@ namespace tasks
 		}
 		m_rename.reset();
 		redraw_checklist(checklist_id);
-		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		focus_or_fallback(actions_focus(checklist_id, "-rename"), checklist_id);
 		std::string name;
 		if(const auto found = m_blocks.find(checklist_id); found != m_blocks.end())
 		{
@@ -1397,14 +1450,20 @@ namespace tasks
 			// The order moved on elsewhere: every block and menu is drawn
 			// again in the order stored now, so the next move works on it.
 			draw_list();
-			focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+			focus_or_fallback(actions_focus(checklist_id, step < 0 ? "-move-up" : "-move-down"), checklist_id);
 			m_status.report(checklist_refusal(result.error()), std::exchange(m_moved_note, {}));
 			m_settled.emit();
 			return;
 		}
 		draw_list();
 		const auto now = std::ranges::find(m_order, checklist_id);
-		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		// The same button, or the other one at an end.
+		std::string target = actions_focus(checklist_id, step < 0 ? "-move-up" : "-move-down");
+		if(!has_id(target))
+		{
+			target = actions_focus(checklist_id, step < 0 ? "-move-down" : "-move-up");
+		}
+		focus_or_fallback(target, checklist_id);
 		if(now == m_order.end())
 		{
 			m_settled.emit();
@@ -1476,10 +1535,12 @@ namespace tasks
 	{
 		auto       question     = question_for(c, kind);
 		const auto checklist_id = c.id;
-		question.on_cancel      = [this, checklist_id] {
+		question.on_cancel      = [this, checklist_id, kind] {
       m_inline.reset();
       redraw_checklist(checklist_id);
-      focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+      focus_or_fallback(
+        actions_focus(checklist_id, kind == question_kind::uncheck_all ? "-uncheck-all" : "-delete"),
+        checklist_id);
 		};
 		ui::add_inline_confirmation(container, std::move(question), ui::inline_focus::safe)
 		  ->addStyleClass("checklist-question");
@@ -1518,13 +1579,13 @@ namespace tasks
 		                               : "Unchecked " + std::to_string(*result) + " items.",
 		                  std::exchange(m_moved_note, {}));
 		const auto found = m_blocks.find(checklist_id);
-		if(m_deps.confirm != nullptr)
+		if(m_deps.confirm != nullptr && m_deps.confirm->is_open())
 		{
 			m_deps.confirm->focus_after(m_status, found == m_blocks.end() ? nullptr : found->second.more);
 		}
 		else
 		{
-			focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+			focus_or_fallback(actions_focus(checklist_id, "-rename"), checklist_id);
 		}
 		m_settled.emit();
 	}
@@ -1659,5 +1720,182 @@ namespace tasks
 	void checklist_panel::delete_checklist_for_test(long long checklist_id)
 	{
 		press_and_answer(*this, m_deps.confirm, checklist_id, "-delete", "checklist-delete");
+	}
+	void checklist_panel::save_ticks_for_test(long long checklist_id)
+	{
+		save_ticks(checklist_id);
+	}
+
+	void checklist_panel::set_box_for_test(long long item_id, bool ticked)
+	{
+		for(auto& [id, b]: m_blocks)
+		{
+			if(const auto found = b.rows.find(item_id); found != b.rows.end() && found->second.box != nullptr)
+			{
+				found->second.box->setChecked(ticked);
+				return;
+			}
+		}
+	}
+
+	// ---- Without scripts ----
+
+	void checklist_panel::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		// The name form drawn open for a page without scripts becomes
+		// "+ Add checklist" again, unless it holds typing.
+		if(m_drawn && m_editable && !m_add_open)
+		{
+			draw_add_area();
+		}
+	}
+
+	std::string checklist_panel::actions_focus(long long checklist_id, std::string_view suffix) const
+	{
+		const auto more = checklist_id_of(checklist_id, "-more");
+		return has_id(more) ? more : checklist_id_of(checklist_id, suffix);
+	}
+
+	void checklist_panel::capture_posted(std::optional<long long> only_checklist)
+	{
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			return;
+		}
+		for(const auto& [cid, b]: m_blocks)
+		{
+			if(only_checklist && *only_checklist != cid)
+			{
+				continue;
+			}
+			for(const auto& [item_id, r]: b.rows)
+			{
+				const auto drawn = b.drawn_ticks.find(item_id);
+				if(r.box == nullptr || drawn == b.drawn_ticks.end())
+				{
+					continue;
+				}
+				if(r.box->isChecked() != drawn->second)
+				{
+					m_posted_ticks[item_id] = r.box->isChecked();
+				}
+				else
+				{
+					m_posted_ticks.erase(item_id);
+				}
+			}
+		}
+	}
+
+	void checklist_panel::draw_plain_actions(Wt::WContainerWidget* slot, long long checklist_id)
+	{
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		const auto& b    = found->second;
+		const auto& name = b.drawn.name;
+		auto* const row  = slot->addNew<Wt::WContainerWidget>();
+		row->setStyleClass("checklist-plain-actions");
+		const auto add = [&](std::string_view label, std::string_view suffix, ui::button_kind kind,
+		                     std::function<void()> act) {
+			auto* const button = ui::add_button(row, std::string{label}, kind, checklist_id_of(checklist_id, suffix),
+			                                    ui::button_size::small);
+			ui::set_button_label(button, label, name);
+			button->clicked().connect(std::move(act));
+		};
+		add("Rename…", "-rename", ui::button_kind::secondary, [this, checklist_id] { open_rename(checklist_id); });
+		const auto at = std::ranges::find(m_order, checklist_id);
+		if(at != m_order.begin() && at != m_order.end())
+		{
+			add("Move up", "-move-up", ui::button_kind::secondary,
+			    [this, checklist_id] { move_checklist(checklist_id, -1); });
+		}
+		if(at != m_order.end() && at + 1 != m_order.end())
+		{
+			add("Move down", "-move-down", ui::button_kind::secondary,
+			    [this, checklist_id] { move_checklist(checklist_id, +1); });
+		}
+		if(b.drawn.done() > 0)
+		{
+			add("Uncheck all…", "-uncheck-all", ui::button_kind::secondary,
+			    [this, checklist_id] { ask(checklist_id, question_kind::uncheck_all); });
+		}
+		add("Delete checklist…", "-delete", ui::button_kind::destructive,
+		    [this, checklist_id] { ask(checklist_id, question_kind::delete_checklist); });
+	}
+
+	void checklist_panel::save_ticks(long long checklist_id)
+	{
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		auto& b = m_blocks.at(checklist_id);
+		// Only what the person changed from what was drawn: a box left as
+		// drawn never overwrites another's tick made since.
+		std::vector<tick_change> changes;
+		for(const auto& item: b.drawn.items)
+		{
+			const auto drawn = b.drawn_ticks.find(item.id);
+			const auto r     = b.rows.find(item.id);
+			if(r != b.rows.end() && r->second.box != nullptr && drawn != b.drawn_ticks.end())
+			{
+				if(r->second.box->isChecked() != drawn->second)
+				{
+					changes.push_back({.item_id = item.id, .ticked = r->second.box->isChecked()});
+				}
+			}
+			else if(const auto posted = m_posted_ticks.find(item.id); posted != m_posted_ticks.end())
+			{
+				// A box not drawn now (its item being edited) keeps its earlier post.
+				changes.push_back({.item_id = item.id, .ticked = posted->second});
+			}
+		}
+		const auto focus_save = [this, checklist_id] {
+			focus_or_fallback(checklist_id_of(checklist_id, "-save-ticks"), checklist_id);
+		};
+		if(changes.empty())
+		{
+			focus_save();
+			m_status.announce("Nothing to save.");
+			m_settled.emit();
+			return;
+		}
+		const auto result = m_db.apply_ticks(checklist_id, changes, m_deps.viewer_id);
+		if(!result)
+		{
+			refused(result.error(), checklist_id);
+			return;
+		}
+		// Written: the redraw draws every box as stored, carrying none over.
+		for(const auto& item: b.drawn.items)
+		{
+			m_posted_ticks.erase(item.id);
+			if(const auto r = b.rows.find(item.id); r != b.rows.end() && r->second.box != nullptr)
+			{
+				b.drawn_ticks[item.id] = r->second.box->isChecked();
+			}
+		}
+		redraw_checklist(checklist_id);
+		focus_save();
+		if(result->gone > 0)
+		{
+			m_status.report(checklist_stale_sentence,
+			                result->applied > 0 ? "Your other ticks were saved." : std::string_view{});
+		}
+		else
+		{
+			m_status.announce("Saved.", std::exchange(m_moved_note, {}));
+		}
+		m_settled.emit();
 	}
 } // namespace tasks
