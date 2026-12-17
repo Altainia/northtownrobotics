@@ -63,13 +63,16 @@ set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 
-# The task store. tasks::task_db is one class split across task_db.cpp and
-# task_db_collab.cpp (the Part B half), and mentions.cpp is what the latter
-# calls — so all three or none. 28 targets. NOT the task screens: those are
-# per-target, since a screen test links its own screen and no others.
+# The task store. tasks::task_db is one class split across task_db.cpp,
+# task_db_collab.cpp (the Part B half) and task_db_checklists.cpp, and
+# mentions.cpp and checklist_rules.cpp are what they call — so all or none.
+# 27 targets. NOT the task screens: those are per-target, since a screen test
+# links its own screen and no others.
 set(NTR_TASK_DB_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_checklists.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/checklist_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
 
 # The task page: task_editor is one class split across three files (the
@@ -1880,6 +1883,23 @@ add_executable(test_task_digest_source test_task_digest_source.cpp
 target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_task_digest_source)
+
+# test_checklist_rules — a checklist's name and items as typed, a pasted list,
+# the card's mark and the refusals' sentences. Pure: no Wt, no database.
+add_executable(test_checklist_rules test_checklist_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/checklist_rules.cpp)
+target_include_directories(test_checklist_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_checklist_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_checklist_rules)
+
+# test_task_checklists — a task's checklists: the tasks domain's version 3
+# migration and the checklist reads and writes.
+add_executable(test_task_checklists test_task_checklists.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_task_checklists PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_checklists PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_checklists)
 
 # test_task_schema — the tasks tables, columns and indexes a fresh database
 # gets from createTables() and task_db's constructor.

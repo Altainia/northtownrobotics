@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "checklist_total.hpp"
 #include "review_link.hpp"
 
 namespace tasks
@@ -465,7 +466,85 @@ namespace tasks
 		}
 	};
 
+	// A named checklist on a task, one row each, drawn by sort_order then id.
+	// Tasks version 3.
+	struct task_checklist_record
+	{
+		long long   task_id{0};
+		std::string name;
+		int         sort_order{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, sort_order, "sort_order");
+		}
+	};
+
+	// One line of a checklist, its own row so a tick is a write of that row
+	// alone. task_id is denormalised from its checklist so the board's totals
+	// are one query. checked_by is 0 and checked_at invalid (NULL) while
+	// unticked. Tasks version 3.
+	struct task_checklist_item_record
+	{
+		long long     checklist_id{0};
+		long long     task_id{0};
+		std::string   text;
+		int           sort_order{0};
+		bool          is_checked{false};
+		long long     checked_by{0};
+		Wt::WDateTime checked_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, checklist_id, "checklist_id");
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, text, "text");
+			Wt::Dbo::field(a, sort_order, "sort_order");
+			Wt::Dbo::field(a, is_checked, "is_checked");
+			Wt::Dbo::field(a, checked_by, "checked_by");
+			Wt::Dbo::field(a, checked_at, "checked_at");
+		}
+	};
+
 	// ---- Entry structs (plain data, no Dbo) ----
+
+	struct checklist_item_entry
+	{
+		long long     id{0};
+		long long     checklist_id{0};
+		std::string   text;
+		bool          checked{false};
+		long long     checked_by{0};
+		Wt::WDateTime checked_at;
+
+		friend bool operator==(const checklist_item_entry&, const checklist_item_entry&) = default;
+	};
+
+	// A checklist with its items in drawing order.
+	struct checklist_entry
+	{
+		long long                         id{0};
+		long long                         task_id{0};
+		std::string                       name;
+		std::vector<checklist_item_entry> items;
+
+		// How many of its items are ticked.
+		int done() const
+		{
+			int n = 0;
+			for(const auto& item: items)
+			{
+				n += item.checked ? 1 : 0;
+			}
+			return n;
+		}
+
+		friend bool operator==(const checklist_entry&, const checklist_entry&) = default;
+	};
 
 	struct task_entry
 	{

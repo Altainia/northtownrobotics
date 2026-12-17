@@ -20,6 +20,7 @@
 
 #include "db/migrator.hpp"
 #include "tasks/task_db.hpp"
+#include "task_migration_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 #include "temp_path.hpp"
 
@@ -352,80 +353,17 @@ TEST_CASE("task_review: a live review whose type was deleted is given the type a
 
 namespace
 {
-	std::filesystem::path make_dir(std::string_view stem)
-	{
-		const auto dir = test_support::unique_temp_path(stem);
-		std::filesystem::create_directories(dir);
-		return dir;
-	}
-
-	int raw_int(const std::string& path, const std::string& sql)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		Wt::Dbo::Transaction t{s};
-		const auto           n = s.query<int>(sql).resultValue();
-		t.commit();
-		return n;
-	}
-
-	void raw_exec(const std::string& path, const std::vector<std::string>& statements)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		Wt::Dbo::Transaction t{s};
-		for(const auto& sql: statements)
-		{
-			s.execute(sql);
-		}
-		t.commit();
-	}
-
-	int tasks_version(const std::string& path)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		Wt::Dbo::Transaction t{s};
-		const auto           v = db::migrator::current_version(s, "tasks");
-		t.commit();
-		return v;
-	}
-
-	std::vector<std::string> columns(const std::string& path, const std::string& table)
-	{
-		Wt::Dbo::Session s;
-		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
-		Wt::Dbo::Transaction t{s};
-		using row = std::tuple<std::string, std::string, int>;
-		std::vector<std::string> out;
-		for(const auto& [name, type, notnull]:
-		    s.query<row>("select name, type, \"notnull\" from pragma_table_info('" + table + "') order by cid")
-		      .resultList())
-		{
-			out.push_back(name + " " + type + " " + std::to_string(notnull));
-		}
-		t.commit();
-		return out;
-	}
-
-	// On a thread of its own, so its connection (one per thread) closes when
-	// the thread ends and the next open runs the migrator afresh.
-	void open_on_own_thread(const std::string& path)
-	{
-		std::thread{[&path] { tasks::task_db opened{path}; }}.join();
-	}
-
 	constexpr const char* table_count = "select count(*) from sqlite_master where type = 'table' and name in "
 	                                    "('task_review', 'task_review_settings')";
 } // namespace
 
-TEST_CASE("task_review: a version 1 tasks database is migrated to 2, backed up first")
+TEST_CASE("task_review: a version 1 tasks database is migrated to the newest, backed up first")
 {
 	const auto fresh_dir = make_dir("task-review-migration-fresh");
 	const auto fresh     = (fresh_dir / "northtown.db").string();
 	open_on_own_thread(fresh);
 	REQUIRE(tasks_version(fresh) == tasks::tasks_schema_version);
-	REQUIRE(tasks::tasks_schema_version == 2);
+	REQUIRE(tasks::tasks_schema_version == 3);
 	REQUIRE(raw_int(fresh, table_count) == 2);
 
 	// The same database as the live site holds it: at version 1 with a task.
@@ -433,8 +371,8 @@ TEST_CASE("task_review: a version 1 tasks database is migrated to 2, backed up f
 	const auto old     = (old_dir / "northtown.db").string();
 	open_on_own_thread(old);
 	raw_exec(old,
-	         {"drop table task_review", "drop table task_review_settings",
-	          "update schema_version set version = 1 where domain = 'tasks'",
+	         {"drop table task_review", "drop table task_review_settings", "drop table task_checklist",
+	          "drop table task_checklist_item", "update schema_version set version = 1 where domain = 'tasks'",
 	          "insert into task (version, status, title, description, type_id, start_date, end_date, "
 	          "sort_order, is_archived, created_at) values (0, 'todo', 'kept', '', 0, null, null, 0, 0, null)"});
 	REQUIRE(tasks_version(old) == 1);
@@ -443,7 +381,7 @@ TEST_CASE("task_review: a version 1 tasks database is migrated to 2, backed up f
 
 	{
 		tasks::task_db migrated{old};
-		CHECK(tasks_version(old) == 2);
+		CHECK(tasks_version(old) == tasks::tasks_schema_version);
 		CHECK(raw_int(old, table_count) == 2);
 		CHECK(columns(old, "task_review") == columns(fresh, "task_review"));
 		CHECK(columns(old, "task_review_settings") == columns(fresh, "task_review_settings"));
@@ -459,7 +397,7 @@ TEST_CASE("task_review: a version 1 tasks database is migrated to 2, backed up f
 		backups.push_back(entry.path());
 	}
 	REQUIRE(backups.size() == 1);
-	CHECK(backups.front().filename().string().find("-before-tasks-v1-to-v2.db") != std::string::npos);
+	CHECK(backups.front().filename().string().find("-before-tasks-v1-to-v3.db") != std::string::npos);
 	CHECK(tasks_version(backups.front().string()) == 1);
 	CHECK(raw_int(backups.front().string(), table_count) == 0);
 
@@ -474,7 +412,7 @@ TEST_CASE("task_review: version 2 finds the tables already there and only stamps
 	raw_exec(path, {"update schema_version set version = 1 where domain = 'tasks'"});
 	{
 		tasks::task_db opened{path};
-		CHECK(tasks_version(path) == 2);
+		CHECK(tasks_version(path) == tasks::tasks_schema_version);
 		CHECK(raw_int(path, table_count) == 2);
 	}
 }

@@ -77,15 +77,50 @@ namespace tasks
 				session.execute(create_review_settings_table);
 			}
 		}
+
+		// What createTables() writes for the two checklist rows, which
+		// test_task_checklists compares column by column.
+		constexpr const char* create_checklist_table      = "create table \"task_checklist\" ("
+		                                                    "\"id\" integer primary key autoincrement, "
+		                                                    "\"version\" integer not null, "
+		                                                    "\"task_id\" bigint not null, "
+		                                                    "\"name\" text not null, "
+		                                                    "\"sort_order\" integer not null)";
+		constexpr const char* create_checklist_item_table = "create table \"task_checklist_item\" ("
+		                                                    "\"id\" integer primary key autoincrement, "
+		                                                    "\"version\" integer not null, "
+		                                                    "\"checklist_id\" bigint not null, "
+		                                                    "\"task_id\" bigint not null, "
+		                                                    "\"text\" text not null, "
+		                                                    "\"sort_order\" integer not null, "
+		                                                    "\"is_checked\" boolean not null, "
+		                                                    "\"checked_by\" bigint not null, "
+		                                                    "\"checked_at\" text)";
+
+		// Additive and guarded, as add_review_tables.
+		void add_checklist_tables(Wt::Dbo::Session& session)
+		{
+			if(!table_exists(session, "task_checklist"))
+			{
+				session.execute(create_checklist_table);
+			}
+			if(!table_exists(session, "task_checklist_item"))
+			{
+				session.execute(create_checklist_item_table);
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> task_migrations()
 	{
-		// The tasks domain's first schema change.
-		return {db::migrator::migration{.version     = tasks_schema_version,
+		// In order; the last one's version is tasks_schema_version.
+		return {db::migrator::migration{.version     = 2,
 		                                .description = "task_review and task_review_settings: a review task "
 		                                               "locked to its draft",
-		                                .apply       = add_review_tables}};
+		                                .apply       = add_review_tables},
+		        db::migrator::migration{.version     = 3,
+		                                .description = "task_checklist and task_checklist_item: a task's checklists",
+		                                .apply       = add_checklist_tables}};
 	}
 
 	namespace
@@ -116,6 +151,8 @@ namespace tasks
 				  session.mapClass<task_notification_record>("task_notification");
 				  session.mapClass<task_review_record>("task_review");
 				  session.mapClass<task_review_settings_record>("task_review_settings");
+				  session.mapClass<task_checklist_record>("task_checklist");
+				  session.mapClass<task_checklist_item_record>("task_checklist_item");
 			  },
 			  task_migrations());
 
@@ -126,6 +163,13 @@ namespace tasks
 				Wt::Dbo::Transaction t{session};
 				session.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_review_task ON task_review (task_id)");
 				session.execute("CREATE INDEX IF NOT EXISTS idx_task_review_item ON task_review (entity_kind, entity_id)");
+				// A task's checklists, a checklist's items, and the board's
+				// totals over a task's items.
+				session.execute("CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON task_checklist (task_id)");
+				session.execute(
+				  "CREATE INDEX IF NOT EXISTS idx_task_checklist_item_checklist ON task_checklist_item (checklist_id)");
+				session.execute(
+				  "CREATE INDEX IF NOT EXISTS idx_task_checklist_item_task ON task_checklist_item (task_id)");
 				t.commit();
 			}
 

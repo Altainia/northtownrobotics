@@ -84,8 +84,9 @@ namespace tasks
 	};
 
 	// The tasks domain's newest schema version: 2 added task_review and
-	// task_review_settings (task_migrations()).
-	inline constexpr int tasks_schema_version = 2;
+	// task_review_settings, 3 added task_checklist and task_checklist_item
+	// (task_migrations()).
+	inline constexpr int tasks_schema_version = 3;
 	// The tasks domain's migrations, each guarded for a database that already
 	// has what it adds.
 	std::vector<db::migrator::migration> task_migrations();
@@ -687,6 +688,24 @@ namespace tasks
 		// comment (task.hpp) for why this does not filter by unread state
 		// or by verified address.
 		std::vector<digest_candidate> digest_candidates();
+
+		// ---- Checklists (task_db_checklists.cpp) ----
+		//
+		// Each read is its own transaction, checklists and items ordered by
+		// sort_order, then id.
+
+		// The task's checklists, each with its items; empty for a task with
+		// none (or no such task).
+		std::vector<checklist_entry> checklists_for(long long task_id);
+
+		// Task id to ticked / all items over every checklist it has: only
+		// tasks with at least one item, archived tasks left out. One query.
+		std::map<long long, checklist_total> checklist_totals();
+
+		// For every task, archived included, its checklist names and item
+		// texts, one per line, in drawing order; a task with no checklist is
+		// absent. What search reads.
+		std::map<long long, std::string> checklist_text();
 
 		int schema_version();
 
