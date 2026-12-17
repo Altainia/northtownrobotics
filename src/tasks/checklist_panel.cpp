@@ -104,11 +104,13 @@ namespace tasks
 		m_heading = heading;
 		m_menu_outside.pressed().connect([this] { close_menu(); });
 		m_status.attach(this, "task-checklists-summary");
-		if(m_editable && !m_deps.in_popup)
+		if(!m_deps.in_popup)
 		{
 			// What a grip does, named by each grip's aria-describedby: with
 			// scripts only, as the grips are. Never in the quick look, where
-			// drag_gesture.js lifts nothing inside the open <dialog>.
+			// drag_gesture.js lifts nothing inside the open <dialog>. Built
+			// whether or not the viewer may edit now, so grips drawn by a later
+			// redraw always have a bridge; every drop is re-checked.
 			addNew<ui::scripted_slot>(
 			  [](Wt::WContainerWidget* slot) {
 				  ui::add_paragraph(slot,

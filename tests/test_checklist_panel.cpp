@@ -1274,4 +1274,7 @@ TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
 	  fx.db, fx.task, tasks::permissions_for(auth::capabilities_for(auth::role::parent), fx.db.settings()),
 	  tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
 	CHECK_FALSE(contains(render(*reader), "data-checklist-grip"));
+	// Its bridge is there all the same, so grips drawn if it becomes editable
+	// in place have somewhere to report; every drop is re-checked.
+	CHECK(find_by_id<Wt::WWidget>(*reader, "checklist-drop-bridge") != nullptr);
 }

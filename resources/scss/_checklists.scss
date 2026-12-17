@@ -277,6 +277,15 @@ html.checklist-drag-active * {
     }
   }
 
+  // The grip down the row's side, its icon on the box's line: its 44px no
+  // longer sets the first line's height, and the 10px above and below the
+  // 24px box's middle line up with it.
+  .checklist-item > .checklist-grip-slot > button {
+    grid-row: 1 / span 3;
+    align-self: start;
+    margin-top: -10px;
+  }
+
   .checklist-item-editing {
     grid-template-columns: minmax(0, 1fr);
   }
