@@ -81,8 +81,9 @@ namespace tasks
 	// text and an open edit, reopened over its row when the item survives,
 	// else handed to its checklist's add field.
 	//
-	// A review task draws nothing (no id at all); a task with no checklist
-	// draws nothing either unless the viewer may add one.
+	// A review task draws nothing (no id at all); a task with no checklist is
+	// drawn hidden unless the viewer may add one, and shown by a tick once a
+	// checklist is added elsewhere.
 	class checklist_panel: public Wt::WContainerWidget
 	{
 	public:
@@ -312,6 +313,8 @@ namespace tasks
 		// that differs redrawn (never the one being edited), a tick set in
 		// place. Answers whether a redrawn or removed element held `focused`.
 		bool live_block(block& b, const checklist_entry& fresh, bool place_changed, const std::string& focused);
+		// Hidden while there is no checklist and the viewer may add none.
+		void update_hidden();
 		// The checklists turned read-only (archived since, or edit_details gone).
 		void live_read_only(const std::string& focused);
 

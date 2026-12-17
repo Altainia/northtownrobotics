@@ -1559,3 +1559,54 @@ TEST_CASE("live: a review task's editor never shows checklists", "[checklist_pan
 	tick_page(editor);
 	CHECK_FALSE(contains(render(editor), "task-checklists"));
 }
+
+TEST_CASE("live: a reader's empty panel is hidden, and shown once a checklist is added elsewhere",
+          "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"checklist-panel-live-empty-reader"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto                 task   = db.create_task(minimal_task("Sweep the shop"), 1);
+	const auto                 parent = auth::capabilities_for(auth::role::parent);
+	tasks::task_editor editor{db, task, tasks::permissions_for(parent, db.settings()), parent, fixed_actor(parent),
+	                          3,  users};
+	auto* const        panel = find_by_id<tasks::checklist_panel>(editor, "task-checklists");
+	REQUIRE(panel != nullptr);
+	CHECK(panel->isHidden());
+
+	const auto checklist = db.add_checklist(task, "Brooms", 1).value();
+	REQUIRE(db.add_items(checklist, {"Push broom"}).has_value());
+	tick_page(editor);
+
+	CHECK_FALSE(panel->isHidden());
+	CHECK(widget_of(*panel, id_of("checklist-", checklist)) != nullptr);
+	CHECK(text_of(*panel, id_of("checklist-", checklist, "-count")) == "0 of 1");
+	CHECK(widget_of(*panel, "checklist-add-open") == nullptr);
+
+	// Deleted again elsewhere: hidden again.
+	REQUIRE(db.delete_checklist(checklist, "Brooms", 1, 1).has_value());
+	tick_page(editor);
+	CHECK(panel->isHidden());
+}
+
+TEST_CASE("live: an editable panel with no checklist turned read-only is hidden", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"checklist-panel-live-empty-archived"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto                 task = db.create_task(minimal_task("Sweep the shop"), 1);
+	tasks::task_editor         editor{
+    db, task, tasks::permissions_for(coach_caps(), db.settings()), coach_caps(), fixed_actor(coach_caps()),
+    1,  users};
+	auto* const panel = find_by_id<tasks::checklist_panel>(editor, "task-checklists");
+	REQUIRE(panel != nullptr);
+	CHECK_FALSE(panel->isHidden());
+
+	REQUIRE(db.archive_task(task, db.find_task(task)->version, 2).has_value());
+	tick_page(editor);
+	CHECK(panel->isHidden());
+}

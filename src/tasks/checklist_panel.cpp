@@ -84,14 +84,11 @@ namespace tasks
 			setHidden(true);
 			return;
 		}
-		m_editable            = m_permissions.edit_details && !task->is_archived;
-		const auto checklists = m_db.checklists_for(m_task_id);
-		if(checklists.empty() && !m_editable)
-		{
-			setHidden(true);
-			return;
-		}
-
+		m_editable = m_permissions.edit_details && !task->is_archived;
+		// Drawn whole even with no checklist and nothing the viewer may add,
+		// and hidden then (draw_list), so a tick can show a checklist added
+		// elsewhere: the <section> cannot be made in an Ajax update with the
+		// panel's own element.
 		m_drawn = true;
 		setHtmlTagName("section");
 		setId("task-checklists");
@@ -187,6 +184,12 @@ namespace tasks
 			m_list->addWidget(make_block(c, found == add_texts.end() ? std::string{} : found->second, edit_text));
 		}
 		draw_add_area();
+		update_hidden();
+	}
+
+	void checklist_panel::update_hidden()
+	{
+		setHidden(m_order.empty() && !m_editable);
 	}
 
 	bool checklist_panel::redraw_checklist(long long checklist_id, const std::optional<std::string>& add_text)
@@ -1125,6 +1128,11 @@ namespace tasks
 		{
 			return;
 		}
+		// Read-only on an archived task: nothing can change its checklists.
+		if(!m_editable && task->is_archived)
+		{
+			return;
+		}
 		const bool any_held = std::ranges::any_of(m_order, [this](long long id) { return live_held(id); });
 		if(m_editable)
 		{
@@ -1295,6 +1303,9 @@ namespace tasks
 			                                                            : std::string{"task-checklists-heading"};
 			ui::focus_in_place_if_lost({focused, heading, "task-checklists-heading"});
 		}
+		// A reader's panel shows once it has a checklist, and hides again
+		// when it has none.
+		update_hidden();
 	}
 
 	bool checklist_panel::live_held(long long checklist_id) const

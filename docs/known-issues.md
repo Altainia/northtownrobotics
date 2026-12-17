@@ -5178,9 +5178,9 @@ visible. These are the behaviours that follow from that.
   a checklist deleted elsewhere while its block holds typing stays drawn until a press of its own finds it
   gone. A tick done elsewhere is set in place (box, "by" words, count). Archived since, or `edit_details` lost
   (a Board settings toggle), the panel is drawn read-only and its typing goes, as a press would find it; the
-  reverse (unarchived, or the toggle turned back) waits for a reload. A panel the page drew nothing for (no
-  checklist, and the viewer may not add one) stays empty until a reload, because its section cannot be drawn
-  in an Ajax update with the panel's own element; a review task never shows checklists.
+  reverse (unarchived, or the toggle turned back) waits for a reload. A panel with no checklist that the viewer
+  may not add to is drawn on the page's load but hidden, so a tick shows it once a checklist is added elsewhere
+  (and hides it again when none is left); a review task never shows checklists.
 - **A tick acts on what it finds, without a press.** A tick that finds the sign-in ended (the token expired, a
   password changed or a claim redeemed elsewhere, the account deleted) retires the tab to `/members`, and one
   that finds the route's access changed (a grant removed, a role changed) draws the page again as a navigation:

@@ -536,4 +536,62 @@ test.describe('checklists', () => {
     await expect(dialog.locator('#quick-look-changed')).toHaveText('');
     await expect(dialog).toBeVisible();
   });
+
+  test('a checklist and an item moved elsewhere are drawn in the new order, and still work', async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const scriptErrors: string[] = [];
+    page.on('pageerror', (error) => scriptErrors.push(error.message));
+    const path = await checklistTask(page, uniqueTitle('reorder'));
+    await gotoSettled(page, path);
+    const first = await addChecklist(page, 'Front');
+    const second = await addChecklist(page, 'Back');
+    await addItems(page, second, ['One', 'Two', 'Three', 'Four']);
+    const idOf = async (text: string) =>
+      (await itemRow(page, second, text).getAttribute('id'))!.replace('checklist-item-', '');
+    const three = await idOf('Three');
+    const order = () =>
+      page.locator(`#checklist-${second}-items > li .checklist-item-text`).allTextContents();
+
+    // Tab B moves "Back" above "Front" and "Three" above "Two".
+    const other = await browser.newContext({ storageState: checklistsCoachStateFile });
+    try {
+      const second_tab = await other.newPage();
+      await gotoSettled(second_tab, path);
+      await clickSettled(second_tab, `#checklist-${second}-more`);
+      await clickSettled(second_tab, `#checklist-${second}-move-up`);
+      await expectToast(second_tab, 'Moved “Back” to position 1 of 2.');
+      await clickSettled(second_tab, `#checklist-item-${three}-up`);
+      await expectToast(second_tab, 'Moved “Three” to position 2 of 4.');
+    } finally {
+      await other.close();
+    }
+
+    // Tab A follows within a tick or two, with no reload.
+    await expect(page.locator('#task-checklists .checklist').first()).toHaveAttribute('id', `checklist-${second}`, {
+      timeout: 10_000,
+    });
+    await expect.poll(order, { timeout: 10_000 }).toEqual(['One', 'Three', 'Two', 'Four']);
+    await expect(page.locator(`#checklist-${first}`)).toBeVisible();
+
+    // The moved block's "⋯" opens its menu.
+    await clickSettled(page, `#checklist-${second}-more`);
+    await expect(page.locator(`#checklist-${second}-menu`)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator(`#checklist-${second}-menu`)).toBeHidden();
+
+    // Its Add adds.
+    await page.locator(`#checklist-${second}-new`).fill('Five');
+    await clickSettled(page, `#checklist-${second}-add`);
+    await expectToast(page, 'Added.');
+    await expect.poll(order).toEqual(['One', 'Three', 'Two', 'Four', 'Five']);
+
+    // The moved row's Move up moves it.
+    await clickSettled(page, `#checklist-item-${three}-up`);
+    await expectToast(page, 'Moved “Three” to position 1 of 5.');
+    await expect.poll(order).toEqual(['Three', 'One', 'Two', 'Four', 'Five']);
+    expect(scriptErrors).toEqual([]);
+  });
 });
