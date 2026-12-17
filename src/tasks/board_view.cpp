@@ -21,6 +21,7 @@
 
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/checklist_rules.hpp"
 #include "tasks/new_task_form.hpp"
 #include "tasks/task_editor.hpp"
 #include "text.hpp"
@@ -534,6 +535,7 @@ namespace tasks
 
 		m_live_blockers = m_db.live_blockers();
 		m_holding_up    = m_db.holding_up();
+		m_checklists    = m_db.checklist_totals();
 		m_finished      = m_db.finished_at();
 		m_names.clear();
 
@@ -595,6 +597,10 @@ namespace tasks
 		{
 			face.holding_up = holding->second;
 		}
+		if(const auto checklist = m_checklists.find(task.id); checklist != m_checklists.end())
+		{
+			face.checklist = checklist->second;
+		}
 		std::vector<std::optional<std::string>> names;
 		for(const auto id: task.assignee_ids)
 		{
@@ -621,6 +627,8 @@ namespace tasks
 		field(face.type_color);
 		field(std::to_string(face.blockers));
 		field(std::to_string(face.holding_up));
+		field(std::to_string(face.checklist.done));
+		field(std::to_string(face.checklist.total));
 		field(face.meta.due);
 		field(face.meta.overdue ? "overdue" : "");
 		for(const auto& initials: face.meta.initials)
@@ -810,6 +818,16 @@ namespace tasks
 			icon->setTextFormat(Wt::TextFormat::XHTML);
 			icon->setText(std::string{holding_up_icon_svg});
 			ui::add_text(badge, holding_up_mark(face.holding_up));
+		}
+
+		if(face.checklist.total > 0)
+		{
+			// The mark is the picture; the label is the name, so a screen
+			// reader hears "Checklist: 3 of 8 done", not "3/8".
+			auto* const badge = add_tag(meta, "span", "card-checklist");
+			badge->setAttributeValue("role", "img");
+			badge->setAttributeValue("aria-label", checklist_card_label(face.checklist));
+			ui::add_text(badge, checklist_card_mark(face.checklist));
 		}
 
 		const auto& card = face.meta;

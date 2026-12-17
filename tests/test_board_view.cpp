@@ -1610,6 +1610,40 @@ TEST_CASE("a card holding another up says so, in its own class")
 	CHECK(text_of(badge).find("Holding up 1 task") != std::string::npos);
 }
 
+TEST_CASE("a card with checklist items shows the count, named")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"board-checklist-count"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     with    = db.create_task(minimal_task("With a list"), 1);
+	const auto     without = db.create_task(minimal_task("Without"), 1);
+	const auto     list    = db.add_checklist(with, "Pit", 1);
+	REQUIRE(list.has_value());
+	const auto items = db.add_items(*list, {"One", "Two"});
+	REQUIRE(items.has_value());
+	REQUIRE(db.set_ticked(items->front(), true, 1).has_value());
+
+	tasks::board_view board{db,
+	                        users,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1};
+	const auto        html = render(board);
+	INFO(html);
+	CHECK(html.find("class=\"card-checklist\"") != std::string::npos);
+	CHECK(html.find("role=\"img\"") != std::string::npos);
+	CHECK(html.find("aria-label=\"Checklist: 1 of 2 done\"") != std::string::npos);
+	CHECK(html.find("\u2611 1/2") != std::string::npos);
+
+	CHECK(find_descendant_with_class(find_card_for(&board, with), "card-checklist") != nullptr);
+	CHECK(find_descendant_with_class(find_card_for(&board, without), "card-checklist") == nullptr);
+}
+
 TEST_CASE("the board's own links are page links, never this tab's session")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2957,4 +2991,32 @@ TEST_CASE("live: an open quick look gets its note from the board's tick, even fo
 	CHECK(note->text().toUTF8() == "This task was changed since you opened it. Reload it to see the change.");
 	CHECK(b.board->quick_look_for_test() == editor);
 	CHECK(editor->title_value() == "Mount, typed");
+}
+
+TEST_CASE("live: a tick elsewhere redraws the card's count, tinted")
+{
+	live_board b{"board-live-checklist"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	const auto list  = b.db.add_checklist(mount, "Pit", 1);
+	REQUIRE(list.has_value());
+	const auto items = b.db.add_items(*list, {"One", "Two"});
+	REQUIRE(items.has_value());
+	REQUIRE(b.db.set_ticked(items->front(), true, 1).has_value());
+	b.open();
+	auto* const wire_card = b.card(wire);
+	REQUIRE(wire_card != nullptr);
+	auto* const before = find_descendant_with_class(b.card(mount), "card-checklist");
+	REQUIRE(before != nullptr);
+	CHECK(text_of(before).find("1/2") != std::string::npos);
+
+	REQUIRE(b.db.set_ticked(items->back(), true, 2).has_value());
+	b.tick();
+
+	auto* const after = find_descendant_with_class(b.card(mount), "card-checklist");
+	REQUIRE(after != nullptr);
+	CHECK(text_of(after).find("2/2") != std::string::npos);
+	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
+	CHECK(b.card(wire) == wire_card);
+	CHECK_FALSE(wire_card->hasStyleClass("board-card-updated"));
 }

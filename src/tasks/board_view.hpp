@@ -215,6 +215,7 @@ namespace tasks
 		// queries for the whole board, and asking per card would be hundreds.
 		std::map<long long, std::vector<long long>> m_live_blockers;
 		std::map<long long, int>                    m_holding_up;
+		std::map<long long, checklist_total>        m_checklists;
 		std::map<long long, Wt::WDateTime>          m_finished;
 		// Display names by user id, nullopt for a removed account; filled as
 		// cards ask, cleared per rebuild.
@@ -260,13 +261,14 @@ namespace tasks
 		// load; its fingerprint is what the live diff compares.
 		struct card_face
 		{
-			std::string    title;
-			std::string    type_name; // empty: no type drawn
-			std::string    type_color;
-			int            blockers{0};
-			int            holding_up{0};
-			task_card_meta meta;
-			bool           locked{false};
+			std::string     title;
+			std::string     type_name; // empty: no type drawn
+			std::string     type_color;
+			int             blockers{0};
+			int             holding_up{0};
+			checklist_total checklist{};
+			task_card_meta  meta;
+			bool            locked{false};
 		};
 		card_face          face_of(const task_entry& task, const std::map<long long, task_type_entry>& types);
 		static std::string fingerprint_of(const card_face& face);
