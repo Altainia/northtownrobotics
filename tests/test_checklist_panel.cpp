@@ -18,6 +18,7 @@
 #include "tasks/checklist_panel.hpp"
 #include "tasks/task_editor.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 #include "toast_capture.hpp"
@@ -465,6 +466,7 @@ TEST_CASE("a press after edit_details was taken away is refused and redraws read
 	const auto                 student = auth::capabilities_for(auth::role::student);
 	auto* const                panel   = fx.panel(app, student, 2);
 	REQUIRE(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-add")) != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-more")) != nullptr);
 
 	auto settings                      = fx.db.settings();
 	settings.allow_member_edit_details = false;
@@ -479,6 +481,8 @@ TEST_CASE("a press after edit_details was taken away is refused and redraws read
 	CHECK_FALSE(box->isChecked());
 	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-add")) == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[0], "-edit")) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*panel, "checklist-add-open") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-more")) == nullptr);
 }
 
 TEST_CASE("a press after the sign-in ended does nothing", "[checklist_panel]")
@@ -513,6 +517,8 @@ TEST_CASE("an archived task's checklists are drawn read-only", "[checklist_panel
 	CHECK_FALSE(box->isEnabled());
 	CHECK(find_by_id<Wt::WWidget>(*panel, id_of("checklist-", fx.checklist, "-new")) == nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[0], "-delete")) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*panel, "checklist-add-open") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-", fx.checklist, "-more")) == nullptr);
 }
 
 TEST_CASE("a review task draws no checklists", "[checklist_panel]")
@@ -924,4 +930,90 @@ TEST_CASE("a review task offers no Add checklist", "[checklist_panel]")
 	  1,  users};
 	CHECK(find_by_id<Wt::WWidget>(editor, "checklist-add-open") == nullptr);
 	CHECK_FALSE(contains(render(editor), "checklist-add-open"));
+
+	// An ordinary task offers it.
+	const auto         plain = db.create_task(minimal_task("Pack for the event"), 1);
+	tasks::task_editor ordinary{
+	  db, plain, tasks::permissions_for(coach_caps(), db.settings()), coach_caps(), fixed_actor(coach_caps()),
+	  1,  users};
+	CHECK(find_by_id<Wt::WPushButton>(ordinary, "checklist-add-open") != nullptr);
+}
+
+TEST_CASE("a move refused as stale redraws the list, and the next move works on it", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-move-stale", {"a"}};
+	const auto                  tools  = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	const auto                  spares = fx.db.add_checklist(fx.task, "Spares", 1).value();
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	// Another tab deletes Spares, the neighbour Tools would land beside.
+	REQUIRE(fx.db.delete_checklist(spares, "Spares", 0, 1).has_value());
+	panel.move_checklist_for_test(tools, +1);
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Shopping", "Tools"});
+	CHECK(panel.focus_target_for_test() == id_of("checklist-", tools, "-more"));
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", spares)) == nullptr);
+	// Shopping is now last but one of two: its menu offers Move down, not
+	// the stale three-checklist one, and the move works on the order now.
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", tools, "-move-down")) == nullptr);
+
+	panel.move_checklist_for_test(fx.checklist, +1);
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Tools", "Shopping"});
+	CHECK(toasts.said() == "Moved “Shopping” to position 2 of 2.");
+}
+
+TEST_CASE("a delete confirmed after the checklist changed is refused and redraws it", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-delete-stale", {"a", "b"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	REQUIRE(page.popup.is_asking("checklist-delete"));
+	// Another tab adds an item while the question is open.
+	REQUIRE(fx.db.add_items(fx.checklist, {"c"}).has_value());
+	click(page.popup, "checklist-delete-action");
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "c"});
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-count")) == "0 of 3");
+	CHECK_FALSE(contains(page.activity(), "deleted the checklist"));
+
+	// Renamed elsewhere: refused too.
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	REQUIRE(fx.db.rename_checklist(fx.checklist, "Shopping", "Groceries", 1).has_value());
+	click(page.popup, "checklist-delete-action");
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(fx.db.checklists_for(fx.task).size() == 1);
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-heading")) == "Groceries");
+}
+
+TEST_CASE("a refusal inside a checklist question keeps the focus somewhere", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-question-focus", {"a"}};
+	REQUIRE(fx.db.set_ticked(fx.items[0], true, 1).has_value());
+	with_editor page{fx};
+	auto&       panel = page.panel();
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-uncheck-all"));
+	REQUIRE(page.popup.is_asking("checklist-uncheck"));
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 1, 1).has_value());
+	// Where the closing popup sends the focus, read as it closes.
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(page.popup.findById("task-confirm"));
+	REQUIRE(dialog != nullptr);
+	std::string focus_after;
+	dialog->closed().connect([&] { focus_after = dialog->focus_after_for_test(); });
+	click(page.popup, "checklist-uncheck-action");
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(focus_after == "task-checklists-summary");
 }

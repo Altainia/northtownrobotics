@@ -4,8 +4,8 @@
 // in an item's edit field saves it, and Escape there cancels the edit. A
 // checklist's name field (Add checklist, Rename) names its own buttons:
 // Enter presses data-checklist-enter, Escape data-checklist-escape. Escape
-// inside a checklist's "⋯" with its menu open closes the menu and leaves the
-// focus on the "⋯". Each presses the server's own button, so the server's
+// while a checklist's "⋯" menu is open closes the menu (and not a popup
+// holding it) and puts the focus on the "⋯". Each presses the server's own button, so the server's
 // checks run as for a click.
 //
 // Delegated from the window in the capture phase, before dialog.js's popup
@@ -32,12 +32,21 @@
     return event.key === 'Escape' || event.key === 'Esc';
   }
 
-  // The open menu of the "⋯" wrapper holding `target`, if any.
+  function isOpen(menu) {
+    return !!menu && window.getComputedStyle(menu).display !== 'none';
+  }
+
+  // The "⋯" wrapper whose menu is open: the one holding `target`, else any
+  // (a mouse click in Safari does not focus the button, so the focus may
+  // be elsewhere while a menu is open).
   function openMenu(target) {
     var wrap = target.closest ? target.closest('[data-checklist-more]') : null;
-    var menu = wrap ? wrap.querySelector('[data-checklist-menu]') : null;
-    if (!menu || window.getComputedStyle(menu).display === 'none') return null;
-    return wrap;
+    if (wrap && isOpen(wrap.querySelector('[data-checklist-menu]'))) return wrap;
+    var menus = document.querySelectorAll('[data-checklist-more] [data-checklist-menu]');
+    for (var i = 0; i < menus.length; i++) {
+      if (isOpen(menus[i])) return menus[i].closest('[data-checklist-more]');
+    }
+    return null;
   }
 
   window.addEventListener(

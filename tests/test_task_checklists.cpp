@@ -306,7 +306,7 @@ TEST_CASE("checklists: delete takes its items and records the count", "[task_che
 	fx.items(shopping, {"a", "b", "c"});
 	const int version = fx.version();
 
-	const auto deleted = fx.store.delete_checklist(shopping, actor);
+	const auto deleted = fx.store.delete_checklist(shopping, "Shopping", 3, actor);
 	REQUIRE(deleted.has_value());
 	CHECK(*deleted == 3);
 	CHECK(fx.store.checklists_for(fx.task).empty());
@@ -318,8 +318,28 @@ TEST_CASE("checklists: delete takes its items and records the count", "[task_che
 	CHECK(same_changes(events.back().changes, {{"checklist", "Shopping", ""}, {"items", "3", ""}}));
 	CHECK(fx.version() == version);
 
-	CHECK(fx.store.delete_checklist(shopping, actor).error() == tasks::checklist_error::stale);
+	CHECK(fx.store.delete_checklist(shopping, "Shopping", 3, actor).error() == tasks::checklist_error::stale);
 	CHECK(fx.store.unread_count(8) == 0);
+}
+
+TEST_CASE("checklists: a delete of a checklist renamed or changed since it was asked about is stale",
+          "[task_checklists]")
+{
+	checklist_fixture fx;
+	const auto        shopping = fx.checklist("Shopping");
+	fx.items(shopping, {"a", "b"});
+
+	// Renamed elsewhere.
+	REQUIRE(fx.store.rename_checklist(shopping, "Shopping", "Groceries", actor).has_value());
+	CHECK(fx.store.delete_checklist(shopping, "Shopping", 2, actor).error() == tasks::checklist_error::stale);
+	// Items added elsewhere.
+	fx.items(shopping, {"c"});
+	CHECK(fx.store.delete_checklist(shopping, "Groceries", 2, actor).error() == tasks::checklist_error::stale);
+	CHECK(fx.store.checklists_for(fx.task).size() == 1);
+	CHECK(fx.store.events_for(fx.task).back().event_type != "checklist_deleted");
+
+	REQUIRE(fx.store.delete_checklist(shopping, "Groceries", 3, actor).has_value());
+	CHECK(fx.store.checklists_for(fx.task).empty());
 }
 
 TEST_CASE("checklists: after a delete the totals and the drawn lists agree", "[task_checklists]")
@@ -330,7 +350,7 @@ TEST_CASE("checklists: after a delete the totals and the drawn lists agree", "[t
 	const auto        kept     = fx.items(tools, {"saw", "file"});
 	fx.items(shopping, {"a", "b", "c"});
 	REQUIRE(fx.store.set_ticked(kept.front(), true, actor).has_value());
-	REQUIRE(fx.store.delete_checklist(shopping, actor).has_value());
+	REQUIRE(fx.store.delete_checklist(shopping, "Shopping", 3, actor).has_value());
 
 	const auto drawn = fx.store.checklists_for(fx.task);
 	REQUIRE(drawn.size() == 1);
@@ -456,7 +476,7 @@ TEST_CASE("checklists: items and checklists move by their neighbours as drawn", 
 	const auto late = fx.checklist("Late");
 	REQUIRE(fx.store.move_checklist(cl, 0, {spare, cl, tools}).has_value());
 	CHECK(fx.names() == std::vector<std::string>{"Shopping", "Spares", "Tools", "Late"});
-	REQUIRE(fx.store.delete_checklist(tools, actor).has_value());
+	REQUIRE(fx.store.delete_checklist(tools, "Tools", 1, actor).has_value());
 	CHECK(fx.store.move_checklist(cl, 2, {cl, spare, tools}).error() == tasks::checklist_error::stale);
 	CHECK(fx.names() == std::vector<std::string>{"Shopping", "Spares", "Late"});
 	(void)late;
@@ -587,7 +607,7 @@ TEST_CASE("checklists: an archived task and a review task refuse every write", "
 	CHECK(fx.store.apply_ticks(cl, {{item, true}}, actor).error() == archived);
 	CHECK(fx.store.uncheck_all(cl).error() == archived);
 	CHECK(fx.store.rename_checklist(cl, "Shopping", "Other", actor).error() == archived);
-	CHECK(fx.store.delete_checklist(cl, actor).error() == archived);
+	CHECK(fx.store.delete_checklist(cl, "Shopping", 1, actor).error() == archived);
 	CHECK(fx.store.edit_item(item, "Zip ties", "x").error() == archived);
 	CHECK(fx.store.delete_item(item, "Zip ties").error() == archived);
 	CHECK(fx.store.move_item(item, 0, {item}).error() == archived);
@@ -614,7 +634,7 @@ TEST_CASE("checklists: totals and text for the board and for search", "[task_che
 	fx.items(tools, {"Saw"});
 	REQUIRE(fx.store.set_ticked(fx.item_ids(tools).front(), true, actor).has_value());
 	CHECK(fx.store.checklist_totals().at(fx.task) == tasks::checklist_total{2, 4});
-	REQUIRE(fx.store.delete_checklist(tools, actor).has_value());
+	REQUIRE(fx.store.delete_checklist(tools, "Tools", 1, actor).has_value());
 	CHECK(fx.store.checklist_totals().at(fx.task) == tasks::checklist_total{1, 3});
 
 	// A task whose only checklist has no item has no total, but its name is searched.

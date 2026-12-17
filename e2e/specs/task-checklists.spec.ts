@@ -313,4 +313,53 @@ test.describe('checklists', () => {
     await expect(dialog).toBeHidden();
     await expect(page.locator('#board-dialog-confirm')).toBeHidden();
   });
+  test('in the quick look, a checklist menu closes on Escape and Delete asks over the popup', async ({ page }) => {
+    const title = uniqueTitle('quick menu');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Crate');
+    await addItems(page, cid, ['Drill']);
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const more = dialog.locator(`#checklist-${cid}-more`);
+    const menu = dialog.locator(`#checklist-${cid}-menu`);
+
+    await clickSettled(page, more);
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(more).toBeFocused();
+
+    // Escape with the focus elsewhere still closes the menu, not the popup.
+    await clickSettled(page, more);
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    // Delete checklist… asks over the quick look: Cancel keeps both.
+    await clickSettled(page, more);
+    await clickSettled(page, dialog.locator(`#checklist-${cid}-delete`));
+    const question = page.locator('#board-confirm');
+    await expect(question).toContainText('Delete the checklist Crate?');
+    await clickSettled(page, '#checklist-delete-safe');
+    await expect(question).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(more).toBeFocused();
+
+    // The action deletes it and leaves the quick look open.
+    await clickSettled(page, more);
+    await clickSettled(page, dialog.locator(`#checklist-${cid}-delete`));
+    await clickSettled(page, '#checklist-delete-action');
+    await expectToast(page, 'Deleted the checklist “Crate”.');
+    await expect(question).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(`#checklist-${cid}`)).toHaveCount(0);
+  });
 });

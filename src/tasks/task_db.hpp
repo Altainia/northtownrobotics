@@ -745,10 +745,13 @@ namespace tasks
 		// "checklist_renamed" ({"checklist", old, new}).
 		std::expected<void, checklist_error> rename_checklist(long long checklist_id, const std::string& drawn_name,
 		                                                      const std::string& name, long long actor_id);
-		// The checklist and its items in one transaction. Records
-		// "checklist_deleted" ({"checklist", name, ""}, {"items", count, ""}).
-		// Answers how many items went.
-		std::expected<int, checklist_error> delete_checklist(long long checklist_id, long long actor_id);
+		// The checklist and its items in one transaction. stale when its name
+		// is not `drawn_name` or it no longer holds `drawn_items` items (what
+		// the question asked about). Records "checklist_deleted"
+		// ({"checklist", name, ""}, {"items", count, ""}). Answers how many
+		// items went.
+		std::expected<int, checklist_error> delete_checklist(long long checklist_id, const std::string& drawn_name,
+		                                                     std::size_t drawn_items, long long actor_id);
 		// To `index` among the task's checklists as `drawn` (list_order::
 		// place_in_list: stale when the neighbours drawn either side are gone
 		// or swapped); rewrites only the sort_orders that change. No event.

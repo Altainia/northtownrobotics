@@ -1170,7 +1170,7 @@ namespace tasks
 		}
 		found->second.menu->show();
 		found->second.more->setAttributeValue("aria-expanded", "true");
-		m_menu_outside.arm(*found->second.more_wrap);
+		m_menu_outside.arm(*found->second.more_wrap, true); // Tab out of it closes it too
 		m_menu_open = checklist_id;
 	}
 
@@ -1389,7 +1389,17 @@ namespace tasks
 		const auto result = m_db.move_checklist(checklist_id, static_cast<std::size_t>(to), drawn);
 		if(!result)
 		{
-			refused(result.error(), checklist_id);
+			if(result.error() != checklist_error::stale)
+			{
+				refused(result.error(), checklist_id);
+				return;
+			}
+			// The order moved on elsewhere: every block and menu is drawn
+			// again in the order stored now, so the next move works on it.
+			draw_list();
+			focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+			m_status.report(checklist_refusal(result.error()), std::exchange(m_moved_note, {}));
+			m_settled.emit();
 			return;
 		}
 		draw_list();
@@ -1475,18 +1485,32 @@ namespace tasks
 		  ->addStyleClass("checklist-question");
 	}
 
+	void checklist_panel::focus_after_question()
+	{
+		if(m_deps.confirm != nullptr)
+		{
+			m_deps.confirm->focus_after(m_status, m_heading);
+		}
+	}
+
 	void checklist_panel::uncheck_all(long long checklist_id)
 	{
 		m_inline.reset();
 		const auto allowed = may_write();
-		if(!allowed || !*allowed)
+		if(!allowed)
 		{
+			return;
+		}
+		if(!*allowed)
+		{
+			focus_after_question();
 			return;
 		}
 		const auto result = m_db.uncheck_all(checklist_id);
 		if(!result)
 		{
 			refused(result.error(), checklist_id);
+			focus_after_question();
 			return;
 		}
 		redraw_checklist(checklist_id);
@@ -1511,18 +1535,29 @@ namespace tasks
 		const auto found = m_blocks.find(checklist_id);
 		if(found == m_blocks.end())
 		{
+			focus_after_question();
 			return;
 		}
 		const auto allowed = may_write();
-		if(!allowed || !*allowed)
+		if(!allowed)
 		{
 			return;
 		}
-		const auto name   = found->second.drawn.name;
-		const auto result = m_db.delete_checklist(checklist_id, m_deps.viewer_id);
+		if(!*allowed)
+		{
+			focus_after_question();
+			return;
+		}
+		// What the question named: a rename or an item added since is refused.
+		const auto name = found->second.drawn.name;
+		const auto result =
+		  m_db.delete_checklist(checklist_id, name, found->second.drawn.items.size(), m_deps.viewer_id);
 		if(!result)
 		{
+			// stale (renamed, or items added or removed, since the question
+			// was asked): the checklist is redrawn as it is now and said.
 			refused(result.error(), checklist_id);
+			focus_after_question();
 			return;
 		}
 		if(m_rename && m_rename->checklist_id == checklist_id)

@@ -392,7 +392,9 @@ namespace tasks
 		});
 	}
 
-	std::expected<int, checklist_error> task_db::delete_checklist(long long checklist_id, long long actor_id)
+	std::expected<int, checklist_error> task_db::delete_checklist(long long          checklist_id,
+	                                                              const std::string& drawn_name,
+	                                                              std::size_t drawn_items, long long actor_id)
 	{
 		return checklist_write<int>("delete_checklist", [&](bool& wrote) -> std::expected<int, checklist_error> {
 			auto checklist = find_checklist_locked(dbo(), checklist_id);
@@ -406,7 +408,14 @@ namespace tasks
 				return std::unexpected{*refused};
 			}
 			const std::string name  = checklist->name;
-			const int         count = static_cast<int>(items_of_locked(dbo(), checklist).size());
+			const auto        items = items_of_locked(dbo(), checklist).size();
+			// What the question named: a rename or an item added or removed
+			// since is not what was confirmed.
+			if(name != drawn_name || items != drawn_items)
+			{
+				return std::unexpected{checklist_error::stale};
+			}
+			const int count = static_cast<int>(items);
 			// Every row naming the checklist, a stray one on another task
 			// included, so nothing is left pointing at a deleted id.
 			dbo().execute("delete from task_checklist_item where checklist_id = ?").bind(checklist_id);

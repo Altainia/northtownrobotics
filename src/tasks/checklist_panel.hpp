@@ -224,17 +224,20 @@ namespace tasks
 		// A name's refusal on its field (its -error element) and in the summary.
 		void refuse_name(const std::string& field_id, checklist_error e);
 
-		void             open_add_checklist();
-		void             cancel_add_checklist();
-		void             add_checklist();
-		void             toggle_menu(long long checklist_id);
-		void             close_menu();
-		void             open_rename(long long checklist_id);
-		void             cancel_rename();
-		void             save_rename();
-		void             move_checklist(long long checklist_id, int step);
-		void             ask(long long checklist_id, question_kind kind);
-		void             uncheck_all(long long checklist_id);
+		void open_add_checklist();
+		void cancel_add_checklist();
+		void add_checklist();
+		void toggle_menu(long long checklist_id);
+		void close_menu();
+		void open_rename(long long checklist_id);
+		void cancel_rename();
+		void save_rename();
+		void move_checklist(long long checklist_id, int step);
+		void ask(long long checklist_id, question_kind kind);
+		void uncheck_all(long long checklist_id);
+		// A question's answer that was refused: the popup's close focuses the
+		// summary (or the section's heading), since the opener may be gone.
+		void             focus_after_question();
 		void             delete_checklist(long long checklist_id);
 		ui::confirmation question_for(const checklist_entry& c, question_kind kind);
 
