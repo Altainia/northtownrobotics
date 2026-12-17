@@ -6585,6 +6585,9 @@ test.describe('adding people', () => {
 
   // The person form's last row: what is on the left (the "On the site" switch,
   // or Publish without JavaScript) and Save and Delete at the right edge.
+  // The form-actions rule (spec 2026-12-17-forms-polish): "On the site" and
+  // Delete, which loses something, at the far left of the row; Save, the act,
+  // last at its right edge.
   async function expectOnSiteLeftButtonsRight(page: Page, left: Locator, i: number, shot: string, wide: boolean) {
     const row = (await page.locator('.person-actions').boundingBox())!;
     const leftBox = (await left.boundingBox())!;
@@ -6593,19 +6596,19 @@ test.describe('adding people', () => {
     await left.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `test-results/${shot}.png` });
     expect(Math.abs(leftBox.x - row.x)).toBeLessThanOrEqual(1);
-    expect(save.x + save.width).toBeLessThanOrEqual(remove.x);
-    expect(Math.abs(save.y - remove.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(remove.x + remove.width - (row.x + row.width))).toBeLessThanOrEqual(1);
-    if (save.y < leftBox.y + leftBox.height) {
-      // One line: space between them.
-      expect(save.x - (leftBox.x + leftBox.width)).toBeGreaterThan(16);
+    expect(Math.abs(save.x + save.width - (row.x + row.width))).toBeLessThanOrEqual(1);
+    if (Math.abs(save.y - remove.y) <= 1) {
+      // One line: Delete after On the site, a gap, then Save at the right.
+      expect(remove.x).toBeGreaterThanOrEqual(leftBox.x + leftBox.width);
+      expect(save.x - (remove.x + remove.width)).toBeGreaterThan(16);
     } else {
-      // Wrapped (a phone): the buttons on the line below, still at the right.
+      // Wrapped (a phone): Save on the line below, still at the right.
       expect(wide, `${shot}: wrapped on a wide screen`).toBe(false);
+      expect(save.y).toBeGreaterThan(remove.y);
     }
   }
 
-  test('a person\'s "On the site" is at the left of the buttons\' row, Save and Delete at its right, with and without scripts', async ({
+  test('a person\'s "On the site" and Delete are at the left of the buttons\' row, Save at its right, with and without scripts', async ({
     browser,
   }) => {
     const name = 'E2E Layout Coach';

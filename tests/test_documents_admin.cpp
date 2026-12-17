@@ -483,9 +483,12 @@ TEST_CASE("the add popup holds every field, and each refusal is said on its fiel
 		CHECK(has(html, "id=\"" + std::string{id} + "\""));
 	}
 	CHECK(has(html, "Files are shared exactly as uploaded, including any location a camera saved in a photo."));
-	CHECK(text_of(*screen, "documents-file-hint") ==
+	// The types and limit behind the File field's "?", not a line under it.
+	CHECK(text_of(*screen, "documents-file-help-text") ==
 	      "PDF, Word, Excel, PowerPoint, CSV, Text, STEP, STL, F3D or an image (JPEG, PNG, WebP, SVG), up to " +
 	        std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "documents-file-help-button") != nullptr);
+	CHECK_FALSE(has(html, "documents-file-hint"));
 	CHECK(has(html, ">Who can open it<"));
 	// No Everyone: All and None, a joined pair before the five.
 	CHECK_FALSE(has(html, "documents-role-everyone"));

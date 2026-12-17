@@ -26,6 +26,7 @@
 #include "admin/revocation.hpp"
 #include "admin/upload_form.hpp"
 #include "media/image_shrink.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/upload_send.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/display_name.hpp"
@@ -157,8 +158,9 @@ namespace admin
 				  add_file_control();
 				  m_preview = add_upload_preview(host, group, "photo-tray");
 
-				  auto* const submit = ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
-				  m_progress         = host->addNew<ui::upload_progress>("photo-tray");
+				  auto* const submit =
+				    ui::add_button(ui::add_form_actions(host), "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  m_progress = host->addNew<ui::upload_progress>("photo-tray");
 				  m_progress->follow(m_file);
 				  ui::shrink_before_upload(group, submit, m_progress);
 				  submit->clicked().connect([this] {
@@ -180,7 +182,8 @@ namespace admin
 				  m_file_group = group;
 				  m_scripted   = false;
 				  add_file_control();
-				  auto* const submit = ui::add_button(host, "Upload", ui::button_kind::primary, "photo-tray-submit");
+				  auto* const submit =
+				    ui::add_button(ui::add_form_actions(host), "Upload", ui::button_kind::primary, "photo-tray-submit");
 				  submit->clicked().connect([this] { m_file->upload(); });
 				  ui::add_paragraph(host, "Without JavaScript, photos are added one at a time.", "script-needed");
 			  });

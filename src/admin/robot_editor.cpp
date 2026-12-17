@@ -36,6 +36,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/md_editor.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scroll_region.hpp"
@@ -325,17 +326,17 @@ namespace admin
 
 			m_name = add_form_field(form, "robot-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
 			m_slug = add_form_field(form, "robot-slug", "Slug", std::make_unique<Wt::WLineEdit>(), true);
-			// The slug's help sits right under its field, where it is read.
-			auto* const help =
-			  add_paragraph(form,
-			                "The robot's page is at /robots/<slug>. Lowercase letters, digits and hyphens only. "
-			                "Its gallery is the album with the same name, and moves with it when published.",
-			                "field-help");
+			// The rule a slug must meet sits right under its field, where it
+			// is read; what the slug is for is behind the label's "?".
+			auto* const help = add_paragraph(form, "Lowercase letters, digits and hyphens only.", "field-help");
 			help->setId("robot-slug-help");
 			// add_form_field already pointed aria-describedby at the error
 			// element; both ids have to be listed or naming the help text
 			// silently unnames the error.
 			m_slug.control->setAttributeValue("aria-describedby", "robot-slug-help robot-slug-error");
+			ui::add_field_help(m_slug, "Slug",
+			                   "The robot's page is at /robots/<slug>. Its gallery is the album with the same name, "
+			                   "and moves with it when published.");
 			m_year = add_form_field(form, "robot-year", "Year", std::make_unique<Wt::WLineEdit>(), false);
 			// type=number is a native input attribute, so the field still
 			// constrains input with JavaScript off.

@@ -21,6 +21,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -491,7 +492,8 @@ namespace admin
 		m_tray_file->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
 		hide_upload_iframe(group, m_tray_file);
 
-		auto* const submit = ui::add_button(host, "Upload and use", ui::button_kind::primary, "picker-tray-submit");
+		auto* const submit =
+		  ui::add_button(ui::add_form_actions(host), "Upload and use", ui::button_kind::primary, "picker-tray-submit");
 		submit->clicked().connect(this, [this] { m_tray_file->upload(); });
 		m_tray_file->uploaded().connect(
 		  this, [this] { receive_tray_upload(received_bytes(*m_tray_file), m_tray_file->clientFileName().toUTF8()); });
@@ -702,10 +704,9 @@ namespace admin
 		}
 		m_chooser = std::make_unique<key_chooser>(form, "picker-adopt", current_missing_images(m_ctx), prefill);
 
-		auto* const row = form->addNew<Wt::WContainerWidget>();
-		row->setStyleClass("review-actions");
-		auto* const submit = ui::add_button(row, "Add and use", ui::button_kind::primary, "picker-adopt-submit");
+		auto* const row    = ui::add_form_actions(form);
 		auto* const back   = ui::add_button(row, "Back", ui::button_kind::secondary, "picker-adopt-back");
+		auto* const submit = ui::add_button(row, "Add and use", ui::button_kind::primary, "picker-adopt-submit");
 		submit->clicked().connect(this, [this] { submit_adopt(); });
 		back->clicked().connect(this, [this] { close_adopt(); });
 		m_chooser->focus_target()->setFocus();

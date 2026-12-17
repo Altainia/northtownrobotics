@@ -42,6 +42,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -1423,8 +1424,23 @@ namespace admin
 				};
 			}
 
-			auto* const actions = form->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
+			auto* const actions = ui::add_form_actions(form);
+
+			if(in_popup)
+			{
+				auto* const cancel =
+				  ui::add_button(actions, "Cancel", ui::button_kind::secondary, kind_name + "-add-cancel");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+			}
+			else
+			{
+				auto* const back = actions->addNew<Wt::WAnchor>(ui::page_link("/admin/media/people"));
+				ui::set_plain_text(back, "Back to staff and alumni");
+				back->setId("people-add-back");
+				ui::style_as_button(back, ui::button_kind::secondary);
+			}
+
 			const std::string label = kind == person_kind::staff ? "Add coach" : "Add alumnus";
 			auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, kind_name + "-add-save");
 			// Without JavaScript the page is one form: the browser's own
@@ -1441,20 +1457,6 @@ namespace admin
 				}
 				press();
 			});
-
-			if(in_popup)
-			{
-				auto* const cancel =
-				  ui::add_button(actions, "Cancel", ui::button_kind::secondary, kind_name + "-add-cancel");
-				cancel->setAttributeValue("type", "button");
-				cancel->setAttributeValue("data-dialog-action", "request-close");
-			}
-			else
-			{
-				auto* const back = actions->addNew<Wt::WAnchor>(ui::page_link("/admin/media/people"));
-				ui::set_plain_text(back, "Back to staff and alumni");
-				back->setId("people-add-back");
-			}
 			return name_control;
 		}
 
@@ -3344,16 +3346,15 @@ namespace admin
 				add_photo_kept_note(form, kind, index_text, asset_key);
 			}
 
-			// One row: "On the site" (or, without JavaScript, Publish /
-			// Unpublish) at the left, Save and Delete pushed to the right.
-			auto* const actions = form->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions person-actions");
-			auto* const on_site = actions->addNew<Wt::WContainerWidget>();
+			// One row (ui::add_form_actions): "On the site" (or, without
+			// JavaScript, Publish / Unpublish) and Delete at the far left, Save
+			// last at the right.
+			auto* const actions = ui::add_form_actions(form, "person-actions");
+			auto* const start   = ui::form_actions_start(actions);
+			auto* const on_site = start->addNew<Wt::WContainerWidget>();
 			on_site->setStyleClass("person-actions-on-site");
-			auto* const buttons = actions->addNew<Wt::WContainerWidget>();
-			buttons->setStyleClass("person-actions-buttons");
 			auto* const save_button =
-			  ui::add_button(buttons, "Save", ui::button_kind::primary, kind + "-save-" + index_text);
+			  ui::add_button(actions, "Save", ui::button_kind::primary, kind + "-save-" + index_text);
 			ui::follow_dirty(save_button, form_id, "Save", "people-editor-summary", m_saved_form == form_id);
 			save_button->clicked().connect(this, [this, save, kind, form, actions, save_button] {
 				run_save(save, kind, form, actions, save_button, std::nullopt);
@@ -3448,7 +3449,7 @@ namespace admin
 				return;
 			}
 			auto* const delete_button =
-			  ui::add_button(buttons, "Delete", ui::button_kind::destructive, kind + "-delete-" + index_text);
+			  ui::add_button(start, "Delete", ui::button_kind::destructive, kind + "-delete-" + index_text);
 			delete_button->clicked().connect(this, [this, form, actions, delete_button, staff, kind, index_text] {
 				const auto r = *m_open;
 				// The photo the question is about: the person's as this

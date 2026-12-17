@@ -34,7 +34,9 @@
 #include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -640,16 +642,18 @@ namespace admin
 		m_words   = add_place_fields(form, "album-photo");
 		m_words.set(photo.words);
 
-		auto* const actions = side->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("admin-actions album-photo-actions");
+		auto* const actions = ui::add_form_actions(side);
 		if(page)
 		{
-			auto* const save = ui::add_button(form, "Save", ui::button_kind::primary, "album-photo-save");
+			auto* const save =
+			  ui::add_button(ui::add_form_actions(form), "Save", ui::button_kind::primary, "album-photo-save");
 			save->clicked().connect(this, [this] { save_page_fields(); });
 		}
 		if(may_draft(m_ctx.session))
 		{
-			m_remove = ui::add_button(actions, "Remove from album", ui::button_kind::destructive, "album-photo-remove");
+			// At the row's far left, apart from Done (ui::add_form_actions).
+			m_remove = ui::add_button(ui::form_actions_start(actions), "Remove from album", ui::button_kind::destructive,
+			                          "album-photo-remove");
 			if(page)
 			{
 				m_remove->clicked().connect(this, [this] { ask_remove_in_place(); });
@@ -1145,14 +1149,14 @@ namespace admin
 		form->setId(prefix + "-album-new");
 		form->setStyleClass("album-new-form");
 		ui::add_heading(form, heading_tag(block.heading_level + 1), "Add an image to this album");
-		ui::add_paragraph(form,
-		                  coach ? "Type the key of an image in the image list or a photo in the tray. Every image's "
-		                          "key is shown on the Media screen."
-		                        : "Type the key of a photo in the tray (the Photos tab shows each one's key) or of "
-		                          "an image the site already shows.",
-		                  "field-help");
 		const auto key =
 		  add_form_field(form, prefix + "-album-new-key", "Image key", std::make_unique<Wt::WLineEdit>(), false);
+		// Where a key comes from, behind the label's "?".
+		ui::add_field_help(key, "Image key",
+		                   coach ? "Type the key of an image in the image list or a photo in the tray. Every image's "
+		                           "key is shown on the Media screen."
+		                         : "Type the key of a photo in the tray (the Photos tab shows each one's key) or of "
+		                           "an image the site already shows.");
 		// The photo's words in this album, and in this album only.
 		const auto words = add_place_fields(form, prefix + "-album-new");
 		const auto caption =

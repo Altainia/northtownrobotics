@@ -2901,10 +2901,11 @@ TEST_CASE("every page detail and section field has its help")
 	CHECK(find_by_id<Wt::WPushButton>(*ed, gp + "-asset-key-help-button") != nullptr);
 	CHECK(text_of(*ed, gp + "-asset-key-help-text") ==
 	      "The album's name. This gallery shows its photos, which you add, order and describe below.");
-	// Its visible help paragraph already says the same words: the field is
-	// described once, by the paragraph and its error, never twice.
+	// The "?" alone says it: no paragraph repeating it, and the field is
+	// described by its error and the help, once each.
+	CHECK(find_by_id<Wt::WWidget>(*ed, gp + "-asset-key-help") == nullptr);
 	CHECK(attribute_of(*ed, gp + "-asset-key", "aria-describedby") ==
-	      gp + "-asset-key-help " + gp + "-asset-key-error");
+	      gp + "-asset-key-error " + gp + "-asset-key-help-text");
 	expect_help(gp + "-display",
 	            "How the gallery's photos are laid out: Automatic picks by how many there are, Grid shows them all, "
 	            "Strip shows one row to scroll through.");

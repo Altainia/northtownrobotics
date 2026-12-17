@@ -213,18 +213,6 @@
   margin-bottom: v.$space-sm;
 }
 
-.correct-void-actions,
-.correct-add-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-}
-
-.correct-add-actions {
-  justify-content: flex-end;
-  margin-top: v.$space-sm;
-}
-
 .correct-preview-line {
   margin: v.$space-xs 0 0;
 }

@@ -45,6 +45,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -81,15 +82,6 @@ namespace admin
 		std::string change_time(const Wt::WDateTime& at, const display::date_format& formats)
 		{
 			return ui::short_when(at, formats, attendance::team_zone().value_or(nullptr));
-		}
-
-		// The row a popup step's buttons sit in (_dialog.scss), as the review
-		// popups' own (media_review.cpp).
-		Wt::WContainerWidget* add_button_row(Wt::WContainerWidget* parent)
-		{
-			auto* const row = parent->addNew<Wt::WContainerWidget>();
-			row->setStyleClass("review-actions");
-			return row;
 		}
 
 		// What the dashboard's image section needs, gathered before anything
@@ -958,7 +950,7 @@ namespace admin
 			const auto loaded = m_manifest.load();
 			if(loaded.parse_failed)
 			{
-				auto* const row = add_button_row(host);
+				auto* const row = ui::add_form_actions(host);
 				auto* const back =
 				  ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
 				back->clicked().connect(step.back);
@@ -1033,7 +1025,7 @@ namespace admin
 				{
 					add_paragraph(group, std::string{copies_use_sentence})->setId("repoint-copies");
 				}
-				auto* const row = add_button_row(group);
+				auto* const row = ui::add_form_actions(group);
 				auto* const back =
 				  ui::add_button(row, "Choose a different image", ui::button_kind::secondary, "repoint-back");
 				back->clicked().connect(step.back);

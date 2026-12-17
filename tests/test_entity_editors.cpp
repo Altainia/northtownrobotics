@@ -225,6 +225,11 @@ TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 	// branch bypassed it and emitted the <div>; axe does not flag this, so
 	// nothing else would notice it coming back.
 	CHECK(html.find("<p id=\"robot-slug-help\"") != std::string::npos);
+	// The rule stays visible; what the slug is for is behind its "?".
+	CHECK(html.find("Lowercase letters, digits and hyphens only.") != std::string::npos);
+	CHECK(html.find("id=\"robot-slug-help-button\"") != std::string::npos);
+	CHECK(html.find("Its gallery is the album with the same name, and moves with it when published.") !=
+	      std::string::npos);
 }
 
 TEST_CASE("the event editor accepts an event with no end time")

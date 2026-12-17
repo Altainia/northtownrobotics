@@ -21,6 +21,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/date_text.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 #include "widgets/ui_text.hpp"
@@ -320,8 +321,7 @@ namespace admin
 			set_plain_text(message, m_entry.body);
 			message->setId("inbox-body");
 
-			auto* const actions = m_host->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("admin-actions");
+			auto* const actions = ui::add_form_actions(m_host);
 
 			// Opens the reader's own mail app; never marks anything handled,
 			// because the site cannot know whether a mail was sent. Not an
@@ -368,11 +368,12 @@ namespace admin
 					self->build();
 					ui::focus_in_place({"inbox-delete"});
 				};
-				ui::add_inline_confirmation(actions, std::move(c), ui::inline_focus::safe);
+				ui::add_inline_confirmation(ui::form_actions_start(actions), std::move(c), ui::inline_focus::safe);
 				return;
 			}
-			auto* const destroy =
-			  ui::add_button(actions, "Delete this message permanently…", ui::button_kind::destructive, "inbox-delete");
+			// At the row's far left, apart from the rest (ui::add_form_actions).
+			auto* const destroy = ui::add_button(ui::form_actions_start(actions), "Delete this message permanently…",
+			                                     ui::button_kind::destructive, "inbox-delete");
 			destroy->clicked().connect([this, destroy] {
 				if(Wt::WApplication::instance()->environment().ajax())
 				{

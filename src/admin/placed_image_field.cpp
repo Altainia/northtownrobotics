@@ -72,15 +72,11 @@ namespace admin
 		ui::add_paragraph(alt_part, "Describe what this image shows here.", "field-help")->setId(prefix + "-alt-hint");
 		fields.alt.control->setAttributeValue("aria-describedby",
 		                                      Wt::WString::fromUTF8(prefix + "-alt-hint " + prefix + "-alt-error"));
-		ui::add_field_help(fields.alt, "Alt text",
-		                   "What a blind visitor's screen reader says in place of the image. Write what a sighted "
-		                   "visitor gets from seeing it: who or what is in it and why it's here, in a sentence or "
-		                   "two. Don't start with \"Image of\".");
+		ui::add_field_help(fields.alt, "Alt text", std::string{alt_text_help});
 
 		fields.credit =
 		  add_form_field(fields.box, prefix + "-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
-		ui::add_field_help(fields.credit, "Credit",
-		                   "Who took or made the image, shown with it on the page. Optional.");
+		ui::add_field_help(fields.credit, "Credit", std::string{credit_help});
 		return fields;
 	}
 
