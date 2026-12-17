@@ -421,6 +421,18 @@ namespace tasks
 		return out;
 	}
 
+	// Whether an event of this type tells the task's watchers. "created"
+	// tells nobody: inside create_task's transaction no one watches the task
+	// yet (auto-watch runs after the commit), and its assignees get
+	// "assigned" from create_task itself. A checklist added, renamed or
+	// deleted is history only: a checklist is the people working the task
+	// keeping track, and a notice for each would be noise.
+	constexpr bool notifies_watchers(std::string_view event_type)
+	{
+		return event_type != "created" && event_type != "checklist_added" && event_type != "checklist_renamed" &&
+		       event_type != "checklist_deleted";
+	}
+
 	long long task_db::record_event_locked(long long task_id, long long actor_id, const std::string& event_type,
 	                                       const std::vector<long long>& not_notified)
 	{
@@ -441,12 +453,10 @@ namespace tasks
 		dbo().flush();
 		const auto event_id = p.id();
 
-		// "created" notifies nobody: inside create_task's transaction no one
-		// watches the task yet (auto-watch runs after the commit), and its
-		// assignees get "assigned" from create_task itself. Skipped by name
-		// rather than left to an empty watcher list, so a watch row written
-		// some other way could not turn creation into a notice.
-		if(event_type != "created")
+		// Skipped by name (notifies_watchers) rather than left to an empty
+		// watcher list, so a watch row written some other way could not turn
+		// creation into a notice.
+		if(notifies_watchers(event_type))
 		{
 			std::vector<long long> recipients;
 			for(const auto user_id: watchers_locked(task_id))

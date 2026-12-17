@@ -21,6 +21,7 @@
 #include "db/shared_connection.hpp"
 #include "db/immediate_transaction.hpp"
 #include "board_revision.hpp"
+#include "checklist_rules.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
 
@@ -143,6 +144,23 @@ namespace tasks
 		long long   id_sum{0};
 
 		friend bool operator==(const unread_summary&, const unread_summary&) = default;
+	};
+
+	// One box's change in a batch of ticks (task_db::apply_ticks): the state
+	// the person left it in.
+	struct tick_change
+	{
+		long long item_id{0};
+		bool      ticked{false};
+	};
+
+	// What apply_ticks did: changes applied (an item already in the asked
+	// state counts as applied, with no write), and changes whose item is no
+	// longer in the checklist.
+	struct tick_batch
+	{
+		int applied{0};
+		int gone{0};
 	};
 
 	class task_db
@@ -707,6 +725,68 @@ namespace tasks
 		// absent. What search reads.
 		std::map<long long, std::string> checklist_text();
 
+		// The writes, one row (or one checklist's rows) each, never the
+		// task's version. Each runs under BEGIN IMMEDIATE (nested_transaction
+		// inside a caller's transaction) and reads the task first: no row is
+		// not_found, an archived task archived, a review task review_locked.
+		// A checklist or item that vanished (or, for an item, whose checklist
+		// is gone) is stale. A database fault is logged, rolled back and
+		// answered failed. Every write that changed a row raises the board
+		// revision after its commit; one that changed nothing does not.
+
+		// A new checklist, last, its name through checklist_name_from;
+		// too_many_checklists at checklists_per_task_max. Records
+		// "checklist_added" ({"checklist", "", name}), which notifies nobody.
+		// Answers the new id.
+		std::expected<long long, checklist_error> add_checklist(long long task_id, const std::string& name,
+		                                                        long long actor_id);
+		// stale when the stored name is not `drawn_name`; the same name, once
+		// through checklist_name_from, writes nothing and succeeds. Records
+		// "checklist_renamed" ({"checklist", old, new}).
+		std::expected<void, checklist_error> rename_checklist(long long checklist_id, const std::string& drawn_name,
+		                                                      const std::string& name, long long actor_id);
+		// The checklist and its items in one transaction. Records
+		// "checklist_deleted" ({"checklist", name, ""}, {"items", count, ""}).
+		// Answers how many items went.
+		std::expected<int, checklist_error> delete_checklist(long long checklist_id, long long actor_id);
+		// To `index` among the task's checklists as `drawn` (list_order::
+		// place_in_list: stale when the neighbours drawn either side are gone
+		// or swapped); rewrites only the sort_orders that change. No event.
+		std::expected<void, checklist_error> move_checklist(long long checklist_id, std::size_t index,
+		                                                    const std::vector<long long>& drawn);
+
+		// Appends `lines` in order, each through checklist_item_from first (the
+		// first refusal answers and nothing is written; none at all is
+		// blank_item); too_many_items when the checklist would pass
+		// items_per_checklist_max. Answers the new ids, in order.
+		std::expected<std::vector<long long>, checklist_error> add_items(long long                       checklist_id,
+		                                                                 const std::vector<std::string>& lines);
+		// stale when the stored text is not `drawn_text`. The tick is kept.
+		std::expected<void, checklist_error> edit_item(long long item_id, const std::string& drawn_text,
+		                                               const std::string& text);
+		std::expected<void, checklist_error> delete_item(long long item_id, const std::string& drawn_text);
+		// Within its own checklist, as move_checklist.
+		std::expected<void, checklist_error> move_item(long long item_id, std::size_t index,
+		                                               const std::vector<long long>& drawn);
+		// Ticking records who (actor_id) and when; unticking clears both
+		// (checked_by 0, checked_at NULL). Already so: success, no write.
+		std::expected<void, checklist_error> set_ticked(long long item_id, bool ticked, long long actor_id);
+		// Each change as set_ticked would make it, in one transaction; a change
+		// whose item is no longer in this checklist is counted gone and the
+		// rest applied.
+		std::expected<tick_batch, checklist_error> apply_ticks(long long                       checklist_id,
+		                                                       const std::vector<tick_change>& changes,
+		                                                       long long                       actor_id);
+		// Unticks every item ticked now, ticks made since the press included.
+		// Answers how many.
+		std::expected<int, checklist_error> uncheck_all(long long checklist_id);
+
+		// Every checklist of the source onto the target, after any it has,
+		// in order, every item unticked. not_found for either task missing;
+		// archived and review_locked for the TARGET only (an archived source
+		// is copyable). No event; the source is untouched.
+		std::expected<void, checklist_error> copy_checklists(long long source_task_id, long long target_task_id);
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened
@@ -911,6 +991,20 @@ namespace tasks
 		// create_task's body before its commit and auto-watch: the row, its
 		// assignees, the "created" event and the assignees' "assigned".
 		long long create_task_locked(const create_fields& fields, long long actor_id);
+		// copy_checklists' body: the caller holds the transaction and has
+		// checked both tasks. Writes no event.
+		void copy_checklists_locked(long long source_task_id, long long target_task_id);
+		// A checklist write's refusal for the task it reaches: not_found,
+		// archived or review_locked; nullopt when it may be written. Assumes
+		// a transaction.
+		std::optional<checklist_error> checklist_task_refusal_locked(long long task_id);
+		// The body of every checklist write, under BEGIN IMMEDIATE: `body`
+		// answers its result and sets `wrote` when it changed a row. A refusal
+		// rolls back; a Wt::Dbo::Exception is logged as `what`, rolled back
+		// and answered failed; a commit that wrote raises the board revision.
+		template<class T>
+		std::expected<T, checklist_error> checklist_write(
+		  std::string_view what, const std::function<std::expected<T, checklist_error>(bool& wrote)>& body);
 		// `card_changed`, when given, is set to whether the edit changed
 		// anything a board card draws (the title, type, end date or people).
 		std::optional<std::vector<long long>> apply_update_locked(Wt::Dbo::ptr<task_record>& row,

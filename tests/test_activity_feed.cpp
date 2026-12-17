@@ -199,3 +199,24 @@ TEST_CASE("a time is the team's local time", "[activity_feed]")
 	CHECK(tasks::activity_time(at(2026, 11, 20, 1, 30), month_12h, zone, std::chrono::year{2026}) ==
 	      "Nov 19, 8:30 pm");
 }
+
+TEST_CASE("a checklist added, renamed or deleted is described with its name", "[activity_feed]")
+{
+	CHECK(describe(event("checklist_added", {{"checklist", "", "Shopping"}})) == "added the checklist Shopping");
+	CHECK(describe(event("checklist_renamed", {{"checklist", "Shopping", "Spares"}})) ==
+	      "renamed the checklist Shopping to Spares");
+}
+
+TEST_CASE("a deleted checklist says how many items went with it", "[activity_feed]")
+{
+	CHECK(describe(event("checklist_deleted", {{"checklist", "Shopping", ""}, {"items", "8", ""}})) ==
+	      "deleted the checklist Shopping (8 items)");
+	CHECK(describe(event("checklist_deleted", {{"checklist", "Shopping", ""}, {"items", "1", ""}})) ==
+	      "deleted the checklist Shopping (1 item)");
+}
+
+TEST_CASE("a deleted empty checklist names no count", "[activity_feed]")
+{
+	CHECK(describe(event("checklist_deleted", {{"checklist", "Shopping", ""}, {"items", "0", ""}})) ==
+	      "deleted the checklist Shopping");
+}
