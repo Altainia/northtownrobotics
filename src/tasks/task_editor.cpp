@@ -20,6 +20,7 @@
 
 #include "tasks/archive_form.hpp"
 #include "tasks/assignee_picker.hpp"
+#include "tasks/checklist_panel.hpp"
 #include "tasks/comment_thread.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
@@ -165,6 +166,7 @@ namespace tasks
 		m_description_field = {};
 		m_description       = nullptr;
 		m_preview           = nullptr;
+		m_checklists        = nullptr;
 		m_activity_host     = nullptr;
 		m_feed              = nullptr;
 		m_conflict_detail   = nullptr;
@@ -258,6 +260,21 @@ namespace tasks
 		m_title.control->setEnabled(editable);
 
 		build_description(main, loaded, editable);
+
+		// The checklists, written at once and never part of the task form;
+		// what they may do is decided inside (edit_details, archived, review).
+		const bool in_popup = m_host == editor_host::popup;
+		m_checklists        = main->addNew<checklist_panel>(m_db, m_task_id, m_permissions,
+		                                                    checklist_panel_deps{.users           = m_users,
+		                                                                         .check           = m_check,
+		                                                                         .viewer_id       = m_viewer_id,
+		                                                                         .formats         = m_formats,
+		                                                                         .zone            = m_zone,
+		                                                                         .heading_level   = in_popup ? 3 : 2,
+		                                                                         .in_popup        = in_popup,
+		                                                                         .confirm         = m_confirm,
+		                                                                         .history_changed = {}});
+		m_checklists->settled().connect(this, [this] { m_settled.emit(); });
 
 		// Activity: the task's events in words, its comments and its
 		// attachments in one list, then the comment box.
@@ -407,7 +424,8 @@ namespace tasks
 
 	bool task_editor::has_unsaved_work() const
 	{
-		return !unsaved_fields().empty() || (m_feed != nullptr && m_feed->has_draft());
+		return !unsaved_fields().empty() || (m_feed != nullptr && m_feed->has_draft()) ||
+		       (m_checklists != nullptr && m_checklists->has_draft());
 	}
 
 	std::vector<std::string> task_editor::unsaved_fields() const

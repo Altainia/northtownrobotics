@@ -1,0 +1,121 @@
+@use 'variables' as v;
+
+// A task's checklists (src/tasks/checklist_panel.cpp), under the description on
+// the task page and in the quick look. Roles only: the count and who ticked an
+// item are text-muted on the page's own background, a pair every page measures.
+
+.task-checklists {
+  min-width: 0;
+
+  h2,
+  h3 {
+    margin-bottom: v.$space-xs;
+  }
+}
+
+.checklist {
+  min-width: 0;
+  margin-bottom: v.$space-md;
+}
+
+.checklist-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-sm;
+
+  .checklist-name {
+    margin: 0;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}
+
+.checklist-count,
+.checklist-item-by {
+  color: v.role(text-muted);
+}
+
+.checklist-items {
+  list-style: none;
+  margin: v.$space-xs 0;
+  padding: 0;
+}
+
+// The box, its words, who ticked it, then the item's buttons; below 48rem the
+// buttons wrap under the words.
+.checklist-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  // The box at the first line of a long item, not its middle.
+  align-items: start;
+  gap: v.$space-xs v.$space-sm;
+  padding: v.$space-xs 0;
+  min-width: 0;
+
+  > input[type='checkbox'] {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    margin: 0;
+  }
+}
+
+.checklist-item-text {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.checklist-item-by {
+  padding-top: 2px;
+}
+
+.checklist-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs;
+}
+
+// An item being edited: its field, then Cancel and Save.
+.checklist-item-editing {
+  grid-template-columns: minmax(0, 1fr) auto;
+
+  .checklist-item-field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .form-actions {
+    margin: 0;
+  }
+}
+
+// One line to start with (rows=1), growing by hand for a paste.
+.checklist-add {
+  textarea {
+    width: 100%;
+    min-height: 0;
+    resize: vertical;
+  }
+
+  .form-actions {
+    margin-top: v.$space-xs;
+  }
+}
+
+@media (max-width: v.$bp-mobile) {
+  .checklist-item {
+    grid-template-columns: auto minmax(0, 1fr);
+
+    .checklist-item-by,
+    .checklist-item-actions {
+      grid-column: 2;
+    }
+  }
+
+  .checklist-item-editing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

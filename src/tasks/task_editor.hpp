@@ -39,6 +39,7 @@ namespace tasks
 {
 	class archive_form;
 	class assignee_picker;
+	class checklist_panel;
 	class comment_thread;
 
 	// Where the editor is drawn: the task page at /tasks/<id>, or the
@@ -148,8 +149,9 @@ namespace tasks
 		std::string description_value() const;
 		// Each of these also does what the field's own change does: the save
 		// bar's list of unsaved fields follows.
-		// Typed work no write has covered yet: a changed field, or a draft in the
-		// activity feed (comment box, open edit, chosen file). A popup hosting
+		// Typed work no write has covered yet: a changed field, a draft in the
+		// activity feed (comment box, open edit, chosen file), or text typed
+		// into a checklist (checklist_panel::has_draft). A popup hosting
 		// this editor asks after each write, via settled(), whether it may mark
 		// itself clean.
 		bool          has_unsaved_work() const;
@@ -357,7 +359,9 @@ namespace tasks
 		// editor's preview is ui::md_editor's). TextFormat::XHTML, set
 		// immediately before every setText() — the deliberate exception to
 		// "Plain before text": its content comes from content::markdown_to_html.
-		Wt::WText*            m_preview{nullptr};
+		Wt::WText* m_preview{nullptr};
+		// The checklists, under the description (checklist_panel.hpp).
+		checklist_panel*      m_checklists{nullptr};
 		Wt::WContainerWidget* m_activity_host{nullptr};
 		comment_thread*       m_feed{nullptr};
 		Wt::Signal<>          m_settled;

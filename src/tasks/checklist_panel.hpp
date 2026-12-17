@@ -1,0 +1,167 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WSignal.h>
+#include <Wt/WText.h>
+#include <Wt/WTextArea.h>
+
+#include <chrono>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+
+#include "auth/user_db.hpp"
+#include "display/date_format.hpp"
+#include "tasks/permissions.hpp"
+#include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
+#include <Wt/WCheckBox.h>
+#include "widgets/status_region.hpp"
+
+namespace ui
+{
+	class confirm_popup;
+}
+
+namespace tasks
+{
+	// What the panel needs besides the task (spec 2026-12-17, Part 1).
+	struct checklist_panel_deps
+	{
+		auth::user_db&                users;
+		ui::actor_check               check;
+		long long                     viewer_id{0};
+		display::date_format          formats{};
+		const std::chrono::time_zone* zone{nullptr};
+		int                           heading_level{2}; // the "Checklists" section's; each checklist one below
+		bool                          in_popup{false};  // the quick look: no drag (Task 6)
+		ui::confirm_popup*            confirm{nullptr}; // the screen's (Task 4)
+		std::function<void()>         history_changed;  // a checklist added, renamed or deleted (Task 4)
+	};
+
+	// A task's checklists on the task page and in the quick look, under the
+	// description: section#task-checklists, its heading "Checklists" and
+	// summary, then a block per checklist (its heading and "3 of 8", its
+	// items, each a box drawn as a box with who ticked it, and the add row).
+	//
+	// Every action writes at once through task_db's checklist writes, never
+	// the task's version, and the section is data-dirty-ignore, so nothing
+	// here makes the task form dirty. Every press re-checks the sign-in and
+	// re-derives edit_details (permissions_for over the settings now);
+	// without it the panel is redrawn read-only. Every redraw of a row, a
+	// block or the list draws a new container (Wt cannot create a button in
+	// an Ajax update otherwise), and keeps what was typed: the add fields'
+	// text and an open edit, reopened over its row when the item survives,
+	// else handed to its checklist's add field.
+	//
+	// A review task draws nothing (no id at all); a task with no checklist
+	// draws nothing either unless the viewer may add one.
+	class checklist_panel: public Wt::WContainerWidget
+	{
+	public:
+		checklist_panel(task_db& db, long long task_id, permissions viewer_permissions, checklist_panel_deps deps);
+
+		bool has_draft() const; // an add field not blank, an open edit or rename differing from what it opened with
+		Wt::Signal<>& settled()
+		{
+			return m_settled;
+		} // after every press that wrote or was refused, never after a sign-out
+
+		// test seams: press what a person presses, by item or checklist id
+		void        type_new_item_for_test(long long checklist_id, const std::string& text);
+		void        add_item_for_test(long long checklist_id);
+		void        tick_for_test(long long item_id, bool ticked);
+		void        open_edit_for_test(long long item_id);
+		void        type_edit_for_test(long long item_id, const std::string& text);
+		void        save_edit_for_test(long long item_id);
+		void        delete_item_for_test(long long item_id);
+		void        move_item_for_test(long long item_id, int step); // -1 Move up, +1 Move down
+		std::string summary_text() const;
+		std::string new_item_text_for_test(long long checklist_id) const;
+		// The id the last press focused in place (ui::focus_in_place), or empty.
+		const std::string& focus_target_for_test() const { return m_focus_target; }
+
+	private:
+		// One item's row as drawn.
+		struct row
+		{
+			Wt::WContainerWidget* li{nullptr};
+			Wt::WCheckBox*        box{nullptr};
+			Wt::WText*            by{nullptr};
+		};
+
+		// One checklist's block as drawn.
+		struct block
+		{
+			Wt::WContainerWidget*    container{nullptr};
+			Wt::WText*               count{nullptr};
+			Wt::WTextArea*           add_field{nullptr};
+			checklist_entry          drawn;
+			std::map<long long, row> rows;
+		};
+
+		// The item whose words are being edited.
+		struct open_edit
+		{
+			long long      item_id{0};
+			long long      checklist_id{0};
+			std::string    opened_with; // the item's text when the field was opened
+			Wt::WLineEdit* field{nullptr};
+		};
+
+		task_db&             m_db;
+		long long            m_task_id{0};
+		permissions          m_permissions;
+		checklist_panel_deps m_deps;
+		// edit_details, the task not archived and not a review task; turned
+		// off for good by a press that found edit_details gone.
+		bool                       m_editable{false};
+		bool                       m_drawn{false};
+		status_region              m_status;
+		Wt::WContainerWidget*      m_list{nullptr};
+		std::map<long long, block> m_blocks;
+		std::optional<open_edit>   m_edit;
+		Wt::Signal<>               m_settled;
+		std::string                m_focus_target;
+
+		// The whole list, in a new container, from the database now; typing kept.
+		void draw_list();
+		// One checklist's block, in a new container in the old one's place;
+		// typing kept. `add_text`, when given, is the add field's text instead
+		// of what it holds. Answers false when the checklist is gone (its
+		// block removed).
+		bool redraw_checklist(long long checklist_id, const std::optional<std::string>& add_text = std::nullopt);
+		std::unique_ptr<Wt::WContainerWidget> make_block(const checklist_entry& c, const std::string& add_text,
+		                                                 const std::optional<std::string>& edit_text);
+		void        draw_row(block& b, Wt::WContainerWidget* list, const checklist_item_entry& item, std::size_t index,
+		                     const std::optional<std::string>& edit_text);
+		void        draw_item_words(row& r, const checklist_item_entry& item, std::size_t index, std::size_t count);
+		void        draw_item_edit(row& r, const checklist_item_entry& item, const std::string& text);
+		void        set_count(block& b);
+		std::string by_text(const checklist_item_entry& item) const;
+
+		// The re-check every press runs first: nullopt (and nothing else done)
+		// when the sign-in ended; false, said and redrawn read-only, when
+		// edit_details has gone.
+		std::optional<bool> may_write();
+		// A store refusal: said, and the checklist redrawn on stale; read-only
+		// for archived, review_locked and not_found.
+		void refused(checklist_error e, long long checklist_id, std::size_t room = 0);
+
+		void tick(long long item_id, bool ticked);
+		void add_items(long long checklist_id);
+		void open_edit_on(long long item_id);
+		void cancel_edit();
+		void save_edit();
+		void delete_item(long long item_id);
+		void move_item(long long item_id, int step);
+
+		// What an open edit's field holds now.
+		std::optional<std::string> typed_edit() const;
+		// ui::focus_in_place on `id`, remembered for the test seam.
+		void                        focus(const std::string& id);
+		const checklist_item_entry* drawn_item(long long item_id, long long* checklist_id = nullptr) const;
+	};
+} // namespace tasks

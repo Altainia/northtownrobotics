@@ -224,6 +224,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ntrHeadingsDrop; its folds reported through section_drag.js's toggle
 	// listener). After documents_drag.js, whose geometry it shares.
 	app->require("/js/document_headings_drag.js?v=" BUILD_VERSION);
+	// A task's checklists: Enter adds an item or saves an edit, Escape cancels
+	// one (tasks/checklist_panel.cpp). With the page, since the quick look's
+	// panel arrives in an Ajax update.
+	app->require("/js/checklist.js?v=" BUILD_VERSION);
 	// An editor opened from a "Used in" link scrolled to the use and
 	// highlighted (the fragment names it), with the page for the same reason.
 	app->require("/js/scroll_to_use.js?v=" BUILD_VERSION);
