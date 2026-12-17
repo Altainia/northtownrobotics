@@ -21,13 +21,25 @@ namespace tasks
 		std::expected<std::string, checklist_error> one_line(std::string_view typed, std::size_t max,
 		                                                     checklist_error blank, checklist_error too_long)
 		{
-			std::string line{typed};
-			for(auto& c: line)
+			// Every line or page break, and a tab, becomes one space: ASCII's
+			// tab, LF, VT, FF and CR, and U+0085, U+2028 and U+2029.
+			std::string line;
+			line.reserve(typed.size());
+			for(std::size_t at = 0; at < typed.size();)
 			{
-				if(c == '\t' || c == '\r' || c == '\n')
+				const auto unit = text::decode_utf8(typed, at);
+				const bool space =
+				  unit.valid && (unit.code == '\t' || unit.code == '\n' || unit.code == '\v' || unit.code == '\f' ||
+				                 unit.code == '\r' || unit.code == 0x85 || unit.code == 0x2028 || unit.code == 0x2029);
+				if(space)
 				{
-					c = ' ';
+					line += ' ';
 				}
+				else
+				{
+					line.append(typed.substr(at, unit.length));
+				}
+				at += unit.length;
 			}
 			auto trimmed = text::trim_copy(line);
 			if(trimmed.empty())
@@ -131,6 +143,10 @@ namespace tasks
 
 	std::string checklist_card_label(const checklist_total& t)
 	{
+		if(t.total == 0)
+		{
+			return {};
+		}
 		return "Checklist: " + checklist_count_text(t.done, t.total) + " done";
 	}
 } // namespace tasks

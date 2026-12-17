@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -83,4 +84,41 @@ TEST_CASE("checklists: reads are empty for a task with none", "[task_checklists]
 	CHECK(db.checklists_for(id).empty());
 	CHECK(db.checklist_totals().empty());
 	CHECK(db.checklist_text().empty());
+}
+
+TEST_CASE("checklists: totals and text count only items of a checklist of their own task", "[task_checklists]")
+{
+	const auto      dir  = make_dir("task-checklists-orphans");
+	const auto      path = (dir / "northtown.db").string();
+	tasks::task_db  db{path};
+	const long long a    = db.create_task(minimal_task("A"), 3);
+	const long long b    = db.create_task(minimal_task("B"), 3);
+	const auto      ta   = std::to_string(a);
+	const auto      tb   = std::to_string(b);
+	const auto      item = [](const std::string& checklist, const std::string& task, const std::string& text,
+                       int checked) {
+    return "insert into task_checklist_item (version, checklist_id, task_id, text, sort_order, is_checked, "
+		            "checked_by, checked_at) values (0, " +
+           checklist + ", " + task + ", '" + text + "', 0, " + std::to_string(checked) + ", 0, null)";
+	};
+	raw_exec(
+	  path,
+	  {"insert into task_checklist (id, version, task_id, name, sort_order) values (1, 0, " + ta + ", 'Parts', 0)",
+	   // A checklist whose task row is gone.
+	   "insert into task_checklist (id, version, task_id, name, sort_order) values (2, 0, 999, 'Lost', 0)",
+	   item("1", ta, "kept", 1), item("1", ta, "also kept", 0),
+	   // Its checklist deleted.
+	   item("99", ta, "orphan", 1),
+	   // Its checklist is task A's, but it claims task B.
+	   item("1", tb, "mismatched", 1)});
+
+	const auto drawn = db.checklists_for(a);
+	REQUIRE(drawn.size() == 1);
+	REQUIRE(drawn.front().items.size() == 2);
+	CHECK(db.checklists_for(b).empty());
+
+	const auto totals = db.checklist_totals();
+	CHECK(totals == std::map<long long, tasks::checklist_total>{
+	                  {a, {drawn.front().done(), static_cast<int>(drawn.front().items.size())}}});
+	CHECK(db.checklist_text() == std::map<long long, std::string>{{a, "Parts\nkept\nalso kept"}});
 }

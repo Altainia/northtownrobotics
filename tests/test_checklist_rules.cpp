@@ -27,6 +27,30 @@ TEST_CASE("checklist_rules: checklist names and items are one trimmed line, held
 	CHECK(tasks::checklist_item_from("\t\r\n").error() == tasks::checklist_error::blank_item);
 	CHECK(tasks::checklist_item_from(std::string(200, 'x')).has_value());
 	CHECK(tasks::checklist_item_from(std::string(201, 'x')).error() == tasks::checklist_error::item_too_long);
+	// 200 two-byte letters are 200 characters; 201 are too many
+	std::string e200;
+	for(int i = 0; i < 200; ++i)
+	{
+		e200 += "\xC3\xA9";
+	}
+	CHECK(tasks::checklist_item_from(e200).has_value());
+	CHECK(tasks::checklist_item_from(e200 + "\xC3\xA9").error() == tasks::checklist_error::item_too_long);
+}
+
+TEST_CASE("checklist_rules: every line or page break becomes a space", "[checklist_rules]")
+{
+	CHECK(tasks::checklist_item_from("a\vb\fc").value() == "a b c");
+	CHECK(tasks::checklist_item_from("a\xC2\x85"
+	                                 "b")
+	        .value() == "a b");
+	CHECK(tasks::checklist_item_from("a\xE2\x80\xA8"
+	                                 "b\xE2\x80\xA9"
+	                                 "c")
+	        .value() == "a b c");
+	CHECK(tasks::checklist_name_from("\xE2\x80\xA8 List \xC2\x85").value() == "List");
+	CHECK(tasks::checklist_name_from("\v\f\xE2\x80\xA9").error() == tasks::checklist_error::blank_name);
+	// Other characters sharing those lead bytes are kept.
+	CHECK(tasks::checklist_item_from("\xE2\x80\x94").value() == "\xE2\x80\x94");
 }
 
 TEST_CASE("checklist_rules: a pasted list is one item per non-blank line", "[checklist_rules]")
@@ -43,6 +67,7 @@ TEST_CASE("checklist_rules: the count, the card's mark and its label", "[checkli
 	CHECK(tasks::checklist_card_mark({3, 8}) == "\xE2\x98\x91 3/8");
 	CHECK(tasks::checklist_card_mark({0, 0}).empty());
 	CHECK(tasks::checklist_card_label({3, 8}) == "Checklist: 3 of 8 done");
+	CHECK(tasks::checklist_card_label({0, 0}).empty());
 }
 
 TEST_CASE("checklist_rules: every refusal has its sentence", "[checklist_rules]")

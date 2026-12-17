@@ -45,7 +45,8 @@ namespace tasks
 	// checklist (0: full); every other error ignores it.
 	std::string checklist_refusal(checklist_error e, std::size_t room = 0);
 
-	// Every tab, CR and LF becomes a space, then the text is trimmed: blank is
+	// Every tab and line or page break (LF, VT, FF, CR, U+0085, U+2028,
+	// U+2029) becomes a space, then the text is trimmed: blank is
 	// blank_name / blank_item, over the maximum in code points (each
 	// text::decode_utf8 unit counting one) name_too_long / item_too_long.
 	std::expected<std::string, checklist_error> checklist_name_from(std::string_view typed);
@@ -59,6 +60,6 @@ namespace tasks
 	std::string checklist_count_text(int done, int total);
 	// "☑ 3/8", or "" for a task with no item.
 	std::string checklist_card_mark(const checklist_total& t);
-	// "Checklist: 3 of 8 done", the mark's accessible words.
+	// "Checklist: 3 of 8 done", the mark's accessible words; "" with the mark.
 	std::string checklist_card_label(const checklist_total& t);
 } // namespace tasks

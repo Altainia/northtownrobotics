@@ -75,8 +75,13 @@ namespace tasks
 		std::map<long long, checklist_total> out;
 		for(const auto& [task_id, done, total]:
 		    dbo()
+		      // Through the item's checklist, on the same task, so an item whose
+		      // checklist is gone or another task's is counted nowhere, as
+		      // checklists_for draws it nowhere.
 		      .query<row>("select i.task_id, sum(case when i.is_checked then 1 else 0 end), count(*) "
-		                  "from task_checklist_item i join task t on t.id = i.task_id")
+		                  "from task_checklist_item i "
+		                  "join task_checklist c on c.id = i.checklist_id and c.task_id = i.task_id "
+		                  "join task t on t.id = i.task_id")
 		      .where("t.is_archived = 0")
 		      .groupBy("i.task_id")
 		      .resultList())
@@ -94,16 +99,29 @@ namespace tasks
 		// Each checklist's lines, its name first, then its task's.
 		std::map<long long, std::vector<std::string>> lines_of;
 		std::vector<std::tuple<long long, long long>> order; // (task, checklist) in drawing order
-		for(const auto& row: dbo().find<task_checklist_record>().orderBy("task_id, sort_order, id").resultList())
+		// Only checklists whose task is there, and only items of a checklist
+		// on their own task, as checklists_for draws them.
+		using checklist_row = std::tuple<long long, long long, std::string>;
+		for(const auto& [id, task_id, name]:
+		    dbo()
+		      .query<checklist_row>(
+		        "select c.id, c.task_id, c.name from task_checklist c join task t on t.id = c.task_id")
+		      .orderBy("c.task_id, c.sort_order, c.id")
+		      .resultList())
 		{
-			lines_of[row.id()].push_back(row->name);
-			order.emplace_back(row->task_id, row.id());
+			lines_of[id].push_back(name);
+			order.emplace_back(task_id, id);
+		}
+		std::map<long long, long long> task_of;
+		for(const auto& [task_id, checklist_id]: order)
+		{
+			task_of[checklist_id] = task_id;
 		}
 		for(const auto& row:
 		    dbo().find<task_checklist_item_record>().orderBy("checklist_id, sort_order, id").resultList())
 		{
 			const auto found = lines_of.find(row->checklist_id);
-			if(found != lines_of.end())
+			if(found != lines_of.end() && task_of[row->checklist_id] == row->task_id)
 			{
 				found->second.push_back(row->text);
 			}
