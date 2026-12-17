@@ -372,10 +372,37 @@
   margin-top: v.$space-sm;
 }
 
-// The documents form's File: its <label> and the circled "?" side by side,
-// the "?" beside the label's words.
+// The documents form's File: the "?" beside the word "File", as every other
+// field's help sits beside its label. The <label> wraps the control (so it
+// names whatever element Wt's upgrade puts the real <input> in) and the "?"
+// may not be inside it, so the label's own box dissolves into this grid: its
+// words and the "?" share the first row, the control (and anything Wt adds
+// with it) takes the row below.
 .documents-file-field {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
   gap: v.$space-xs;
+  margin-bottom: v.$space-md;
+
+  > label.field {
+    display: contents;
+  }
+
+  > label.field > *,
+  > *:not(label) {
+    grid-column: 1 / -1;
+  }
+
+  > label.field > .field-caption {
+    grid-column: 1;
+    grid-row: 1;
+    margin-bottom: 0;
+  }
+
+  > [data-help-button] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: start;
+  }
 }

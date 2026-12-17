@@ -20,10 +20,10 @@
 #include "auth/role.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "build_version.hpp"
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "text.hpp"
-#include "build_version.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/form_actions.hpp"
@@ -150,6 +150,10 @@ namespace admin
 			std::unique_ptr<Wt::WWidget> m_retired_holder;
 			form_field                   m_popup_name;
 			Wt::WPushButton*             m_open{nullptr};
+			// The key's text and its Copy button while the popup shows them,
+			// emptied at the close so the retired holder keeps no key.
+			Wt::WText*       m_key_text{nullptr};
+			Wt::WPushButton* m_key_copy{nullptr};
 		};
 
 		terminals_screen::terminals_screen(const render_context& ctx):
@@ -176,6 +180,19 @@ namespace admin
 
 		void terminals_screen::empty_dialog()
 		{
+			// The key leaves the server's memory too: the holder is retired
+			// (it may be emptied inside its own button's press), never kept
+			// holding the key.
+			if(m_key_text != nullptr)
+			{
+				m_key_text->setText(Wt::WString{});
+			}
+			if(m_key_copy != nullptr)
+			{
+				m_key_copy->setAttributeValue("data-copy-text", Wt::WString{});
+			}
+			m_key_text = nullptr;
+			m_key_copy = nullptr;
 			if(m_dialog_holder != nullptr)
 			{
 				m_retired_holder = m_dialog->content()->removeWidget(m_dialog_holder);
@@ -216,11 +233,8 @@ namespace admin
 				return;
 			}
 			const auto name = text::trim_copy(m_popup_name.control->valueText().toUTF8());
-			// Signed out: the screen is retired, and nothing may follow.
-			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
-			{
-				return;
-			}
+			// still_admin re-checks the sign-in; signed out, the screen is
+			// retired and what follows writes only to its own widgets.
 			if(!still_admin("registered"))
 			{
 				// The page was redrawn and says why; the popup's opener with it.
@@ -278,6 +292,8 @@ namespace admin
 			Wt::WApplication::instance()->require("/js/copy_link.js?v=" BUILD_VERSION);
 			auto* const copy = ui::add_icon_button(row, ui::icon::clipboard, "Copy key");
 			copy->setId("terminal-key-copy");
+			m_key_text = key;
+			m_key_copy = copy;
 			copy->setAttributeValue("data-copy-text", Wt::WString::fromUTF8(made.plaintext_key));
 			copy->setAttributeValue("data-copied-icon",
 			                        Wt::WString::fromUTF8(std::string{ui::icon_svg(ui::icon::clipboard_check)}));
@@ -355,12 +371,19 @@ namespace admin
 			m_open                    = nullptr;
 			auto* const register_slot = m_host->addNew<ui::scripted_slot>(
 			  [this](Wt::WContainerWidget* slot) {
+				  // The in-page form is gone once the slot is upgraded.
+				  m_name = form_field{};
 				  slot->setStyleClass("terminal-register");
 				  m_open = ui::add_button(slot, "Register terminal", ui::button_kind::primary, "terminal-register-open");
 				  m_open->setAttributeValue("aria-haspopup", "dialog");
 				  m_open->clicked().connect(this, [this] { open_register(); });
 			  },
-			  [this](Wt::WContainerWidget* slot) {
+			  [this](Wt::WContainerWidget* outer) {
+				  // A scripted visitor's first response is this plain page too,
+				  // until the Ajax upgrade builds the button: hidden then by
+				  // html[data-scripted] (.script-needed, _dialog.scss).
+				  auto* const slot = outer->addNew<Wt::WContainerWidget>();
+				  slot->setStyleClass("script-needed");
 				  add_heading(slot, "h2", "Register a terminal");
 				  auto* const form = slot->addNew<Wt::WContainerWidget>();
 				  form->setStyleClass("terminal-register");

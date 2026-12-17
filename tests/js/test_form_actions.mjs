@@ -88,7 +88,9 @@ export function problems(rel, src) {
     const to = blockEnd(src, from);
     const body = src.slice(from, to);
     const buttons = [];
-    const added = new RegExp(`\\badd_button\\s*\\(\\s*${row}\\s*,`, 'g');
+    // add_button, and a file's own add_form_button wrapper (new_task_form,
+    // correct_day), whose kind is an argument like add_button's.
+    const added = new RegExp(`\\badd_(?:form_)?button\\s*\\(\\s*${row}\\s*,`, 'g');
     for (const b of body.matchAll(added)) {
       const open = body.indexOf('(', b.index);
       const k = callText(body, open).match(KIND);
@@ -150,6 +152,13 @@ void f() {
   ui::add_button(row, "Save", ui::button_kind::primary);
 }`);
 assert.deepEqual(problems('a.cpp', destructive), [], 'a destructive button in the start slot passes');
+const wrapper = code(`
+void f() {
+  auto* const actions = ui::add_form_actions(this);
+  add_form_button(actions, "x-create", "Create", ui::button_kind::primary);
+  add_form_button(actions, "x-open", "Create and open", ui::button_kind::secondary);
+}`);
+assert.equal(problems('a.cpp', wrapper).length, 1, 'a file\'s add_form_button wrapper is read like add_button');
 assert.deepEqual(problems('a.cpp', code('void f() { auto* row = ui::add_form_actions(a); // "Save" button_kind::primary\n}')), [],
   'a comment is not a button');
 
@@ -171,4 +180,8 @@ for (const file of walk(srcDir)) {
 }
 
 assert.deepEqual(failures, [], `\n${failures.join('\n')}\n`);
+// A floor, just below today's count, so a pattern that stopped matching
+// (and so reads nothing) fails rather than passing on no rows.
+const ROW_FLOOR = 33;
+assert.ok(rows >= ROW_FLOOR, `form_actions read only ${rows} rows (expected at least ${ROW_FLOOR}): the ROW pattern no longer matches`);
 console.log(`form_actions: ok (${rows} rows)`);
