@@ -78,6 +78,13 @@
   gap: v.$space-xs;
 }
 
+// The place of a Move up or Move down the row does not have (first, last), so
+// the buttons of every row line up: an icon button's 44px.
+.checklist-move-slot {
+  width: 44px;
+  height: 44px;
+}
+
 // An item being edited: its field, then Cancel and Save.
 .checklist-item-editing {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -17,7 +17,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
-#include <Wt/WCheckBox.h>
+#include "widgets/form_checkbox.hpp"
 #include "widgets/status_region.hpp"
 
 namespace ui
@@ -88,7 +88,7 @@ namespace tasks
 		struct row
 		{
 			Wt::WContainerWidget* li{nullptr};
-			Wt::WCheckBox*        box{nullptr};
+			ui::form_checkbox*    box{nullptr};
 			Wt::WText*            by{nullptr};
 		};
 
@@ -105,9 +105,12 @@ namespace tasks
 		// The item whose words are being edited.
 		struct open_edit
 		{
-			long long      item_id{0};
-			long long      checklist_id{0};
-			std::string    opened_with; // the item's text when the field was opened
+			long long   item_id{0};
+			long long   checklist_id{0};
+			std::string opened_with; // the item's text when the field was opened
+			// The next redraw takes the item's text as it is now: set by Save's
+			// own stale refusal, never by any other redraw.
+			bool           adopt_fresh{false};
 			Wt::WLineEdit* field{nullptr};
 		};
 
@@ -125,6 +128,9 @@ namespace tasks
 		std::optional<open_edit>   m_edit;
 		Wt::Signal<>               m_settled;
 		std::string                m_focus_target;
+		// What a redraw did with an edit's words whose item went, said with
+		// the press's own sentence (status_region's note), then emptied.
+		std::string m_moved_note;
 
 		// The whole list, in a new container, from the database now; typing kept.
 		void draw_list();
@@ -161,7 +167,16 @@ namespace tasks
 		// What an open edit's field holds now.
 		std::optional<std::string> typed_edit() const;
 		// ui::focus_in_place on `id`, remembered for the test seam.
-		void                        focus(const std::string& id);
+		void focus(const std::string& id);
+		// `id` when it is on the page, else the checklist's add field, its
+		// heading, or the section's heading.
+		void        focus_or_fallback(const std::string& id, long long checklist_id);
+		bool        has_id(const std::string& id) const;
+		static bool find_id(const Wt::WWidget& root, const std::string& id);
+		// An edit's words, whose item went, into `add_text` (after what it
+		// holds), with m_moved_note saying so.
+		void move_edit_words(std::string& add_text, const std::optional<std::string>& edit_text);
+		bool has_draft_in_edit() const;
 		const checklist_item_entry* drawn_item(long long item_id, long long* checklist_id = nullptr) const;
 	};
 } // namespace tasks

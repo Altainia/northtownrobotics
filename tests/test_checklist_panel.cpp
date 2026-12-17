@@ -99,6 +99,12 @@ namespace
 		}
 	};
 
+	std::string text_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const text = find_by_id<Wt::WText>(root, id);
+		return text == nullptr ? std::string{} : text->text().toUTF8();
+	}
+
 	std::string id_of(const std::string& prefix, long long id, const std::string& suffix = {})
 	{
 		return prefix + std::to_string(id) + suffix;
@@ -288,7 +294,108 @@ TEST_CASE("an edit saved after another tab deleted the item is refused and keeps
 	CHECK(fx.texts() == std::vector<std::string>{"Bolts"});
 	CHECK(find_by_id<Wt::WWidget>(*panel, id_of("checklist-item-", fx.items[0])) == nullptr);
 	CHECK(panel->new_item_text_for_test(fx.checklist) == "Zip ties (100)");
+	CHECK(text_of(*panel, "task-checklists-summary-note") == "Your words were put in Add an item.");
 	CHECK(panel->has_draft());
+}
+
+TEST_CASE("an edit whose item went keeps the add field's own text and puts the words after it",
+          "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-edit-stale-add", {"Zip ties", "Bolts"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	panel->type_new_item_for_test(fx.checklist, "Spare nuts");
+	panel->open_edit_for_test(fx.items[0]);
+	panel->type_edit_for_test(fx.items[0], "Zip ties (100)");
+	REQUIRE(fx.db.delete_item(fx.items[0], "Zip ties").has_value());
+	panel->save_edit_for_test(fx.items[0]);
+
+	CHECK(panel->summary_text() == "This checklist changed since it was shown.");
+	CHECK(panel->new_item_text_for_test(fx.checklist) == "Spare nuts\nZip ties (100)");
+	CHECK(text_of(*panel, "task-checklists-summary-note") ==
+	      "Your words were added at the end of Add an item, after what was there.");
+}
+
+TEST_CASE("an open edit is not taken over by another tab's change through a later redraw", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-edit-redraw", {"Zip ties", "Bolts"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	panel->open_edit_for_test(fx.items[0]);
+	panel->type_edit_for_test(fx.items[0], "Mine");
+	REQUIRE(fx.db.edit_item(fx.items[0], "Zip ties", "Theirs").has_value());
+	// Any other redraw of the checklist (an item added here) must not adopt "Theirs".
+	panel->type_new_item_for_test(fx.checklist, "Spare bolts");
+	panel->add_item_for_test(fx.checklist);
+	REQUIRE(fx.texts().size() == 3);
+	panel->save_edit_for_test(fx.items[0]);
+
+	CHECK(panel->summary_text() == "This checklist changed since it was shown.");
+	CHECK(fx.item(fx.items[0]).text == "Theirs");
+}
+
+TEST_CASE("a second Edit keeps the first open while it holds typing", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-edit-one", {"Zip ties", "Bolts"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	panel->open_edit_for_test(fx.items[0]);
+	panel->type_edit_for_test(fx.items[0], "Zip ties (100)");
+	panel->open_edit_for_test(fx.items[1]);
+	auto* const first = find_by_id<Wt::WFormWidget>(*panel, id_of("checklist-item-", fx.items[0], "-field"));
+	REQUIRE(first != nullptr);
+	CHECK(first->valueText().toUTF8() == "Zip ties (100)");
+	CHECK(find_by_id<Wt::WFormWidget>(*panel, id_of("checklist-item-", fx.items[1], "-field")) == nullptr);
+	CHECK(panel->focus_target_for_test() == id_of("checklist-item-", fx.items[0], "-field"));
+
+	// With nothing typed, a second Edit moves the edit.
+	panel->type_edit_for_test(fx.items[0], "Zip ties");
+	panel->open_edit_for_test(fx.items[1]);
+	CHECK(find_by_id<Wt::WFormWidget>(*panel, id_of("checklist-item-", fx.items[0], "-field")) == nullptr);
+	CHECK(find_by_id<Wt::WFormWidget>(*panel, id_of("checklist-item-", fx.items[1], "-field")) != nullptr);
+}
+
+TEST_CASE("Edit or Cancel on an item another tab deleted puts the focus on what is there", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-gone-focus", {"Zip ties", "Bolts"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	REQUIRE(fx.db.delete_item(fx.items[0], "Zip ties").has_value());
+	panel->open_edit_for_test(fx.items[0]);
+	CHECK(panel->summary_text() == "This checklist changed since it was shown.");
+	CHECK(find_by_id<Wt::WWidget>(*panel, panel->focus_target_for_test()) != nullptr);
+	CHECK(panel->focus_target_for_test() == id_of("checklist-", fx.checklist, "-new"));
+
+	panel->open_edit_for_test(fx.items[1]);
+	REQUIRE(fx.db.delete_item(fx.items[1], "Bolts").has_value());
+	click(*panel, id_of("checklist-item-", fx.items[1], "-cancel"));
+	CHECK(find_by_id<Wt::WWidget>(*panel, panel->focus_target_for_test()) != nullptr);
+	CHECK(panel->focus_target_for_test() == id_of("checklist-", fx.checklist, "-new"));
+}
+
+TEST_CASE("Add with a blank field does nothing", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-blank-add", {"a"}};
+	auto* const                panel   = fx.panel(app, coach_caps());
+	int                        settled = 0;
+	panel->settled().connect([&] { ++settled; });
+
+	panel->type_new_item_for_test(fx.checklist, "  \n ");
+	panel->add_item_for_test(fx.checklist);
+	CHECK(panel->summary_text().empty());
+	CHECK(panel->focus_target_for_test().empty());
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+	CHECK(settled == 0);
 }
 
 TEST_CASE("an edit saved after another tab changed the item is refused and reopened over it", "[checklist_panel]")

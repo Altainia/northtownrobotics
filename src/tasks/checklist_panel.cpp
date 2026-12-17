@@ -129,11 +129,7 @@ namespace tasks
 		   }))
 		{
 			// The item went: its typing goes to its checklist's add field.
-			if(edit_text && !text::is_blank(*edit_text))
-			{
-				auto& kept = add_texts[m_edit->checklist_id];
-				kept       = text::is_blank(kept) ? *edit_text : kept + "\n" + *edit_text;
-			}
+			move_edit_words(add_texts[m_edit->checklist_id], edit_text);
 			m_edit.reset();
 		}
 		for(const auto& c: checklists)
@@ -171,9 +167,9 @@ namespace tasks
 		   (!fresh || std::ranges::none_of(fresh->items, [&](const auto& i) { return i.id == m_edit->item_id; })))
 		{
 			// The item went: its typing goes to the add field.
-			if(edit_text && !text::is_blank(*edit_text))
+			if(fresh)
 			{
-				kept_add = text::is_blank(kept_add) ? *edit_text : kept_add + "\n" + *edit_text;
+				move_edit_words(kept_add, edit_text);
 			}
 			m_edit.reset();
 		}
@@ -258,8 +254,15 @@ namespace tasks
 		r.li->setAttributeValue("data-checklist-item", std::to_string(item.id));
 		if(m_editable && m_edit && m_edit->item_id == item.id)
 		{
-			// Reopened over the row as it is now: a Save compares with that.
-			m_edit->opened_with = item.text;
+			// A Save compares with the text the edit was opened over. Only a
+			// first draw (nothing typed yet) or the redraw after this edit's own
+			// stale refusal takes the text as it is now: any other redraw keeps
+			// it, so another tab's change since is still refused.
+			if(m_edit->field == nullptr || m_edit->adopt_fresh)
+			{
+				m_edit->opened_with = item.text;
+				m_edit->adopt_fresh = false;
+			}
 			draw_item_edit(r, item, edit_text.value_or(item.text));
 			return;
 		}
@@ -310,6 +313,17 @@ namespace tasks
 		                                 item_id_of(item.id, "-delete"), ui::button_size::small);
 		ui::set_button_label(del, "Delete", item.text);
 		del->clicked().connect([this, item_id] { delete_item(item_id); });
+		// Move up and Move down keep their places: a row without one holds an
+		// empty slot of its size, so every row's buttons line up.
+		const auto empty_slot = [actions] {
+			auto* const slot = actions->addNew<Wt::WContainerWidget>();
+			slot->setStyleClass("checklist-move-slot");
+			slot->setAttributeValue("aria-hidden", "true");
+		};
+		if(index == 0)
+		{
+			empty_slot();
+		}
 		if(index > 0)
 		{
 			auto* const up = ui::add_icon_button(actions, ui::icon::chevron_up, "Move " + item.text + " up", "Move up");
@@ -322,6 +336,10 @@ namespace tasks
 			  ui::add_icon_button(actions, ui::icon::chevron_down, "Move " + item.text + " down", "Move down");
 			down->setId(item_id_of(item.id, "-down"));
 			down->clicked().connect([this, item_id] { move_item(item_id, +1); });
+		}
+		else
+		{
+			empty_slot();
 		}
 	}
 
@@ -367,6 +385,58 @@ namespace tasks
 		ui::focus_in_place({id});
 	}
 
+	void checklist_panel::move_edit_words(std::string& add_text, const std::optional<std::string>& edit_text)
+	{
+		if(!m_editable || !edit_text || text::is_blank(*edit_text) || *edit_text == m_edit->opened_with)
+		{
+			return;
+		}
+		if(text::is_blank(add_text))
+		{
+			add_text     = *edit_text;
+			m_moved_note = "Your words were put in Add an item.";
+		}
+		else
+		{
+			add_text += "\n" + *edit_text;
+			m_moved_note = "Your words were added at the end of Add an item, after what was there.";
+		}
+	}
+
+	bool checklist_panel::has_id(const std::string& id) const
+	{
+		return find_id(*this, id);
+	}
+
+	bool checklist_panel::find_id(const Wt::WWidget& root, const std::string& id)
+	{
+		if(root.id() == id)
+		{
+			return true;
+		}
+		for(auto* const child: const_cast<Wt::WWidget&>(root).children())
+		{
+			if(child != nullptr && find_id(*child, id))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void checklist_panel::focus_or_fallback(const std::string& id, long long checklist_id)
+	{
+		for(const auto& candidate: {id, checklist_id_of(checklist_id, "-new"),
+		                            checklist_id_of(checklist_id, "-heading"), std::string{"task-checklists-heading"}})
+		{
+			if(has_id(candidate))
+			{
+				focus(candidate);
+				return;
+			}
+		}
+	}
+
 	// ---- Presses ----
 
 	std::optional<bool> checklist_panel::may_write()
@@ -409,7 +479,7 @@ namespace tasks
 		default:
 			break;
 		}
-		m_status.report(checklist_refusal(e, room));
+		m_status.report(checklist_refusal(e, room), std::exchange(m_moved_note, {}));
 		m_settled.emit();
 	}
 
@@ -476,12 +546,17 @@ namespace tasks
 		{
 			return;
 		}
+		// Nothing typed: Enter or Add does nothing, and says nothing.
+		const auto typed = found->second.add_field->text().toUTF8();
+		if(text::is_blank(typed))
+		{
+			return;
+		}
 		const auto allowed = may_write();
 		if(!allowed || !*allowed)
 		{
 			return;
 		}
-		const auto typed = m_blocks.at(checklist_id).add_field->text().toUTF8();
 		const auto lines = pasted_items(typed);
 		if(lines.size() > 1)
 		{
@@ -520,7 +595,8 @@ namespace tasks
 			return;
 		}
 		focus(checklist_id_of(checklist_id, "-new"));
-		m_status.announce(added == 1 ? std::string{"Added."} : "Added " + std::to_string(added) + " items.");
+		m_status.announce(added == 1 ? std::string{"Added."} : "Added " + std::to_string(added) + " items.",
+		                  std::exchange(m_moved_note, {}));
 		m_settled.emit();
 	}
 
@@ -532,6 +608,13 @@ namespace tasks
 		{
 			return;
 		}
+		// One edit at a time: an open one holding typing stays open, and the
+		// focus goes back to it, rather than its words being dropped.
+		if(m_edit && (m_edit->item_id == item_id || has_draft_in_edit()))
+		{
+			focus_or_fallback(item_id_of(m_edit->item_id, "-field"), m_edit->checklist_id);
+			return;
+		}
 		// Only reveals a field: nothing is written, so nothing is re-checked.
 		const auto previous = m_edit ? std::optional<long long>{m_edit->checklist_id} : std::nullopt;
 		m_edit              = open_edit{.item_id = item_id, .checklist_id = checklist_id, .opened_with = drawn->text};
@@ -539,11 +622,25 @@ namespace tasks
 		{
 			redraw_checklist(*previous);
 		}
-		// The open edit's field is drawn with the item's own text.
-		if(redraw_checklist(checklist_id))
+		// The open edit's field is drawn with the item's text as it is now.
+		const bool shown = redraw_checklist(checklist_id);
+		if(!m_edit || m_edit->field == nullptr)
 		{
-			focus(item_id_of(item_id, "-field"));
+			// The item (or its checklist) went since it was drawn.
+			m_edit.reset();
+			if(shown)
+			{
+				focus_or_fallback(checklist_id_of(checklist_id, "-new"), checklist_id);
+			}
+			else
+			{
+				focus_or_fallback("task-checklists-heading", checklist_id);
+			}
+			m_status.report(checklist_stale_sentence, std::exchange(m_moved_note, {}));
+			m_settled.emit();
+			return;
 		}
+		focus(item_id_of(item_id, "-field"));
 	}
 
 	void checklist_panel::cancel_edit()
@@ -555,10 +652,14 @@ namespace tasks
 		const auto item_id      = m_edit->item_id;
 		const auto checklist_id = m_edit->checklist_id;
 		m_edit.reset();
-		if(redraw_checklist(checklist_id))
-		{
-			focus(m_editable ? item_id_of(item_id, "-edit") : item_id_of(item_id, "-box"));
-		}
+		redraw_checklist(checklist_id);
+		focus_or_fallback(m_editable ? item_id_of(item_id, "-edit") : item_id_of(item_id, "-box"), checklist_id);
+	}
+
+	bool checklist_panel::has_draft_in_edit() const
+	{
+		const auto typed = typed_edit();
+		return typed && *typed != m_edit->opened_with;
 	}
 
 	void checklist_panel::save_edit()
@@ -578,15 +679,15 @@ namespace tasks
 		const auto result       = m_db.edit_item(item_id, m_edit->opened_with, typed);
 		if(!result)
 		{
+			// Reopened over the item as it is now, so a second Save is over that.
+			m_edit->adopt_fresh = result.error() == checklist_error::stale;
 			refused(result.error(), checklist_id);
 			return;
 		}
 		m_edit.reset();
-		if(redraw_checklist(checklist_id))
-		{
-			focus(item_id_of(item_id, "-edit"));
-		}
-		m_status.announce("Saved.");
+		redraw_checklist(checklist_id);
+		focus_or_fallback(item_id_of(item_id, "-edit"), checklist_id);
+		m_status.announce("Saved.", std::exchange(m_moved_note, {}));
 		m_settled.emit();
 	}
 
@@ -641,7 +742,7 @@ namespace tasks
 			}
 			focus(target);
 		}
-		m_status.announce("Deleted " + quoted(text) + ".");
+		m_status.announce("Deleted " + quoted(text) + ".", std::exchange(m_moved_note, {}));
 		m_settled.emit();
 	}
 
@@ -702,7 +803,8 @@ namespace tasks
 		}
 		focus(target);
 		m_status.announce("Moved " + quoted(text) + " to position " + std::to_string(index + 1) + " of " +
-		                  std::to_string(now.size()) + ".");
+		                    std::to_string(now.size()) + ".",
+		                  std::exchange(m_moved_note, {}));
 		m_settled.emit();
 	}
 
@@ -745,11 +847,7 @@ namespace tasks
 				return true;
 			}
 		}
-		if(const auto typed = typed_edit(); typed && *typed != m_edit->opened_with)
-		{
-			return true;
-		}
-		return false;
+		return has_draft_in_edit();
 	}
 
 	// ---- Test seams ----

@@ -28,7 +28,9 @@
     'keydown',
     function (event) {
       var field = event.target;
-      if (!field || !field.matches || event.isComposing) return;
+      // isComposing, or keyCode 229 for an IME that reports neither: its Enter
+      // or Escape belongs to the composition.
+      if (!field || !field.matches || event.isComposing || event.keyCode === 229) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (field.matches('[data-checklist-add]')) {
         if (event.key !== 'Enter' || event.shiftKey) return;
