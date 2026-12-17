@@ -1139,7 +1139,7 @@ test.describe('accounts', () => {
     const student = `${PREFIX}grid-student`;
     const { context, page: admin } = await adminContext(browser);
     const column = async (page: Page) => {
-      const xs = await page.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`).evaluateAll((els) =>
+      const xs = await page.locator(`${ACCOUNT_DIALOG} .account-manage-controls button:not([data-help-button])`).evaluateAll((els) =>
         els.map((el) => el.getBoundingClientRect().x),
       );
       expect(xs.length).toBeGreaterThanOrEqual(2);
@@ -1169,7 +1169,7 @@ test.describe('accounts', () => {
         await claimAccount(coachPage, coachClaim, coach.password);
         await signIn(coachPage, coach);
         await openManagePopup(coachPage, student);
-        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(3);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button:not([data-help-button])`)).toHaveCount(3);
         const xs = await column(coachPage);
         expect(xs.length).toBe(3);
         for (const x of xs) expect(Math.abs(x - xs[0])).toBeLessThanOrEqual(1);
@@ -1192,7 +1192,7 @@ test.describe('accounts', () => {
         await expect(photos).toBeDisabled();
         await expect(photos).toHaveAccessibleName('Uploading photos');
         await expect(photos).toHaveAccessibleDescription('Included with drafting');
-        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button`)).toHaveCount(3);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} .account-manage-controls button:not([data-help-button])`)).toHaveCount(3);
         // And off again: uploading is its own switch once more.
         await clickSettled(coachPage, drafting);
         await expect(coachPage.locator(`#content-drafter-switch-${studentId}`)).not.toBeChecked();
