@@ -17,6 +17,7 @@
 #include "auth/user_db.hpp"
 #include "tasks/checklist_panel.hpp"
 #include "tasks/task_editor.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 #include "toast_capture.hpp"
@@ -551,4 +552,376 @@ TEST_CASE("typing in the add field is unsaved work for the quick look", "[checkl
 	CHECK(editor.has_unsaved_work());
 	panel->type_new_item_for_test(fx.checklist, "   ");
 	CHECK_FALSE(panel->has_draft());
+}
+
+// ---- Checklists themselves (plan Task 4) ----
+
+namespace
+{
+	// The task page's editor, built with the screen's confirmation popup.
+	struct with_editor
+	{
+		ui::confirm_popup  popup{"task-confirm"};
+		tasks::task_editor editor;
+
+		explicit with_editor(seeded& fx, auth::capability_set caps = coach_caps()):
+		  editor{fx.db,
+		         fx.task,
+		         tasks::permissions_for(caps, fx.db.settings()),
+		         caps,
+		         fixed_actor(caps),
+		         1,
+		         fx.users,
+		         {},
+		         {},
+		         {},
+		         nullptr,
+		         tasks::editor_host::page,
+		         {},
+		         &popup}
+		{
+		}
+
+		tasks::checklist_panel& panel()
+		{
+			auto* const found = find_by_id<tasks::checklist_panel>(editor, "task-checklists");
+			REQUIRE(found != nullptr);
+			return *found;
+		}
+
+		std::string activity() { return render(*editor.activity_host()); }
+	};
+
+	std::vector<std::string> names_of(tasks::task_db& db, long long task)
+	{
+		std::vector<std::string> out;
+		for(const auto& c: db.checklists_for(task))
+		{
+			out.push_back(c.name);
+		}
+		return out;
+	}
+
+	std::string field_error(Wt::WWidget& root, const std::string& field_id)
+	{
+		return text_of(root, field_id + "-error");
+	}
+
+	std::string field_value(Wt::WWidget& root, const std::string& field_id)
+	{
+		auto* const field = find_by_id<Wt::WFormWidget>(root, field_id);
+		return field == nullptr ? std::string{"(no field)"} : field->valueText().toUTF8();
+	}
+} // namespace
+
+TEST_CASE("Add checklist asks for a name and adds it last, with an Activity item", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-add-checklist", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	REQUIRE(find_by_id<Wt::WPushButton>(panel, "checklist-add-open") != nullptr);
+	CHECK(find_by_id<Wt::WFormWidget>(panel, "checklist-add-name") == nullptr);
+	panel.open_add_checklist_for_test();
+	CHECK(find_by_id<Wt::WFormWidget>(panel, "checklist-add-name") != nullptr);
+	CHECK(contains(render(panel), R"(for="checklist-add-name")"));
+	CHECK(contains(render(panel), ">Checklist name<"));
+	CHECK(find_by_id<Wt::WPushButton>(panel, "checklist-add-cancel") != nullptr);
+	CHECK(panel.focus_target_for_test() == "checklist-add-name");
+
+	panel.type_checklist_name_for_test("Spares");
+	CHECK(panel.has_draft());
+	panel.add_checklist_for_test();
+
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Shopping", "Spares"});
+	const auto added = fx.db.checklists_for(fx.task).back().id;
+	CHECK(contains(page.activity(), "added the checklist Spares"));
+	CHECK(panel.focus_target_for_test() == id_of("checklist-", added, "-new"));
+	CHECK(toasts.said() == "Added the checklist “Spares”.");
+	CHECK(find_by_id<Wt::WFormWidget>(panel, "checklist-add-name") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, "checklist-add-open") != nullptr);
+	CHECK_FALSE(panel.has_draft());
+}
+
+TEST_CASE("a blank or too long name is refused on the field and keeps the typing", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-add-checklist-refused", {}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	panel.open_add_checklist_for_test();
+	panel.type_checklist_name_for_test("   ");
+	panel.add_checklist_for_test();
+	CHECK(panel.summary_text() == "Enter a name for the checklist.");
+	CHECK(field_error(panel, "checklist-add-name") == "Enter a name for the checklist.");
+	CHECK(names_of(fx.db, fx.task).size() == 1);
+
+	const std::string long_name(81, 'n');
+	panel.type_checklist_name_for_test(long_name);
+	panel.add_checklist_for_test();
+	CHECK(panel.summary_text() == "A checklist's name can be at most 80 characters.");
+	CHECK(field_error(panel, "checklist-add-name") == "A checklist's name can be at most 80 characters.");
+	CHECK(field_value(panel, "checklist-add-name") == long_name);
+	CHECK(names_of(fx.db, fx.task).size() == 1);
+}
+
+TEST_CASE("the 21st checklist is refused", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-add-checklist-limit", {}};
+	for(int i = 2; i <= 20; ++i)
+	{
+		REQUIRE(fx.db.add_checklist(fx.task, "List " + std::to_string(i), 1).has_value());
+	}
+	with_editor page{fx};
+	auto&       panel = page.panel();
+
+	panel.open_add_checklist_for_test();
+	panel.type_checklist_name_for_test("One too many");
+	panel.add_checklist_for_test();
+	CHECK(panel.summary_text() == "A task can have at most 20 checklists.");
+	CHECK(names_of(fx.db, fx.task).size() == 20);
+	CHECK(field_value(panel, "checklist-add-name") == "One too many");
+}
+
+TEST_CASE("rename, and a stale rename keeps the typing", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-rename", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+	const auto                  name  = id_of("checklist-", fx.checklist, "-name");
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-rename"));
+	CHECK(field_value(panel, name) == "Shopping");
+	CHECK(contains(render(panel), ">Name of Shopping<"));
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", fx.checklist, "-heading")) == nullptr);
+	CHECK(panel.focus_target_for_test() == name);
+	CHECK_FALSE(panel.has_draft());
+
+	panel.rename_for_test(fx.checklist, "Groceries");
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Groceries"});
+	CHECK(contains(page.activity(), "renamed the checklist Shopping to Groceries"));
+	CHECK(find_by_id<Wt::WFormWidget>(panel, name) == nullptr);
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-heading")) == "Groceries");
+
+	// Another tab renames it while this one types.
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-rename"));
+	REQUIRE(fx.db.rename_checklist(fx.checklist, "Groceries", "Theirs", 1).has_value());
+	panel.rename_for_test(fx.checklist, "Mine");
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(field_value(panel, name) == "Mine");
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Theirs"});
+	CHECK(panel.has_draft());
+	// Saved again, over what is stored now.
+	click(panel, id_of("checklist-", fx.checklist, "-rename-save"));
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Mine"});
+
+	// A blank name is refused on the field.
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-rename"));
+	panel.rename_for_test(fx.checklist, " ");
+	CHECK(field_error(panel, name) == "Enter a name for the checklist.");
+	click(panel, id_of("checklist-", fx.checklist, "-rename-cancel"));
+	CHECK(find_by_id<Wt::WFormWidget>(panel, name) == nullptr);
+	CHECK(panel.focus_target_for_test() == id_of("checklist-", fx.checklist, "-more"));
+}
+
+TEST_CASE("checklists move among themselves", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-move-checklist", {"a"}};
+	const auto                  second = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	const auto                  third  = fx.db.add_checklist(fx.task, "Spares", 1).value();
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	// The first has no Move up, the last no Move down.
+	panel.open_menu_for_test(fx.checklist);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-move-up")) == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-move-down")) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(panel, id_of("checklist-", third, "-move-down")) == nullptr);
+	// Nothing ticked: no Uncheck all.
+	CHECK(
+	  find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-uncheck-all"))->parent()->isHidden());
+
+	panel.move_checklist_for_test(fx.checklist, +1);
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Tools", "Shopping", "Spares"});
+	CHECK(toasts.said() == "Moved “Shopping” to position 2 of 3.");
+	CHECK(panel.focus_target_for_test() == id_of("checklist-", fx.checklist, "-more"));
+	panel.move_checklist_for_test(third, -1);
+	CHECK(names_of(fx.db, fx.task) == std::vector<std::string>{"Tools", "Spares", "Shopping"});
+	// Drawn in the new order.
+	const auto html = render(panel);
+	CHECK(html.find(id_of("id=\"checklist-", second, "\"")) < html.find(id_of("id=\"checklist-", third, "\"")));
+	CHECK(html.find(id_of("id=\"checklist-", third, "\"")) <
+	      html.find(id_of("id=\"checklist-", fx.checklist, "\"")));
+	// The add row stays last.
+	CHECK(html.find(id_of("id=\"checklist-", fx.checklist, "\"")) < html.find("checklist-add-open"));
+}
+
+TEST_CASE("the checklist menu opens one at a time and closes on an outside press", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-menu", {"a"}};
+	const auto                 second = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	auto* const more = find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-more"));
+	REQUIRE(more != nullptr);
+	CHECK(more->attributeValue("aria-expanded") == "false");
+	CHECK(more->attributeValue("aria-controls") == id_of("checklist-", fx.checklist, "-menu"));
+	CHECK(contains(render(panel), "Actions for Shopping"));
+	auto* const menu = find_by_id<Wt::WWidget>(panel, id_of("checklist-", fx.checklist, "-menu"));
+	REQUIRE(menu != nullptr);
+	CHECK(menu->isHidden());
+
+	panel.open_menu_for_test(fx.checklist);
+	CHECK_FALSE(menu->isHidden());
+	CHECK(more->attributeValue("aria-expanded") == "true");
+	CHECK(panel.menu_outside_armed_for_test());
+
+	panel.open_menu_for_test(second);
+	CHECK(menu->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(panel, id_of("checklist-", second, "-menu"))->isHidden());
+
+	panel.menu_outside_press_for_test().emit();
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", second, "-menu"))->isHidden());
+	CHECK_FALSE(panel.menu_outside_armed_for_test());
+}
+
+TEST_CASE("Uncheck all asks first, then clears every tick", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-uncheck", {"a", "b", "c"}};
+	REQUIRE(fx.db.set_ticked(fx.items[0], true, 1).has_value());
+	REQUIRE(fx.db.set_ticked(fx.items[2], true, 1).has_value());
+	with_editor page{fx};
+	auto&       panel = page.panel();
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-uncheck-all"));
+	CHECK(page.popup.is_asking("checklist-uncheck"));
+	CHECK(contains(render(page.popup), "Uncheck every item in Shopping?"));
+	CHECK(contains(render(page.popup),
+	               "Every item ticked now is unticked, including any ticked since you opened this page."));
+	CHECK(fx.item(fx.items[0]).checked);
+	click(page.popup, "checklist-uncheck-safe");
+	CHECK_FALSE(page.popup.is_open());
+	CHECK(fx.item(fx.items[0]).checked);
+
+	panel.uncheck_all_for_test(fx.checklist);
+	CHECK_FALSE(fx.item(fx.items[0]).checked);
+	CHECK_FALSE(fx.item(fx.items[2]).checked);
+	CHECK(toasts.said() == "Unchecked 2 items.");
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-count")) == "0 of 3");
+
+	// Nothing ticked: the menu offers no Uncheck all; a tick here offers it again.
+	auto uncheck_item = [&] {
+		return find_by_id<Wt::WPushButton>(panel, id_of("checklist-", fx.checklist, "-uncheck-all"))->parent();
+	};
+	panel.open_menu_for_test(fx.checklist);
+	CHECK(uncheck_item()->isHidden());
+	panel.open_menu_for_test(fx.checklist); // closes it
+	panel.tick_for_test(fx.items[1], true);
+	panel.open_menu_for_test(fx.checklist);
+	CHECK_FALSE(uncheck_item()->isHidden());
+}
+
+TEST_CASE("Delete checklist asks naming its item count", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-delete-checklist", {"a", "b", "c"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	CHECK(page.popup.is_asking("checklist-delete"));
+	CHECK(contains(render(page.popup), "Delete the checklist Shopping?"));
+	CHECK(contains(render(page.popup), "It holds 3 items. They are deleted with it."));
+	click(page.popup, "checklist-delete-safe");
+	CHECK(names_of(fx.db, fx.task).size() == 1);
+
+	panel.delete_checklist_for_test(fx.checklist);
+	CHECK(names_of(fx.db, fx.task).empty());
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", fx.checklist)) == nullptr);
+	CHECK(toasts.said() == "Deleted the checklist “Shopping”.");
+	CHECK(contains(page.activity(), "deleted the checklist Shopping (3 items)"));
+	// The section stays, for Add checklist.
+	CHECK(find_by_id<Wt::WPushButton>(panel, "checklist-add-open") != nullptr);
+}
+
+TEST_CASE("Delete checklist's explanation for one item and none", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-delete-counts", {"a"}};
+	const auto                 empty = fx.db.add_checklist(fx.task, "Empty", 1).value();
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	CHECK(contains(render(page.popup), "It holds 1 item. It is deleted with it."));
+	click(page.popup, "checklist-delete-safe");
+	panel.open_menu_for_test(empty);
+	click(panel, id_of("checklist-", empty, "-delete"));
+	CHECK(contains(render(page.popup), "It holds no items."));
+}
+
+TEST_CASE("without a popup the checklist questions are asked in place", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-inline", {"a", "b"}};
+	REQUIRE(fx.db.set_ticked(fx.items[0], true, 1).has_value());
+	auto* const panel = fx.panel(app, coach_caps());
+
+	panel->open_menu_for_test(fx.checklist);
+	click(*panel, id_of("checklist-", fx.checklist, "-uncheck-all"));
+	CHECK(find_by_id<Wt::WPushButton>(*panel, "checklist-uncheck-safe") != nullptr);
+	click(*panel, "checklist-uncheck-action");
+	CHECK_FALSE(fx.item(fx.items[0]).checked);
+	CHECK(find_by_id<Wt::WPushButton>(*panel, "checklist-uncheck-action") == nullptr);
+
+	panel->delete_checklist_for_test(fx.checklist);
+	CHECK(fx.db.checklists_for(fx.task).empty());
+	CHECK(toasts.said() == "Deleted the checklist “Shopping”.");
+}
+
+TEST_CASE("a review task offers no Add checklist", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"checklist-panel-review-add"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto review = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 1, {1});
+	REQUIRE(review.has_value());
+
+	tasks::task_editor editor{
+	  db, review->id, tasks::permissions_for(coach_caps(), db.settings()), coach_caps(), fixed_actor(coach_caps()),
+	  1,  users};
+	CHECK(find_by_id<Wt::WWidget>(editor, "checklist-add-open") == nullptr);
+	CHECK_FALSE(contains(render(editor), "checklist-add-open"));
 }

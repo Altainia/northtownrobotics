@@ -11,19 +11,17 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "auth/user_db.hpp"
 #include "display/date_format.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
-
-namespace ui
-{
-	class confirm_popup;
-}
 
 namespace tasks
 {
@@ -70,16 +68,28 @@ namespace tasks
 		} // after every press that wrote or was refused, never after a sign-out
 
 		// test seams: press what a person presses, by item or checklist id
-		void        type_new_item_for_test(long long checklist_id, const std::string& text);
-		void        add_item_for_test(long long checklist_id);
-		void        tick_for_test(long long item_id, bool ticked);
-		void        open_edit_for_test(long long item_id);
-		void        type_edit_for_test(long long item_id, const std::string& text);
-		void        save_edit_for_test(long long item_id);
-		void        delete_item_for_test(long long item_id);
-		void        move_item_for_test(long long item_id, int step); // -1 Move up, +1 Move down
-		std::string summary_text() const;
-		std::string new_item_text_for_test(long long checklist_id) const;
+		void type_new_item_for_test(long long checklist_id, const std::string& text);
+		void add_item_for_test(long long checklist_id);
+		void tick_for_test(long long item_id, bool ticked);
+		void open_edit_for_test(long long item_id);
+		void type_edit_for_test(long long item_id, const std::string& text);
+		void save_edit_for_test(long long item_id);
+		void delete_item_for_test(long long item_id);
+		void move_item_for_test(long long item_id, int step); // -1 Move up, +1 Move down
+		void open_add_checklist_for_test();
+		void type_checklist_name_for_test(const std::string& name);
+		void add_checklist_for_test();
+		void open_menu_for_test(long long checklist_id); // presses the checklist's "⋯"
+		// Opens Rename… from the menu when it is not open, types `name` and presses Save.
+		void rename_for_test(long long checklist_id, const std::string& name);
+		void move_checklist_for_test(long long checklist_id, int step); // the menu's Move up (-1) or down (+1)
+		// The menu item, then the question's action (the popup's, else in place).
+		void           uncheck_all_for_test(long long checklist_id);
+		void           delete_checklist_for_test(long long checklist_id);
+		bool           menu_outside_armed_for_test() const { return m_menu_outside.armed(); }
+		Wt::JSignal<>& menu_outside_press_for_test() { return m_menu_outside.pressed(); }
+		std::string    summary_text() const;
+		std::string    new_item_text_for_test(long long checklist_id) const;
 		// The id the last press focused in place (ui::focus_in_place), or empty.
 		const std::string& focus_target_for_test() const { return m_focus_target; }
 
@@ -98,6 +108,10 @@ namespace tasks
 			Wt::WContainerWidget*    container{nullptr};
 			Wt::WText*               count{nullptr};
 			Wt::WTextArea*           add_field{nullptr};
+			Wt::WPushButton*         more{nullptr}; // the "⋯", with scripts only
+			Wt::WContainerWidget*    more_wrap{nullptr};
+			Wt::WContainerWidget*    menu{nullptr};
+			Wt::WWidget*             uncheck_item{nullptr}; // shown while an item is ticked
 			checklist_entry          drawn;
 			std::map<long long, row> rows;
 		};
@@ -114,6 +128,30 @@ namespace tasks
 			Wt::WLineEdit* field{nullptr};
 		};
 
+		// A checklist's name being changed, in place of its heading.
+		struct rename_state
+		{
+			long long   checklist_id{0};
+			std::string drawn_name; // the name the field was opened over
+			std::string text;       // what was typed, kept across redraws
+			// The next redraw takes the name as it is now: set by Save's own
+			// stale refusal only.
+			bool           adopt_fresh{false};
+			Wt::WLineEdit* field{nullptr};
+		};
+
+		// A question asked in place (no confirm popup): Uncheck all or Delete.
+		enum class question_kind
+		{
+			uncheck_all,
+			delete_checklist
+		};
+		struct inline_question
+		{
+			long long     checklist_id{0};
+			question_kind kind{question_kind::uncheck_all};
+		};
+
 		task_db&             m_db;
 		long long            m_task_id{0};
 		permissions          m_permissions;
@@ -125,9 +163,21 @@ namespace tasks
 		status_region              m_status;
 		Wt::WContainerWidget*      m_list{nullptr};
 		std::map<long long, block> m_blocks;
-		std::optional<open_edit>   m_edit;
-		Wt::Signal<>               m_settled;
-		std::string                m_focus_target;
+		std::vector<long long>     m_order; // the checklists' ids as drawn
+		Wt::WWidget*               m_heading{nullptr};
+		// "+ Add checklist", or its name field: the list's last child.
+		Wt::WContainerWidget*          m_add_area{nullptr};
+		bool                           m_add_open{false};
+		std::string                    m_add_text;
+		Wt::WLineEdit*                 m_add_field{nullptr};
+		std::optional<rename_state>    m_rename;
+		std::optional<inline_question> m_inline;
+		// The checklist whose "⋯" menu is open; one at a time.
+		std::optional<long long> m_menu_open;
+		ui::outside_press        m_menu_outside{this, "checklistMenuOutside", "ntChecklistMoreOutside"};
+		std::optional<open_edit> m_edit;
+		Wt::Signal<>             m_settled;
+		std::string              m_focus_target;
 		// What a redraw did with an edit's words whose item went, said with
 		// the press's own sentence (status_region's note), then emptied.
 		std::string m_moved_note;
@@ -163,6 +213,30 @@ namespace tasks
 		void save_edit();
 		void delete_item(long long item_id);
 		void move_item(long long item_id, int step);
+
+		// The add area, in a new container at the list's end.
+		void draw_add_area();
+		void draw_rename(Wt::WContainerWidget* header, const checklist_entry& c);
+		void draw_menu(Wt::WContainerWidget* slot, long long checklist_id);
+		void draw_question(Wt::WContainerWidget* container, const checklist_entry& c, question_kind kind);
+		// The typed name fields' text into m_add_text and m_rename->text.
+		void capture_names(std::optional<long long> only_checklist = std::nullopt);
+		// A name's refusal on its field (its -error element) and in the summary.
+		void refuse_name(const std::string& field_id, checklist_error e);
+
+		void             open_add_checklist();
+		void             cancel_add_checklist();
+		void             add_checklist();
+		void             toggle_menu(long long checklist_id);
+		void             close_menu();
+		void             open_rename(long long checklist_id);
+		void             cancel_rename();
+		void             save_rename();
+		void             move_checklist(long long checklist_id, int step);
+		void             ask(long long checklist_id, question_kind kind);
+		void             uncheck_all(long long checklist_id);
+		void             delete_checklist(long long checklist_id);
+		ui::confirmation question_for(const checklist_entry& c, question_kind kind);
 
 		// What an open edit's field holds now.
 		std::optional<std::string> typed_edit() const;

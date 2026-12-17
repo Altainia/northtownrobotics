@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -10,13 +11,12 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
-import { gotoSettled, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
 // 1): the panel under the description on the task page and in the quick look.
-// The tests that drive it arrive with "+ Add checklist" (plan, Task 4); this
-// file holds the accounts they run as and the task they start from.
+// The fixture makes the accounts the tests run as; each test makes its own task.
 
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 
@@ -76,5 +76,241 @@ test.describe('fixture', () => {
     await signIn(coachPage, checklistsCoachCredentials);
     await coachContext.storageState({ path: checklistsCoachStateFile });
     await coachContext.close();
+  });
+});
+
+// A title no other test (or a retry of this one) has used.
+function uniqueTitle(what: string): string {
+  return `CL ${what} ${randomUUID().slice(0, 8)}`;
+}
+
+// The checklist block whose heading is `name`, and its id.
+function checklistBlock(page: Page, name: string, scope = ''): Locator {
+  return page.locator(`${scope} .checklist`.trim(), { has: page.locator('.checklist-name', { hasText: name }) });
+}
+
+async function checklistId(page: Page, name: string, scope = ''): Promise<string> {
+  const id = await checklistBlock(page, name, scope).getAttribute('id');
+  const cid = id?.match(/^checklist-(\d+)$/)?.[1];
+  expect(cid, `no id on the ${name} checklist`).toBeTruthy();
+  return cid!;
+}
+
+// "+ Add checklist", a name, Enter; answers the new checklist's id.
+async function addChecklist(page: Page, name: string, scope = ''): Promise<string> {
+  await clickSettled(page, `${scope} #checklist-add-open`.trim());
+  const field = page.locator(`${scope} #checklist-add-name`.trim());
+  await expect(field).toBeFocused();
+  await field.fill(name);
+  await field.press('Enter');
+  await expectToast(page, `Added the checklist “${name}”.`);
+  const cid = await checklistId(page, name, scope);
+  await expect(page.locator(`#checklist-${cid}-new`)).toBeFocused();
+  return cid;
+}
+
+// Items typed into the checklist's add field, one per line, then Add.
+async function addItems(page: Page, cid: string, lines: string[]) {
+  await page.locator(`#checklist-${cid}-new`).fill(lines.join('\n'));
+  await clickSettled(page, `#checklist-${cid}-add`);
+  for (const line of lines) {
+    await expect(page.locator(`#checklist-${cid}-items`)).toContainText(line);
+  }
+}
+
+function itemRow(page: Page, cid: string, text: string): Locator {
+  return page.locator(`#checklist-${cid}-items > li`, { hasText: text });
+}
+
+test.describe('checklists', () => {
+  test.use({ storageState: checklistsCoachStateFile });
+
+  test('a coach adds a checklist and items, Enter keeping the field', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('adds'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Packing');
+
+    const field = page.locator(`#checklist-${cid}-new`);
+    await field.fill('Tape');
+    await field.press('Enter');
+    await expect(itemRow(page, cid, 'Tape')).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 1');
+    await expect(page.locator('.task-activity')).toContainText('added the checklist Packing');
+  });
+
+  test('pasting three lines adds three items', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('paste'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Spares');
+    await page.locator(`#checklist-${cid}-new`).fill('a\nb\nc');
+    await clickSettled(page, `#checklist-${cid}-add`);
+    await expectToast(page, 'Added 3 items.');
+    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(3);
+    await expect(page.locator(`#checklist-${cid}-new`)).toHaveValue('');
+  });
+
+  test('ticking shows who and when, and the page has no unsaved changes', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('tick'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Tools');
+    await addItems(page, cid, ['Wrench']);
+
+    const row = itemRow(page, cid, 'Wrench');
+    await row.locator('input[type="checkbox"]').check();
+    await expect(row.locator('.checklist-item-by')).toContainText(`${checklistsCoachCredentials.username} · `);
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('1 of 1');
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+  });
+
+  test('an item is edited with Enter and deleted without a question', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('edit'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Parts');
+    await addItems(page, cid, ['Bolt', 'Nut']);
+
+    const bolt = itemRow(page, cid, 'Bolt');
+    const iid = (await bolt.getAttribute('id'))!.replace('checklist-item-', '');
+    await clickSettled(page, `#checklist-item-${iid}-edit`);
+    const edit = page.locator(`#checklist-item-${iid}-field`);
+    await expect(edit).toBeFocused();
+    await edit.fill('Bolt M5');
+    await edit.press('Enter');
+    await expectToast(page, 'Saved.');
+    await expect(page.locator(`#checklist-item-${iid}`)).toContainText('Bolt M5');
+
+    await clickSettled(page, `#checklist-item-${iid}-delete`);
+    await expectToast(page, 'Deleted “Bolt M5”.');
+    await expect(page.locator(`#checklist-item-${iid}`)).toHaveCount(0);
+    await expect(page.locator('#task-confirm')).toBeHidden();
+  });
+
+  test('Delete checklist asks, naming the items', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('delete'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Shopping');
+    await addItems(page, cid, ['a', 'b']);
+
+    await clickSettled(page, `#checklist-${cid}-more`);
+    await expect(page.locator(`#checklist-${cid}-menu`)).toBeVisible();
+    await expect(page.locator(`#checklist-${cid}-more`)).toHaveAttribute('aria-expanded', 'true');
+    await clickSettled(page, `#checklist-${cid}-delete`);
+    const dialog = page.locator('#task-confirm');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Delete the checklist Shopping?');
+    await expect(dialog).toContainText('It holds 2 items. They are deleted with it.');
+    await expect(page.locator('#checklist-delete-safe')).toBeFocused();
+
+    await clickSettled(page, '#checklist-delete-safe');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(`#checklist-${cid}`)).toBeVisible();
+
+    await clickSettled(page, `#checklist-${cid}-more`);
+    await clickSettled(page, `#checklist-${cid}-delete`);
+    await clickSettled(page, '#checklist-delete-action');
+    await expectToast(page, 'Deleted the checklist “Shopping”.');
+    await expect(page.locator(`#checklist-${cid}`)).toHaveCount(0);
+    await expect(page.locator('#task-checklists-heading')).toBeFocused();
+    await expect(page.locator('.task-activity')).toContainText('deleted the checklist Shopping (2 items)');
+  });
+
+  test('Uncheck all asks, then clears', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('uncheck'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Pit');
+    await addItems(page, cid, ['Battery', 'Charger']);
+    for (const text of ['Battery', 'Charger']) {
+      await itemRow(page, cid, text).locator('input[type="checkbox"]').check();
+    }
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('2 of 2');
+
+    await clickSettled(page, `#checklist-${cid}-more`);
+    // Escape closes the menu, the focus staying on the "⋯".
+    await page.keyboard.press('Escape');
+    await expect(page.locator(`#checklist-${cid}-menu`)).toBeHidden();
+    await expect(page.locator(`#checklist-${cid}-more`)).toBeFocused();
+    await expect(page.locator(`#checklist-${cid}-more`)).toHaveAttribute('aria-expanded', 'false');
+
+    await clickSettled(page, `#checklist-${cid}-more`);
+    await clickSettled(page, `#checklist-${cid}-uncheck-all`);
+    await expect(page.locator('#task-confirm')).toContainText('Uncheck every item in Pit?');
+    await clickSettled(page, '#checklist-uncheck-action');
+    await expectToast(page, 'Unchecked 2 items.');
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 2');
+    await expect(page.locator(`#checklist-${cid}-more`)).toBeFocused();
+  });
+
+  test('a checklist is renamed and moved from its menu', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('rename'));
+    await gotoSettled(page, path);
+    const a = await addChecklist(page, 'Packing');
+    const b = await addChecklist(page, 'Tools');
+
+    await clickSettled(page, `#checklist-${b}-more`);
+    await clickSettled(page, `#checklist-${b}-rename`);
+    const name = page.locator(`#checklist-${b}-name`);
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Tools');
+    await expect(page.locator(`#checklist-${b}-menu`)).toBeHidden();
+    await name.fill('Pit tools');
+    await name.press('Enter');
+    await expectToast(page, 'Renamed the checklist to “Pit tools”.');
+    await expect(page.locator(`#checklist-${b}-heading`)).toHaveText('Pit tools');
+    await expect(page.locator(`#checklist-${b}-more`)).toBeFocused();
+    await expect(page.locator('.task-activity')).toContainText('renamed the checklist Tools to Pit tools');
+
+    await clickSettled(page, `#checklist-${b}-more`);
+    await clickSettled(page, `#checklist-${b}-move-up`);
+    await expectToast(page, 'Moved “Pit tools” to position 1 of 2.');
+    await expect(page.locator('#task-checklists .checklist').first()).toHaveAttribute('id', `checklist-${b}`);
+    await expect(page.locator(`#checklist-${a}`)).toBeVisible();
+    await expect(page.locator(`#checklist-${b}-more`)).toBeFocused();
+  });
+
+  test('a long unbroken item wraps on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = uniqueTitle('wraps');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Long');
+    await addItems(page, cid, ['x'.repeat(200)]);
+    const fits = () =>
+      page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    expect(await fits()).toBe(true);
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+    await expect(page.locator(`#board-dialog #checklist-${cid}`)).toBeVisible();
+    await waitForDomQuiet(page);
+    expect(await fits()).toBe(true);
+    const dialogFits = await page
+      .locator('#board-dialog > .modal-dialog-body')
+      .evaluate((body) => body.scrollWidth <= body.clientWidth);
+    expect(dialogFits).toBe(true);
+  });
+
+  test('the quick look shows the checklists, editable', async ({ page }) => {
+    const title = uniqueTitle('quick look');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Kit');
+    await addItems(page, cid, ['Goggles']);
+    const iid = (await itemRow(page, cid, 'Goggles').getAttribute('id'))!.replace('checklist-item-', '');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    await dialog.locator(`#checklist-item-${iid}-box`).check();
+    await expect(dialog.locator(`#checklist-item-${iid}-box`)).toBeChecked();
+    await expect(dialog.locator(`#checklist-${cid}-count`)).toHaveText('1 of 1');
+    await waitForDomQuiet(page);
+
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
   });
 });

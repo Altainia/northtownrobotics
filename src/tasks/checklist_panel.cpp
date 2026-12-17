@@ -6,6 +6,7 @@
 
 #include <Wt/WApplication.h>
 #include <Wt/WDateTime.h>
+#include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include "widgets/form_actions.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -94,8 +96,12 @@ namespace tasks
 		setStyleClass("task-checklists");
 		setAttributeValue("data-dirty-ignore", "");
 		setAttributeValue("aria-labelledby", "task-checklists-heading");
-		ui::add_heading(this, "h" + std::to_string(m_deps.heading_level), "Checklists")
-		  ->setId("task-checklists-heading");
+		auto* const heading = ui::add_heading(this, "h" + std::to_string(m_deps.heading_level), "Checklists");
+		heading->setId("task-checklists-heading");
+		// Focusable by script only: where the focus goes when a checklist is deleted.
+		heading->setAttributeValue("tabindex", "-1");
+		m_heading = heading;
+		m_menu_outside.pressed().connect([this] { close_menu(); });
 		m_status.attach(this, "task-checklists-summary");
 		draw_list();
 	}
@@ -114,16 +120,35 @@ namespace tasks
 			}
 		}
 		const auto edit_text = typed_edit();
+		capture_names();
+		close_menu();
 
+		int index = -1;
 		if(m_list != nullptr)
 		{
+			index = indexOf(m_list);
 			removeWidget(m_list);
 		}
 		m_blocks.clear();
-		m_list = addNew<Wt::WContainerWidget>();
+		m_add_area = nullptr;
+		m_list     = index < 0 ? addNew<Wt::WContainerWidget>() : insertNew<Wt::WContainerWidget>(index);
 		m_list->setStyleClass("checklists");
 
 		const auto checklists = m_db.checklists_for(m_task_id);
+		m_order.clear();
+		for(const auto& c: checklists)
+		{
+			m_order.push_back(c.id);
+		}
+		const auto gone = [&](long long id) { return !std::ranges::contains(m_order, id); };
+		if(m_rename && gone(m_rename->checklist_id))
+		{
+			m_rename.reset();
+		}
+		if(m_inline && gone(m_inline->checklist_id))
+		{
+			m_inline.reset();
+		}
 		if(m_edit && std::ranges::none_of(checklists, [&](const checklist_entry& c) {
 			   return std::ranges::any_of(c.items, [&](const auto& i) { return i.id == m_edit->item_id; });
 		   }))
@@ -137,6 +162,7 @@ namespace tasks
 			const auto found = add_texts.find(c.id);
 			m_list->addWidget(make_block(c, found == add_texts.end() ? std::string{} : found->second, edit_text));
 		}
+		draw_add_area();
 	}
 
 	bool checklist_panel::redraw_checklist(long long checklist_id, const std::optional<std::string>& add_text)
@@ -150,6 +176,11 @@ namespace tasks
 		std::string kept_add =
 		  add_text.value_or(at->second.add_field != nullptr ? at->second.add_field->text().toUTF8() : std::string{});
 		const auto edit_text = typed_edit();
+		capture_names(checklist_id);
+		if(m_menu_open == checklist_id)
+		{
+			close_menu();
+		}
 
 		std::optional<checklist_entry> fresh;
 		for(auto& c: m_db.checklists_for(m_task_id))
@@ -177,6 +208,15 @@ namespace tasks
 		m_list->removeWidget(old);
 		if(!fresh)
 		{
+			std::erase(m_order, checklist_id);
+			if(m_rename && m_rename->checklist_id == checklist_id)
+			{
+				m_rename.reset();
+			}
+			if(m_inline && m_inline->checklist_id == checklist_id)
+			{
+				m_inline.reset();
+			}
 			return false;
 		}
 		m_list->insertWidget(index, make_block(*fresh, kept_add, edit_text));
@@ -198,11 +238,35 @@ namespace tasks
 
 		auto* const header = container->addNew<Wt::WContainerWidget>();
 		header->setStyleClass("checklist-header");
-		ui::add_heading(header, "h" + std::to_string(m_deps.heading_level + 1), c.name, "checklist-name")
-		  ->setId(checklist_id_of(c.id, "-heading"));
+		if(m_editable && m_rename && m_rename->checklist_id == c.id)
+		{
+			draw_rename(header, c);
+		}
+		else
+		{
+			auto* const heading =
+			  ui::add_heading(header, "h" + std::to_string(m_deps.heading_level + 1), c.name, "checklist-name");
+			heading->setId(checklist_id_of(c.id, "-heading"));
+			heading->setAttributeValue("tabindex", "-1");
+		}
 		b.count = ui::add_text(header, "", "checklist-count");
 		b.count->setId(checklist_id_of(c.id, "-count"));
 		set_count(b);
+		if(m_editable)
+		{
+			// "⋯" and its menu need scripts; without them, the menu's actions
+			// are offered in place (plan, Task 5).
+			const auto checklist_id = c.id;
+			header
+			  ->addNew<ui::scripted_slot>(
+			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_menu(slot, checklist_id); },
+			    [](Wt::WContainerWidget*) {})
+			  ->setStyleClass("checklist-more-slot");
+		}
+		if(m_editable && m_inline && m_inline->checklist_id == c.id)
+		{
+			draw_question(container.get(), c, m_inline->kind);
+		}
 
 		auto* const list = container->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
@@ -847,6 +911,22 @@ namespace tasks
 				return true;
 			}
 		}
+		if(m_add_open)
+		{
+			const auto typed = m_add_field != nullptr ? m_add_field->text().toUTF8() : m_add_text;
+			if(!text::is_blank(typed))
+			{
+				return true;
+			}
+		}
+		if(m_rename)
+		{
+			const auto typed = m_rename->field != nullptr ? m_rename->field->text().toUTF8() : m_rename->text;
+			if(typed != m_rename->drawn_name)
+			{
+				return true;
+			}
+		}
 		return has_draft_in_edit();
 	}
 
@@ -920,5 +1000,629 @@ namespace tasks
 		return found == m_blocks.end() || found->second.add_field == nullptr
 		         ? std::string{}
 		         : found->second.add_field->text().toUTF8();
+	}
+
+	// ---- Checklists themselves: add, the "⋯" menu, rename, move, uncheck all, delete ----
+
+	void checklist_panel::capture_names(std::optional<long long> only_checklist)
+	{
+		if(!only_checklist && m_add_field != nullptr)
+		{
+			m_add_text  = m_add_field->text().toUTF8();
+			m_add_field = nullptr;
+		}
+		if(m_rename && m_rename->field != nullptr && (!only_checklist || *only_checklist == m_rename->checklist_id))
+		{
+			m_rename->text  = m_rename->field->text().toUTF8();
+			m_rename->field = nullptr;
+		}
+	}
+
+	void checklist_panel::draw_add_area()
+	{
+		if(m_list == nullptr)
+		{
+			return;
+		}
+		if(m_add_field != nullptr)
+		{
+			m_add_text  = m_add_field->text().toUTF8();
+			m_add_field = nullptr;
+		}
+		if(m_add_area != nullptr)
+		{
+			m_list->removeWidget(m_add_area);
+			m_add_area = nullptr;
+		}
+		if(!m_editable)
+		{
+			m_add_open = false;
+			return;
+		}
+		m_add_area = m_list->addNew<Wt::WContainerWidget>();
+		m_add_area->setStyleClass("checklist-add-checklist");
+		if(!m_add_open)
+		{
+			ui::add_button(m_add_area, "+ Add checklist", ui::button_kind::secondary, "checklist-add-open")
+			  ->clicked()
+			  .connect([this] { open_add_checklist(); });
+			return;
+		}
+		auto* const field_row = m_add_area->addNew<Wt::WContainerWidget>();
+		field_row->setStyleClass("field");
+		add_label(field_row, "checklist-add-name", "Checklist name");
+		m_add_field = field_row->addNew<Wt::WLineEdit>();
+		m_add_field->setId("checklist-add-name");
+		m_add_field->setAttributeValue("data-checklist-name", "");
+		m_add_field->setAttributeValue("data-checklist-enter", "checklist-add-confirm");
+		m_add_field->setAttributeValue("data-checklist-escape", "checklist-add-cancel");
+		m_add_field->setAttributeValue("aria-describedby", "checklist-add-name-error");
+		m_add_field->setText(Wt::WString::fromUTF8(m_add_text));
+		auto* const error = ui::add_text(field_row, "", "field-error");
+		error->setId("checklist-add-name-error");
+		auto* const actions = ui::add_form_actions(m_add_area);
+		ui::add_button(actions, "Cancel", ui::button_kind::secondary, "checklist-add-cancel")
+		  ->clicked()
+		  .connect([this] { cancel_add_checklist(); });
+		ui::add_button(actions, "Add checklist", ui::button_kind::primary, "checklist-add-confirm")
+		  ->clicked()
+		  .connect([this] { add_checklist(); });
+	}
+
+	void checklist_panel::draw_rename(Wt::WContainerWidget* header, const checklist_entry& c)
+	{
+		if(m_rename->adopt_fresh)
+		{
+			m_rename->drawn_name  = c.name;
+			m_rename->adopt_fresh = false;
+		}
+		auto* const form = header->addNew<Wt::WContainerWidget>();
+		form->setStyleClass("checklist-rename field");
+		const auto field_id = checklist_id_of(c.id, "-name");
+		add_label(form, field_id, "Name of " + m_rename->drawn_name);
+		auto* const field = form->addNew<Wt::WLineEdit>();
+		field->setId(field_id);
+		field->setAttributeValue("data-checklist-name", "");
+		field->setAttributeValue("data-checklist-enter", checklist_id_of(c.id, "-rename-save"));
+		field->setAttributeValue("data-checklist-escape", checklist_id_of(c.id, "-rename-cancel"));
+		field->setAttributeValue("aria-describedby", field_id + "-error");
+		field->setText(Wt::WString::fromUTF8(m_rename->text));
+		m_rename->field   = field;
+		auto* const error = ui::add_text(form, "", "field-error");
+		error->setId(field_id + "-error");
+		auto* const actions = ui::add_form_actions(form);
+		ui::add_button(actions, "Cancel", ui::button_kind::secondary, checklist_id_of(c.id, "-rename-cancel"),
+		               ui::button_size::small)
+		  ->clicked()
+		  .connect([this] { cancel_rename(); });
+		ui::add_button(actions, "Save", ui::button_kind::primary, checklist_id_of(c.id, "-rename-save"),
+		               ui::button_size::small)
+		  ->clicked()
+		  .connect([this] { save_rename(); });
+	}
+
+	void checklist_panel::draw_menu(Wt::WContainerWidget* slot, long long checklist_id)
+	{
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		auto&       b    = found->second;
+		const auto& name = b.drawn.name;
+		auto* const wrap = slot->addNew<Wt::WContainerWidget>();
+		wrap->setStyleClass("checklist-more");
+		wrap->setAttributeValue("data-checklist-more", "");
+		b.more_wrap = wrap;
+		b.more      = ui::add_icon_button(wrap, ui::icon::ellipsis, "Actions for " + name, "Actions");
+		b.more->setId(checklist_id_of(checklist_id, "-more"));
+		b.more->setAttributeValue("aria-expanded", "false");
+		b.more->setAttributeValue("aria-controls", checklist_id_of(checklist_id, "-menu"));
+		b.more->clicked().connect([this, checklist_id] { toggle_menu(checklist_id); });
+
+		b.menu = wrap->addNew<Wt::WContainerWidget>();
+		b.menu->setHtmlTagName("ul");
+		b.menu->setId(checklist_id_of(checklist_id, "-menu"));
+		b.menu->setStyleClass("checklist-menu");
+		b.menu->setAttributeValue("data-checklist-menu", "");
+		b.menu->hide();
+		const auto item = [&](std::string_view label, std::string_view suffix, std::function<void()> act) {
+			auto* const li = b.menu->addNew<Wt::WContainerWidget>();
+			li->setHtmlTagName("li");
+			ui::add_menu_item(li, label, checklist_id_of(checklist_id, suffix))->clicked().connect(std::move(act));
+			return li;
+		};
+		item("Rename…", "-rename", [this, checklist_id] { open_rename(checklist_id); });
+		const auto at = std::ranges::find(m_order, checklist_id);
+		if(at != m_order.begin() && at != m_order.end())
+		{
+			item("Move up", "-move-up", [this, checklist_id] { move_checklist(checklist_id, -1); });
+		}
+		if(at != m_order.end() && at + 1 != m_order.end())
+		{
+			item("Move down", "-move-down", [this, checklist_id] { move_checklist(checklist_id, +1); });
+		}
+		// Always drawn, shown only while an item is ticked: a tick changes the
+		// count in place, and Wt cannot add a button to this menu in an update.
+		b.uncheck_item = item("Uncheck all…", "-uncheck-all",
+		                      [this, checklist_id] { ask(checklist_id, question_kind::uncheck_all); });
+		b.uncheck_item->setHidden(b.drawn.done() == 0);
+		item("Delete checklist…", "-delete",
+		     [this, checklist_id] { ask(checklist_id, question_kind::delete_checklist); });
+	}
+
+	void checklist_panel::toggle_menu(long long checklist_id)
+	{
+		const bool was_open = m_menu_open == checklist_id;
+		close_menu();
+		if(was_open)
+		{
+			return;
+		}
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end() || found->second.menu == nullptr)
+		{
+			return;
+		}
+		if(found->second.uncheck_item != nullptr)
+		{
+			found->second.uncheck_item->setHidden(found->second.drawn.done() == 0);
+		}
+		found->second.menu->show();
+		found->second.more->setAttributeValue("aria-expanded", "true");
+		m_menu_outside.arm(*found->second.more_wrap);
+		m_menu_open = checklist_id;
+	}
+
+	void checklist_panel::close_menu()
+	{
+		m_menu_outside.disarm();
+		if(!m_menu_open)
+		{
+			return;
+		}
+		const auto found = m_blocks.find(*std::exchange(m_menu_open, std::nullopt));
+		if(found != m_blocks.end() && found->second.menu != nullptr)
+		{
+			found->second.menu->hide();
+			found->second.more->setAttributeValue("aria-expanded", "false");
+		}
+	}
+
+	void checklist_panel::refuse_name(const std::string& field_id, checklist_error e)
+	{
+		const auto sentence = checklist_refusal(e);
+		auto*      field    = dynamic_cast<Wt::WLineEdit*>(findById(field_id));
+		auto*      error    = dynamic_cast<Wt::WText*>(findById(field_id + "-error"));
+		if(field != nullptr)
+		{
+			field->setAttributeValue("aria-invalid", "true");
+			field->addStyleClass("has-error");
+		}
+		if(error != nullptr)
+		{
+			ui::set_plain_text(error, sentence);
+		}
+		m_status.report(sentence);
+		m_settled.emit();
+	}
+
+	// "+ Add checklist": reveals the name field in place; nothing is written.
+	void checklist_panel::open_add_checklist()
+	{
+		if(!m_editable)
+		{
+			return;
+		}
+		if(!m_add_open)
+		{
+			m_add_open = true;
+			m_add_text.clear();
+			draw_add_area();
+		}
+		focus("checklist-add-name");
+	}
+
+	void checklist_panel::cancel_add_checklist()
+	{
+		m_add_open = false;
+		m_add_text.clear();
+		m_add_field = nullptr;
+		draw_add_area();
+		focus_or_fallback("checklist-add-open", 0);
+	}
+
+	void checklist_panel::add_checklist()
+	{
+		if(!m_add_open || m_add_field == nullptr)
+		{
+			return;
+		}
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto typed  = m_add_field->text().toUTF8();
+		const auto result = m_db.add_checklist(m_task_id, typed, m_deps.viewer_id);
+		if(!result)
+		{
+			switch(result.error())
+			{
+			case checklist_error::blank_name:
+			case checklist_error::name_too_long:
+			case checklist_error::too_many_checklists:
+				refuse_name("checklist-add-name", result.error());
+				return;
+			default:
+				refused(result.error(), 0);
+				return;
+			}
+		}
+		m_add_open = false;
+		m_add_text.clear();
+		m_add_field = nullptr;
+		draw_list();
+		focus_or_fallback(checklist_id_of(*result, "-new"), *result);
+		std::string name;
+		if(const auto found = m_blocks.find(*result); found != m_blocks.end())
+		{
+			name = found->second.drawn.name;
+		}
+		m_status.announce("Added the checklist " + quoted(std::as_const(name)) + ".", std::exchange(m_moved_note, {}));
+		if(m_deps.history_changed)
+		{
+			m_deps.history_changed();
+		}
+		m_settled.emit();
+	}
+
+	void checklist_panel::open_rename(long long checklist_id)
+	{
+		close_menu();
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end() || !m_editable)
+		{
+			return;
+		}
+		capture_names(m_rename ? std::optional<long long>{m_rename->checklist_id} : std::nullopt);
+		// One rename at a time: an open one holding typing keeps it.
+		if(m_rename && m_rename->checklist_id != checklist_id && m_rename->text != m_rename->drawn_name)
+		{
+			redraw_checklist(m_rename->checklist_id);
+			focus_or_fallback(checklist_id_of(m_rename->checklist_id, "-name"), m_rename->checklist_id);
+			return;
+		}
+		if(!m_rename || m_rename->checklist_id != checklist_id)
+		{
+			const auto  previous = m_rename ? std::optional<long long>{m_rename->checklist_id} : std::nullopt;
+			const auto& name     = found->second.drawn.name;
+			m_rename             = rename_state{.checklist_id = checklist_id, .drawn_name = name, .text = name};
+			if(previous)
+			{
+				redraw_checklist(*previous);
+			}
+		}
+		redraw_checklist(checklist_id);
+		focus_or_fallback(checklist_id_of(checklist_id, "-name"), checklist_id);
+	}
+
+	void checklist_panel::cancel_rename()
+	{
+		if(!m_rename)
+		{
+			return;
+		}
+		const auto checklist_id = m_rename->checklist_id;
+		m_rename.reset();
+		redraw_checklist(checklist_id);
+		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+	}
+
+	void checklist_panel::save_rename()
+	{
+		if(!m_rename || m_rename->field == nullptr)
+		{
+			return;
+		}
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto checklist_id = m_rename->checklist_id;
+		const auto typed        = m_rename->field->text().toUTF8();
+		const auto result       = m_db.rename_checklist(checklist_id, m_rename->drawn_name, typed, m_deps.viewer_id);
+		if(!result)
+		{
+			switch(result.error())
+			{
+			case checklist_error::blank_name:
+			case checklist_error::name_too_long:
+				refuse_name(checklist_id_of(checklist_id, "-name"), result.error());
+				return;
+			default:
+				// Reopened over the name as it is now, so a second Save is over that.
+				m_rename->adopt_fresh = result.error() == checklist_error::stale;
+				refused(result.error(), checklist_id);
+				return;
+			}
+		}
+		m_rename.reset();
+		redraw_checklist(checklist_id);
+		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		std::string name;
+		if(const auto found = m_blocks.find(checklist_id); found != m_blocks.end())
+		{
+			name = found->second.drawn.name;
+		}
+		m_status.announce("Renamed the checklist to " + quoted(std::as_const(name)) + ".",
+		                  std::exchange(m_moved_note, {}));
+		if(m_deps.history_changed)
+		{
+			m_deps.history_changed();
+		}
+		m_settled.emit();
+	}
+
+	void checklist_panel::move_checklist(long long checklist_id, int step)
+	{
+		close_menu();
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto name = found->second.drawn.name;
+		const auto at   = std::ranges::find(m_order, checklist_id);
+		const auto to   = (at - m_order.begin()) + step;
+		if(to < 0 || to >= static_cast<long long>(m_order.size()))
+		{
+			return;
+		}
+		const auto drawn  = m_order;
+		const auto result = m_db.move_checklist(checklist_id, static_cast<std::size_t>(to), drawn);
+		if(!result)
+		{
+			refused(result.error(), checklist_id);
+			return;
+		}
+		draw_list();
+		const auto now = std::ranges::find(m_order, checklist_id);
+		focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		if(now == m_order.end())
+		{
+			m_settled.emit();
+			return;
+		}
+		m_status.announce("Moved " + quoted(std::as_const(name)) + " to position " +
+		                    std::to_string(now - m_order.begin() + 1) + " of " + std::to_string(m_order.size()) + ".",
+		                  std::exchange(m_moved_note, {}));
+		m_settled.emit();
+	}
+
+	ui::confirmation checklist_panel::question_for(const checklist_entry& c, question_kind kind)
+	{
+		const auto checklist_id = c.id;
+		if(kind == question_kind::uncheck_all)
+		{
+			return ui::confirmation{
+			  .question     = "Uncheck every item in " + c.name + "?",
+			  .explanation  = "Every item ticked now is unticked, including any ticked since you opened this page.",
+			  .safe_label   = "Cancel",
+			  .action_label = "Uncheck all",
+			  .action_kind  = ui::button_kind::destructive,
+			  .id           = "checklist-uncheck",
+			  .on_confirm   = [this, checklist_id](const std::string&) { uncheck_all(checklist_id); },
+			};
+		}
+		const auto  count       = c.items.size();
+		std::string explanation = count == 0 ? std::string{"It holds no items."}
+		                          : count == 1
+		                            ? std::string{"It holds 1 item. It is deleted with it."}
+		                            : "It holds " + std::to_string(count) + " items. They are deleted with it.";
+		return ui::confirmation{
+		  .question     = "Delete the checklist " + c.name + "?",
+		  .explanation  = std::move(explanation),
+		  .safe_label   = "Cancel",
+		  .action_label = "Delete checklist",
+		  .action_kind  = ui::button_kind::destructive,
+		  .id           = "checklist-delete",
+		  .on_confirm   = [this, checklist_id](const std::string&) { delete_checklist(checklist_id); },
+		};
+	}
+
+	// A menu item: asks first, in the screen's popup or, without one, in place.
+	// Only a question is drawn, so nothing is re-checked until its answer.
+	void checklist_panel::ask(long long checklist_id, question_kind kind)
+	{
+		close_menu();
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		if(m_deps.confirm != nullptr && found->second.more != nullptr)
+		{
+			m_deps.confirm->ask(question_for(found->second.drawn, kind), *found->second.more);
+			return;
+		}
+		const auto previous = m_inline ? std::optional<long long>{m_inline->checklist_id} : std::nullopt;
+		m_inline            = inline_question{.checklist_id = checklist_id, .kind = kind};
+		if(previous && *previous != checklist_id)
+		{
+			redraw_checklist(*previous);
+		}
+		redraw_checklist(checklist_id);
+	}
+
+	void checklist_panel::draw_question(Wt::WContainerWidget* container, const checklist_entry& c,
+	                                    question_kind kind)
+	{
+		auto       question     = question_for(c, kind);
+		const auto checklist_id = c.id;
+		question.on_cancel      = [this, checklist_id] {
+      m_inline.reset();
+      redraw_checklist(checklist_id);
+      focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		};
+		ui::add_inline_confirmation(container, std::move(question), ui::inline_focus::safe)
+		  ->addStyleClass("checklist-question");
+	}
+
+	void checklist_panel::uncheck_all(long long checklist_id)
+	{
+		m_inline.reset();
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto result = m_db.uncheck_all(checklist_id);
+		if(!result)
+		{
+			refused(result.error(), checklist_id);
+			return;
+		}
+		redraw_checklist(checklist_id);
+		m_status.announce(*result == 1 ? std::string{"Unchecked 1 item."}
+		                               : "Unchecked " + std::to_string(*result) + " items.",
+		                  std::exchange(m_moved_note, {}));
+		const auto found = m_blocks.find(checklist_id);
+		if(m_deps.confirm != nullptr)
+		{
+			m_deps.confirm->focus_after(m_status, found == m_blocks.end() ? nullptr : found->second.more);
+		}
+		else
+		{
+			focus_or_fallback(checklist_id_of(checklist_id, "-more"), checklist_id);
+		}
+		m_settled.emit();
+	}
+
+	void checklist_panel::delete_checklist(long long checklist_id)
+	{
+		m_inline.reset();
+		const auto found = m_blocks.find(checklist_id);
+		if(found == m_blocks.end())
+		{
+			return;
+		}
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto name   = found->second.drawn.name;
+		const auto result = m_db.delete_checklist(checklist_id, m_deps.viewer_id);
+		if(!result)
+		{
+			refused(result.error(), checklist_id);
+			return;
+		}
+		if(m_rename && m_rename->checklist_id == checklist_id)
+		{
+			m_rename.reset();
+		}
+		if(m_edit && m_edit->checklist_id == checklist_id)
+		{
+			m_edit.reset();
+		}
+		draw_list();
+		m_status.announce("Deleted the checklist " + quoted(std::as_const(name)) + ".",
+		                  std::exchange(m_moved_note, {}));
+		if(m_deps.confirm != nullptr && m_deps.confirm->is_open())
+		{
+			m_deps.confirm->focus_after(m_status, m_heading);
+		}
+		else
+		{
+			focus("task-checklists-heading");
+		}
+		if(m_deps.history_changed)
+		{
+			m_deps.history_changed();
+		}
+		m_settled.emit();
+	}
+
+	// ---- Test seams: checklists ----
+
+	void checklist_panel::open_add_checklist_for_test()
+	{
+		open_add_checklist();
+	}
+
+	void checklist_panel::type_checklist_name_for_test(const std::string& name)
+	{
+		if(m_add_field != nullptr)
+		{
+			m_add_field->setText(Wt::WString::fromUTF8(name));
+		}
+	}
+
+	void checklist_panel::add_checklist_for_test()
+	{
+		add_checklist();
+	}
+
+	void checklist_panel::open_menu_for_test(long long checklist_id)
+	{
+		toggle_menu(checklist_id);
+	}
+
+	void checklist_panel::rename_for_test(long long checklist_id, const std::string& name)
+	{
+		if(!m_rename || m_rename->checklist_id != checklist_id)
+		{
+			open_rename(checklist_id);
+		}
+		if(m_rename && m_rename->field != nullptr)
+		{
+			m_rename->field->setText(Wt::WString::fromUTF8(name));
+			save_rename();
+		}
+	}
+
+	void checklist_panel::move_checklist_for_test(long long checklist_id, int step)
+	{
+		move_checklist(checklist_id, step);
+	}
+
+	namespace
+	{
+		// The menu item `suffix` of the checklist, pressed; then the question's
+		// action, in the popup or in place.
+		void press_and_answer(checklist_panel& panel, ui::confirm_popup* popup, long long checklist_id,
+		                      std::string_view suffix, const std::string& question_id)
+		{
+			auto* const item = dynamic_cast<Wt::WPushButton*>(panel.findById(checklist_id_of(checklist_id, suffix)));
+			if(item == nullptr)
+			{
+				return;
+			}
+			item->clicked().emit(Wt::WMouseEvent{});
+			Wt::WWidget& root   = popup != nullptr ? static_cast<Wt::WWidget&>(*popup) : panel;
+			auto* const  action = dynamic_cast<Wt::WPushButton*>(root.findById(question_id + "-action"));
+			if(action != nullptr)
+			{
+				action->clicked().emit(Wt::WMouseEvent{});
+			}
+		}
+	} // namespace
+
+	void checklist_panel::uncheck_all_for_test(long long checklist_id)
+	{
+		press_and_answer(*this, m_deps.confirm, checklist_id, "-uncheck-all", "checklist-uncheck");
+	}
+
+	void checklist_panel::delete_checklist_for_test(long long checklist_id)
+	{
+		press_and_answer(*this, m_deps.confirm, checklist_id, "-delete", "checklist-delete");
 	}
 } // namespace tasks

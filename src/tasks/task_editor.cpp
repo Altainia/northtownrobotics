@@ -264,16 +264,17 @@ namespace tasks
 		// The checklists, written at once and never part of the task form;
 		// what they may do is decided inside (edit_details, archived, review).
 		const bool in_popup = m_host == editor_host::popup;
-		m_checklists        = main->addNew<checklist_panel>(m_db, m_task_id, m_permissions,
-		                                                    checklist_panel_deps{.users           = m_users,
-		                                                                         .check           = m_check,
-		                                                                         .viewer_id       = m_viewer_id,
-		                                                                         .formats         = m_formats,
-		                                                                         .zone            = m_zone,
-		                                                                         .heading_level   = in_popup ? 3 : 2,
-		                                                                         .in_popup        = in_popup,
-		                                                                         .confirm         = m_confirm,
-		                                                                         .history_changed = {}});
+		m_checklists =
+		  main->addNew<checklist_panel>(m_db, m_task_id, m_permissions,
+		                                checklist_panel_deps{.users           = m_users,
+		                                                     .check           = m_check,
+		                                                     .viewer_id       = m_viewer_id,
+		                                                     .formats         = m_formats,
+		                                                     .zone            = m_zone,
+		                                                     .heading_level   = in_popup ? 3 : 2,
+		                                                     .in_popup        = in_popup,
+		                                                     .confirm         = m_confirm,
+		                                                     .history_changed = [this] { refresh_activity(); }});
 		m_checklists->settled().connect(this, [this] { m_settled.emit(); });
 
 		// Activity: the task's events in words, its comments and its

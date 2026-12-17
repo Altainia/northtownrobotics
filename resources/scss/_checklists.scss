@@ -31,6 +31,69 @@
   }
 }
 
+// The "⋯" at the header's end, its menu under it, at its right edge.
+.checklist-more-slot {
+  margin-left: auto;
+  align-self: center;
+}
+
+.checklist-more {
+  position: relative;
+}
+
+.checklist-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + #{v.$space-xs});
+  right: 0;
+  min-width: 13rem;
+  margin: 0;
+  padding: v.$space-xs 0;
+  list-style: none;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
+
+  li {
+    margin: 0;
+  }
+}
+
+// Rename: the field in the heading's place, filling the header's line.
+.checklist-rename {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+
+  input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .form-actions {
+    margin-top: v.$space-xs;
+  }
+}
+
+// "+ Add checklist", or its name field, after the last checklist.
+.checklist-add-checklist {
+  min-width: 0;
+
+  input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .field {
+    margin-bottom: 0;
+  }
+
+  .form-actions {
+    margin-top: v.$space-xs;
+  }
+}
+
 .checklist-count,
 .checklist-item-by {
   color: v.role(text-muted);
