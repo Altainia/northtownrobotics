@@ -9,6 +9,7 @@
 #include "theme_switch.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/toast.hpp"
@@ -128,9 +129,8 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// The refusal is said as it is written: Enter in the field leaves the
 	// focus where it was, so focusing the field again would not say it.
 	link_address.error->setAttributeValue("role", "alert");
-	auto* const link_actions = link_body->addNew<Wt::WContainerWidget>();
-	link_actions->setStyleClass("confirm-actions");
-	auto* const link_cancel = ui::add_button(link_actions, "Cancel", ui::button_kind::secondary, "link-cancel");
+	auto* const link_actions = ui::add_form_actions(link_body);
+	auto* const link_cancel  = ui::add_button(link_actions, "Cancel", ui::button_kind::secondary, "link-cancel");
 	link_cancel->setAttributeValue("type", "button");
 	link_cancel->setAttributeValue("data-dialog-action", "request-close");
 	auto* const link_insert = ui::add_button(link_actions, "Insert link", ui::button_kind::primary, "link-insert");

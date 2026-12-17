@@ -14,6 +14,7 @@
 #include "paths.hpp"
 #include "widgets/button.hpp"
 #include "widgets/change_password_form.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/name_form.hpp"
 #include "widgets/page_link.hpp"
@@ -144,7 +145,7 @@ void claim_page::build_form(long long user_id)
 			add_name();
 		}
 
-		auto* const submit = ui::add_button(form, "Set password", ui::button_kind::primary);
+		auto* const submit = ui::add_button(ui::add_form_actions(form), "Set password", ui::button_kind::primary);
 		submit->addStyleClass("claim-submit");
 		submit->clicked().connect([this] {
 			clear_errors();

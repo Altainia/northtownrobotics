@@ -11,6 +11,7 @@
 
 #include "form_field.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/section_heading.hpp"
 #include "widgets/toast.hpp"
 
@@ -75,7 +76,7 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry& sect
 	honeypot->setAttributeValue("tabindex", "-1");
 	honeypot->setAttributeValue("autocomplete", "off");
 
-	auto* const submit = ui::add_button(form, "Send message", ui::button_kind::primary);
+	auto* const submit = ui::add_button(ui::add_form_actions(form), "Send message", ui::button_kind::primary);
 
 	const auto rendered_at = now_ms();
 

@@ -14,6 +14,7 @@
 
 #include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 #include "widgets/ui_text.hpp"
@@ -129,10 +130,9 @@ namespace ui
 				set_plain_text(out.typed_error, "");
 			}
 
-			auto* const actions = box->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("confirm-actions");
-			out.safe   = add_button(actions, c.safe_label, button_kind::secondary, ids.safe);
-			out.action = add_button(actions, c.action_label, c.action_kind, ids.action);
+			auto* const actions = add_form_actions(box);
+			out.safe            = add_button(actions, c.safe_label, button_kind::secondary, ids.safe);
+			out.action          = add_button(actions, c.action_label, c.action_kind, ids.action);
 			out.action->setAttributeValue("data-confirm-action", "");
 			// Both answers: confirm.js drops a double click's second click on
 			// either, so the click that asked never answers too.
