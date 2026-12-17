@@ -1,0 +1,33 @@
+@use 'variables' as v;
+
+// ui::add_form_actions (src/widgets/form_actions.hpp): one actions row for
+// every form, popup and question. The act is last and the row is aligned
+// right; on a phone it wraps, still at the right. A destructive button that
+// is not a question's answer is in .form-actions-start, at the far left.
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+// Nothing above it to keep apart from (the discard question's body).
+.form-actions:first-child {
+  margin-top: 0;
+}
+
+.form-actions-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-inline-end: auto;
+}
+
+// What-next links after a result: aligned left, apart.
+.form-actions-next {
+  justify-content: flex-start;
+  gap: v.$space-md;
+}
