@@ -21,6 +21,7 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
@@ -87,6 +88,10 @@ namespace tasks
 	public:
 		checklist_panel(task_db& db, long long task_id, permissions viewer_permissions, checklist_panel_deps deps);
 
+		// A tick (spec 2026-12-15-dynamic-updates-design.md): brings what is
+		// drawn up to the database in place. See the .cpp.
+		void live_update(const ui::live_facts& facts);
+
 		bool has_draft() const; // an add field not blank, an open edit or rename differing from what it opened with
 		Wt::Signal<>& settled()
 		{
@@ -139,6 +144,10 @@ namespace tasks
 		struct block
 		{
 			Wt::WContainerWidget*    container{nullptr};
+			Wt::WContainerWidget*    header{nullptr};
+			Wt::WContainerWidget*    items{nullptr}; // the <ul>
+			Wt::WContainerWidget*    add_label{nullptr};
+			Wt::WPushButton*         add_button{nullptr};
 			Wt::WText*               count{nullptr};
 			Wt::WTextArea*           add_field{nullptr};
 			Wt::WPushButton*         more{nullptr}; // the "⋯", with scripts only
@@ -208,6 +217,10 @@ namespace tasks
 		Wt::WLineEdit*                 m_add_field{nullptr};
 		std::optional<rename_state>    m_rename;
 		std::optional<inline_question> m_inline;
+		// The checklist a question in the screen's popup was last asked about
+		// (Uncheck all, Delete checklist): a tick leaves it alone while the
+		// popup asks it.
+		long long m_asked{0};
 		// The checklist whose "⋯" menu is open; one at a time.
 		std::optional<long long> m_menu_open;
 		ui::outside_press        m_menu_outside{this, "checklistMenuOutside", "ntChecklistMoreOutside"};
@@ -248,8 +261,13 @@ namespace tasks
 		bool redraw_checklist(long long checklist_id, const std::optional<std::string>& add_text = std::nullopt);
 		std::unique_ptr<Wt::WContainerWidget> make_block(const checklist_entry& c, const std::string& add_text,
 		                                                 const std::optional<std::string>& edit_text);
-		void        draw_row(block& b, Wt::WContainerWidget* list, const checklist_item_entry& item, std::size_t index,
-		                     const std::optional<std::string>& edit_text);
+		// The header (heading or open rename, count, "⋯"), into `header`.
+		void fill_header(block& b, Wt::WContainerWidget* header, const checklist_entry& c);
+		void draw_row(block& b, Wt::WContainerWidget* list, const checklist_item_entry& item, std::size_t index,
+		              const std::optional<std::string>& edit_text);
+		// An item's row, not yet placed (draw_row places it at the list's end).
+		std::unique_ptr<Wt::WContainerWidget> make_row(block& b, const checklist_item_entry& item, std::size_t index,
+		                                               const std::optional<std::string>& edit_text);
 		void        draw_item_words(row& r, const checklist_item_entry& item, std::size_t index, std::size_t count);
 		void        draw_item_edit(row& r, const checklist_item_entry& item, const std::string& text);
 		void        set_count(block& b);
@@ -280,6 +298,22 @@ namespace tasks
 		// are ignored without a word, a drop back in place does nothing.
 		void drop_item(const std::string& checklist_id, const std::string& item_id, int index,
 		               const std::string& build);
+
+		// A tick's (live_update) parts. The checklist is left as it is while
+		// its "⋯" menu is open or the screen's popup asks about it (and in
+		// place, without scripts, while its question is drawn).
+		bool live_held(long long checklist_id) const;
+		// Whether the checklist's block holds typing (its add field, an open
+		// edit or rename in it): such a block gone elsewhere stays drawn until
+		// a press of its own finds it gone.
+		bool holds_typing(long long checklist_id) const;
+		// One checklist brought up to `fresh` in place: the header redrawn when
+		// its name or place changed (never under an open rename), each row
+		// that differs redrawn (never the one being edited), a tick set in
+		// place. Answers whether a redrawn or removed element held `focused`.
+		bool live_block(block& b, const checklist_entry& fresh, bool place_changed, const std::string& focused);
+		// The checklists turned read-only (archived since, or edit_details gone).
+		void live_read_only(const std::string& focused);
 
 		// The add area, in a new container at the list's end.
 		void draw_add_area();

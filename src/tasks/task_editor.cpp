@@ -132,6 +132,19 @@ namespace tasks
 		}
 	}
 
+	void task_editor::live_update()
+	{
+		live_checklists(current_live_facts());
+	}
+
+	void task_editor::live_checklists(const ui::live_facts& facts)
+	{
+		if(m_checklists != nullptr)
+		{
+			m_checklists->live_update(facts);
+		}
+	}
+
 	void task_editor::rebuild()
 	{
 		// Every pointer into the old body goes with it. Reset explicitly

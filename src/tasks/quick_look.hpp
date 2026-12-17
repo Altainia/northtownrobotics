@@ -20,6 +20,7 @@ namespace Wt
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/live_screen.hpp"
 
 namespace auth
 {
@@ -132,7 +133,11 @@ namespace tasks
 		// gone, the note says so (#quick-look-archived) with Close, a close
 		// request (dialog.js asks before discarding typing), in place of the
 		// changed note. Nothing while no quick look is open.
-		void live_check();
+		// Then, while the popup is open on a task not archived, the editor's
+		// checklists are brought up to date (task_editor::live_checklists)
+		// with the tick's facts; a checklist write never moves the task's
+		// version, so it never draws the changed note.
+		void live_check(const ui::live_facts& facts = {});
 		// How many notes this use has drawn: 0, 1, or 2 (changed, then archived).
 		int notes_drawn_for_test() const { return m_notes_drawn; }
 

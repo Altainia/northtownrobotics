@@ -28,6 +28,13 @@ TEST_CASE("the account list and its filters tick every five seconds", "[live]")
 	CHECK(ui::live_period_ms("/admin/accounts/role/student/find/sam", true) == 5000);
 }
 
+TEST_CASE("a task page ticks every five seconds", "[live]")
+{
+	CHECK(ui::live_period_ms("/tasks/12", true) == 5000);
+	CHECK(ui::live_period_ms("/tasks/12/comment/1/section-3", true) == 5000);
+	CHECK(ui::live_period_ms("/tasks/12/archive", true) == 60000);
+}
+
 TEST_CASE("every other signed-in page ticks once a minute", "[live]")
 {
 	CHECK(ui::live_period_ms("/documents", true) == 60000);
@@ -35,7 +42,6 @@ TEST_CASE("every other signed-in page ticks once a minute", "[live]")
 	CHECK(ui::live_period_ms("/members", true) == 60000);
 	// A task page, the timeline, the archive and Board settings are not the
 	// board: they keep updating at the next click (spec non-goals).
-	CHECK(ui::live_period_ms("/tasks/12", true) == 60000);
 	CHECK(ui::live_period_ms("/tasks/timeline", true) == 60000);
 	CHECK(ui::live_period_ms("/tasks/archive", true) == 60000);
 	CHECK(ui::live_period_ms("/tasks/settings", true) == 60000);

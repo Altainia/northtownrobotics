@@ -169,7 +169,7 @@ namespace tasks
 		m_dialog.on_next_close([this, task_id, holder] { closed(task_id, holder); });
 	}
 
-	void quick_look::live_check()
+	void quick_look::live_check(const ui::live_facts& facts)
 	{
 		// The editor is never redrawn here, and nothing typed is touched: the
 		// note only says what happened.
@@ -184,16 +184,20 @@ namespace tasks
 			return;
 		}
 		// The editor's own writes move the version it loaded with them, so
-		// only someone else's change differs.
+		// only someone else's change differs. A checklist write never moves
+		// it, so the note is only ever about the task's own fields.
 		if(m_note_kind == note_kind::none && task->version != m_editor->loaded_version())
 		{
 			show_note(note_kind::changed);
-			return;
 		}
-		if(m_note_kind == note_kind::changed && task->version == m_editor->loaded_version())
+		else if(m_note_kind == note_kind::changed && task->version == m_editor->loaded_version())
 		{
 			clear_note();
 		}
+		// The checklists, which are written at once, are brought up to date in
+		// place (task_editor::live_checklists): their typing is kept as on the
+		// task page.
+		m_editor->live_checklists(facts);
 	}
 
 	void quick_look::clear_caught_up_note()

@@ -1292,7 +1292,7 @@ namespace tasks
 		// check of the task it shows goes here, before the board's revision
 		// is compared: a description edit changes the open task without
 		// moving the board.
-		m_quick_look->live_check();
+		m_quick_look->live_check(current_live_facts());
 
 		const auto day = today();
 		if(m_db.board_revision() == m_drawn_revision && m_drawn_day == day)

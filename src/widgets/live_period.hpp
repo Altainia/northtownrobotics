@@ -40,8 +40,10 @@ namespace ui
 	}
 
 	// 5000 on the task board (every path tasks::board_filter_from accepts:
-	// the board and its filters, never a task page, the timeline, the archive
-	// or Board settings) and on the account list, 60000 on every other page
+	// the board and its filters, never the timeline, the archive or Board
+	// settings), on a task page (/tasks/<id> and its "Comment on this change"
+	// path, whose checklists update in place; never /tasks/<id>/archive) and
+	// on the account list, 60000 on every other page
 	// while signed in, 0 (no tick) signed out. Pure; the test-only ceiling
 	// is the caller's (live_period_with_ceiling).
 	inline int live_period_ms(std::string_view internal_path, bool signed_in)
@@ -50,7 +52,8 @@ namespace ui
 		{
 			return 0;
 		}
-		if(tasks::board_filter_from(internal_path).has_value() || is_account_list_path(internal_path))
+		if(tasks::board_filter_from(internal_path).has_value() || tasks::task_id_from_path(internal_path) != 0 ||
+		   tasks::task_comment_route_from(internal_path).has_value() || is_account_list_path(internal_path))
 		{
 			return live_period_fast_ms;
 		}

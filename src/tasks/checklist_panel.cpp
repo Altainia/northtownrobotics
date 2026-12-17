@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <tuple>
 #include <utility>
 
 #include "auth/user_db.hpp"
@@ -260,39 +261,14 @@ namespace tasks
 		b.container = container.get();
 		b.drawn     = c;
 
-		auto* const header = container->addNew<Wt::WContainerWidget>();
-		header->setStyleClass("checklist-header");
-		if(m_editable && m_rename && m_rename->checklist_id == c.id)
-		{
-			draw_rename(header, c);
-		}
-		else
-		{
-			auto* const heading =
-			  ui::add_heading(header, "h" + std::to_string(m_deps.heading_level + 1), c.name, "checklist-name");
-			heading->setId(checklist_id_of(c.id, "-heading"));
-			heading->setAttributeValue("tabindex", "-1");
-		}
-		b.count = ui::add_text(header, "", "checklist-count");
-		b.count->setId(checklist_id_of(c.id, "-count"));
-		set_count(b);
-		if(m_editable)
-		{
-			// "⋯" and its menu need scripts; without them, the menu's actions
-			// are plain buttons in the header.
-			const auto checklist_id = c.id;
-			header
-			  ->addNew<ui::scripted_slot>(
-			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_menu(slot, checklist_id); },
-			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_plain_actions(slot, checklist_id); })
-			  ->setStyleClass("checklist-more-slot");
-		}
+		fill_header(b, container->addNew<Wt::WContainerWidget>(), c);
 		if(m_editable && m_inline && m_inline->checklist_id == c.id)
 		{
 			draw_question(container.get(), c, m_inline->kind);
 		}
 
 		auto* const list = container->addNew<Wt::WContainerWidget>();
+		b.items          = list;
 		list->setHtmlTagName("ul");
 		list->setId(checklist_id_of(c.id, "-items"));
 		list->setStyleClass("checklist-items");
@@ -332,8 +308,8 @@ namespace tasks
 			auto* const add = container->addNew<Wt::WContainerWidget>();
 			add->setStyleClass("checklist-add field");
 			const auto field_id = checklist_id_of(c.id, "-new");
-			add_label(add, field_id, "Add an item", " to " + c.name);
-			b.add_field = add->addNew<Wt::WTextArea>();
+			b.add_label         = add_label(add, field_id, "Add an item", " to " + c.name);
+			b.add_field         = add->addNew<Wt::WTextArea>();
 			b.add_field->setId(field_id);
 			b.add_field->setRows(1);
 			b.add_field->setAttributeValue("data-checklist-add", "");
@@ -342,18 +318,62 @@ namespace tasks
 			auto* const press =
 			  ui::add_button(actions, "Add", ui::button_kind::secondary, checklist_id_of(c.id, "-add"));
 			ui::set_button_label(press, "Add", "item to " + c.name);
+			b.add_button            = press;
 			const auto checklist_id = c.id;
 			press->clicked().connect([this, checklist_id] { add_items(checklist_id); });
 		}
 		return container;
 	}
 
+	void checklist_panel::fill_header(block& b, Wt::WContainerWidget* header, const checklist_entry& c)
+	{
+		b.header       = header;
+		b.more         = nullptr;
+		b.more_wrap    = nullptr;
+		b.menu         = nullptr;
+		b.uncheck_item = nullptr;
+		header->setStyleClass("checklist-header");
+		if(m_editable && m_rename && m_rename->checklist_id == c.id)
+		{
+			draw_rename(header, c);
+		}
+		else
+		{
+			auto* const heading =
+			  ui::add_heading(header, "h" + std::to_string(m_deps.heading_level + 1), c.name, "checklist-name");
+			heading->setId(checklist_id_of(c.id, "-heading"));
+			heading->setAttributeValue("tabindex", "-1");
+		}
+		b.count = ui::add_text(header, "", "checklist-count");
+		b.count->setId(checklist_id_of(c.id, "-count"));
+		set_count(b);
+		if(m_editable)
+		{
+			// "⋯" and its menu need scripts; without them, the menu's actions
+			// are plain buttons in the header.
+			const auto checklist_id = c.id;
+			header
+			  ->addNew<ui::scripted_slot>(
+			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_menu(slot, checklist_id); },
+			    [this, checklist_id](Wt::WContainerWidget* slot) { draw_plain_actions(slot, checklist_id); })
+			  ->setStyleClass("checklist-more-slot");
+		}
+	}
+
 	void checklist_panel::draw_row(block& b, Wt::WContainerWidget* list, const checklist_item_entry& item,
 	                               std::size_t index, const std::optional<std::string>& edit_text)
 	{
-		auto& r = b.rows[item.id];
-		r       = row{};
-		r.li    = list->addNew<Wt::WContainerWidget>();
+		list->addWidget(make_row(b, item, index, edit_text));
+	}
+
+	std::unique_ptr<Wt::WContainerWidget> checklist_panel::make_row(block& b, const checklist_item_entry& item,
+	                                                                std::size_t                       index,
+	                                                                const std::optional<std::string>& edit_text)
+	{
+		auto  li = std::make_unique<Wt::WContainerWidget>();
+		auto& r  = b.rows[item.id];
+		r        = row{};
+		r.li     = li.get();
 		r.li->setHtmlTagName("li");
 		r.li->setId(item_id_of(item.id));
 		r.li->setStyleClass("checklist-item");
@@ -370,9 +390,10 @@ namespace tasks
 				m_edit->adopt_fresh = false;
 			}
 			draw_item_edit(r, item, edit_text.value_or(item.text));
-			return;
+			return li;
 		}
 		draw_item_words(r, item, index, b.drawn.items.size());
+		return li;
 	}
 
 	void checklist_panel::draw_item_words(row& r, const checklist_item_entry& item, std::size_t index,
@@ -1080,6 +1101,432 @@ namespace tasks
 		return has_draft_in_edit();
 	}
 
+	// ---- Live updates ----
+
+	// A tick (the task page's every 5 s, the board's quick look's): what is
+	// drawn is brought up to the database with one read of the checklists,
+	// in place. Nothing typed is touched: the add fields, an open edit's row
+	// and an open rename keep their widgets (a later Save of what went or
+	// changed since is refused as a press finds it), and a checklist whose
+	// "⋯" menu is open or whose question is being asked waits for the first
+	// tick after it closes. A block or row is redrawn into a new container
+	// only when it differs; a tick elsewhere sets the box, its words and the
+	// count in place. Nothing is said, and the focus moves only when a
+	// redrawn element held it (ui::focus_in_place_if_lost).
+	void checklist_panel::live_update(const ui::live_facts& facts)
+	{
+		// Not drawn (a review task, or nothing to show to a reader): stays so.
+		if(!m_drawn || m_list == nullptr)
+		{
+			return;
+		}
+		const auto task = m_db.find_task(m_task_id);
+		if(!task || task->review.has_value())
+		{
+			return;
+		}
+		const bool any_held = std::ranges::any_of(m_order, [this](long long id) { return live_held(id); });
+		if(m_editable)
+		{
+			bool still = !task->is_archived;
+			if(still)
+			{
+				const auto held = m_deps.check();
+				if(!held)
+				{
+					return;
+				}
+				still = permissions_for(*held, m_db.settings()).edit_details;
+			}
+			if(!still)
+			{
+				// Read-only from here, as a press would find it; never under an
+				// open menu or question.
+				if(!any_held)
+				{
+					live_read_only(facts.focused_id);
+				}
+				return;
+			}
+		}
+
+		const auto               fresh   = m_db.checklists_for(m_task_id);
+		const auto&              focused = facts.focused_id;
+		bool                     lost    = false;
+		std::optional<long long> lost_in;
+
+		const auto note_lost = [&](long long checklist_id) {
+			lost = true;
+			if(!lost_in)
+			{
+				lost_in = checklist_id;
+			}
+		};
+
+		// Where each checklist goes: the stored order, with a gone block
+		// still holding typing (or held) kept after the one drawn before it.
+		std::vector<long long> target;
+		for(const auto& c: fresh)
+		{
+			target.push_back(c.id);
+		}
+		const bool structure_changed = target != m_order;
+		if(structure_changed && any_held)
+		{
+			// Blocks are not added, removed or moved under an open menu or
+			// question; only what changed inside the others is drawn.
+			target = m_order;
+		}
+		else if(structure_changed)
+		{
+			std::vector<long long> kept;
+			for(std::size_t i = 0; i < m_order.size(); ++i)
+			{
+				const auto id = m_order[i];
+				if(std::ranges::contains(target, id))
+				{
+					continue;
+				}
+				if(holds_typing(id))
+				{
+					// After the nearest one drawn before it that is still there.
+					auto at = target.begin();
+					for(std::size_t j = i; j-- > 0;)
+					{
+						if(const auto found = std::ranges::find(target, m_order[j]); found != target.end())
+						{
+							at = found + 1;
+							break;
+						}
+					}
+					target.insert(at, id);
+					continue;
+				}
+				// Gone elsewhere: its block goes.
+				const auto found = m_blocks.find(id);
+				if(found != m_blocks.end())
+				{
+					if(!focused.empty() && find_id(*found->second.container, focused))
+					{
+						lost = true;
+					}
+					m_list->removeWidget(found->second.container);
+					m_blocks.erase(found);
+				}
+				if(m_rename && m_rename->checklist_id == id)
+				{
+					m_rename.reset();
+				}
+				if(m_inline && m_inline->checklist_id == id)
+				{
+					m_inline.reset();
+				}
+				if(m_edit && m_edit->checklist_id == id)
+				{
+					m_edit.reset();
+				}
+			}
+		}
+
+		// Each block brought up to date, or made.
+		const auto place_of = [](const std::vector<long long>& order, long long id) {
+			const auto at = std::ranges::find(order, id);
+			return std::pair{at == order.begin(), at != order.end() && at + 1 == order.end()};
+		};
+		// The menus drawn below place their Move up and Move down by it.
+		const auto old_order = std::exchange(m_order, target);
+
+		std::map<long long, std::unique_ptr<Wt::WContainerWidget>> made;
+		for(const auto& c: fresh)
+		{
+			if(!std::ranges::contains(target, c.id))
+			{
+				continue;
+			}
+			const auto found = m_blocks.find(c.id);
+			if(found == m_blocks.end())
+			{
+				made.emplace(c.id, make_block(c, {}, std::nullopt));
+				continue;
+			}
+			if(live_held(c.id))
+			{
+				continue;
+			}
+			const bool place_changed = place_of(old_order, c.id) != place_of(target, c.id);
+			if(live_block(found->second, c, place_changed, focused))
+			{
+				note_lost(c.id);
+			}
+		}
+
+		// The blocks in `target`'s order, before "+ Add checklist", moving as
+		// few as the walk needs; a block moved with the focus in it is lost.
+		for(std::size_t i = 0; i < target.size(); ++i)
+		{
+			const auto id = target[i];
+			if(const auto fresh_block = made.find(id); fresh_block != made.end())
+			{
+				m_list->insertWidget(static_cast<int>(i), std::move(fresh_block->second));
+				continue;
+			}
+			const auto found = m_blocks.find(id);
+			if(found == m_blocks.end())
+			{
+				continue;
+			}
+			auto* const container = found->second.container;
+			if(m_list->count() > static_cast<int>(i) && m_list->widget(static_cast<int>(i)) == container)
+			{
+				continue;
+			}
+			if(!focused.empty() && find_id(*container, focused))
+			{
+				note_lost(id);
+			}
+			m_list->insertWidget(static_cast<int>(i), m_list->removeWidget(container));
+		}
+
+		if(lost)
+		{
+			// The element's own id when it was drawn again, else its
+			// checklist's heading, else the section's.
+			const auto heading = lost_in && m_blocks.contains(*lost_in) ? checklist_id_of(*lost_in, "-heading")
+			                                                            : std::string{"task-checklists-heading"};
+			ui::focus_in_place_if_lost({focused, heading, "task-checklists-heading"});
+		}
+	}
+
+	bool checklist_panel::live_held(long long checklist_id) const
+	{
+		if(m_menu_open == checklist_id)
+		{
+			return true;
+		}
+		if(m_inline && m_inline->checklist_id == checklist_id)
+		{
+			return true;
+		}
+		return m_deps.confirm != nullptr && m_asked == checklist_id &&
+		       (m_deps.confirm->is_asking("checklist-uncheck") || m_deps.confirm->is_asking("checklist-delete"));
+	}
+
+	bool checklist_panel::holds_typing(long long checklist_id) const
+	{
+		if(live_held(checklist_id))
+		{
+			return true;
+		}
+		if(m_edit && m_edit->checklist_id == checklist_id)
+		{
+			return true;
+		}
+		if(m_rename && m_rename->checklist_id == checklist_id)
+		{
+			return true;
+		}
+		const auto found = m_blocks.find(checklist_id);
+		return found != m_blocks.end() && found->second.add_field != nullptr &&
+		       !text::is_blank(found->second.add_field->text().toUTF8());
+	}
+
+	bool checklist_panel::live_block(block& b, const checklist_entry& fresh, bool place_changed,
+	                                 const std::string& focused)
+	{
+		const auto same_item = [](const checklist_item_entry& x, const checklist_item_entry& y) {
+			return x.id == y.id && x.text == y.text && x.checked == y.checked && x.checked_by == y.checked_by &&
+			       x.checked_at == y.checked_at;
+		};
+		const auto& before       = b.drawn.items;
+		const bool  same_items   = std::ranges::equal(before, fresh.items, same_item);
+		const bool  name_changed = b.drawn.name != fresh.name;
+		if(same_items && !name_changed && !place_changed)
+		{
+			return false;
+		}
+		const auto holds_focus = [&](Wt::WWidget* widget) {
+			return widget != nullptr && !focused.empty() && find_id(*widget, focused);
+		};
+		bool       lost     = false;
+		const auto old      = b.drawn;
+		b.drawn             = fresh;
+		const bool renaming = m_rename && m_rename->checklist_id == fresh.id;
+
+		// The header: drawn again for a new name or place (the menu's Move up
+		// and Move down follow it), never under an open rename.
+		if((name_changed || place_changed) && !renaming && b.header != nullptr)
+		{
+			lost                  = lost || holds_focus(b.header);
+			auto* const container = b.container;
+			const int   index     = container->indexOf(b.header);
+			container->removeWidget(b.header);
+			auto header = std::make_unique<Wt::WContainerWidget>();
+			fill_header(b, header.get(), fresh);
+			container->insertWidget(index, std::move(header));
+		}
+		else
+		{
+			set_count(b);
+		}
+		if(name_changed)
+		{
+			// The add row keeps its widgets: only its names follow.
+			if(b.add_label != nullptr)
+			{
+				b.add_label->clear();
+				ui::add_text(b.add_label, "Add an item");
+				ui::add_text(b.add_label, " to " + fresh.name, "visually-hidden");
+			}
+			if(b.add_button != nullptr)
+			{
+				ui::set_button_label(b.add_button, "Add", "item to " + fresh.name);
+			}
+		}
+		if(same_items || b.items == nullptr)
+		{
+			return lost;
+		}
+
+		// The rows: each that differs drawn again, a tick set in place, the
+		// row being edited left as it is, even when its item went.
+		const auto editing   = m_editable && m_edit && m_edit->checklist_id == fresh.id ? m_edit->item_id : 0;
+		const auto old_index = [&](long long id) -> std::optional<std::size_t> {
+			const auto at = std::ranges::find_if(old.items, [&](const auto& i) { return i.id == id; });
+			return at == old.items.end() ? std::nullopt
+			                             : std::optional{static_cast<std::size_t>(at - old.items.begin())};
+		};
+		std::vector<long long> ids;
+		for(const auto& item: fresh.items)
+		{
+			ids.push_back(item.id);
+		}
+		b.items->setAttributeValue("data-checklist-build", list_order::list_stamp(ids));
+
+		// Gone elsewhere: their rows go (but the one being edited).
+		for(auto it = b.rows.begin(); it != b.rows.end();)
+		{
+			if(it->first == editing || std::ranges::contains(ids, it->first))
+			{
+				++it;
+				continue;
+			}
+			lost = lost || holds_focus(it->second.li);
+			b.items->removeWidget(it->second.li);
+			b.drawn_ticks.erase(it->first);
+			it = b.rows.erase(it);
+		}
+
+		std::vector<Wt::WWidget*>                                     order;
+		std::map<Wt::WWidget*, std::unique_ptr<Wt::WContainerWidget>> made;
+		const auto                                                    count_before = old.items.size();
+		const auto                                                    count_now    = fresh.items.size();
+		const auto shape = [](std::size_t index, std::size_t count) {
+			return std::tuple{index == 0, index + 1 >= count, count >= 2};
+		};
+		for(std::size_t i = 0; i < fresh.items.size(); ++i)
+		{
+			const auto& item  = fresh.items[i];
+			const auto  found = b.rows.find(item.id);
+			if(found != b.rows.end() && item.id == editing)
+			{
+				order.push_back(found->second.li);
+				continue;
+			}
+			const auto was = old_index(item.id);
+			if(found != b.rows.end() && was)
+			{
+				const auto& prior = old.items[*was];
+				if(same_item(prior, item) && shape(*was, count_before) == shape(i, count_now))
+				{
+					order.push_back(found->second.li);
+					continue;
+				}
+				if(prior.text == item.text && shape(*was, count_before) == shape(i, count_now) &&
+				   found->second.box != nullptr)
+				{
+					// Ticked or unticked elsewhere: in place.
+					found->second.box->setChecked(item.checked);
+					b.drawn_ticks[item.id] = item.checked;
+					if(found->second.by != nullptr)
+					{
+						ui::set_plain_text(found->second.by, by_text(item));
+					}
+					order.push_back(found->second.li);
+					continue;
+				}
+				// Drawn again in its place.
+				lost = lost || holds_focus(found->second.li);
+				b.items->removeWidget(found->second.li);
+			}
+			auto row = make_row(b, item, i, std::nullopt);
+			order.push_back(row.get());
+			made.emplace(row.get(), std::move(row));
+		}
+		// The row being edited, its item gone: kept after the row drawn
+		// before it, so the typing stays until its Save says so.
+		if(editing != 0 && !std::ranges::contains(ids, editing))
+		{
+			if(const auto found = b.rows.find(editing); found != b.rows.end())
+			{
+				auto at = order.begin();
+				if(const auto was = old_index(editing))
+				{
+					for(std::size_t j = *was; j-- > 0;)
+					{
+						const auto prior = b.rows.find(old.items[j].id);
+						if(prior == b.rows.end())
+						{
+							continue;
+						}
+						if(const auto placed = std::ranges::find(order, static_cast<Wt::WWidget*>(prior->second.li));
+						   placed != order.end())
+						{
+							at = placed + 1;
+							break;
+						}
+					}
+				}
+				order.insert(at, found->second.li);
+			}
+		}
+		for(std::size_t i = 0; i < order.size(); ++i)
+		{
+			const int at = static_cast<int>(i);
+			if(const auto fresh_row = made.find(order[i]); fresh_row != made.end())
+			{
+				b.items->insertWidget(at, std::move(fresh_row->second));
+				continue;
+			}
+			if(b.items->count() > at && b.items->widget(at) == order[i])
+			{
+				continue;
+			}
+			lost = lost || holds_focus(order[i]);
+			b.items->insertWidget(at, b.items->removeWidget(order[i]));
+		}
+		set_count(b);
+		return lost;
+	}
+
+	void checklist_panel::live_read_only(const std::string& focused)
+	{
+		const bool lost = !focused.empty() && find_id(*this, focused);
+		// Typing goes with the controls, as a press finding the same would
+		// leave it; nothing is moved into another field, so nothing is said.
+		m_editable = false;
+		m_edit.reset();
+		m_rename.reset();
+		m_inline.reset();
+		m_add_open = false;
+		m_add_text.clear();
+		m_add_field = nullptr;
+		draw_list();
+		if(lost)
+		{
+			ui::focus_in_place_if_lost({focused, "task-checklists-heading"});
+		}
+	}
+
 	// ---- Test seams ----
 
 	void checklist_panel::type_new_item_for_test(long long checklist_id, const std::string& text)
@@ -1631,6 +2078,7 @@ namespace tasks
 		}
 		if(m_deps.confirm != nullptr && found->second.more != nullptr)
 		{
+			m_asked = checklist_id;
 			m_deps.confirm->ask(question_for(found->second.drawn, kind), *found->second.more);
 			return;
 		}

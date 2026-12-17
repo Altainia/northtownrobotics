@@ -455,4 +455,85 @@ test.describe('checklists', () => {
     await gotoSettled(page, path);
     await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
   });
+
+  test('two browsers ticking at once each see both ticks', async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    const path = await checklistTask(page, uniqueTitle('two ticks'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Both');
+    await addItems(page, cid, ['Left', 'Right']);
+    const idOf = async (text: string) =>
+      (await itemRow(page, cid, text).getAttribute('id'))!.replace('checklist-item-', '');
+    const left = await idOf('Left');
+    const right = await idOf('Right');
+
+    const other = await browser.newContext({ storageState: checklistsCoachStateFile });
+    try {
+      const second = await other.newPage();
+      await gotoSettled(second, path);
+      await waitForDomQuiet(page);
+      await waitForDomQuiet(second);
+
+      // Each ticks its own item in the same moment.
+      await Promise.all([
+        page.locator(`#checklist-item-${left}-box`).check(),
+        second.locator(`#checklist-item-${right}-box`).check(),
+      ]);
+
+      // Each page shows both within a tick or two, with no reload.
+      for (const shown of [page, second]) {
+        await expect(shown.locator(`#checklist-item-${left}-box`)).toBeChecked({ timeout: 10_000 });
+        await expect(shown.locator(`#checklist-item-${right}-box`)).toBeChecked({ timeout: 10_000 });
+        await expect(shown.locator(`#checklist-${cid}-count`)).toHaveText('2 of 2', { timeout: 10_000 });
+        await expect(shown.locator(`#checklist-item-${left}-by`)).toContainText(
+          `${checklistsCoachCredentials.username} · `,
+        );
+        await expect(shown.locator(`#checklist-item-${right}-by`)).toContainText(
+          `${checklistsCoachCredentials.username} · `,
+        );
+        await expect(shown.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+      }
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('a tick elsewhere reaches an open quick look within seconds, typing kept', async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    const title = uniqueTitle('quick live');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Bench');
+    await addItems(page, cid, ['Vise', 'Clamp']);
+    const vise = (await itemRow(page, cid, 'Vise').getAttribute('id'))!.replace('checklist-item-', '');
+
+    // The quick look over the board, with words typed and left in the add field.
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.click();
+    await field.pressSequentially('Half typed');
+    await expect(field).toBeFocused();
+
+    const other = await browser.newContext({ storageState: checklistsCoachStateFile });
+    try {
+      const second = await other.newPage();
+      await gotoSettled(second, path);
+      await second.locator(`#checklist-item-${vise}-box`).check();
+      await expect(second.locator(`#checklist-${cid}-count`)).toHaveText('1 of 2');
+    } finally {
+      await other.close();
+    }
+
+    await expect(dialog.locator(`#checklist-item-${vise}-box`)).toBeChecked({ timeout: 10_000 });
+    await expect(dialog.locator(`#checklist-${cid}-count`)).toHaveText('1 of 2');
+    await expect(field).toHaveValue('Half typed');
+    await expect(field).toBeFocused();
+    // A checklist write is no change to the task: no "changed since" note.
+    await expect(dialog.locator('#quick-look-changed')).toHaveText('');
+    await expect(dialog).toBeVisible();
+  });
 });

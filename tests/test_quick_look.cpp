@@ -2,6 +2,7 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
@@ -657,4 +658,37 @@ TEST_CASE("live: a closed quick look checks nothing", "[quick_look][live]")
 	host.look->live_check();
 	CHECK(host.look->notes_drawn_for_test() == 0);
 	CHECK(host.redraws == 1);
+}
+
+TEST_CASE("live: a checklist ticked elsewhere is drawn in the open quick look, with no changed note",
+          "[quick_look][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-live-checklist"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id        = db.create_task(minimal_task("Fix the intake"), 1);
+	const auto     checklist = db.add_checklist(id, "Parts", 1).value();
+	const auto     items     = db.add_items(checklist, {"Roller", "Belt"}).value();
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	REQUIRE(host.look->editor() != nullptr);
+	const auto box_id = "checklist-item-" + std::to_string(items[0]) + "-box";
+	auto*      box    = dynamic_cast<Wt::WCheckBox*>(host.root.findById(box_id));
+	REQUIRE(box != nullptr);
+	CHECK_FALSE(box->isChecked());
+
+	REQUIRE(db.set_ticked(items[0], true, 2).has_value());
+	host.look->live_check();
+
+	box = dynamic_cast<Wt::WCheckBox*>(host.root.findById(box_id));
+	REQUIRE(box != nullptr);
+	CHECK(box->isChecked());
+	CHECK(text_of(host.root, "checklist-" + std::to_string(checklist) + "-count") == "1 of 2");
+	CHECK(host.look->notes_drawn_for_test() == 0);
+	CHECK(toasts.said().empty());
 }

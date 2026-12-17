@@ -5112,8 +5112,9 @@ and do nothing. A file named like a copy (`x.800.jpg`) that another entry lists 
 
 Every signed-in tab with scripts asks its own Wt session, now and then, whether anything it shows has changed
 (spec `2026-12-15-dynamic-updates-design.md`): `resources/js/live_updates.js` calls the app's `liveTick`
-`JSignal` every 5 seconds on the task board (its filters included) and the account list, and every minute on
-every other signed-in page, only while the tab is visible. These are the behaviours that follow from that.
+`JSignal` every 5 seconds on the task board (its filters included), a task page (`/tasks/<id>` and its "Comment on
+this change" path) and the account list, and every minute on every other signed-in page, only while the tab is
+visible. These are the behaviours that follow from that.
 
 - **A visible tab keeps its Wt session alive.** Each tick is an event, so Wt's session timeout is never reached
   while a tab is visible: an abandoned tab left showing keeps its session (and a tick a minute) until it is
@@ -5161,15 +5162,32 @@ every other signed-in page, only while the tab is visible. These are the behavio
 - **A tick in flight when a drag begins.** The script sends no tick while `html.*-drag-active` is set, and on the
   board `board_drag.js` lifts no card while a tick's answer is still to come (`window.ntrLive.inFlight()`): a
   mouse or pen lift waits for the next move after the answer, a touch hold is tried again every 50 ms. The other
-  drags (`drag_gesture.js`'s lists) do not wait: their lists are redrawn by no tick today, and one that is
-  redrawn in place by a tick must wait the same way.
+  drags (`drag_gesture.js`'s lists) do not wait, but one: a checklist's items are redrawn by the task page's
+  tick, so the `checklist` kind's `ready()` waits on `ntrLive.inFlight()` too. Any other list a tick comes to
+  redraw must wait the same way. The quick look has no checklist drag at all (no grip inside a `<dialog>`).
+- **A task page's checklists, each tick.** The task page ticks every 5 seconds for its checklists alone
+  (`checklist_panel::live_update`, through `task_editor`, the page's live screen; the quick look's through
+  `quick_look::live_check`): every tick reads the task row and all its checklists and items (one
+  `checklists_for`), and, while the panel is editable, re-checks the sign-in and reads the board settings
+  (`edit_details`). No revision counter guards it, unlike the board's. Nothing else on the task page updates:
+  a title, description or comment written elsewhere waits for a reload (the quick look's note says so).
+  **What a tick never redraws**: the add field of a checklist, a row in edit mode (even when its item was edited
+  or deleted since: its Save is refused then and the words kept) and an open rename keep
+  their widgets and typing; a checklist whose "⋯" menu is open or whose Uncheck all / Delete question is open
+  waits until the first tick after it closes (the question's Delete is still checked against what it named);
+  a checklist deleted elsewhere while its block holds typing stays drawn until a press of its own finds it
+  gone. A tick done elsewhere is set in place (box, "by" words, count). Archived since, or `edit_details` lost
+  (a Board settings toggle), the panel is drawn read-only and its typing goes, as a press would find it; the
+  reverse (unarchived, or the toggle turned back) waits for a reload. A panel the page drew nothing for (no
+  checklist, and the viewer may not add one) stays empty until a reload, because its section cannot be drawn
+  in an Ajax update with the panel's own element; a review task never shows checklists.
 - **A tick acts on what it finds, without a press.** A tick that finds the sign-in ended (the token expired, a
   password changed or a claim redeemed elsewhere, the account deleted) retires the tab to `/members`, and one
   that finds the route's access changed (a grant removed, a role changed) draws the page again as a navigation:
   either way **the page's unsaved typing is dropped at once**, as the next press would have found it, but with no
   press. A drafted editor's working copy loses at most what was typed since its last store (about 2 seconds
   after typing stops); any other form (the task page, a popup, Manage) loses whatever it held unsaved.
-- **Testing on the shared e2e server.** The board and the account list tick every 5 seconds there as in
+- **Testing on the shared e2e server.** The board, a task page and the account list tick every 5 seconds there as in
   production, and every other signed-in page every minute: `NORTHTOWN_E2E_LIVE_PERIOD_MS` (README) is not set
   for the suite, so no spec's page ticks sooner than it would in production. A test that needs a page stale
   against another browser's write stops that page's ticks (`holdLiveTicks`, `e2e/wt-helpers.ts`) or makes the

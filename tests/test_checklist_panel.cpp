@@ -1278,3 +1278,284 @@ TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
 	// in place have somewhere to report; every drop is re-checked.
 	CHECK(find_by_id<Wt::WWidget>(*reader, "checklist-drop-bridge") != nullptr);
 }
+
+// ---- Live updates (plan Task 8) ----
+
+namespace
+{
+	// A tick as northtown_app hands it to the task page.
+	void tick_page(tasks::task_editor& editor, ui::live_facts facts = {})
+	{
+		editor.set_live_facts(std::move(facts));
+		editor.live_update();
+	}
+
+	Wt::WWidget* widget_of(Wt::WWidget& root, const std::string& id)
+	{
+		return find_by_id<Wt::WWidget>(root, id);
+	}
+} // namespace
+
+TEST_CASE("live: a tick elsewhere is drawn in place and the task form stays clean", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-live-tick", {"a", "b"}};
+	REQUIRE(fx.db.set_ticked(fx.items[0], true, 1).has_value());
+	const auto tools     = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	const auto tool_item = fx.db.add_items(tools, {"Wrench"}).value();
+	const auto sam       = fx.users.create_user("sam", "Sam Okafor", auth::role::mentor, auth::actor::system());
+	REQUIRE(sam.has_value());
+	with_editor page{fx};
+	auto&       panel   = page.panel();
+	const auto  version = fx.db.find_task(fx.task)->version;
+
+	auto* const tools_block = widget_of(panel, id_of("checklist-", tools));
+	auto* const box_b       = find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[1], "-box"));
+	REQUIRE(tools_block != nullptr);
+	REQUIRE(box_b != nullptr);
+	REQUIRE_FALSE(box_b->isChecked());
+
+	REQUIRE(fx.db.set_ticked(fx.items[1], true, sam->user_id).has_value());
+	tick_page(page.editor);
+
+	// The same box, ticked in place, with who ticked it and the count.
+	CHECK(find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[1], "-box")) == box_b);
+	CHECK(box_b->isChecked());
+	CHECK(contains(text_of(panel, id_of("checklist-item-", fx.items[1], "-by")), "Sam Okafor · "));
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-count")) == "2 of 2");
+	CHECK(widget_of(panel, id_of("checklist-", tools)) == tools_block);
+	CHECK(find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", tool_item[0], "-box")) != nullptr);
+	CHECK_FALSE(page.editor.has_unsaved_work());
+	CHECK(fx.db.find_task(fx.task)->version == version);
+	CHECK(toasts.said().empty());
+	CHECK(panel.summary_text().empty());
+
+	// Unticked elsewhere: the box and its words go back in place.
+	REQUIRE(fx.db.set_ticked(fx.items[0], false, sam->user_id).has_value());
+	tick_page(page.editor);
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[0], "-box"))->isChecked());
+	CHECK(text_of(panel, id_of("checklist-item-", fx.items[0], "-by")).empty());
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-count")) == "1 of 2");
+}
+
+TEST_CASE("live: typing in the add field and an open edit survive a redraw", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-live-typing", {"a", "b"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	panel.type_new_item_for_test(fx.checklist, "Spare bolts");
+	panel.open_edit_for_test(fx.items[0]);
+	panel.type_edit_for_test(fx.items[0], "a, typed");
+	auto* const add_field  = widget_of(panel, id_of("checklist-", fx.checklist, "-new"));
+	auto* const edit_field = find_by_id<Wt::WFormWidget>(panel, id_of("checklist-item-", fx.items[0], "-field"));
+	REQUIRE(add_field != nullptr);
+	REQUIRE(edit_field != nullptr);
+
+	const auto focused_by_press = panel.focus_target_for_test();
+	const auto added            = fx.db.add_items(fx.checklist, {"c"}).value();
+	REQUIRE(fx.db.set_ticked(fx.items[1], true, 2).has_value());
+	REQUIRE(fx.db.edit_item(fx.items[0], "a", "a, theirs").has_value());
+	tick_page(page.editor, {.focused_id = id_of("checklist-item-", fx.items[0], "-field")});
+
+	CHECK(widget_of(panel, id_of("checklist-item-", added[0])) != nullptr);
+	CHECK(find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[1], "-box"))->isChecked());
+	CHECK(text_of(panel, id_of("checklist-", fx.checklist, "-count")) == "1 of 3");
+	CHECK(panel.new_item_text_for_test(fx.checklist) == "Spare bolts");
+	CHECK(widget_of(panel, id_of("checklist-", fx.checklist, "-new")) == add_field);
+	CHECK(find_by_id<Wt::WFormWidget>(panel, id_of("checklist-item-", fx.items[0], "-field")) == edit_field);
+	CHECK(edit_field->valueText().toUTF8() == "a, typed");
+	CHECK(panel.focus_target_for_test() == focused_by_press);
+	CHECK(panel.summary_text().empty());
+	CHECK(toasts.said().empty());
+
+	// The edit was opened over "a": its Save is still refused as stale.
+	panel.save_edit_for_test(fx.items[0]);
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(fx.item(fx.items[0]).text == "a, theirs");
+
+	// An item deleted elsewhere while its edit is open keeps the edit's typing.
+	panel.type_edit_for_test(fx.items[0], "a, mine");
+	REQUIRE(fx.db.delete_item(fx.items[0], "a, theirs").has_value());
+	tick_page(page.editor);
+	CHECK(find_by_id<Wt::WFormWidget>(panel, id_of("checklist-item-", fx.items[0], "-field")) != nullptr);
+	CHECK(panel.new_item_text_for_test(fx.checklist) == "Spare bolts");
+	CHECK(text_of(panel, "task-checklists-summary-note").empty());
+}
+
+TEST_CASE("live: a checklist added and one deleted elsewhere appear and go", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-live-structure", {"a"}};
+	const auto                  tools = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	with_editor                 page{fx};
+	auto&                       panel       = page.panel();
+	auto* const                 tools_block = widget_of(panel, id_of("checklist-", tools));
+	panel.type_new_item_for_test(tools, "Hammer");
+
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 1, 2).has_value());
+	const auto spares = fx.db.add_checklist(fx.task, "Spares", 2).value();
+	REQUIRE(fx.db.add_items(spares, {"Bolt"}).has_value());
+	tick_page(page.editor);
+
+	CHECK(widget_of(panel, id_of("checklist-", fx.checklist)) == nullptr);
+	CHECK(widget_of(panel, id_of("checklist-", tools)) == tools_block);
+	CHECK(panel.new_item_text_for_test(tools) == "Hammer");
+	auto* const spares_block = widget_of(panel, id_of("checklist-", spares));
+	REQUIRE(spares_block != nullptr);
+	CHECK(text_of(panel, id_of("checklist-", spares, "-count")) == "0 of 1");
+	// In the stored order, before "+ Add checklist".
+	auto* const list = tools_block->parent();
+	REQUIRE(list != nullptr);
+	CHECK(list->children().at(0) == tools_block);
+	CHECK(list->children().at(1) == spares_block);
+	CHECK(find_by_id<Wt::WPushButton>(*list->children().at(2), "checklist-add-open") != nullptr);
+
+	// Moved elsewhere: the blocks follow, the same widgets.
+	REQUIRE(fx.db.move_checklist(spares, 0, {tools, spares}).has_value());
+	tick_page(page.editor);
+	CHECK(list->children().at(0) == spares_block);
+	CHECK(list->children().at(1) == tools_block);
+	CHECK(panel.new_item_text_for_test(tools) == "Hammer");
+	CHECK(toasts.said().empty());
+	CHECK(panel.summary_text().empty());
+}
+
+TEST_CASE("live: nothing changed redraws nothing", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-live-nothing", {"a", "b"}};
+	const auto                 tools = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+	std::vector<Wt::WWidget*>  before;
+	for(const auto& id: {id_of("checklist-", fx.checklist), id_of("checklist-", tools),
+	                     id_of("checklist-item-", fx.items[0]), id_of("checklist-item-", fx.items[1]),
+	                     id_of("checklist-", fx.checklist, "-heading"), std::string{"checklist-add-open"}})
+	{
+		before.push_back(widget_of(panel, id));
+		REQUIRE(before.back() != nullptr);
+	}
+	tick_page(page.editor);
+	tick_page(page.editor);
+	std::size_t at = 0;
+	for(const auto& id: {id_of("checklist-", fx.checklist), id_of("checklist-", tools),
+	                     id_of("checklist-item-", fx.items[0]), id_of("checklist-item-", fx.items[1]),
+	                     id_of("checklist-", fx.checklist, "-heading"), std::string{"checklist-add-open"}})
+	{
+		CHECK(widget_of(panel, id) == before.at(at++));
+	}
+}
+
+TEST_CASE("live: archived elsewhere, the checklists turn read-only", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-live-archived", {"a"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+	REQUIRE(widget_of(panel, id_of("checklist-", fx.checklist, "-new")) != nullptr);
+
+	REQUIRE(fx.db.archive_task(fx.task, fx.db.find_task(fx.task)->version, 2).has_value());
+	tick_page(page.editor);
+
+	auto* const box = find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[0], "-box"));
+	REQUIRE(box != nullptr);
+	CHECK_FALSE(box->isEnabled());
+	CHECK(widget_of(panel, id_of("checklist-", fx.checklist, "-new")) == nullptr);
+	CHECK(widget_of(panel, id_of("checklist-", fx.checklist, "-more")) == nullptr);
+	CHECK(widget_of(panel, "checklist-add-open") == nullptr);
+	CHECK(widget_of(panel, id_of("checklist-item-", fx.items[0], "-edit")) == nullptr);
+}
+
+TEST_CASE("live: edit_details taken away turns the checklists read-only", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-live-revoked", {"a"}};
+	with_editor                page{fx, auth::capabilities_for(auth::role::student)};
+	auto&                      panel = page.panel();
+	REQUIRE(widget_of(panel, id_of("checklist-", fx.checklist, "-new")) != nullptr);
+
+	auto settings                      = fx.db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(fx.db.update_settings(settings, 1).has_value());
+	tick_page(page.editor);
+
+	CHECK_FALSE(find_by_id<Wt::WCheckBox>(panel, id_of("checklist-item-", fx.items[0], "-box"))->isEnabled());
+	CHECK(widget_of(panel, id_of("checklist-", fx.checklist, "-new")) == nullptr);
+	CHECK(panel.summary_text().empty());
+}
+
+TEST_CASE("live: an open menu, question or rename holds its checklist until it closes", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-live-menu", {"a", "b"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+	const auto                  count = [&] { return text_of(panel, id_of("checklist-", fx.checklist, "-count")); };
+
+	// The "⋯" menu open: nothing in its checklist changes under it.
+	panel.open_menu_for_test(fx.checklist);
+	REQUIRE(fx.db.set_ticked(fx.items[0], true, 2).has_value());
+	tick_page(page.editor);
+	CHECK(panel.menu_outside_armed_for_test());
+	CHECK_FALSE(widget_of(panel, id_of("checklist-", fx.checklist, "-menu"))->isHidden());
+	CHECK(count() == "0 of 2");
+	panel.open_menu_for_test(fx.checklist); // closes it
+	tick_page(page.editor);
+	CHECK(count() == "1 of 2");
+
+	// Delete checklist's question open: the checklist stays as the question named it.
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	REQUIRE(page.popup.is_asking("checklist-delete"));
+	REQUIRE(fx.db.set_ticked(fx.items[1], true, 2).has_value());
+	tick_page(page.editor);
+	CHECK(page.popup.is_asking("checklist-delete"));
+	CHECK(count() == "1 of 2");
+	click(page.popup, "checklist-delete-safe");
+	tick_page(page.editor);
+	CHECK(count() == "2 of 2");
+
+	// An open rename keeps its field and typing; the count still follows.
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-rename"));
+	auto* const name_field = find_by_id<Wt::WFormWidget>(panel, id_of("checklist-", fx.checklist, "-name"));
+	REQUIRE(name_field != nullptr);
+	name_field->setValueText("Groceries");
+	REQUIRE(fx.db.rename_checklist(fx.checklist, "Shopping", "Errands", 2).has_value());
+	REQUIRE(fx.db.set_ticked(fx.items[1], false, 2).has_value());
+	tick_page(page.editor);
+	CHECK(find_by_id<Wt::WFormWidget>(panel, id_of("checklist-", fx.checklist, "-name")) == name_field);
+	CHECK(name_field->valueText().toUTF8() == "Groceries");
+	CHECK(count() == "1 of 2");
+	CHECK(toasts.said().empty());
+}
+
+TEST_CASE("live: a review task's editor never shows checklists", "[checklist_panel][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"checklist-panel-live-review"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const auto review = db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 1, {1});
+	REQUIRE(review.has_value());
+
+	tasks::task_editor editor{
+	  db, review->id, tasks::permissions_for(coach_caps(), db.settings()), coach_caps(), fixed_actor(coach_caps()),
+	  1,  users};
+	tick_page(editor);
+	CHECK_FALSE(contains(render(editor), "task-checklists"));
+}
