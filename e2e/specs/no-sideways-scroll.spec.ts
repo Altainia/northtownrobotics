@@ -13,6 +13,7 @@ import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from 
 import { openSection, sectionIds } from '../sections';
 import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
+import { registerTerminalInPopup } from '../terminals';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -278,9 +279,7 @@ test.describe.serial('no page scrolls sideways', () => {
     studentId = (await accountId(page, STUDENT))!;
 
     await gotoSettled(page, '/attendance/terminals');
-    await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-    await expectToastContaining(page, `Registered ${TERMINAL}.`);
-    key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+    key = await registerTerminalInPopup(page, TERMINAL);
     expect(key).not.toBe('');
 
     const left = new Date(Date.now() - 60 * 60 * 1000);

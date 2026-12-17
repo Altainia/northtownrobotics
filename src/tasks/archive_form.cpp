@@ -14,6 +14,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/md_editor.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -49,16 +50,7 @@ namespace tasks
 		// box does.
 		reason->setAttributeValue("data-mention-roster", mention_roster);
 
-		auto* const actions = addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("archive-form-actions");
-
-		m_confirm = ui::add_button(actions, "Archive task", ui::button_kind::secondary, "archive-confirm");
-		m_confirm->clicked().connect([on_confirm = std::move(on_confirm)] {
-			if(on_confirm)
-			{
-				on_confirm();
-			}
-		});
+		auto* const actions = ui::add_form_actions(this);
 
 		if(mode == archive_form_mode::popup)
 		{
@@ -73,8 +65,17 @@ namespace tasks
 			auto* const back = actions->addNew<Wt::WAnchor>(ui::page_link(task_path(task_id)));
 			ui::set_plain_text(back, "Back to the task");
 			back->setId("archive-back");
-			back->setStyleClass("archive-back");
+			ui::style_as_button(back, ui::button_kind::secondary);
 		}
+
+		// The act last, and primary: it is what the popup is for.
+		m_confirm = ui::add_button(actions, "Archive task", ui::button_kind::primary, "archive-confirm");
+		m_confirm->clicked().connect([on_confirm = std::move(on_confirm)] {
+			if(on_confirm)
+			{
+				on_confirm();
+			}
+		});
 	}
 
 	std::string archive_form::reason() const

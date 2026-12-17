@@ -20,6 +20,7 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 #include "widgets/ui_text.hpp"
@@ -28,13 +29,6 @@ namespace admin
 {
 	namespace
 	{
-		Wt::WContainerWidget* add_button_row(Wt::WContainerWidget* parent)
-		{
-			auto* const row = parent->addNew<Wt::WContainerWidget>();
-			row->setStyleClass("review-actions");
-			return row;
-		}
-
 		// A <dt>/<dd> pair in a <dl>.
 		void add_fact(Wt::WContainerWidget* list, const std::string& term, const std::string& value,
 		              const std::string& value_style = {})
@@ -334,8 +328,10 @@ namespace admin
 					                               m_adoption.refusal)
 					  ->setId("review-only-delete");
 				}
-				auto* const row    = add_button_row(m_actions);
-				auto* const remove = ui::add_button(row, "Delete file", ui::button_kind::destructive, "review-delete");
+				auto* const row = ui::add_form_actions(m_actions);
+				// At the row's far left, apart from the rest (ui::add_form_actions).
+				auto* const remove = ui::add_button(ui::form_actions_start(row), "Delete file",
+				                                    ui::button_kind::destructive, "review-delete");
 				remove->clicked().connect(handler([remove](unlisted_review& r) { r.show_delete_confirmation(*remove); }));
 				Wt::WPushButton* adopt = nullptr;
 				if(m_adoption.refusal.empty())
@@ -380,11 +376,11 @@ namespace admin
 				// the file can be added under the one a page is waiting for.
 				m_chooser = std::make_unique<key_chooser>(form, "review-adopt", current_missing_images(m_ctx), m_key);
 
-				auto* const row  = add_button_row(form);
-				auto* const next = ui::add_button(row, "Continue", ui::button_kind::primary, "review-adopt-continue");
+				auto* const row = ui::add_form_actions(form);
 				// Not plain "Cancel": the question this form leads to has a way
 				// back of its own, and the two say what each gives up.
 				auto* const back = ui::add_button(row, "Cancel adding", ui::button_kind::secondary, "review-cancel");
+				auto* const next = ui::add_button(row, "Continue", ui::button_kind::primary, "review-adopt-continue");
 				next->clicked().connect(handler([next](unlisted_review& r) { r.continue_adopt(*next); }));
 				back->clicked().connect(handler([](unlisted_review& r) {
 					r.m_status.clear();
@@ -487,8 +483,9 @@ namespace admin
 			void show_choices_focusing(bool focus)
 			{
 				m_actions->clear();
-				auto* const row    = add_button_row(m_actions);
-				auto* const remove = ui::add_button(row, "Remove image", ui::button_kind::destructive, "review-remove");
+				auto* const row    = ui::add_form_actions(m_actions);
+				auto* const remove = ui::add_button(ui::form_actions_start(row), "Remove image",
+				                                    ui::button_kind::destructive, "review-remove");
 				remove->clicked().connect(handler([remove](unused_review& r) { r.show_remove_confirmation(*remove); }));
 				if(focus)
 				{

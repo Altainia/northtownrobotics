@@ -31,6 +31,7 @@
 #include "widgets/change_name_page.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
@@ -406,7 +407,7 @@ void members_section::build_signin_form()
 	// to the error summary afterwards, so this never steals it back.
 	username.control->setFocus(true);
 
-	auto* const submit = ui::add_button(form, "Sign in", ui::button_kind::primary);
+	auto* const submit = ui::add_button(ui::add_form_actions(form), "Sign in", ui::button_kind::primary);
 	// formnovalidate, and it is load-bearing on exactly one path.
 	//
 	// Wt's progressive-bootstrap fallback wraps the ENTIRE page body in one
@@ -557,7 +558,8 @@ void members_section::build_reset_form()
 	  add_form_field(form, "reset-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
 	username.control->setAttributeValue("autocomplete", "username");
 
-	auto* const submit = ui::add_button(form, "Email me a link", ui::button_kind::secondary, "reset-request");
+	auto* const submit =
+	  ui::add_button(ui::add_form_actions(form), "Email me a link", ui::button_kind::secondary, "reset-request");
 	// The other half of the pair — see build_signin_form's own comment above
 	// for the mechanism. Without this, a no-JS visitor pressing this button
 	// is refused by the browser over the empty sign-in fields, which have
@@ -1477,8 +1479,8 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	m_email_input = field.control;
 	field.control->setAttributeValue("autocomplete", "email");
 
-	auto* const save =
-	  ui::add_button(section, "Save and send a confirmation link", ui::button_kind::primary, "email-save");
+	auto* const save = ui::add_button(ui::add_form_actions(section), "Save and send a confirmation link",
+	                                  ui::button_kind::primary, "email-save");
 	save->clicked().connect([this, summary, field] {
 		// ui::actor_check's call-site rule: nothing after a sign-out.
 		if(!m_check())

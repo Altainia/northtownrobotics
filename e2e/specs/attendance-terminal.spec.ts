@@ -13,6 +13,7 @@ import {
   setAttendanceNumber,
 } from '../accounts';
 import { expectToastContaining } from '../toasts';
+import { openRegisterTerminal, registerTerminalInPopup } from '../terminals';
 
 // The door terminal's endpoint, driven EXACTLY as docs/attendance-terminal-
 // protocol.md tells the terminal's builders to drive it: register through the
@@ -121,9 +122,7 @@ test.describe('the door terminal endpoint', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Attendance terminals' })).toBeVisible();
       await expect(terminalsTab).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]')).toHaveCount(1);
-      await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-      await expectToastContaining(page, `Registered ${TERMINAL}.`);
-      key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+      key = await registerTerminalInPopup(page, TERMINAL);
       // §2: 43 characters of letters, digits, - and _.
       expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
       await expect(terminalRow(page).locator('.terminal-last-seen')).toHaveText('Never');
@@ -277,6 +276,69 @@ test.describe('the door terminal endpoint', () => {
       }
       if (granted) {
         await removeAttendanceEditing(page, attendanceAdminCredentials.username);
+      }
+    }
+  });
+
+  // Forms polish (spec 2026-12-17-forms-polish, Terminals): with scripts,
+  // Register terminal is a popup. A refusal keeps the typing; the key is shown
+  // only in the popup, with Copy and Done; the row is in the table at once;
+  // closing asks nothing and empties the popup. Runs after the test above has
+  // claimed the admin's account.
+  test('Register terminal is a popup: a refusal keeps the typing, the key is shown in it once, and closing empties it', async ({
+    page,
+  }) => {
+    const name = 'E2E popup door';
+    let registered = false;
+    await signIn(page);
+    try {
+      await gotoSettled(page, '/attendance/terminals');
+      await expect(page.locator('#terminal-name')).toHaveCount(0);
+      await openRegisterTerminal(page);
+      const dialog = page.locator('dialog#terminal-dialog[open]');
+      // Cancel first, Register last.
+      const cancel = (await dialog.locator('#terminal-cancel').boundingBox())!;
+      const register = (await dialog.locator('#terminal-register').boundingBox())!;
+      expect(cancel.x + cancel.width).toBeLessThanOrEqual(register.x);
+
+      // Spaces only: refused in the popup, the typing kept.
+      await page.locator('#terminal-name').fill('   ');
+      await clickSettled(page, '#terminal-register');
+      await expect(dialog.locator('#terminal-dialog-summary')).toContainText('it needs a name');
+      await expect(page.locator('#terminal-name')).toHaveValue('   ');
+      await expect(page.locator('#terminal-name')).toHaveAttribute('aria-invalid', 'true');
+
+      await page.locator('#terminal-name').fill(name);
+      await page.locator('#terminal-name').press('Enter');
+      await expectToastContaining(page, `Registered ${name}.`);
+      registered = true;
+      await expect(dialog.locator('#terminal-dialog-title')).toContainText(`The key for ${name}`);
+      await expect(dialog.locator('#terminal-key')).toHaveText(/^[A-Za-z0-9_-]{43}$/);
+      await expect(dialog.locator('#terminal-key-copy')).toHaveAccessibleName('Copy key');
+      // The row is in the table behind the popup already, and the key is in
+      // nothing outside the popup.
+      await expect(page.locator('#terminals-table .terminal-row', { hasText: name })).toHaveCount(1);
+      await expect(page.locator('#terminal-key')).toHaveCount(1);
+
+      // Escape closes with no question, and the key leaves the page.
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog#terminal-dialog[open]')).toHaveCount(0);
+      await expect(page.locator('dialog#terminal-dialog-confirm[open]')).toHaveCount(0);
+      await expect(page.locator('#terminal-key')).toHaveCount(0);
+      await expect(page.locator('#terminal-register-open')).toBeFocused();
+
+      // Opened again, it is the empty name form.
+      await openRegisterTerminal(page);
+      await expect(page.locator('#terminal-name')).toHaveValue('');
+      await expect(page.locator('#terminal-dialog-summary')).not.toBeVisible();
+      await clickSettled(page, '#terminal-cancel');
+      await expect(page.locator('dialog#terminal-dialog[open]')).toHaveCount(0);
+    } finally {
+      if (registered) {
+        await gotoSettled(page, '/attendance/terminals');
+        await clickSettled(page, page.getByRole('button', { name: `Revoke ${name}`, exact: true }));
+        await clickSettled(page, page.getByRole('button', { name: `Revoke ${name} now`, exact: true }));
+        await expectToastContaining(page, `Revoked ${name}.`);
       }
     }
   });

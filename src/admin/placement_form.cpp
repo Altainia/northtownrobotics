@@ -9,9 +9,11 @@
 #include "admin/draft_checks.hpp"
 #include "admin/placed_image_field.hpp"
 #include "text.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -54,16 +56,17 @@ namespace admin
 		const auto alt =
 		  add_form_field(alt_part, "placement-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), false);
 		alt.control->setValueText(Wt::WString::fromUTF8(initial.decorative ? std::string{} : initial.alt_text));
+		// As every place's fields have them (add_place_fields): the hint
+		// under Alt text, and a circled "?" for Alt text and for Credit.
 		auto* const alt_help = ui::add_paragraph(alt_part, "Describe what this image shows here.", "field-help");
-		alt_help->setId("placement-alt-help");
-		alt.control->setAttributeValue("aria-describedby", "placement-alt-help placement-alt-error");
+		alt_help->setId("placement-alt-hint");
+		alt.control->setAttributeValue("aria-describedby", "placement-alt-hint placement-alt-error");
+		ui::add_field_help(alt, "Alt text", std::string{alt_text_help});
 
 		const auto credit =
 		  add_form_field(form, "placement-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
 		credit.control->setValueText(Wt::WString::fromUTF8(initial.credit));
-		ui::add_paragraph(form, "Optional. Who took the photo, if they should be named on the site.", "field-help")
-		  ->setId("placement-credit-help");
-		credit.control->setAttributeValue("aria-describedby", "placement-credit-help placement-credit-error");
+		ui::add_field_help(credit, "Credit", std::string{credit_help});
 
 		form_field caption;
 		if(album)
@@ -72,8 +75,7 @@ namespace admin
 			caption.control->setValueText(Wt::WString::fromUTF8(initial.caption));
 		}
 
-		auto* const actions = form->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("admin-actions");
+		auto* const actions = ui::add_form_actions(form);
 		if(back)
 		{
 			auto* const back_button = ui::add_button(actions, "Back", ui::button_kind::secondary, "placement-back");

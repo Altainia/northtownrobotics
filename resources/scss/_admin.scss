@@ -564,6 +564,27 @@ html.board-pen-near .section-list > [data-drag='on'] > details > summary {
   margin-bottom: v.$space-lg;
 }
 
+// The key in Register terminal's popup, with Copy beside it.
+.terminal-key-row {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+
+  .terminal-key {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+}
+
+.terminal-key-copy-status {
+  color: v.role(text-muted);
+
+  &:not(:empty) {
+    margin-top: v.$space-xs;
+  }
+}
+
 // A screen's heading with its primary action opposite it
 // (admin_shell::heading_actions). Wraps under the heading on a phone.
 .admin-heading {
@@ -748,6 +769,13 @@ html.board-pen-near .section-list > [data-drag='on'] > details > summary {
 
 .account-manage-label {
   font-weight: 600;
+}
+
+// A label with its circled "?" (the attendance number's).
+.account-manage-label-help {
+  display: flex;
+  align-items: center;
+  gap: v.$space-xs;
 }
 
 .account-manage-value {
@@ -1245,9 +1273,6 @@ html.board-pen-near .people-grid[data-drag='on'] > li > [data-person-index] {
   margin-top: v.$space-md;
 }
 
-.album-photo-actions {
-  margin-top: v.$space-md;
-}
 
 // Without JavaScript a tile is a link to its photo's own page: the tile's
 // look, its words not underlined, its frame in the brand colour on hover.
@@ -1553,19 +1578,12 @@ a.person-card:hover {
   margin-bottom: v.$space-md;
 }
 
-// The person form's last row: "On the site" (or Publish / Unpublish without
-// JavaScript) at the left, Save and Delete pushed to the right edge; on a
-// phone the buttons wrap under it, still at the right.
-.person-actions {
-  align-items: center;
-  justify-content: space-between;
-}
-
-.person-actions-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  margin-inline-start: auto;
+// The person form's last row is a .form-actions (ui::add_form_actions): "On
+// the site" (or Publish / Unpublish without JavaScript) and Delete in its
+// start slot at the left, Save at the right; on a phone Save wraps under
+// them, still at the right.
+.person-actions .form-actions-start {
+  gap: v.$space-md;
 }
 
 .person-back {
@@ -1637,9 +1655,6 @@ div.media-image-picture {
   color: v.role(text-muted);
 }
 
-.media-image-actions {
-  margin-top: v.$space-md;
-}
 
 .media-replace {
   margin-top: v.$space-md;

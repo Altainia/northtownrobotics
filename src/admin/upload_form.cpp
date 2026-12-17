@@ -14,6 +14,7 @@
 #include "media/request_limit.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/upload_send.hpp"
 
@@ -91,6 +92,12 @@ namespace admin
 		                         "var e=document.getElementById('" +
 		                         file_upload->id() +
 		                         "');"
+		                         // A description set on the control (a field's "?"
+		                         // help) belongs on the real <input> inside the
+		                         // <form> the upgrade puts in its place.
+		                         "var i=e&&e.tagName!=='INPUT'&&e.querySelector&&e.querySelector('input[type=file]');"
+		                         "var d=e&&e.getAttribute('aria-describedby');"
+		                         "if(i&&d&&!i.getAttribute('aria-describedby'))i.setAttribute('aria-describedby',d);"
 		                         "var f=e&&e.querySelector&&e.querySelector('iframe');"
 		                         "if(!f)return false;"
 		                         "f.setAttribute('aria-hidden','true');"
@@ -192,7 +199,8 @@ namespace admin
 
 		add_upload_preview(form_host, file_group, id_prefix);
 
-		auto* const submit = ui::add_button(form_host, "Upload", ui::button_kind::primary, id_prefix + "-submit");
+		auto* const submit =
+		  ui::add_button(ui::add_form_actions(form_host), "Upload", ui::button_kind::primary, id_prefix + "-submit");
 
 		// upload() only actually starts an asynchronous upload when
 		// JavaScript is present (canUpload()); without it, the browser's

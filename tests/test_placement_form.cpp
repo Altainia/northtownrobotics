@@ -247,7 +247,7 @@ TEST_CASE("the picker's placement step asks Decorative only first too", "[placem
 	Wt::WContainerWidget       root;
 
 	admin::add_placement_form(&root, listed(), false, {}, [](admin::placement) {});
-	check_decorative_first(root, "placement", "placement-alt-help");
+	check_decorative_first(root, "placement", "placement-alt-hint");
 }
 
 // Without scripts every field shows, so Alt text can hold words under a

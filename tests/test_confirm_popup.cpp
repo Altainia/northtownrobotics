@@ -608,12 +608,12 @@ TEST_CASE("a scripted question has a popup question's structure, under its own a
 	CHECK(html.find("id=\"leave-keep\"") < html.find("id=\"leave-discard\""));
 
 	// The same containers around them: .confirm-dialog > .confirm-body
-	// [data-confirm] > .confirm-actions.
+	// [data-confirm] > .form-actions.
 	CHECK(dialog->hasStyleClass("confirm-dialog"));
 	CHECK(asked->hasStyleClass("confirm-dialog"));
 	auto* const body = answers.safe->parent()->parent();
 	REQUIRE(body != nullptr);
-	CHECK(answers.safe->parent()->hasStyleClass("confirm-actions"));
+	CHECK(answers.safe->parent()->hasStyleClass("form-actions"));
 	CHECK(body->hasStyleClass("confirm-body"));
 	CHECK(html.find("data-confirm=\"\"") != std::string::npos);
 }

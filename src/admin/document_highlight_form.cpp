@@ -23,6 +23,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -171,11 +172,12 @@ namespace admin
 
 		m_group->setCheckedButton(has_end ? m_until : m_indefinitely);
 
-		auto* const actions = addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("documents-form-actions documents-highlight-actions");
+		auto* const actions = ui::add_form_actions(this);
 		if(highlighted)
 		{
-			auto* const stop = ui::add_button(actions, "Stop highlighting", ui::button_kind::secondary, id_of("stop"));
+			// A removal that is not a question's answer: at the row's far left.
+			auto* const stop = ui::add_button(ui::form_actions_start(actions), "Stop highlighting",
+			                                  ui::button_kind::secondary, id_of("stop"));
 			stop->setAttributeValue("formnovalidate", "formnovalidate");
 			stop->clicked().connect([this] { press_stop(); });
 		}

@@ -7,6 +7,7 @@
 
 #include "build_version.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -83,14 +84,13 @@ namespace ui
 		add_heading(question_header, "h2", "Discard what you've entered?")->setId(id + "-confirm-q");
 		auto* const question_body = question_dialog->addNew<Wt::WContainerWidget>();
 		question_body->setStyleClass("modal-dialog-body");
-		auto* const actions = question_body->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("confirm-actions");
-		const auto add_question_button = [actions](const std::string& button_id, const std::string& label,
-		                                           button_kind kind, const std::string& action) {
-			auto* const button = add_button(actions, label, kind, button_id);
-			button->setAttributeValue("type", "button");
-			button->setAttributeValue("data-dialog-action", action);
-			return button;
+		auto* const actions             = add_form_actions(question_body);
+		const auto  add_question_button = [actions](const std::string& button_id, const std::string& label,
+                                               button_kind kind, const std::string& action) {
+      auto* const button = add_button(actions, label, kind, button_id);
+      button->setAttributeValue("type", "button");
+      button->setAttributeValue("data-dialog-action", action);
+      return button;
 		};
 		// The safe answer first, and the one showModal() focuses.
 		add_question_button(id + "-keep", "Keep editing", button_kind::secondary, "keep")

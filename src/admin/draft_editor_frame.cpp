@@ -25,6 +25,7 @@
 #include "widgets/date_text.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
@@ -506,9 +507,8 @@ namespace admin
 			m_confirm->details(box);
 		}
 
-		auto* const actions = box->addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("admin-actions");
-		auto* const keep = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
+		auto* const actions = ui::add_form_actions(box);
+		auto* const keep    = ui::add_button(actions, "Keep editing", ui::button_kind::secondary, "confirm-keep");
 		if(!in_popup)
 		{
 			// The safe answer takes the focus, as ui::inline_focus::safe has

@@ -22,6 +22,7 @@ import {
   setAttendanceNumber,
 } from '../accounts';
 import { expectToast, expectToastContaining } from '../toasts';
+import { registerTerminalInPopup } from '../terminals';
 
 // The attendance screens (attendance spec §5), end to end: entries posted
 // through the terminal endpoint show in the coach table and on the student's
@@ -229,9 +230,7 @@ test.describe('the attendance screens', () => {
 
       // A terminal, and a visit through it: in now, out 90 seconds later.
       await gotoSettled(page, '/attendance/terminals');
-      await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
-      await expectToastContaining(page, `Registered ${TERMINAL}.`);
-      key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+      key = await registerTerminalInPopup(page, TERMINAL);
 
       let arrivedAt = new Date(Date.now() + 1_000);
       if (chicagoDay(arrivedAt) !== chicagoDay(new Date(arrivedAt.getTime() + 90_000))) {

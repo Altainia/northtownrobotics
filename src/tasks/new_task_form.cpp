@@ -21,6 +21,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -130,7 +131,7 @@ namespace tasks
 		m_assignees = addNew<assignee_picker>("task-assignees", std::move(options), std::vector<long long>{});
 		m_assignees->addStyleClass("new-task-assignees");
 
-		auto* const actions = add_tag(this, "div", "new-task-actions");
+		auto* const actions = ui::add_form_actions(this);
 		add_form_button(actions, "task-create-open", "Create and open", ui::button_kind::secondary)
 		  ->clicked()
 		  .connect([this] { create(true); });

@@ -52,8 +52,11 @@ A site **administrator** registers the terminal on the site:
 
 1. Sign in, open **Site administration**, and choose **Manage attendance terminals** (the page is
    `/attendance/terminals`).
-2. Type a name, such as `Front door`, and press **Register terminal**.
-3. The site shows the terminal's **key** once. It is 43 characters of letters, digits, `-` and
+2. Press **Register terminal**, type a name, such as `Front door`, and press **Register**. (In a
+   browser without JavaScript the name field and its **Register terminal** button are on the page
+   itself.)
+3. The site shows the terminal's **key** once, in the same popup, with a **Copy** button; closing
+   the popup removes it from the page. It is 43 characters of letters, digits, `-` and
    `_`, for example `q3V1bWJlcnMtYXJlLW5vdC1rZXlzLWJ1dC10aGlzLWl`. The site keeps only a SHA-256
    fingerprint of it and can never show it again.
 4. Put the key on the terminal by hand (typed, or copied over SSH onto the device). If it is lost

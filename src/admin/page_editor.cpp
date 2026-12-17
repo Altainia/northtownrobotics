@@ -1583,19 +1583,10 @@ namespace admin
 					                                     std::make_unique<Wt::WLineEdit>(), false);
 					fields.asset_key.control->setValueText(Wt::WString::fromUTF8(section.asset_key));
 
-					auto* const help = add_paragraph(block, std::string{type_info.asset_key_help}, "field-help");
-					help->setId(asset_id + "-help");
-					// add_form_field already pointed aria-describedby at the
-					// error element; both ids have to be listed or naming the
-					// help text silently unnames the error.
-					fields.asset_key.control->setAttributeValue("aria-describedby",
-					                                            asset_id + "-help " + asset_id + "-error");
+					// Its help behind the label's "?" alone, and in the field's
+					// description after its error.
 					ui::add_field_help(fields.asset_key, std::string{type_info.asset_key_label},
 					                   std::string{type_info.asset_key_help});
-					// Its help is the paragraph above, word for word: the field
-					// stays described by the paragraph alone, not twice.
-					fields.asset_key.control->setAttributeValue("aria-describedby",
-					                                            asset_id + "-help " + asset_id + "-error");
 
 					// Only where the key names an image: a gallery's is an
 					// album name.

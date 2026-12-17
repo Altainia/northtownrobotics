@@ -36,6 +36,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -864,12 +865,15 @@ namespace admin
 					}
 				}
 
-				auto* const actions = add_tag(box, "div", "admin-actions media-image-actions");
+				// Delete… at the row's far left, apart from Replace file…
+				// (ui::add_form_actions).
+				auto* const actions = ui::add_form_actions(box);
 				if(popup)
 				{
 					build_replace(box, actions, asset.key);
-					auto* const remove = ui::add_button(actions, "Delete…", ui::button_kind::destructive,
-					                                    "asset-delete-" + asset_id_part(asset.key));
+					auto* const remove =
+					  ui::add_button(ui::form_actions_start(actions), "Delete…", ui::button_kind::destructive,
+					                 "asset-delete-" + asset_id_part(asset.key));
 					remove->clicked().connect([this, remove, key = asset.key] {
 						if(signed_out())
 						{
@@ -890,7 +894,7 @@ namespace admin
 					                    "field-help")
 					    ->setId("media-replace-nojs");
 				  });
-				show_page_actions(add_tag(actions, "div", "media-delete-host"), asset.key, false);
+				show_page_actions(add_tag(ui::form_actions_start(actions), "div", "media-delete-host"), asset.key, false);
 			}
 
 			// Replace file…: the upload form with the key fixed, revealed in

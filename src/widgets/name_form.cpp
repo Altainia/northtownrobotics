@@ -10,6 +10,7 @@
 #include "auth/display_name_rules.hpp"
 #include "widgets/button.hpp"
 #include "widgets/dirty_form.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -59,16 +60,7 @@ namespace ui
 		m_field             = add_name_field(this, m_options.id, m_options.current);
 		const auto field_id = m_options.id + "-field";
 
-		auto* const actions = addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("name-form-actions");
-
-		m_save = add_button(actions, "Save", button_kind::primary, m_options.id + "-save");
-		// Without JavaScript the press is a native submit of the page-wide Wt
-		// form; nothing here is `required`, but this keeps the browser out of
-		// it should that change: the server answers every refusal.
-		m_save->setAttributeValue("formnovalidate", "formnovalidate");
-		follow_dirty(m_save, m_form_id, "Save", field_id);
-		m_save->clicked().connect(this, &name_form::submit);
+		auto* const actions = add_form_actions(this);
 
 		switch(m_options.cancel)
 		{
@@ -90,6 +82,15 @@ namespace ui
 			break;
 		}
 		}
+
+		// The act last (ui::add_form_actions).
+		m_save = add_button(actions, "Save", button_kind::primary, m_options.id + "-save");
+		// Without JavaScript the press is a native submit of the page-wide Wt
+		// form; nothing here is `required`, but this keeps the browser out of
+		// it should that change: the server answers every refusal.
+		m_save->setAttributeValue("formnovalidate", "formnovalidate");
+		follow_dirty(m_save, m_form_id, "Save", field_id);
+		m_save->clicked().connect(this, &name_form::submit);
 
 		m_field.control->enterPressed().connect(this, &name_form::submit);
 	}

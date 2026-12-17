@@ -2994,7 +2994,7 @@ TEST_CASE("without JavaScript the person's page asks in place, and an unticked b
 			REQUIRE(previous != nullptr);
 			CHECK(find_by_id<Wt::WCheckBox>(*form, "person-save-photo-replaced") == nullptr);
 			CHECK(previous->isChecked());
-			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->parent()->isHidden());
+			CHECK(find_by_id<Wt::WWidget>(*form, row.prefix + "-save-0")->parent()->isHidden());
 
 			// The post leaves the previous-photo box out: unticked.
 			previous->setChecked(false);
@@ -3030,7 +3030,7 @@ TEST_CASE("without JavaScript Cancel on the Save question saves nothing and puts
 	REQUIRE(find_by_id<Wt::WWidget>(*widget, "person-save-photo-safe") != nullptr);
 	click(*widget, "person-save-photo-safe");
 	CHECK(find_by_id<Wt::WWidget>(*widget, "person-save-photo-action") == nullptr);
-	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-save-0")->parent()->parent()->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*widget, "staff-save-0")->parent()->isHidden());
 	CHECK(fixture.manifest.load().document.staff[0].asset_key == "coach.photo");
 	CHECK(find_by_id<Wt::WFormWidget>(*widget, "staff-asset-0")->valueText() == "spare.photo");
 }

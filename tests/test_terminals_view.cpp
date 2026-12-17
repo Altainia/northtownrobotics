@@ -1,5 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -51,7 +53,8 @@ namespace
 	};
 } // namespace
 
-TEST_CASE("an admin registers a terminal, and its key is shown once and works", "[terminals_view]")
+TEST_CASE("an admin registers a terminal in a popup, and its key is shown there once and works",
+          "[terminals_view]")
 {
 	Wt::Test::WTestEnvironment  environment;
 	Wt::WApplication            app{environment};
@@ -60,11 +63,77 @@ TEST_CASE("an admin registers a terminal, and its key is shown once and works", 
 	auto                        widget = f.open();
 
 	CHECK(render(*widget).find("No terminal has been registered yet.") != std::string::npos);
+	// With JavaScript the page has a button, not the form.
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "terminal-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "terminal-name") == nullptr);
+	CHECK_FALSE(dialog->is_open());
+	click(*widget, "terminal-register-open");
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "Register a terminal");
+	REQUIRE(find_by_id<Wt::WWidget>(*dialog, "terminal-name") != nullptr);
+	// Cancel first, Register last.
+	auto* const cancel = find_by_id<Wt::WPushButton>(*dialog, "terminal-cancel");
+	auto* const submit = find_by_id<Wt::WPushButton>(*dialog, "terminal-register");
+	REQUIRE(cancel != nullptr);
+	REQUIRE(submit != nullptr);
+	CHECK(render(*dialog).find("terminal-cancel") < render(*dialog).find("id=\"terminal-register\""));
+
+	type_into(*dialog, "terminal-name", "  Front door ");
+	click(*dialog, "terminal-register");
+
+	// The key, in the popup and nowhere else.
+	CHECK(dialog->is_open());
+	CHECK(dialog->title() == "The key for Front door");
+	const auto key = text_of(*dialog, "terminal-key");
+	REQUIRE(key.size() == 43);
+	const auto terminal = f.store.terminal_for_key(key);
+	REQUIRE(terminal.has_value());
+	CHECK(terminal->name == "Front door");
+	auto* const copy = find_by_id<Wt::WPushButton>(*dialog, "terminal-key-copy");
+	REQUIRE(copy != nullptr);
+	CHECK(copy->attributeValue("data-copy-text").toUTF8() == key);
+	CHECK(find_by_id<Wt::WPushButton>(*dialog, "terminal-key-done") != nullptr);
+	CHECK(test_support::toast_said().find("Registered Front door.") != std::string::npos);
+	// The new row is in the table behind it at once.
+	auto* const table = find_by_id<Wt::WWidget>(*widget, "terminals-table");
+	REQUIRE(table != nullptr);
+	CHECK(render(*table).find("Front door") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*table, "terminal-key") == nullptr);
+
+	// Closed however it is (the browser's report of Done, Escape, Close),
+	// nothing holds the key.
+	dialog->browser_closed().emit(dialog->open_serial());
+	CHECK_FALSE(dialog->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "terminal-key") == nullptr);
+	CHECK(render(*widget).find(key) == std::string::npos);
+	CHECK(render(*f.open()).find(key) == std::string::npos);
+
+	// Opened again, it asks for a name, empty.
+	click(*widget, "terminal-register-open");
+	CHECK(dialog->title() == "Register a terminal");
+	REQUIRE(find_by_id<Wt::WLineEdit>(*dialog, "terminal-name") != nullptr);
+	CHECK(find_by_id<Wt::WLineEdit>(*dialog, "terminal-name")->valueText().empty());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "terminal-key") == nullptr);
+}
+
+TEST_CASE("without JavaScript a terminal is registered in the page, and its key is shown once", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	auto                        widget = f.open();
+
+	CHECK(find_by_id<Wt::WWidget>(*widget, "terminal-register-open") == nullptr);
 	type_into(*widget, "terminal-name", "  Front door ");
 	click(*widget, "terminal-register");
 
 	const auto key = text_of(*widget, "terminal-key");
 	REQUIRE(key.size() == 43);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "terminal-key-panel") != nullptr);
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "terminal-dialog")->is_open());
 	const auto terminal = f.store.terminal_for_key(key);
 	REQUIRE(terminal.has_value());
 	CHECK(terminal->name == "Front door");
@@ -79,9 +148,30 @@ TEST_CASE("an admin registers a terminal, and its key is shown once and works", 
 	CHECK(render(*f.open()).find(key) == std::string::npos);
 }
 
-TEST_CASE("a terminal with no name is refused and nothing is registered", "[terminals_view]")
+TEST_CASE("a terminal with no name is refused in the popup, the typing kept, and nothing is registered",
+          "[terminals_view]")
 {
 	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	terminals_fixture           f;
+	auto                        widget = f.open();
+
+	click(*widget, "terminal-register-open");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "terminal-dialog");
+	type_into(*dialog, "terminal-name", "   ");
+	click(*dialog, "terminal-register");
+	CHECK(dialog->is_open());
+	CHECK(text_of(*dialog, "terminal-name-error").find("Give the terminal a name") != std::string::npos);
+	CHECK(text_of(*dialog, "terminal-dialog-summary").find("it needs a name") != std::string::npos);
+	CHECK(find_by_id<Wt::WLineEdit>(*dialog, "terminal-name")->valueText().toUTF8() == "   ");
+	CHECK(f.store.terminals().empty());
+}
+
+TEST_CASE("without JavaScript a terminal with no name is refused and nothing is registered", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
 	Wt::WApplication            app{environment};
 	test_support::toast_capture toasts;
 	terminals_fixture           f;
@@ -184,9 +274,12 @@ TEST_CASE("an admin demoted while the screen is open is refused at the press", "
 	CHECK(render(*widget).find("you are no longer permitted to manage attendance terminals") != std::string::npos);
 
 	// Nor can they register one.
-	type_into(*widget, "terminal-name", "Back door");
-	click(*widget, "terminal-register");
+	click(*widget, "terminal-register-open");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "terminal-dialog");
+	type_into(*dialog, "terminal-name", "Back door");
+	click(*dialog, "terminal-register");
 	CHECK(f.store.terminals().size() == 1);
+	CHECK_FALSE(dialog->is_open());
 }
 
 TEST_CASE("refused entries are listed with a sentence for each reason", "[terminals_view]")

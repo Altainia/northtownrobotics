@@ -83,11 +83,6 @@
   margin-bottom: v.$space-md;
 }
 
-.confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-}
 
 .inline-confirmation {
   margin: v.$space-md 0;
@@ -142,12 +137,6 @@
   font-family: monospace;
 }
 
-.review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  margin-top: v.$space-md;
-}
 
 // The "this needs JavaScript" sentence that stands in for a Review button:
 // true only without it, so hidden the moment nav.js marks the page scripted,

@@ -141,6 +141,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-15-dynamic-updates-design.md` — open tabs catching up by themselves: a tick
   from each visible tab, the header icons within a minute, the task board and Accounts in place within five seconds,
   and why it polls rather than pushes
+- `docs/superpowers/specs/2026-12-17-forms-polish-design.md` — one order for every form's buttons (`form_actions`), help
+  text moved behind the circled "?", the claim link's box, and registering a terminal as a popup
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -194,7 +196,7 @@ sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected
 `notification_badge` as an attendance source). `docs/attendance-terminal-protocol.md` is the
 contract for the separate Pi terminal project. **An attendance number is the student's school ID: exactly six ASCII digits**
 (`attendance::number_digits`, `valid_number`; kept as typed, so leading zeros survive), refused otherwise by
-Manage (whose field carries the hint `#attendance-number-hint-<id>`, "The student's 6-digit school ID.") and
+Manage (whose label carries the circled "?" `#attendance-number-<id>-help-button`, "The student's 6-digit school ID.") and
 answered `malformed` by the terminal endpoint.
 Its display follow-up (spec `2026-11-26-attendance-display-design.md`) is complete: every date and
 time the attendance screens print goes through `src/display/date_format.hpp`, in the order and
@@ -241,7 +243,9 @@ Content tab), every tab a page link with `ui::in_session`. Both rows come from `
 open a screen under it, and Content leads to `admin::content_landing(access)` (Pages for a coach or
 a drafter, Photos for an uploader, whose top row is Content alone); the Inbox tab is "Inbox" with a
 count badge, its accessible name "Inbox N unhandled", plain "Inbox" at zero; the dashboard's terminals section is
-the Terminals tab (`/attendance/terminals`). **Public pages** are one centered column: the page
+the Terminals tab (`/attendance/terminals`), whose Register terminal is a popup with scripts (`#terminal-register-open`,
+`#terminal-dialog`, built in the constructor: the name, then the key shown once in `code#terminal-key` with Copy and
+Done, emptied by every close) and the in-page form and key panel without. **Public pages** are one centered column: the page
 title in the sections' container, text at a 35rem reading width, a section with body text and its
 own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact
 list of links.
@@ -1486,7 +1490,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Sixty-seven headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Sixty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1536,7 +1540,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. The sixty-sixth and sixty-seventh, `list_order` and `list_move`, came with the Sponsors list, so that every list ordered live outside drafts stamps, places, records and withdraws one way. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. The sixty-sixth and sixty-seventh, `list_order` and `list_move`, came with the Sponsors list, so that every list ordered live outside drafts stamps, places, records and withdraws one way. The sixty-eighth, `form_actions`, came with the forms polish, so that every form, popup and question puts its buttons in one order. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -2165,6 +2169,17 @@ wrapper returning what one built, such as `image_picker.cpp`'s `add_tab`), wheth
 and called from another file is not followed. The hooks are collected from C++ by a
 static approximation documented in the test, which follows a hook handed in as a parameter to the
 literals that function's calls pass, and fails when it cannot.
+
+**`src/widgets/form_actions.hpp` and `resources/scss/_form_actions.scss` — where a form's buttons go.**
+`ui::add_form_actions(parent)` is the row under a form, a popup's body or a question (`div.form-actions`, wrapping,
+aligned right): **Cancel, Back or the safe answer first, the act last**, the act `primary` (or `destructive`) and every
+other button `secondary`; a question keeps its safe answer first and focused. A destructive button that is not a
+question's answer (Delete…, Remove from album, Stop highlighting) goes in `ui::form_actions_start(row)`, the row's
+far left; what-next links after a done step (Create another account, Manage this account) are
+`add_form_actions(parent, …, actions_align::start)` (`.form-actions-next`, left, a wider gap). A sticky bar keeps its
+status at the left and its buttons at the right. `tests/js/test_form_actions.mjs` (ctest `form_actions`) fails on a
+`secondary` button after a `primary` one in such a row. A new form's buttons go in this row, never a wrapper class of
+its own.
 
 **`src/widgets/dirty_form.hpp` — when a Save is enabled, and what it says.** `ui::track_dirty(form, id)`
 marks a form for `form_dirty.js` (the id must match `[A-Za-z0-9_-]+` or it throws

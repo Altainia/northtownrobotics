@@ -41,6 +41,7 @@
 #include "widgets/dirty_form.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -233,17 +234,7 @@ namespace admin
 			raw->setValueText(Wt::WString::fromUTF8(title));
 			raw->enterPressed().connect([on_save] { on_save(); });
 
-			auto* const actions = form->addNew<Wt::WContainerWidget>();
-			actions->setStyleClass("documents-form-actions");
-			const std::string label = is_new ? "Add heading" : "Save heading";
-			auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, "documents-heading-save");
-			// Without JavaScript the page is one form: the browser's own
-			// required check would stop the press before the server could say
-			// what is missing in the site's words.
-			save->setAttributeValue("formnovalidate", "formnovalidate");
-			ui::follow_dirty(save, std::string{heading_form_id}, label, summary_id);
-			save->clicked().connect([on_save] { on_save(); });
-
+			auto* const actions = ui::add_form_actions(form);
 			if(popup)
 			{
 				auto* const cancel =
@@ -253,8 +244,17 @@ namespace admin
 			}
 			else
 			{
-				add_back_link(actions);
+				ui::style_as_button(add_back_link(actions), ui::button_kind::secondary);
 			}
+
+			const std::string label = is_new ? "Add heading" : "Save heading";
+			auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, "documents-heading-save");
+			// Without JavaScript the page is one form: the browser's own
+			// required check would stop the press before the server could say
+			// what is missing in the site's words.
+			save->setAttributeValue("formnovalidate", "formnovalidate");
+			ui::follow_dirty(save, std::string{heading_form_id}, label, summary_id);
+			save->clicked().connect([on_save] { on_save(); });
 			return field;
 		}
 
@@ -483,7 +483,12 @@ namespace admin
 			// WFileUpload is not a WFormWidget, so add_form_field cannot label
 			// it; a <label> around it does, whatever element its Ajax upgrade
 			// puts the real <input> in (upload_form.cpp says why at length).
-			auto* const group = addNew<Wt::WContainerWidget>();
+			// The label and its circled "?" side by side: the "?" is never
+			// inside the <label> (a button in a <label> would be what it
+			// labels).
+			auto* const file_field = addNew<Wt::WContainerWidget>();
+			file_field->setStyleClass("documents-file-field");
+			auto* const group = file_field->addNew<Wt::WContainerWidget>();
 			group->setHtmlTagName("label");
 			group->setStyleClass("field");
 			// Named first: the scripts below capture its id.
@@ -494,14 +499,16 @@ namespace admin
 			caption->setStyleClass("field-caption");
 			m_file = group->addNew<Wt::WFileUpload>();
 			m_file->setId("documents-file");
+			// The types and the size limit behind the "?", and in the
+			// control's description (hide_upload_iframe carries it onto the
+			// real <input> under Ajax).
+			ui::add_help_button(file_field, "documents-file", "File",
+			                    media::kind_list(media::file_kinds, ", ") + " or an image (" +
+			                      media::kind_list(media::image_file_kinds, ", ") + "), up to " +
+			                      std::to_string(tasks::attachment_ceiling_mb()) + " MB.");
+			m_file->setAttributeValue("aria-describedby", "documents-file-help-text");
 			hide_upload_iframe(group, m_file);
 
-			ui::add_paragraph(this,
-			                  media::kind_list(media::file_kinds, ", ") + " or an image (" +
-			                    media::kind_list(media::image_file_kinds, ", ") + "), up to " +
-			                    std::to_string(tasks::attachment_ceiling_mb()) + " MB.",
-			                  "field-help")
-			  ->setId("documents-file-hint");
 			ui::add_paragraph(this, std::string{upload_note}, "field-help")->setId("documents-upload-note");
 			m_file_error = addNew<Wt::WText>();
 			m_file_error->setTextFormat(Wt::TextFormat::Plain);
@@ -579,16 +586,7 @@ namespace admin
 		m_roles_error->setInline(false);
 		m_roles_error->setStyleClass("field-error");
 
-		auto* const actions = addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("documents-form-actions");
-		const std::string label = editing.has_value() ? "Save document" : "Add document";
-		auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, "documents-save");
-		// Without JavaScript the page is one form: the browser's own required
-		// check would stop the press before the server could say what is
-		// missing in the site's words.
-		save->setAttributeValue("formnovalidate", "formnovalidate");
-		ui::follow_dirty(save, std::string{document_form_id}, label, m_options.summary_id);
-		save->clicked().connect([this] { press_save(); });
+		auto* const actions = ui::add_form_actions(this);
 		if(m_options.popup)
 		{
 			auto* const cancel = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "documents-cancel");
@@ -597,8 +595,17 @@ namespace admin
 		}
 		else
 		{
-			add_back_link(actions);
+			ui::style_as_button(add_back_link(actions), ui::button_kind::secondary);
 		}
+
+		const std::string label = editing.has_value() ? "Save document" : "Add document";
+		auto* const       save  = ui::add_button(actions, label, ui::button_kind::primary, "documents-save");
+		// Without JavaScript the page is one form: the browser's own required
+		// check would stop the press before the server could say what is
+		// missing in the site's words.
+		save->setAttributeValue("formnovalidate", "formnovalidate");
+		ui::follow_dirty(save, std::string{document_form_id}, label, m_options.summary_id);
+		save->clicked().connect([this] { press_save(); });
 	}
 
 	std::string document_form::read_spool()

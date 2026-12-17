@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "admin/draft_payload.hpp"
@@ -20,6 +21,14 @@ namespace ui
 namespace admin
 {
 	struct draft_field_mark;
+
+	// The circled "?" words for a place's Alt text and Credit: one copy for
+	// add_place_fields and the picker's placement step.
+	inline constexpr std::string_view alt_text_help =
+	  "What a blind visitor's screen reader says in place of the image. Write what a sighted visitor gets from "
+	  "seeing it: who or what is in it and why it's here, in a sentence or two. Don't start with \"Image of\".";
+	inline constexpr std::string_view credit_help =
+	  "Who took or made the image, shown with it on the page. Optional.";
 
 	// The three fields a place's image is described with (alt text per use),
 	// in a box <box_id> (by default <prefix>-placement), in this order:

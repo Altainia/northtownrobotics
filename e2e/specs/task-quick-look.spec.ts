@@ -289,9 +289,9 @@ test.describe('the quick look, as a coach', () => {
     // A same-tab link inside the popup (every link the editor draws there
     // opens a new tab, so the test adds one): form_dirty.js does not ask.
     // The link's own listener stops the navigation, after the document's
-    // capture-phase one has had its say. Inside a static line of help text,
-    // which no Wt update rewrites.
-    await page.locator('#board-dialog #task-form #task-editor-description-help').evaluate((help) => {
+    // capture-phase one has had its say. Inside the description's field
+    // group, which no Wt update here rewrites.
+    await page.locator('#board-dialog #task-form .task-description').evaluate((help) => {
       const link = document.createElement('a');
       link.id = 'e2e-same-tab-link';
       link.href = '/tasks/timeline';

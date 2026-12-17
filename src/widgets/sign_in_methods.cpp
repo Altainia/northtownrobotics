@@ -14,6 +14,7 @@
 #include "widgets/button.hpp"
 #include "widgets/change_password_form.hpp"
 #include "widgets/focus.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -410,15 +411,7 @@ namespace ui
 		m_status.attach(this, prefix + "-summary");
 		m_current = add_password_field(this, prefix + "-current", "Current password", "current-password", true);
 
-		m_actions = addNew<Wt::WContainerWidget>();
-		m_actions->setStyleClass("change-password-actions");
-		m_continue = add_button(m_actions, change == method_change::link_google ? "Continue to Google" : "Continue",
-		                        button_kind::primary, prefix + "-submit");
-		// Without JavaScript the press is a native submit of the page-wide
-		// Wt form; the handler refuses an empty field itself.
-		m_continue->setAttributeValue("formnovalidate", "formnovalidate");
-		m_continue->clicked().connect(this, &method_change_form::submit);
-
+		m_actions = add_form_actions(this);
 		if(mode == method_form_mode::popup)
 		{
 			// A close request, as the dialog's own Close is (dialog.js).
@@ -433,6 +426,13 @@ namespace ui
 			back->setId(prefix + "-back");
 			style_as_button(back, button_kind::secondary);
 		}
+
+		m_continue = add_button(m_actions, change == method_change::link_google ? "Continue to Google" : "Continue",
+		                        button_kind::primary, prefix + "-submit");
+		// Without JavaScript the press is a native submit of the page-wide
+		// Wt form; the handler refuses an empty field itself.
+		m_continue->setAttributeValue("formnovalidate", "formnovalidate");
+		m_continue->clicked().connect(this, &method_change_form::submit);
 
 		m_current.control->enterPressed().connect(this, &method_change_form::submit);
 	}

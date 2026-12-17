@@ -625,6 +625,11 @@ if(NODE_EXECUTABLE)
     NAME    button_system
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_button_system.mjs
   )
+  # In a ui::add_form_actions row the act is last: no primary before a secondary.
+  add_test(
+    NAME    form_actions
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_form_actions.mjs
+  )
   # Every switch goes through ui::form_switch; a checkbox only where kept.
   add_test(
     NAME    switch_system

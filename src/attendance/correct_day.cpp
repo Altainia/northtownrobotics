@@ -19,6 +19,7 @@
 #include "auth/user_db.hpp"
 #include "text.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -345,7 +346,14 @@ namespace attendance
 			row.reason          = add_form_field(row.panel, "correct-void-reason-" + id,
 			                                     "Why set aside the " + time + " " + noun_for(e.kind) + "?",
 			                                     line("", "", max_reason_field), true);
-			auto* const actions = add_tag(row.panel, "div", "correct-void-actions");
+			auto* const actions = ui::add_form_actions(row.panel);
+			if(m_mode == correct_day_mode::popup)
+			{
+				add_form_button(actions, "correct-void-cancel-" + id, "Cancel", ui::button_kind::secondary)
+				  ->clicked()
+				  .connect([this] { open_row(0); });
+				row.panel->hide();
+			}
 			auto* const save =
 			  add_form_button(actions, "correct-void-save-" + id, "Set aside", ui::button_kind::primary);
 			save->setAttributeValue("aria-describedby", "correct-entry-" + id + "-text");
@@ -359,13 +367,6 @@ namespace attendance
 					}
 				}
 			});
-			if(m_mode == correct_day_mode::popup)
-			{
-				add_form_button(actions, "correct-void-cancel-" + id, "Cancel", ui::button_kind::secondary)
-				  ->clicked()
-				  .connect([this] { open_row(0); });
-				row.panel->hide();
-			}
 			// What the day becomes without it: computed now, since it
 			// needs nothing typed, so the page shows it too.
 			auto without = entries;
@@ -439,7 +440,7 @@ namespace attendance
 			m_time.control->changed().connect([this] { update_preview(); });
 		}
 
-		auto* const actions = add_tag(section, "div", "correct-add-actions");
+		auto* const actions = ui::add_form_actions(section);
 		add_form_button(actions, "correct-add", "Add", ui::button_kind::primary)->clicked().connect([this] {
 			add_now();
 		});
@@ -455,7 +456,7 @@ namespace attendance
 			m_warning = ui::add_paragraph(m_preview_box, "", "correct-warning");
 			m_warning->setId("correct-add-warning");
 			m_warning->hide();
-			auto* const confirm_row = add_tag(m_preview_box, "div", "correct-add-actions");
+			auto* const confirm_row = ui::add_form_actions(m_preview_box);
 			m_confirm = add_form_button(confirm_row, "correct-add-confirm", "Confirm", ui::button_kind::primary);
 			m_confirm->setAttributeValue("aria-describedby", "correct-add-after correct-add-warning");
 			m_confirm->clicked().connect([this] { confirm_now(); });

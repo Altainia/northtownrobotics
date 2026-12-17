@@ -26,6 +26,7 @@
 #include "widgets/confirm_popup.hpp"
 #include "widgets/dirty_form.hpp"
 #include "widgets/external_links.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/md_editor.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -315,15 +316,15 @@ namespace tasks
 		auto* const label = section->insertNew<Wt::WLabel>(0);
 		ui::set_plain_text(label, "Description");
 		label->setBuddy(m_description);
-		m_description->setAttributeValue("aria-describedby", "task-editor-description-help");
 		m_description->changed().connect(this, &task_editor::refresh_unsaved);
+		// The Markdown line behind the label's "?", in the field's description
+		// (task-editor-description-help-text).
+		ui::add_field_help(m_description_field, "Description", "Markdown: **bold**, _italic_, [links](https://...).");
 
 		// The shared Markdown editor: a toolbar, Write / Preview and the
 		// server's preview, the same as every other Markdown field.
 		auto* const editor = ui::add_md_editor(section, m_description, "task-description", m_site_url);
 		editor->set_own_links(own_link_mode());
-		ui::add_block(section, "Markdown: **bold**, _italic_, [links](https://...).", "field-help")
-		  ->setId("task-editor-description-help");
 	}
 
 	void task_editor::update_preview()

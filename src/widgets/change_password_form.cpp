@@ -15,6 +15,7 @@
 #include "mail/password_changed_mail.hpp"
 #include "paths.hpp"
 #include "widgets/button.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -89,17 +90,7 @@ namespace ui
 		m_new.control->setAttributeValue("aria-describedby", "change-password-guidance change-password-new-error");
 		m_again = add_password_field(this, "change-password-again", "New password again", "new-password", true);
 
-		auto* const actions = addNew<Wt::WContainerWidget>();
-		actions->setStyleClass("change-password-actions");
-
-		auto* const submit_button =
-		  add_button(actions, "Change password", button_kind::primary, "change-password-submit");
-		// Without JavaScript the click is a native submit of the page-wide
-		// Wt form, which the browser refuses while a `required` field is
-		// empty; the handler refuses an empty field itself (see the sign-in
-		// form's identical attribute in members_section.cpp).
-		submit_button->setAttributeValue("formnovalidate", "formnovalidate");
-		submit_button->clicked().connect(this, &change_password_form::submit);
+		auto* const actions = add_form_actions(this);
 
 		if(mode == change_password_mode::popup)
 		{
@@ -116,6 +107,15 @@ namespace ui
 			back->setId("change-password-back");
 			style_as_button(back, button_kind::secondary);
 		}
+
+		auto* const submit_button =
+		  add_button(actions, "Change password", button_kind::primary, "change-password-submit");
+		// Without JavaScript the click is a native submit of the page-wide
+		// Wt form, which the browser refuses while a `required` field is
+		// empty; the handler refuses an empty field itself (see the sign-in
+		// form's identical attribute in members_section.cpp).
+		submit_button->setAttributeValue("formnovalidate", "formnovalidate");
+		submit_button->clicked().connect(this, &change_password_form::submit);
 
 		// Enter in the last field submits, as on the sign-in form.
 		m_again.control->enterPressed().connect(this, &change_password_form::submit);
