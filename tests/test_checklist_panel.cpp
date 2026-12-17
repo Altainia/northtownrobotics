@@ -1162,3 +1162,116 @@ TEST_CASE("without scripts Uncheck all also unticks a box ticked and not saved",
 	CHECK(toasts.said() == "Nothing to save.");
 	CHECK_FALSE(fx.item(fx.items[0]).checked);
 }
+
+// ---- Dragging an item (plan Task 6) ----
+
+namespace
+{
+	std::string stamp_of(const std::vector<long long>& ids)
+	{
+		std::string out;
+		for(const auto id: ids)
+		{
+			out += (out.empty() ? "" : ",") + std::to_string(id);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a drop moves the item and refocuses its grip", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-drop", {"a", "b", "c"}};
+	auto* const                 panel = fx.panel(app, coach_caps());
+	const auto                  a = fx.items[0], b = fx.items[1], c = fx.items[2];
+
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(c), 0, stamp_of({a, b, c}));
+	CHECK(fx.texts() == std::vector<std::string>{"c", "a", "b"});
+	CHECK(toasts.said() == "Moved “c” to position 1 of 3.");
+	CHECK(panel->focus_target_for_test() == id_of("checklist-item-", c, "-grip"));
+	CHECK(find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", c, "-grip")) != nullptr);
+	// The list is drawn as stored, with its new stamp.
+	CHECK(contains(render(*panel), R"(data-checklist-build=")" + stamp_of({c, a, b}) + R"(")"));
+
+	// A drop back in its own place writes and says nothing.
+	toasts.clear();
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(c), 0, stamp_of({c, a, b}));
+	CHECK(fx.texts() == std::vector<std::string>{"c", "a", "b"});
+	CHECK(toasts.said().empty());
+	CHECK(panel->summary_text().empty());
+}
+
+TEST_CASE("a drop whose neighbours changed is refused and puts the list back", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-drop-stale", {"a", "b", "c"}};
+	auto* const                 panel = fx.panel(app, coach_caps());
+	const auto                  a = fx.items[0], b = fx.items[1], c = fx.items[2];
+
+	// Another tab deletes b, the item drawn before where a lands.
+	REQUIRE(fx.db.delete_item(b, "b").has_value());
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(a), 1, stamp_of({a, b, c}));
+	CHECK(panel->summary_text() == "This list changed since it was shown. Nothing was moved.");
+	CHECK(fx.texts() == std::vector<std::string>{"a", "c"});
+	CHECK(toasts.said().empty());
+	// Redrawn as stored: b is gone, and the grip is focused again.
+	CHECK(find_by_id<Wt::WWidget>(*panel, id_of("checklist-item-", b)) == nullptr);
+	CHECK(contains(render(*panel), R"(data-checklist-build=")" + stamp_of({a, c}) + R"(")"));
+	CHECK(panel->focus_target_for_test() == id_of("checklist-item-", a, "-grip"));
+}
+
+TEST_CASE("a drop naming another checklist's item is ignored", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-drop-other", {"a", "b"}};
+	const auto                  tools = fx.db.add_checklist(fx.task, "Tools", 1).value();
+	const auto                  t     = fx.db.add_items(tools, {"x", "y"}).value();
+	auto* const                 panel = fx.panel(app, coach_caps());
+
+	// Tools' item, said to be in Shopping, with Shopping's stamp.
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(t[1]), 0, stamp_of(fx.items));
+	// An unknown checklist, a junk item id and an unparsable build.
+	panel->drop_for_test("999999", std::to_string(fx.items[1]), 0, stamp_of(fx.items));
+	panel->drop_for_test(std::to_string(fx.checklist), "x1", 0, stamp_of(fx.items));
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(fx.items[1]), 0, "1,,2");
+	panel->drop_for_test(std::to_string(fx.checklist), std::to_string(fx.items[1]), -1, stamp_of(fx.items));
+	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "x", "y"});
+	CHECK(toasts.said().empty());
+	CHECK(panel->summary_text().empty());
+	CHECK(panel->focus_target_for_test().empty());
+}
+
+TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-grip", {"a", "b"}};
+	const auto                 single = fx.db.add_checklist(fx.task, "Single", 1).value();
+	const auto                 only   = fx.db.add_items(single, {"x"}).value();
+
+	auto* const page = fx.panel(app, coach_caps());
+	CHECK(find_by_id<Wt::WPushButton>(*page, id_of("checklist-item-", fx.items[0], "-grip")) != nullptr);
+	CHECK(contains(render(*page), "data-checklist-grip"));
+	CHECK(find_by_id<Wt::WPushButton>(*page, id_of("checklist-item-", only[0], "-grip")) == nullptr);
+	app.root()->removeWidget(page);
+
+	auto* const popup = app.root()->addNew<tasks::checklist_panel>(
+	  fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
+	  tasks::checklist_panel_deps{
+	    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
+	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) == nullptr);
+	CHECK_FALSE(contains(render(*popup), "data-checklist-grip"));
+	CHECK_FALSE(contains(render(*popup), "checklist-drop-bridge"));
+
+	// Nor for a viewer who may not edit.
+	auto* const reader = app.root()->addNew<tasks::checklist_panel>(
+	  fx.db, fx.task, tasks::permissions_for(auth::capabilities_for(auth::role::parent), fx.db.settings()),
+	  tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
+	CHECK_FALSE(contains(render(*reader), "data-checklist-grip"));
+}

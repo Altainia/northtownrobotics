@@ -2,6 +2,7 @@
 
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WSignal.h>
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
@@ -37,6 +38,31 @@ namespace tasks
 		bool                          in_popup{false};  // the quick look: no drag (Task 6)
 		ui::confirm_popup*            confirm{nullptr}; // the screen's (Task 4)
 		std::function<void()>         history_changed;  // a checklist added, renamed or deleted (Task 4)
+	};
+
+	// Where an item's drag reaches the server (resources/js/checklist.js, a
+	// drag_gesture.js configuration): built once in the panel's constructor,
+	// outside the list it redraws, on the task page only. The browser calls
+	// window.ntrChecklistDrop(checklistId, itemId, index, build), which this
+	// defines in its constructor (a session already running scripts) and again
+	// in enableAjax() (a page load's upgrade), never through a JSlot;
+	// `dropped` carries the checklist's id, the item's, the 0-based place it
+	// takes (counted with it taken out) and the checklist's stamp as drawn
+	// (list_order::list_stamp).
+	class checklist_drop_bridge: public Wt::WContainerWidget
+	{
+	public:
+		checklist_drop_bridge();
+
+		Wt::JSignal<std::string, std::string, int, std::string>& dropped() { return m_drop; }
+
+	protected:
+		void enableAjax() override;
+
+	private:
+		void define_drop_function();
+
+		Wt::JSignal<std::string, std::string, int, std::string> m_drop{this, "checklistDrop"};
 	};
 
 	// A task's checklists on the task page and in the quick look, under the
@@ -88,7 +114,10 @@ namespace tasks
 		void delete_checklist_for_test(long long checklist_id);
 		// Without scripts: Save ticks pressed; a box set as a plain post sets
 		// it, without its changed().
-		void           save_ticks_for_test(long long checklist_id);
+		void save_ticks_for_test(long long checklist_id);
+		// A drop as checklist_drop_bridge reports it.
+		void           drop_for_test(const std::string& checklist_id, const std::string& item_id, int index,
+		                             const std::string& build);
 		void           set_box_for_test(long long item_id, bool ticked);
 		bool           menu_outside_armed_for_test() const { return m_menu_outside.armed(); }
 		Wt::JSignal<>& menu_outside_press_for_test() { return m_menu_outside.pressed(); }
@@ -241,6 +270,16 @@ namespace tasks
 		void save_edit();
 		void delete_item(long long item_id);
 		void move_item(long long item_id, int step);
+		// Move up / Move down (`step`) and a drop (no step) alike: the re-check,
+		// task_db::move_item over the list as drawn, the redraw, the focus and
+		// the toast. A drop's stale refusal says list_order's sentence and
+		// refocuses the grip; any other refusal goes to refused().
+		void move_item_to(long long item_id, long long checklist_id, std::size_t to,
+		                  const std::vector<long long>& drawn, std::optional<int> step);
+		// A drop as the bridge reports it: unknown ids or an unreadable build
+		// are ignored without a word, a drop back in place does nothing.
+		void drop_item(const std::string& checklist_id, const std::string& item_id, int index,
+		               const std::string& build);
 
 		// The add area, in a new container at the list's end.
 		void draw_add_area();

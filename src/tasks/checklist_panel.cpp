@@ -10,6 +10,7 @@
 #include <Wt/WPushButton.h>
 
 #include <algorithm>
+#include <charconv>
 #include <utility>
 
 #include "auth/user_db.hpp"
@@ -103,6 +104,25 @@ namespace tasks
 		m_heading = heading;
 		m_menu_outside.pressed().connect([this] { close_menu(); });
 		m_status.attach(this, "task-checklists-summary");
+		if(m_editable && !m_deps.in_popup)
+		{
+			// What a grip does, named by each grip's aria-describedby: with
+			// scripts only, as the grips are. Never in the quick look, where
+			// drag_gesture.js lifts nothing inside the open <dialog>.
+			addNew<ui::scripted_slot>(
+			  [](Wt::WContainerWidget* slot) {
+				  ui::add_paragraph(slot,
+				                    "Drag to move it within its checklist, or press Space or Enter, then the arrow keys.",
+				                    "visually-hidden")
+				    ->setId("checklist-grip-help");
+			  },
+			  [](Wt::WContainerWidget*) {});
+			// Outside m_list, which every redraw replaces: built once.
+			addNew<checklist_drop_bridge>()->dropped().connect(
+			  this, [this](const std::string& checklist, const std::string& item, int index, const std::string& build) {
+				  drop_item(checklist, item, index, build);
+			  });
+		}
 		draw_list();
 	}
 
@@ -356,6 +376,23 @@ namespace tasks
 	void checklist_panel::draw_item_words(row& r, const checklist_item_entry& item, std::size_t index,
 	                                      std::size_t count)
 	{
+		if(m_editable && !m_deps.in_popup && count >= 2)
+		{
+			// The grip, first: with scripts only (drag_gesture.js), never in
+			// the quick look, and only where there is somewhere to go.
+			const auto grip_id = item_id_of(item.id, "-grip");
+			const auto text    = item.text;
+			r.li
+			  ->addNew<ui::scripted_slot>(
+			    [grip_id, text](Wt::WContainerWidget* slot) {
+				    auto* const grip = ui::add_icon_button(slot, ui::icon::grip_vertical, "Move " + text, "Drag to move");
+				    grip->setId(grip_id);
+				    grip->setAttributeValue("data-checklist-grip", "");
+				    grip->setAttributeValue("aria-describedby", "checklist-grip-help");
+			    },
+			    [](Wt::WContainerWidget*) {})
+			  ->setStyleClass("checklist-grip-slot");
+		}
 		const auto box_id = item_id_of(item.id, "-box");
 		const auto by_id  = item_id_of(item.id, "-by");
 		// A box drawn as a box: an item is ticked, not a setting turned on.
@@ -862,12 +899,6 @@ namespace tasks
 		{
 			return;
 		}
-		const auto allowed = may_write();
-		if(!allowed || !*allowed)
-		{
-			return;
-		}
-		const auto             text = drawn->text;
 		std::vector<long long> ids;
 		std::size_t            from = 0;
 		for(const auto& item: m_blocks.at(checklist_id).drawn.items)
@@ -883,10 +914,37 @@ namespace tasks
 		{
 			return;
 		}
-		const auto result = m_db.move_item(item_id, static_cast<std::size_t>(to), ids);
+		move_item_to(item_id, checklist_id, static_cast<std::size_t>(to), ids, step);
+	}
+
+	void checklist_panel::move_item_to(long long item_id, long long checklist_id, std::size_t to,
+	                                   const std::vector<long long>& drawn, std::optional<int> step)
+	{
+		const auto allowed = may_write();
+		if(!allowed || !*allowed)
+		{
+			return;
+		}
+		const auto* item = drawn_item(item_id);
+		if(item == nullptr)
+		{
+			return;
+		}
+		const auto text    = item->text;
+		const auto grip_id = item_id_of(item_id, "-grip");
+		const auto result  = m_db.move_item(item_id, to, drawn);
 		if(!result)
 		{
-			refused(result.error(), checklist_id);
+			if(step.has_value() || result.error() != checklist_error::stale)
+			{
+				refused(result.error(), checklist_id);
+				return;
+			}
+			// A drop whose place has gone: the list goes back as stored now.
+			redraw_checklist(checklist_id);
+			focus_or_fallback(grip_id, checklist_id);
+			m_status.report(std::string{list_order::stale_list_sentence}, std::exchange(m_moved_note, {}));
+			m_settled.emit();
 			return;
 		}
 		if(!redraw_checklist(checklist_id))
@@ -897,23 +955,69 @@ namespace tasks
 		const auto& now      = m_blocks.at(checklist_id).drawn.items;
 		const auto  position = std::ranges::find_if(now, [&](const auto& i) { return i.id == item_id; });
 		const auto  index    = static_cast<std::size_t>(position - now.begin());
-		// The same button, or the other one at an end.
-		const bool  at_top    = index == 0;
-		const bool  at_bottom = index + 1 >= now.size();
-		std::string target    = item_id_of(item_id, step < 0 ? "-up" : "-down");
-		if(step < 0 && at_top)
+		if(!step.has_value())
 		{
-			target = item_id_of(item_id, at_bottom ? "-box" : "-down");
+			focus_or_fallback(grip_id, checklist_id);
 		}
-		else if(step > 0 && at_bottom)
+		else
 		{
-			target = item_id_of(item_id, at_top ? "-box" : "-up");
+			// The same button, or the other one at an end.
+			const bool  at_top    = index == 0;
+			const bool  at_bottom = index + 1 >= now.size();
+			std::string target    = item_id_of(item_id, *step < 0 ? "-up" : "-down");
+			if(*step < 0 && at_top)
+			{
+				target = item_id_of(item_id, at_bottom ? "-box" : "-down");
+			}
+			else if(*step > 0 && at_bottom)
+			{
+				target = item_id_of(item_id, at_top ? "-box" : "-up");
+			}
+			focus(target);
 		}
-		focus(target);
 		m_status.announce("Moved " + quoted(text) + " to position " + std::to_string(index + 1) + " of " +
 		                    std::to_string(now.size()) + ".",
 		                  std::exchange(m_moved_note, {}));
 		m_settled.emit();
+	}
+
+	void checklist_panel::drop_item(const std::string& checklist_text, const std::string& item_text, int index,
+	                                const std::string& build)
+	{
+		const auto id_of_text = [](const std::string& text) -> std::optional<long long> {
+			long long  id  = 0;
+			const auto end = text.data() + text.size();
+			if(text.empty() || text.front() == '+' || text.front() == '-' ||
+			   std::from_chars(text.data(), end, id).ptr != end || id <= 0)
+			{
+				return std::nullopt;
+			}
+			return id;
+		};
+		const auto checklist_id = id_of_text(checklist_text);
+		const auto item_id      = id_of_text(item_text);
+		const auto drawn        = list_order::parse_list_stamp(build);
+		if(!checklist_id || !item_id || !drawn || index < 0 || m_deps.in_popup)
+		{
+			return;
+		}
+		long long  owner = 0;
+		const auto found = drawn_item(*item_id, &owner);
+		if(found == nullptr || owner != *checklist_id)
+		{
+			return;
+		}
+		const auto at = std::ranges::find(*drawn, *item_id);
+		if(at == drawn->end() || static_cast<std::size_t>(index) >= drawn->size())
+		{
+			return;
+		}
+		// Back in its own place: nothing to write, nothing to say.
+		if(static_cast<std::size_t>(at - drawn->begin()) == static_cast<std::size_t>(index))
+		{
+			return;
+		}
+		move_item_to(*item_id, *checklist_id, static_cast<std::size_t>(index), *drawn, std::nullopt);
 	}
 
 	// ---- State ----
@@ -1026,6 +1130,12 @@ namespace tasks
 	void checklist_panel::delete_item_for_test(long long item_id)
 	{
 		delete_item(item_id);
+	}
+
+	void checklist_panel::drop_for_test(const std::string& checklist_id, const std::string& item_id, int index,
+	                                    const std::string& build)
+	{
+		drop_item(checklist_id, item_id, index, build);
 	}
 
 	void checklist_panel::move_item_for_test(long long item_id, int step)
@@ -1923,5 +2033,25 @@ namespace tasks
 			m_status.announce("Saved.", std::exchange(m_moved_note, {}));
 		}
 		m_settled.emit();
+	}
+	checklist_drop_bridge::checklist_drop_bridge()
+	{
+		setId("checklist-drop-bridge");
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			define_drop_function();
+		}
+	}
+
+	void checklist_drop_bridge::define_drop_function()
+	{
+		Wt::WApplication::instance()->doJavaScript("window.ntrChecklistDrop=function(c,i,n,b){" +
+		                                           m_drop.createCall({"c", "i", "n", "b"}) + "};");
+	}
+
+	void checklist_drop_bridge::enableAjax()
+	{
+		Wt::WContainerWidget::enableAjax();
+		define_drop_function();
 	}
 } // namespace tasks

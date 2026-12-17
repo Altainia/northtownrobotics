@@ -404,4 +404,55 @@ test.describe('checklists', () => {
       await context.close();
     }
   });
+
+  test('an item is dragged within its checklist, by mouse and by keyboard', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('drag'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Crate');
+    await addItems(page, cid, ['Alpha', 'Beta', 'Gamma']);
+    const order = () =>
+      page
+        .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+        .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const idOf = async (text: string) =>
+      (await itemRow(page, cid, text).getAttribute('id'))!.replace('checklist-item-', '');
+    const alpha = await idOf('Alpha');
+    const gamma = await idOf('Gamma');
+    const grip = (iid: string) => page.locator(`#checklist-item-${iid}-grip`);
+    await expect(grip(alpha)).toBeVisible();
+
+    // The mouse: Alpha pressed on its grip and let go over the lower part of
+    // Beta's row, where a drop lands after it.
+    await grip(alpha).scrollIntoViewIfNeeded();
+    const from = (await grip(alpha).boundingBox())!;
+    const beta = (await itemRow(page, cid, 'Beta').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, beta.y + beta.height * 0.8, { steps: 12 });
+    await expect(page.locator('body > .checklist-drop-bar')).toBeVisible();
+    await expect(page.locator('body > .checklist-drag-copy')).toHaveText('Alpha');
+    await page.mouse.up();
+    await expectToast(page, 'Moved “Alpha” to position 2 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Alpha', 'Gamma']);
+    await expect(grip(alpha)).toBeFocused();
+    await expect(page.locator('body > .checklist-drop-bar')).toHaveCount(0);
+
+    // The keyboard: Space lifts Gamma, Up moves the bar, Enter drops.
+    await waitForDomQuiet(page);
+    await grip(gamma).focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator(`#checklist-item-${gamma}.is-drag-origin`)).toBeVisible();
+    await expect(page.locator('#drag-status')).toContainText('Lifted Gamma.');
+    await page.keyboard.press('ArrowUp');
+    await expect(page.locator('#drag-status')).toHaveText('Position 2 of 3 in the checklist Crate.');
+    await page.keyboard.press('Enter');
+    await expectToast(page, 'Moved “Gamma” to position 2 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+    await expect(grip(gamma)).toBeFocused();
+
+    // Both written: the order after a reload.
+    await gotoSettled(page, path);
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
 });
