@@ -1,4 +1,6 @@
-// Copy buttons (the claim link's, account_manage.cpp's add_claim_link). A
+// Copy buttons (the claim link's, account_manage.cpp's add_claim_link, and a
+// terminal's key, terminals_view.cpp; data-copy-failed, when given, is what a
+// failed copy says instead of the link's sentence). A
 // control marked data-copy-text copies that text to the clipboard in the
 // browser, so the secret makes no further round trip; data-copied-icon holds
 // the drawing shown for two seconds after. "Copied." is a toast
@@ -57,7 +59,8 @@
     if (!button) return;
     var text = button.getAttribute('data-copy-text') || '';
     var failed = function () {
-      say(button.getAttribute('data-copy-status'), "Couldn't copy. Select the link and copy it.");
+      say(button.getAttribute('data-copy-status'),
+        button.getAttribute('data-copy-failed') || "Couldn't copy. Select the link and copy it.");
     };
     try {
       // Called inside the press, as browsers require.

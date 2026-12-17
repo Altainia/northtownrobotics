@@ -8,6 +8,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -22,9 +23,15 @@
 #include "display/date_format.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "build_version.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/status_region.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
 
@@ -92,6 +99,14 @@ namespace admin
 			void build_refusals(const std::map<long long, std::string>&     names,
 			                    std::optional<const attendance::time_zone*> zone);
 			void register_now();
+			// With JavaScript, Register terminal is a popup (#terminal-dialog):
+			// the name, then the key, which only the popup ever holds.
+			void open_register();
+			void register_in_popup();
+			void show_key(const attendance::registered_terminal& made, const std::string& name);
+			// Takes the popup's contents out of the page (the key with them),
+			// kept until the next open: a close may come from inside them.
+			void empty_dialog();
 			void revoke_now(long long id, const std::string& name);
 			// "Revoke <name>?", asked in m_confirm with JavaScript and in the
 			// terminal's row without (m_confirming), with the same ids.
@@ -125,6 +140,16 @@ namespace admin
 			// revoke has redrawn the row its opener sat in.
 			Wt::WWidget* m_terminals_heading{nullptr};
 			form_field   m_name;
+
+			// Register terminal's popup, outside m_host and built here, as
+			// every <dialog> is. Its contents live in m_dialog_holder, emptied
+			// on every close; the opener is rebuilt with m_host.
+			ui::modal_dialog*            m_dialog{nullptr};
+			status_region                m_dialog_status;
+			Wt::WContainerWidget*        m_dialog_holder{nullptr};
+			std::unique_ptr<Wt::WWidget> m_retired_holder;
+			form_field                   m_popup_name;
+			Wt::WPushButton*             m_open{nullptr};
 		};
 
 		terminals_screen::terminals_screen(const render_context& ctx):
@@ -142,7 +167,142 @@ namespace admin
 
 			m_host    = body()->addNew<Wt::WContainerWidget>();
 			m_confirm = body()->addNew<ui::confirm_popup>("terminal-confirm");
+			m_dialog  = body()->addNew<ui::modal_dialog>("terminal-dialog", "Register a terminal");
+			// However it closes (Done, Close, Escape, a click outside), nothing
+			// holds the key afterwards.
+			m_dialog->closed().connect(this, [this] { empty_dialog(); });
 			build();
+		}
+
+		void terminals_screen::empty_dialog()
+		{
+			if(m_dialog_holder != nullptr)
+			{
+				m_retired_holder = m_dialog->content()->removeWidget(m_dialog_holder);
+				m_dialog_holder  = nullptr;
+			}
+			m_popup_name = form_field{};
+		}
+
+		void terminals_screen::open_register()
+		{
+			empty_dialog();
+			// One new div, so everything below it is written as HTML.
+			m_dialog_holder = m_dialog->content()->addNew<Wt::WContainerWidget>();
+			m_dialog_status.attach(m_dialog_holder, "terminal-dialog-summary", false);
+			auto edit = std::make_unique<Wt::WLineEdit>();
+			edit->setMaxLength(max_terminal_name);
+			edit->setAttributeValue("autocomplete", "off");
+			m_popup_name = add_form_field(m_dialog_holder, "terminal-name", "Terminal name, such as Front door",
+			                              std::move(edit), false);
+			m_popup_name.control->enterPressed().connect(this, [this] { register_in_popup(); });
+
+			auto* const actions = ui::add_form_actions(m_dialog_holder);
+			auto* const cancel  = ui::add_button(actions, "Cancel", ui::button_kind::secondary, "terminal-cancel");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+			auto* const submit = ui::add_button(actions, "Register", ui::button_kind::primary, "terminal-register");
+			submit->clicked().connect(this, [this] { register_in_popup(); });
+
+			m_dialog->set_title("Register a terminal");
+			m_dialog->open();
+			m_popup_name.control->setFocus();
+		}
+
+		void terminals_screen::register_in_popup()
+		{
+			if(!m_dialog->is_open() || m_popup_name.control == nullptr)
+			{
+				return;
+			}
+			const auto name = text::trim_copy(m_popup_name.control->valueText().toUTF8());
+			// Signed out: the screen is retired, and nothing may follow.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
+			if(!still_admin("registered"))
+			{
+				// The page was redrawn and says why; the popup's opener with it.
+				if(auto* const summary = status().summary(); summary != nullptr)
+				{
+					m_dialog->return_focus_to(*summary);
+				}
+				m_dialog->close();
+				return;
+			}
+			clear_field_error(m_popup_name);
+			if(name.empty())
+			{
+				// In the popup, the typing kept.
+				set_field_error(m_popup_name, "Give the terminal a name, so you can tell it from the others.");
+				m_dialog_status.report("The terminal was not registered: it needs a name.");
+				m_popup_name.control->setFocus();
+				return;
+			}
+
+			const auto made = m_store.register_terminal(name);
+			m_fresh.reset();
+			m_confirming.reset();
+			// The new row in the table behind the popup at once.
+			build();
+			show_key(made, name);
+		}
+
+		void terminals_screen::show_key(const attendance::registered_terminal& made, const std::string& name)
+		{
+			// The name form goes, Register with it: retired, not destroyed,
+			// since this runs inside Register's own press.
+			empty_dialog();
+			m_dialog_holder = m_dialog->content()->addNew<Wt::WContainerWidget>();
+			m_dialog_holder->setId("terminal-key-panel");
+			m_dialog_holder->setStyleClass("terminal-key-panel");
+			m_dialog->set_title("The key for " + name);
+			add_paragraph(m_dialog_holder,
+			              "Put this key on the terminal now. It is shown only this once: the site keeps only a "
+			              "fingerprint of it, and cannot show it again. If it is lost before it reaches the terminal, "
+			              "register the terminal again and revoke this one. Closing this popup removes the key from "
+			              "the page.");
+
+			auto* const row = m_dialog_holder->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("terminal-key-row");
+			auto* const key = row->addNew<Wt::WText>();
+			key->setHtmlTagName("code");
+			key->setId("terminal-key");
+			key->setStyleClass("terminal-key");
+			key->setInline(false);
+			key->setAttributeValue("tabindex", "-1");
+			set_plain_text(key, made.plaintext_key);
+			// Copy, in the browser (resources/js/copy_link.js), as the claim
+			// link's: the key makes no further round trip.
+			Wt::WApplication::instance()->require("/js/copy_link.js?v=" BUILD_VERSION);
+			auto* const copy = ui::add_icon_button(row, ui::icon::clipboard, "Copy key");
+			copy->setId("terminal-key-copy");
+			copy->setAttributeValue("data-copy-text", Wt::WString::fromUTF8(made.plaintext_key));
+			copy->setAttributeValue("data-copied-icon",
+			                        Wt::WString::fromUTF8(std::string{ui::icon_svg(ui::icon::clipboard_check)}));
+			copy->setAttributeValue("data-copy-status", "terminal-key-copy-status");
+			copy->setAttributeValue("data-copy-failed", "Couldn't copy. Select the key and copy it.");
+			auto* const copy_status = m_dialog_holder->addNew<Wt::WText>();
+			copy_status->setId("terminal-key-copy-status");
+			copy_status->setStyleClass("terminal-key-copy-status");
+			copy_status->setInline(false);
+			copy_status->setAttributeValue("role", "status");
+			copy_status->setAttributeValue("aria-live", "polite");
+
+			auto* const actions = ui::add_form_actions(m_dialog_holder);
+			auto* const done    = ui::add_button(actions, "Done", ui::button_kind::primary, "terminal-key-done");
+			done->setAttributeValue("type", "button");
+			done->setAttributeValue("data-dialog-action", "request-close");
+
+			// The name typed has been used: closing asks nothing now.
+			m_dialog->mark_clean();
+			if(m_open != nullptr)
+			{
+				m_dialog->return_focus_to(*m_open);
+			}
+			key->setFocus();
+			announce("Registered " + name + ". Its key is shown in this popup, once.");
 		}
 
 		void terminals_screen::build()
@@ -190,19 +350,33 @@ namespace admin
 				set_plain_text(key, m_fresh->plaintext_key);
 			}
 
-			add_heading(m_host, "h2", "Register a terminal");
-			auto* const form = m_host->addNew<Wt::WContainerWidget>();
-			form->setStyleClass("terminal-register");
-			auto edit = std::make_unique<Wt::WLineEdit>();
-			edit->setMaxLength(max_terminal_name);
-			edit->setAttributeValue("autocomplete", "off");
-			// Not `required`: without JavaScript the whole page is one form,
-			// and an empty required field would stop every Revoke button
-			// below from submitting. Checked here instead.
-			m_name = add_form_field(form, "terminal-name", "Terminal name, such as Front door", std::move(edit), false);
-			auto* const submit =
-			  ui::add_button(form, "Register terminal", ui::button_kind::primary, "terminal-register");
-			submit->clicked().connect([this] { register_now(); });
+			// With JavaScript, a button opening the popup; without, the form
+			// in the page, its key in the panel above.
+			m_open                    = nullptr;
+			auto* const register_slot = m_host->addNew<ui::scripted_slot>(
+			  [this](Wt::WContainerWidget* slot) {
+				  slot->setStyleClass("terminal-register");
+				  m_open = ui::add_button(slot, "Register terminal", ui::button_kind::primary, "terminal-register-open");
+				  m_open->setAttributeValue("aria-haspopup", "dialog");
+				  m_open->clicked().connect(this, [this] { open_register(); });
+			  },
+			  [this](Wt::WContainerWidget* slot) {
+				  add_heading(slot, "h2", "Register a terminal");
+				  auto* const form = slot->addNew<Wt::WContainerWidget>();
+				  form->setStyleClass("terminal-register");
+				  auto edit = std::make_unique<Wt::WLineEdit>();
+				  edit->setMaxLength(max_terminal_name);
+				  edit->setAttributeValue("autocomplete", "off");
+				  // Not `required`: without JavaScript the whole page is one
+				  // form, and an empty required field would stop every Revoke
+				  // button below from submitting. Checked here instead.
+				  m_name =
+				    add_form_field(form, "terminal-name", "Terminal name, such as Front door", std::move(edit), false);
+				  auto* const submit =
+				    ui::add_button(form, "Register terminal", ui::button_kind::primary, "terminal-register");
+				  submit->clicked().connect([this] { register_now(); });
+			  });
+			(void)register_slot;
 
 			const auto                       terminals = m_store.terminals();
 			std::map<long long, std::string> names;

@@ -59,6 +59,7 @@ import {
   openManagePopup,
   setAttendanceNumber,
 } from '../accounts';
+import { openRegisterTerminal, registerTerminalInPopup } from '../terminals';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -633,11 +634,9 @@ function terminalFixtureName(what: string, scheme: Scheme): string {
   return `A11y terminal ${what} ${scheme}`;
 }
 
-async function registerTerminal(page: Page, name: string): Promise<string> {
+async function registerTerminal(page: Page, name: string, options: { keepOpen?: boolean } = {}): Promise<string> {
   await gotoSettled(page, '/attendance/terminals');
-  await submitForm(page, [['#terminal-name', name]], '#terminal-register');
-  await expectToastContaining(page, `Registered ${name}.`);
-  return ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+  return registerTerminalInPopup(page, name, options);
 }
 
 async function revokeTerminal(page: Page, name: string) {
@@ -1473,23 +1472,58 @@ const states: PageState[] = [
     present: ['#accounts-matches', '#accounts-chip-all'],
   },
   {
-    // /attendance/terminals right after Register terminal: the one-time key
-    // panel (admin/terminals_view.cpp) exists only on that response, and the
-    // terminal's row with its Revoke button only once one is registered.
+    // Register terminal's popup (admin/terminals_view.cpp), open only once
+    // its button is pressed: the name field, Cancel and Register.
+    name: 'terminals screen with Register terminal\'s popup open',
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page) => {
+      await gotoSettled(page, '/attendance/terminals');
+      await openRegisterTerminal(page);
+    },
+    present: [
+      'dialog#terminal-dialog[open][aria-labelledby="terminal-dialog-title"]',
+      'dialog#terminal-dialog[open] label[for="terminal-name"]',
+      'dialog#terminal-dialog[open] #terminal-cancel',
+      'dialog#terminal-dialog[open] #terminal-register',
+    ],
+  },
+  {
+    // The popup right after Register: the one-time key (admin/terminals_view
+    // .cpp) exists only in it, with Copy and Done, and the terminal's row with
+    // its Revoke button, behind it, only once one is registered.
     name: 'terminals screen with a freshly shown key',
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
-      await registerTerminal(page, terminalFixtureName('key', scheme));
+      await registerTerminal(page, terminalFixtureName('key', scheme), { keepOpen: true });
     },
     present: [
-      '#terminal-key-panel h2',
-      'code#terminal-key',
-      'label[for="terminal-name"]',
+      'dialog#terminal-dialog[open] #terminal-key-panel',
+      'dialog#terminal-dialog[open] code#terminal-key',
+      'dialog#terminal-dialog[open] #terminal-key-copy',
+      'dialog#terminal-dialog[open] #terminal-key-done',
       '#terminals-table caption',
       '#terminals-table button.terminal-revoke',
     ],
     undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('key', scheme)),
+  },
+  {
+    // Without JavaScript Register terminal stays in the page, and its key in
+    // a panel above it, drawn only by the post that registered it.
+    name: 'terminals screen without JavaScript with a freshly shown key',
+    session: 'admin',
+    lane: 'attendance',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await gotoSettled(page, '/attendance/terminals');
+      await page.locator('#terminal-name').fill(terminalFixtureName('plain key', scheme));
+      await page.locator('#terminal-register').click();
+      await expect(page.locator('#terminal-key')).not.toBeEmpty();
+    },
+    present: ['#terminal-key-panel h2', 'code#terminal-key', 'label[for="terminal-name"]', '#terminal-register'],
+    undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('plain key', scheme)),
   },
   {
     // The refused-entries table exists only once a terminal has sent
@@ -1547,10 +1581,15 @@ const states: PageState[] = [
     lane: 'attendance',
     reach: async (page) => {
       await gotoSettled(page, '/attendance/terminals');
+      await openRegisterTerminal(page);
       await clickSettled(page, '#terminal-register');
       await expect(page.locator('#terminal-name-error')).not.toBeEmpty();
     },
-    present: ['#terminals-summary', '#terminal-name[aria-describedby="terminal-name-error"]', '#terminal-name-error'],
+    present: [
+      'dialog#terminal-dialog[open] #terminal-dialog-summary',
+      '#terminal-name[aria-describedby="terminal-name-error"]',
+      '#terminal-name-error',
+    ],
   },
   {
     // The coach table (/attendance), with a row: drawn only once someone has
@@ -3511,8 +3550,8 @@ const states: PageState[] = [
       'label[for="type-form-name"]',
       'label[for="type-form-color"]',
       '#type-form-color[type="color"]',
-      '#type-form-hex[aria-describedby="type-form-hex-help type-form-hex-error"]',
-      '#type-form-hex-help',
+      '#type-form-hex[aria-describedby="type-form-hex-error type-form-hex-help-text"]',
+      '#type-form-hex-help-button',
       '.type-form-preview .settings-type-chip',
       '#type-form-save',
       '#type-form-cancel',

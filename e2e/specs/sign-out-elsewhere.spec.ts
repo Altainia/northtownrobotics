@@ -14,6 +14,7 @@ import { workingCopyOf } from '../draft-fixtures';
 import { loadSqlite, mailedLink } from '../mail-outbox';
 import { clickSettled, gotoSettled, holdLiveTicks, reloadSettled, submitForm } from '../wt-helpers';
 import { expectToast } from '../toasts';
+import { openRegisterTerminal } from '../terminals';
 
 // A tab whose sign-in has been ended somewhere else (a claim link redeemed, a
 // reset, a Sign out in another tab) is signed out at its next navigation:
@@ -487,7 +488,7 @@ test.describe('sign out elsewhere', () => {
       await signIn(page, member);
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, '/attendance/terminals');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await openRegisterTerminal(page);
       await page.locator('#terminal-name').fill(terminal);
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);
