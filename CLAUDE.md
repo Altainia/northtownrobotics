@@ -150,6 +150,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-17-attendance-lettering-design.md` — attendance schedules and lettering: meetings, a
   threshold and assigned students, credit as the overlap of visits with a forgotten sign-out counting 0, standing decided in
   integers, the coach's card and the student's closed fold
+- `docs/superpowers/specs/2026-12-18-schedule-tabs-design.md` — a schedule in Students and Dates tabs, At risk and each month
+  folding, today marked, Met and Not met (never "Lettered": attendance alone cannot say a student lettered), and the
+  bell's attendance and documents notices on `/notifications`
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -293,7 +296,11 @@ to `/notifications`. **Notifications are a page of their own** (since the naviga
 `tasks::render_notifications_screen` (`tasks_shell.hpp`) outside `tasks_shell`, its one `h1` the
 view's "Notifications" (`#notifications-heading`) and each task's group an `h2`, routed by
 `northtown_app::try_notifications_path` for `use_task_board` and the ordinary 404 for anyone else
-(a parent included: a parent has the bell, for the document notice, but no View all notifications). It groups rows under their task, each with its own "Mark read" or "Mark unread"
+(a parent included: a parent has the bell, for the document notice, but no View all notifications). It starts with the
+bell's other notices, each an `h2` group drawn only when it has a row: "Attendance" (`#notifications-attendance-heading`,
+each forgotten sign-out `#notifications-attendance-<date>`) then "Documents" (`#notifications-documents-row`), read from the
+bell's own sources (`northtown_app::attendance_notices_for` / `unseen_documents_for`, as `render_context::attendance_notices`
+and `unseen_documents`), never marked or counted by Mark all as read, and not drawn on an older page. It groups rows under their task, each with its own "Mark read" or "Mark unread"
 (`notification-mark-<id>`), "Mark all as read", "Show read notifications" (a `ui::form_checkbox` on
 `task_user_prefs.show_read_notifications`, off by default, saving as it changes with JavaScript and
 saying nothing, and with its own Save, which says "Saved.", without), and 50 rows a page with "Show
@@ -1123,16 +1130,27 @@ re-reads what it depends on, a refusal rolled back); a student's assignments are
 role under its lock. **The rules** are pure: `src/attendance/lettering.{hpp,cpp}` (a meeting's credit is the overlap of the
 day's visits from `derive_day`, the time after an unpaired arrival counting 0 and marking the meeting "Needs a sign-out";
 a meeting has ended at `end <= now`; figures and standing in integers, so far and best possible rounded down and needs
-rounded up, so 79.6% never reads 80%; standings No meetings, Can't reach, Close, On track, Met, Lettered, Did not letter)
+rounded up, so 79.6% never reads 80%; standings No meetings, Can't reach, Close, On track, Met, Not met; **never "Lettered" or "letter" in anything a person reads**, since lettering weighs more than attendance (spec `2026-12-18-schedule-tabs-design.md`): after the end, credit at the threshold is Met, else Not met; "Behind" on the list is `is_behind`, Close, Can't reach and Not met)
 and `src/attendance/schedule_rules.{hpp,cpp}` (names 1–80 characters, unique ignoring ASCII case; the threshold a whole
 percent 1–100, 80 by default; overlap; `plan_pattern`, at most 366 days; 1,000 meetings a schedule; the sentences). **The
-screens** are `/attendance/schedules[/new | /<id>[/edit | /meetings/new | /meetings/pattern | /meetings/<mid> |
+screens** are `/attendance/schedules[/new | /<id>[/dates | /edit | /meetings/new | /meetings/pattern | /meetings/<mid> |
 /students/assign | /students/<uid>]]` for `view_attendance` (anything else the 404; nothing is mounted under them), the
 **Schedules** tab after Team by day, built by `make_schedules_view` over `schedules_screen_base`
 (`src/attendance/schedules_screen.{hpp,cpp}`: `may_write`, the press re-check through `check_schedules_press`, and `go_to`, the
 in-session navigation with a carried notice, through `render_context::navigate`, which `northtown_app` sets to
-`navigate_now`); a new sub-route goes in both of the factory's switches, so the no-zone screen
-answers it too. A schedule's page (`schedule_page.{hpp,cpp}`) holds Edit, Delete schedule…, the at-risk table, the meetings
+`navigate_now`; a schedules screen built without it throws `std::invalid_argument`); a new sub-route goes in both of the factory's switches, so the no-zone screen
+answers it too. A schedule's page (`schedule_page.{hpp,cpp}`) holds its name, facts, Edit and Delete schedule… above two tabs drawn by
+`attendance::add_view_tabs` (the frame's own tab helper; the frame's Schedules tab then `aria-current="true"`): **Students**,
+`/attendance/schedules/<id>`, the At risk table in `#attendance-at-risk-fold` (its summary the `h3` and a count pill per
+standing present, in the order of `standing_counts`; drawn open only when someone is Close, `at_risk_drawn_open`) then the
+students, never folded; and **Dates**, `/<id>/dates`, a `#attendance-meetings-<yyyy>-<mm>-fold` per month (open for the
+current month, and the next when today plus six days reaches it, `month_drawn_open`, in the team's zone), a meeting today
+tinted with the `timeline-today` role and tagged "Today", else a "Today — no meeting" row in its place. A fold the person
+toggles is kept for the screen's life and never stored (`schedule_fold_bridge`, `window.ntrScheduleFoldToggle`, through
+`section_drag.js`'s `FOLDS`), and every redraw builds the tab in a new container. Without scripts a meeting's or pattern's
+page returns to Dates and a student's to Students; with scripts a popup's press redraws the tab it was opened on. The
+threshold is a `type="number"` field, "Attendance required (% of scheduled time)", and the schedule forms' Save follows
+`ui::track_dirty`. The page holds the at-risk table, the meetings
 (one at a time, or a pattern in two steps with and without scripts: Next counts, Add re-plans under the lock and says what
 it added and skipped) and the students (Assign students…, Change… the from date, Remove, each removal asked first). **The
 coach's card** (`lettering_card.{hpp,cpp}`) follows the correction log on a student's record for `may_view_team`: figures,
@@ -2135,7 +2153,8 @@ words that are not a link or control is `ui::add_tooltip_beside`, and help for a
 (Accounts' "Set up") is the circled "?" of `ui::add_help_button` / `add_field_help`, both in `icons.hpp`.
 `add_disclosure` takes an optional `hidden_suffix`, plain text in a `.visually-hidden` span in the summary
 (the page editor's ", Text, section 1 of 3"). `ui::disclosure_summary(body)` is the summary's words, for a heading with an id
-(a document heading's `h2`), and `ui::disclosure_suffix(body)` the suffix shown rather than hidden (`/documents`' count); a control never goes inside a summary.
+(a document heading's `h2`), and `ui::disclosure_suffix(body)` the suffix shown rather than hidden (`/documents`' count; `disclosure_suffix_box` for a
+suffix that holds more than text, the schedule's at-risk count pills); a control never goes inside a summary.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
 `WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
@@ -2684,7 +2703,8 @@ under `data-theme="dark"`. **No hex, `rgb()` or named colour outside `_variables
 `_contrast.scss`** — `ctest`'s `scss_no_raw_colour` fails the build on one. A text, ring or
 border colour drawn on a fill is a **contrast pair** in `$contrast-pairs`, declared once per
 palette (a light name needs its `dark-` twin), and `contrast_css` re-measures every pair from
-the compiled CSS: 4.5:1, or 3:1 when the name has the word `large`, `ui` or `focus`. A role
+the compiled CSS (and refuses a colour with a fractional channel: `ensure-contrast` rounds each step, because a browser
+rounds and a 4.5:1 that is really 4.48:1 fails axe): 4.5:1, or 3:1 when the name has the word `large`, `ui` or `focus`. A role
 painted on several fills takes its value through `shared-fg(...)`, which stops the build if
 any one pair needed a different colour. A new colour on a new fill is therefore four edits —
 the role in both maps; the `$pair-*` plus its `$contrast-pairs` entry in both palettes; the
