@@ -964,8 +964,9 @@ signed-in role has the bell** (the header_panel paragraph, below).
 Links as team documents (spec `2026-12-17-document-links-design.md`) are complete. A document is **a file or a link**
 (`kind` `link`, `document.url`, documents v3, no file in `media/documents/`). The address is
 `documents::link_address_from` (`src/documents/link_address.hpp`) over `links::website_from`, at most 2,000 bytes,
-refused on `#documents-url`, and **`documents::is_stored_address` is the one rule** the form, the store
-(`document_db::insert_link`, `update_document`'s `bad_address`) and `/documents` read. The add form's choice is
+refused on `#documents-url` (never marked required: both parts are drawn without scripts), and the store
+(`document_db::insert_link`, `update_document`'s `bad_address`) and `/documents` accept only an address in that
+rule's stored form, **`documents::is_stored_address`**. The add form's choice is
 `#documents-source` (A file / A link, CSS-switched with scripts, both parts drawn without and only the chosen one
 read), and Edit never offers it or changes `kind`. `/documents` draws a link through `ui::mark_external`, its host
 (`links::host_for_display`) where a file shows its type and size (`documents::meta_line`), and a stored address that is
@@ -1188,9 +1189,10 @@ one `h1` "Documents", `#documents-heading`; an `h2` per heading holding anything
 lets the viewer open, `#documents-group-<id>`, each heading a `ui::add_disclosure` (`#documents-group-fold-<id>`), closed
 at first, its summary that `h2` and the visible count of what the viewer may open (`#documents-group-count-<id>`,
 " (3 documents)", through `ui::disclosure_suffix`), with a rule in the `border` role between one heading and the next (as on
-`/admin/documents`); each document its title as a `ui::page_link` to
+`/admin/documents`); each file its title as a `ui::page_link` to
 `/document/<id>` (a download, never a new tab), its description, "<type label>, <size>" through
-`media::type_label` and `text::human_size`, and for an `administer_site` holder whose own role is not
+`media::type_label` and `text::human_size` (a link instead its title through `ui::mark_external` and its host,
+`documents::meta_line`), and for an `administer_site` holder whose own role is not
 ticked, `documents::visible_to_line`; nothing to open, `#documents-empty` "There are no documents for you
 yet."); signed out, and every address under `/documents/` (the bare `/documents/` too), the ordinary 404.
 The bare `/documents` reaches the app only because nothing is mounted under `/documents/`, and nothing
