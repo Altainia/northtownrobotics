@@ -84,8 +84,8 @@ namespace tasks
 		m_list->clear();
 		m_listed.clear();
 
-		const auto archived  = m_db.list_archived_tasks();
-		const auto query     = parse_query(m_query);
+		const auto archived = m_db.list_archived_tasks();
+		const auto query    = parse_query(m_query);
 		// A query with no words ("?", "&") filters nothing, so nothing is
 		// "found": the archive reads as unsearched, the text kept in the box.
 		const bool searching = !query.empty();
