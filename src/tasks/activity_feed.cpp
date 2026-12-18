@@ -7,6 +7,7 @@
 #include <optional>
 #include <ranges>
 
+#include "tasks/tasks_routes.hpp"
 #include "text.hpp"
 #include "widgets/date_text.hpp"
 
@@ -265,12 +266,28 @@ namespace tasks
 		return items;
 	}
 
+	long long copied_from_of(const task_event_entry& event)
+	{
+		if(event.event_type != "copied")
+		{
+			return 0;
+		}
+		const auto* const c = change_named(event, "copied_from");
+		return c == nullptr ? 0 : detail::positive_id(c->new_value);
+	}
+
 	std::string describe_event(const task_event_entry& e, const name_fn& name_of,
 	                           const display::date_format& formats, const type_name_fn& type_name)
 	{
 		const auto& type = e.event_type;
 		if(type == "created")
 			return "created this task";
+		if(type == "copied")
+		{
+			const auto from = copied_from_of(e);
+			return from != 0 ? "copied this from #" + std::to_string(from)
+			                 : std::string{"copied this from another task"};
+		}
 		if(type == "archived")
 			return "archived this task";
 		if(type == "unarchived")

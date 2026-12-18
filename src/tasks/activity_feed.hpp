@@ -55,6 +55,13 @@ namespace tasks
 	std::string describe_event(const task_event_entry& event, const name_fn& name_of,
 	                           const display::date_format& formats = {}, const type_name_fn& type_name = {});
 
+	// The task a "copied" event names as its source (the change
+	// {"copied_from", "", "<id>"}, read with detail::positive_id's
+	// strictness); 0 for any other event or an id that does not read.
+	// describe_event words it "copied this from #12", or "copied this from
+	// another task" when this is 0.
+	long long copied_from_of(const task_event_entry& event);
+
 	// Who did it, for the start of that sentence. Actor 0 is the site itself
 	// (a departed member's assignments cleared when the account was removed).
 	std::string activity_actor(long long actor_id, const name_fn& name_of);

@@ -426,13 +426,14 @@ namespace tasks
 		// Whether an event of this type tells the task's watchers. "created"
 		// tells nobody: inside create_task's transaction no one watches the task
 		// yet (auto-watch runs after the commit), and its assignees get
-		// "assigned" from create_task itself. A checklist added, renamed or
+		// "assigned" from create_task itself; "copied" is creation too
+		// (copy_task's), with the same reasons. A checklist added, renamed or
 		// deleted is history only: a checklist is the people working the task
 		// keeping track, and a notice for each would be noise.
 		constexpr bool notifies_watchers(std::string_view event_type)
 		{
-			return event_type != "created" && event_type != "checklist_added" && event_type != "checklist_renamed" &&
-			       event_type != "checklist_deleted";
+			return event_type != "created" && event_type != "copied" && event_type != "checklist_added" &&
+			       event_type != "checklist_renamed" && event_type != "checklist_deleted";
 		}
 	} // namespace
 
@@ -561,6 +562,133 @@ namespace tasks
 		notify_locked(id, actor_id, "assigned", created_event, 0,
 		              dbo().load<task_event_record>(created_event)->occurred_at, fields.assignee_ids);
 		return id;
+	}
+
+	std::expected<long long, task_error> task_db::copy_task(const copy_request& request, long long actor_id)
+	{
+		// The write lock before the reads, so the copy holds the source as it
+		// is at this write: a part changed, finished or deleted since a form
+		// was drawn is read here, not taken from the form.
+		auto guard = db::begin_immediate(conn(), dbo());
+		if(!guard)
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		try
+		{
+			const auto source = dbo().find<task_record>().where("id = ?").bind(request.source_id).resultValue();
+			if(!source)
+			{
+				guard->rollback();
+				return std::unexpected{task_error::not_found};
+			}
+			if(review_of_locked(request.source_id).has_value())
+			{
+				guard->rollback();
+				return std::unexpected{task_error::review_locked};
+			}
+
+			create_fields fields;
+			fields.title  = request.title;
+			fields.status = request.status;
+			if(request.type && source->type_id != 0 &&
+			   dbo().find<task_type_record>().where("id = ?").bind(source->type_id).resultValue())
+			{
+				fields.type_id = source->type_id;
+			}
+			if(request.description)
+			{
+				fields.description = source->description;
+			}
+			if(request.assignees)
+			{
+				for(const auto& a: dbo()
+				                     .find<task_assignee_record>()
+				                     .where("task_id = ?")
+				                     .bind(request.source_id)
+				                     .orderBy("id")
+				                     .resultList())
+				{
+					if(std::ranges::contains(request.eligible_assignees, a->user_id) &&
+					   !std::ranges::contains(fields.assignee_ids, a->user_id))
+					{
+						fields.assignee_ids.push_back(a->user_id);
+					}
+				}
+			}
+
+			const auto id = create_task_locked(fields, actor_id);
+
+			if(request.checklists)
+			{
+				// A new task has none, so the limit holds while the source's
+				// does; a source past it is a fault, never a partial copy.
+				const auto count = dbo()
+				                     .query<int>("select count(*) from task_checklist where task_id = ?")
+				                     .bind(request.source_id)
+				                     .resultValue();
+				if(count < 0 || static_cast<std::size_t>(count) > checklists_per_task_max)
+				{
+					std::cerr << "task_db: copy_task: task " << request.source_id << " holds " << count
+					          << " checklists, past the limit\n";
+					guard->rollback();
+					return std::unexpected{task_error::failed};
+				}
+				copy_checklists_locked(request.source_id, id);
+			}
+
+			if(request.blockers)
+			{
+				// Only the live ones, as add_blocker allows: a finished blocker
+				// would be satisfied the moment it was written. Each with
+				// add_blocker's own event, and no "blocked": the copy was never
+				// unblocked.
+				for(const auto& link: dbo()
+				                        .find<task_blocker_record>()
+				                        .where("blocked_task_id = ?")
+				                        .bind(request.source_id)
+				                        .orderBy("id")
+				                        .resultList())
+				{
+					const auto blocker = dbo().find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+					if(!blocker || satisfies_blocker(*blocker))
+					{
+						continue;
+					}
+					auto copied             = std::make_unique<task_blocker_record>();
+					copied->blocked_task_id = id;
+					copied->blocker_task_id = link->blocker_task_id;
+					dbo().add(std::move(copied));
+					dbo().flush();
+					record_changes_locked(record_event_locked(id, actor_id, "blocker_added"),
+					                      {field_change_entry{"blocker", "", blocker->title}});
+				}
+			}
+
+			record_changes_locked(record_event_locked(id, actor_id, "copied"),
+			                      {field_change_entry{"copied_from", "", std::to_string(request.source_id)}});
+
+			dbo().flush();
+			guard->commit();
+			raise_board_revision();
+
+			// After the commit, as create_task's: consider_auto_watch opens
+			// its own transaction.
+			consider_auto_watch(actor_id, id, /*on_create=*/true);
+			for(const auto user_id: fields.assignee_ids)
+			{
+				consider_auto_watch(user_id, id, /*on_create=*/false);
+			}
+			return id;
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			std::cerr << "task_db: copy_task failed: " << e.what() << "\n";
+			// Flushes what is queued, rolls back, and forgets the session's
+			// changes, so no later transaction writes them.
+			guard->rollback();
+			return std::unexpected{task_error::failed};
+		}
 	}
 
 	std::expected<task_entry, task_error> task_db::archive_task(long long id, int expected_version,

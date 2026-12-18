@@ -227,3 +227,17 @@ TEST_CASE("a checklist event without its name says a checklist", "[activity_feed
 	CHECK(describe(event("checklist_renamed")) == "renamed a checklist");
 	CHECK(describe(event("checklist_deleted")) == "deleted a checklist");
 }
+
+TEST_CASE("activity: a copy names the task it was copied from", "[activity_feed]")
+{
+	const auto copied = event("copied", {{"copied_from", "", "12"}});
+	CHECK(describe(copied) == "copied this from #12");
+	CHECK(tasks::copied_from_of(copied) == 12);
+
+	const auto unreadable = event("copied", {{"copied_from", "", "twelve"}});
+	CHECK(describe(unreadable) == "copied this from another task");
+	CHECK(tasks::copied_from_of(unreadable) == 0);
+	CHECK(describe(event("copied")) == "copied this from another task");
+	CHECK(tasks::copied_from_of(event("copied")) == 0);
+	CHECK(tasks::copied_from_of(event("created", {{"copied_from", "", "12"}})) == 0);
+}

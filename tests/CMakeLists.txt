@@ -1903,6 +1903,15 @@ target_include_directories(test_task_checklists PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_checklists PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_task_checklists)
 
+# test_task_copy — task_db::copy_task: a task made from another in one write,
+# with a "copied" event naming the source, the source untouched.
+add_executable(test_task_copy test_task_copy.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_task_copy PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_copy PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_copy)
+
 # test_task_schema — the tasks tables, columns and indexes a fresh database
 # gets from createTables() and task_db's constructor.
 add_executable(test_task_schema test_task_schema.cpp
