@@ -63,13 +63,16 @@ set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/display_name_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 
-# The task store. tasks::task_db is one class split across task_db.cpp and
-# task_db_collab.cpp (the Part B half), and mentions.cpp is what the latter
-# calls — so all three or none. 28 targets. NOT the task screens: those are
-# per-target, since a screen test links its own screen and no others.
+# The task store. tasks::task_db is one class split across task_db.cpp,
+# task_db_collab.cpp (the Part B half) and task_db_checklists.cpp, and
+# mentions.cpp and checklist_rules.cpp are what they call — so all or none.
+# 27 targets. NOT the task screens: those are per-target, since a screen test
+# links its own screen and no others.
 set(NTR_TASK_DB_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_checklists.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/checklist_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
 
 # The task page: task_editor is one class split across three files (the
@@ -87,6 +90,9 @@ set(NTR_TASK_EDITOR_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_details_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_form.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  # The checklists under the description, and the "Sam · Dec 4" a tick shows.
+  ${CMAKE_SOURCE_DIR}/src/tasks/checklist_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   # The description's and the archive reason's Markdown editor.
   ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp)
 set(NTR_TASK_PAGE_SRC
@@ -161,7 +167,6 @@ set(NTR_QR_SRC
 # attendance-screen targets with the attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/worklist_pages.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
@@ -1881,6 +1886,23 @@ target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_task_digest_source)
 
+# test_checklist_rules — a checklist's name and items as typed, a pasted list,
+# the card's mark and the refusals' sentences. Pure: no Wt, no database.
+add_executable(test_checklist_rules test_checklist_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/checklist_rules.cpp)
+target_include_directories(test_checklist_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_checklist_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_checklist_rules)
+
+# test_task_checklists — a task's checklists: the tasks domain's version 3
+# migration and the checklist reads and writes.
+add_executable(test_task_checklists test_task_checklists.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_task_checklists PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_checklists PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_checklists)
+
 # test_task_schema — the tasks tables, columns and indexes a fresh database
 # gets from createTables() and task_db's constructor.
 add_executable(test_task_schema test_task_schema.cpp
@@ -2060,6 +2082,31 @@ target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_task_editor)
+
+# test_checklist_panel — a task's checklists on the task page (spec
+# 2026-12-17, Part 1): drawn, ticked, added, pasted, edited, deleted and moved,
+# each written at once, and the refusals. test_task_editor's sources and
+# libraries, because several cases build the panel inside the editor.
+add_executable(test_checklist_panel test_checklist_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${NTR_TASK_PAGE_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_checklist_panel PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_checklist_panel PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_checklist_panel)
 
 # test_blockers_section — the task editor's Blocked-by fieldset: what it lists,
 # what the picker offers, and which controls the archive freeze and
@@ -2343,7 +2390,6 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   # Task 10: the notifications page, /notifications.
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   # The fifth screen, /tasks/archive.
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
   ${NTR_TASK_DB_SRC}

@@ -245,6 +245,17 @@ export const quickLookAdminClaimLinkFile = path.join(TEST_DIR, 'quick-look-admin
 // the fixture spend no more sign-ins.
 export const quickLookCoachCredentials = { username: 'e2e-quick-look-coach', password: 'northtown-fixture-seven' };
 export const quickLookCoachStateFile = path.join(TEST_DIR, 'quick-look-coach-storage-state.json');
+// task-checklists.spec.ts's own: it creates the coach it packs checklists as,
+// and every other bootstrap admin's single-use link is claimed by another
+// file, in another worker.
+const CHECKLISTS_ADMIN_USERNAME = 'e2e-checklists-admin';
+export const checklistsAdminCredentials = {
+  username: CHECKLISTS_ADMIN_USERNAME,
+  password: 'e2e-checklists-passphrase',
+};
+export const checklistsAdminClaimLinkFile = path.join(TEST_DIR, 'checklists-admin-claim.txt');
+export const checklistsCoachCredentials = { username: 'e2e-checklists-coach', password: 'northtown-fixture-checklists' };
+export const checklistsCoachStateFile = path.join(TEST_DIR, 'checklists-coach-storage-state.json');
 // board-drag.spec.ts's own: it creates the coach it drags cards as, and every
 // other bootstrap admin's single-use link is claimed by another file, in
 // another worker.
@@ -731,6 +742,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${QUICK_LOOK_ADMIN_USERNAME} > ${TEST_DIR}/quick-look-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${CHECKLISTS_ADMIN_USERNAME} > ${TEST_DIR}/checklists-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${DRAG_WEBKIT_ADMIN_USERNAME} > ${TEST_DIR}/board-drag-webkit-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ALBUM_DRAG_ADMIN_USERNAME} > ${TEST_DIR}/album-drag-admin-claim.txt &&`,

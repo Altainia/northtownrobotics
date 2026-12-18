@@ -288,6 +288,12 @@
   font-weight: 600;
 }
 
+.card-checklist {
+  color: v.role(text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .task-holding-up {
   display: inline-flex;
   align-items: center;

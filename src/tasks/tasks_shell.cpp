@@ -349,6 +349,12 @@ namespace tasks
 			                                    ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url, ctx.formats,
 			                                    attendance::team_zone().value_or(nullptr), editor_host::page,
 			                                    popup_host{}, confirm));
+			// Its checklists updated in place on each tick (the dynamic
+			// updates spec; live_period_ms ticks a task page every 5 s).
+			if(ctx.show_live)
+			{
+				ctx.show_live(editor);
+			}
 			return {std::move(shell), editor};
 		};
 

@@ -26,6 +26,7 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/live_screen.hpp"
 #include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
@@ -39,6 +40,7 @@ namespace tasks
 {
 	class archive_form;
 	class assignee_picker;
+	class checklist_panel;
 	class comment_thread;
 
 	// Where the editor is drawn: the task page at /tasks/<id>, or the
@@ -111,7 +113,12 @@ namespace tasks
 	// changes…" and a comment's Delete ask in it, over the quick look when
 	// the editor is in one. Without one (a test), there is no Revert
 	// changes… and a comment's Delete asks in place.
-	class task_editor: public Wt::WContainerWidget
+	//
+	// On the task page it is the live screen (ui::live_screen; spec
+	// 2026-12-15-dynamic-updates-design.md): each tick brings its checklists
+	// up to date in place (checklist_panel::live_update), and nothing else of
+	// the task. The quick look calls live_checklists itself.
+	class task_editor: public Wt::WContainerWidget, public ui::live_screen
 	{
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
@@ -128,6 +135,12 @@ namespace tasks
 		// own writes, a stale refusal's adopt): the quick look's note compares
 		// it with the row to tell another person's change from this form's.
 		int loaded_version() const { return m_loaded_version; }
+
+		// A tick (the task page's): live_checklists with the tick's facts.
+		void live_update() override;
+		// The checklists brought up to date in place; nothing when this
+		// editor draws none (a review task, or the task gone).
+		void live_checklists(const ui::live_facts& facts);
 
 		// Puts `text` in the comment box and focuses it: the page drawn for
 		// "Comment on this change" (/tasks/<id>/comment/<n>/<change>). The
@@ -148,8 +161,9 @@ namespace tasks
 		std::string description_value() const;
 		// Each of these also does what the field's own change does: the save
 		// bar's list of unsaved fields follows.
-		// Typed work no write has covered yet: a changed field, or a draft in the
-		// activity feed (comment box, open edit, chosen file). A popup hosting
+		// Typed work no write has covered yet: a changed field, a draft in the
+		// activity feed (comment box, open edit, chosen file), or text typed
+		// into a checklist (checklist_panel::has_draft). A popup hosting
 		// this editor asks after each write, via settled(), whether it may mark
 		// itself clean.
 		bool          has_unsaved_work() const;
@@ -357,7 +371,9 @@ namespace tasks
 		// editor's preview is ui::md_editor's). TextFormat::XHTML, set
 		// immediately before every setText() — the deliberate exception to
 		// "Plain before text": its content comes from content::markdown_to_html.
-		Wt::WText*            m_preview{nullptr};
+		Wt::WText* m_preview{nullptr};
+		// The checklists, under the description (checklist_panel.hpp).
+		checklist_panel*      m_checklists{nullptr};
 		Wt::WContainerWidget* m_activity_host{nullptr};
 		comment_thread*       m_feed{nullptr};
 		Wt::Signal<>          m_settled;

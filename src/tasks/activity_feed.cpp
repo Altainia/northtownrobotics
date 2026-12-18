@@ -291,6 +291,27 @@ namespace tasks
 			return c != nullptr ? "moved this to " + status_words(c->new_value)
 			                    : std::string{"reordered this in its column"};
 		}
+		if(type == "checklist_added" || type == "checklist_renamed" || type == "checklist_deleted")
+		{
+			const auto* const c = change_named(e, "checklist");
+			if(c == nullptr)
+			{
+				return type == "checklist_added"     ? "added a checklist"
+				       : type == "checklist_renamed" ? "renamed a checklist"
+				                                     : "deleted a checklist";
+			}
+			if(type == "checklist_added")
+				return "added the checklist " + c->new_value;
+			if(type == "checklist_renamed")
+				return "renamed the checklist " + c->old_value + " to " + c->new_value;
+			std::string       out   = "deleted the checklist " + c->old_value;
+			const auto* const items = change_named(e, "items");
+			if(items != nullptr && items->old_value != "0" && !items->old_value.empty())
+			{
+				out += " (" + items->old_value + (items->old_value == "1" ? " item)" : " items)");
+			}
+			return out;
+		}
 		if(type == "attachment_removed")
 		{
 			const auto* const file   = change_named(e, "attachment");

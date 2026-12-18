@@ -21,6 +21,10 @@ const MAY_NAME = new Set([
   'src/widgets/form_switch.cpp',
   'src/tasks/assignee_picker.cpp',
   'src/tasks/assignee_picker.hpp',
+  // a checklist item is a box drawn as a box (spec 2026-12-17, Part 1), not an on/off setting
+  'src/tasks/checklist_panel.cpp',
+  // a checklist item is a box drawn as a box (spec 2026-12-17, Part 1), not an on/off setting
+  'src/tasks/checklist_panel.hpp',
 ]);
 
 function* walk(dir) {

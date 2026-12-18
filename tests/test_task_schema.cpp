@@ -58,10 +58,11 @@ TEST_CASE("a fresh tasks database has every task table")
 	{
 		tasks::task_db store{file.path()};
 	}
-	for(const char* table: {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
-	                        "task_settings_event", "task_comment", "task_comment_event", "task_watch",
-	                        "task_mention", "task_user_prefs", "task_attachment", "task_blocker",
-	                        "task_notification", "task_review", "task_review_settings"})
+	for(const char* table:
+	    {"task", "task_type", "task_assignee", "task_event", "task_field_change", "task_settings",
+	     "task_settings_event", "task_comment", "task_comment_event", "task_watch", "task_mention",
+	     "task_user_prefs", "task_attachment", "task_blocker", "task_notification", "task_review",
+	     "task_review_settings", "task_checklist", "task_checklist_item"})
 	{
 		INFO(table);
 		CHECK(exists(file.path(), "table", table));
@@ -95,6 +96,27 @@ TEST_CASE("a fresh tasks database has the columns later features added")
 	}
 }
 
+TEST_CASE("a fresh tasks database has the checklist columns")
+{
+	temp_db file{"task-schema-checklists"};
+	{
+		tasks::task_db store{file.path()};
+	}
+	const auto checklist = columns_of(file.path(), "task_checklist");
+	for(const char* column: {"task_id bigint 1", "name text 1", "sort_order integer 1"})
+	{
+		INFO(column);
+		CHECK(checklist.contains(column));
+	}
+	const auto item = columns_of(file.path(), "task_checklist_item");
+	for(const char* column: {"checklist_id bigint 1", "task_id bigint 1", "text text 1", "sort_order integer 1",
+	                         "is_checked boolean 1", "checked_by bigint 1", "checked_at text 0"})
+	{
+		INFO(column);
+		CHECK(item.contains(column));
+	}
+}
+
 TEST_CASE("a fresh tasks database has the constructor's indexes, and a reopen keeps them")
 {
 	temp_db file{"task-schema-indexes"};
@@ -102,9 +124,11 @@ TEST_CASE("a fresh tasks database has the constructor's indexes, and a reopen ke
 		tasks::task_db store{file.path()};
 	}
 	REQUIRE_NOTHROW([&] { tasks::task_db again{file.path()}; }());
-	for(const char* index: {"idx_task_watch_user_task", "idx_task_user_prefs_user", "idx_task_event_task_id",
-	                        "idx_task_comment_task_id", "idx_task_blocker_pair", "idx_task_blocker_blocker",
-	                        "idx_task_notification_source", "idx_task_notification_user_task"})
+	for(const char* index:
+	    {"idx_task_watch_user_task", "idx_task_user_prefs_user", "idx_task_event_task_id",
+	     "idx_task_comment_task_id", "idx_task_blocker_pair", "idx_task_blocker_blocker",
+	     "idx_task_notification_source", "idx_task_notification_user_task", "idx_task_checklist_task",
+	     "idx_task_checklist_item_checklist", "idx_task_checklist_item_task"})
 	{
 		INFO(index);
 		CHECK(exists(file.path(), "index", index));

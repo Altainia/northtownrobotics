@@ -3400,6 +3400,152 @@ const states: PageState[] = [
       '#task-revert-action',
     ],
   },
+  // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md),
+  // on the checklist task of this scheme (checklistTaskPath): a ticked item,
+  // an unticked one and a 200-character one, so the grips are drawn and the
+  // long text wraps. No state here writes: a refused add writes nothing and
+  // the delete question is never answered.
+  {
+    name: 'a task page with checklists',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await openChecklistTask(page, scheme);
+      // The grips' words, visually hidden (so not in present[]), scanned with
+      // the page.
+      await expect(page.locator('#checklist-grip-help')).toHaveCount(1);
+    },
+    present: [
+      '#task-checklists[aria-labelledby="task-checklists-heading"]',
+      '[id^="checklist-item-"][id$="-box"][aria-describedby]',
+      'label[for$="-box"]',
+      '.checklist-count',
+      '[id$="-new"][data-checklist-add]',
+      'label[for$="-new"]',
+      '[id$="-grip"][aria-describedby="checklist-grip-help"]',
+    ],
+  },
+  {
+    // The board behind it: the card's "☑ 1/3" count, an image with its name.
+    name: "the board card's checklist count",
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await checklistTaskPath(page, scheme);
+      await expect(
+        page.locator('.board-card', { hasText: checklistTaskTitle(scheme) }).locator('span.card-checklist'),
+      ).toBeVisible();
+    },
+    present: ['.board-card span.card-checklist[role="img"]'],
+  },
+  {
+    name: "a checklist's ⋯ menu open",
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const cid = await openChecklistTask(page, scheme);
+      await clickSettled(page, `#checklist-${cid}-more`);
+      await expect(page.locator(`#checklist-${cid}-menu`)).toBeVisible();
+    },
+    present: ['[id$="-more"][aria-expanded="true"]', '[id^="checklist-"][id$="-menu"]'],
+  },
+  {
+    name: 'a checklist item being edited',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const cid = await openChecklistTask(page, scheme);
+      const row = page.locator(`#checklist-${cid}-items > li`, { hasText: CHECKLIST_UNTICKED });
+      const iid = (await row.getAttribute('id'))!.replace('checklist-item-', '');
+      await clickSettled(page, `#checklist-item-${iid}-edit`);
+      await expect(page.locator(`#checklist-item-${iid}-field`)).toBeFocused();
+    },
+    present: ['[data-checklist-edit]', '[id^="checklist-item-"][id$="-save"]', '[id^="checklist-item-"][id$="-cancel"]'],
+  },
+  {
+    name: "Add checklist's name form open",
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await openChecklistTask(page, scheme);
+      await clickSettled(page, '#checklist-add-open');
+      await expect(page.locator('#checklist-add-name')).toBeFocused();
+    },
+    present: ['label[for="checklist-add-name"]', '#checklist-add-name', '#checklist-add-confirm'],
+  },
+  {
+    // Asked, never answered: the next state's reload closes it.
+    name: "Delete checklist's question",
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const cid = await openChecklistTask(page, scheme);
+      await clickSettled(page, `#checklist-${cid}-more`);
+      await clickSettled(page, `#checklist-${cid}-delete`);
+      await expect(page.locator('#checklist-delete-safe')).toBeFocused();
+    },
+    present: ['#task-confirm[open]', '#checklist-delete-safe', '#checklist-delete-action'],
+  },
+  {
+    // Add checklist with no name: refused on the field and in the panel's
+    // summary; nothing is written.
+    name: 'a refused checklist add',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await openChecklistTask(page, scheme);
+      await clickSettled(page, '#checklist-add-open');
+      await expect(page.locator('#checklist-add-name')).toBeFocused();
+      await clickSettled(page, '#checklist-add-confirm');
+      await expect(page.locator('#checklist-add-name')).toHaveAttribute('aria-invalid', 'true');
+    },
+    present: [
+      '#task-checklists-summary[role="alert"]',
+      '#checklist-add-name[aria-invalid="true"]',
+      '#checklist-add-name-error:not(:empty)',
+    ],
+  },
+  {
+    name: 'the quick look with checklists',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await checklistTaskPath(page, scheme);
+      await clickSettled(page, checklistTaskCard(page, scheme));
+      await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+    },
+    present: ['#board-dialog #task-checklists', '#board-dialog [id$="-box"]'],
+  },
+  {
+    // Without scripts: a Save ticks per checklist and the header's actions as
+    // plain buttons, the "+ Add checklist" form drawn open.
+    name: 'checklists without scripts',
+    session: 'coach',
+    lane: 'tasks',
+    scripted: false,
+    reach: async (page, scheme) => {
+      await gotoSettled(page, await checklistTaskPath(page, scheme));
+      await expect(page.locator('[id$="-more"]')).toHaveCount(0);
+    },
+    present: ['[id$="-save-ticks"]', '[id^="checklist-"][id$="-rename"]', '#checklist-add-name'],
+  },
+  {
+    // Delete… pressed without scripts: the question in place, its safe
+    // answer autofocused. Never answered.
+    name: "a checklist's delete question without scripts",
+    session: 'coach',
+    lane: 'tasks',
+    scripted: false,
+    posted: true,
+    reach: async (page, scheme) => {
+      await gotoSettled(page, await checklistTaskPath(page, scheme));
+      const cid = await checklistIdOn(page);
+      await clickSettled(page, `#checklist-${cid}-delete`);
+      await expect(page.locator('#checklist-delete-safe')).toBeVisible();
+    },
+    present: ['#checklist-delete-safe[autofocus]', '#checklist-delete-action'],
+  },
   {
     // The same question asked from the board's quick look: a second open
     // dialog over it, the board's confirmation popup.
@@ -7768,6 +7914,87 @@ async function signIn(page: Page, who: { username: string; password: string }) {
     'main .button-primary',
   );
   await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// The checklist states' task (spec 2026-12-17-checklists-copy-search-design.md):
+// one per scheme, A11y checklists (<scheme>), holding the checklist "Packing"
+// with a ticked item, an unticked one and one of the longest a checklist item
+// may be (200 characters). Made through the board's New task popup and the
+// panel's own controls, in a scripted browser of the coach's own (an
+// unscripted state's page cannot drive the popup), the first time a state
+// asks for it; read off /tasks/mine after that. Assigned to the coach, so it
+// is never one of the shared board's unassigned tasks.
+const CHECKLIST_NAME = 'Packing';
+const CHECKLIST_TICKED = 'Gaffer tape';
+const CHECKLIST_UNTICKED = 'Zip ties';
+const CHECKLIST_LONG = `Spare battery ${'charged, labelled and strapped down '.repeat(6)}`.slice(0, 200);
+
+function checklistTaskTitle(scheme: Scheme): string {
+  return `A11y checklists (${scheme})`;
+}
+
+function checklistTaskCard(page: Page, scheme: Scheme) {
+  return page.locator('.board-card', { hasText: checklistTaskTitle(scheme) }).locator('a.card-title');
+}
+
+async function checklistTaskPath(page: Page, scheme: Scheme): Promise<string> {
+  const title = checklistTaskTitle(scheme);
+  await gotoSettled(page, '/tasks/mine');
+  const found = await checklistTaskCard(page, scheme).count();
+  expect(found, `more than one ${title} card on /tasks/mine`).toBeLessThanOrEqual(1);
+  if (found === 0) {
+    await asCoachElsewhere(page, async (maker) => {
+      await gotoSettled(maker, '/tasks/mine');
+      await openNewTaskPopup(maker);
+      await addAssignee(maker, a11yCoachCredentials.username, '#task-assignees');
+      await submitForm(maker, [['#task-title', title]], '#task-create');
+      await expect(maker.locator('#board-dialog')).toBeHidden();
+      await expectToast(maker, 'Created.');
+      await gotoSettled(maker, await cardPath(maker, scheme));
+      await maker.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(maker, '#checklist-add-open');
+      const name = maker.locator('#checklist-add-name');
+      await expect(name).toBeFocused();
+      await name.fill(CHECKLIST_NAME);
+      await name.press('Enter');
+      await expectToast(maker, `Added the checklist “${CHECKLIST_NAME}”.`);
+      const cid = await checklistIdOn(maker);
+      await maker.locator(`#checklist-${cid}-new`).fill([CHECKLIST_TICKED, CHECKLIST_UNTICKED, CHECKLIST_LONG].join('\n'));
+      await clickSettled(maker, `#checklist-${cid}-add`);
+      await expect(maker.locator(`#checklist-${cid}-items > li`)).toHaveCount(3);
+      await maker
+        .locator(`#checklist-${cid}-items > li`, { hasText: CHECKLIST_TICKED })
+        .locator('input[type="checkbox"]')
+        .check();
+      await expect(maker.locator(`#checklist-${cid}-count`)).toHaveText('1 of 3');
+    });
+    await gotoSettled(page, '/tasks/mine');
+  }
+  return cardPath(page, scheme);
+}
+
+async function cardPath(page: Page, scheme: Scheme): Promise<string> {
+  const href = await checklistTaskCard(page, scheme).getAttribute('href');
+  const found = href === null ? undefined : new URL(href, page.url()).pathname;
+  expect(found, `no task path on the ${checklistTaskTitle(scheme)} card`).toMatch(/^\/tasks\/\d+$/);
+  return found!;
+}
+
+// The "Packing" checklist's id on the page now showing its task.
+async function checklistIdOn(page: Page, scope = ''): Promise<string> {
+  const block = page.locator(`${scope} .checklist`.trim(), {
+    has: page.locator('.checklist-name', { hasText: CHECKLIST_NAME }),
+  });
+  const cid = (await block.first().getAttribute('id'))?.match(/^checklist-(\d+)$/)?.[1];
+  expect(cid, `no id on the ${CHECKLIST_NAME} checklist`).toBeTruthy();
+  return cid!;
+}
+
+// The checklist task's page, loaded, with the panel's scripts in place.
+async function openChecklistTask(page: Page, scheme: Scheme): Promise<string> {
+  await gotoSettled(page, await checklistTaskPath(page, scheme));
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  return checklistIdOn(page);
 }
 
 // The fixture task's own path, read off the board rather than carried in a

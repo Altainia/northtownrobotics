@@ -392,6 +392,8 @@ test.describe('sign out elsewhere', () => {
       await expect(page.locator('.account-panel')).toBeVisible();
       await gotoSettled(page, taskPath);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      // A task page ticks every 5 s: the press is what finds the sign-in ended here.
+      await holdLiveTicks(page);
       await page.locator('#task-editor-title').fill(`${title}, renamed`);
 
       await claimElsewhere(browser, member.username, SECOND_PASSWORD);

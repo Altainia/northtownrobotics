@@ -215,6 +215,7 @@ namespace tasks
 		// queries for the whole board, and asking per card would be hundreds.
 		std::map<long long, std::vector<long long>> m_live_blockers;
 		std::map<long long, int>                    m_holding_up;
+		std::map<long long, checklist_total>        m_checklists;
 		std::map<long long, Wt::WDateTime>          m_finished;
 		// Display names by user id, nullopt for a removed account; filled as
 		// cards ask, cleared per rebuild.
@@ -260,13 +261,14 @@ namespace tasks
 		// load; its fingerprint is what the live diff compares.
 		struct card_face
 		{
-			std::string    title;
-			std::string    type_name; // empty: no type drawn
-			std::string    type_color;
-			int            blockers{0};
-			int            holding_up{0};
-			task_card_meta meta;
-			bool           locked{false};
+			std::string     title;
+			std::string     type_name; // empty: no type drawn
+			std::string     type_color;
+			int             blockers{0};
+			int             holding_up{0};
+			checklist_total checklist{};
+			task_card_meta  meta;
+			bool            locked{false};
 		};
 		card_face          face_of(const task_entry& task, const std::map<long long, task_type_entry>& types);
 		static std::string fingerprint_of(const card_face& face);
@@ -288,6 +290,22 @@ namespace tasks
 		Wt::WContainerWidget* build_card(Wt::WContainerWidget* list, int index, const task_entry& task,
 		                                 const card_face& face);
 		void                  draw_no_match(bool none);
+		// A card's checklist count ("☑ 3/8", span.card-checklist), held so a
+		// tick sets it in place: its card-meta, the span (null at no item),
+		// its words, what it goes before (the people group, else the due
+		// date; null when neither), and what it shows.
+		struct card_checklist
+		{
+			Wt::WContainerWidget* meta{nullptr};
+			Wt::WContainerWidget* badge{nullptr};
+			Wt::WText*            mark{nullptr};
+			Wt::WWidget*          next{nullptr};
+			checklist_total       drawn{};
+		};
+		std::map<long long, card_checklist> m_card_checklists;
+		// Draws, updates or removes the card's count to show `total`; nothing
+		// when it already does. Never tints the card.
+		void set_card_checklist(long long task_id, const checklist_total& total);
 		// Takes a card off the board and out of every map naming it.
 		void forget_card(long long task_id);
 

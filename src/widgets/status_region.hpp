@@ -63,10 +63,14 @@ public:
 	// region last raised is taken down, so a failure never stands beside the
 	// success it contradicts ("Removed Sam." and then "…the takedown is not
 	// complete"), in the same press or from an earlier one.
-	void report(std::string_view message)
+	//
+	// `note`, when given, is kept in place under it, as announce()'s is: what
+	// the refusal did with the reader's typing (a checklist edit whose item
+	// went, its words moved to Add an item).
+	void report(std::string_view message, std::string_view note = {})
 	{
 		withdraw_own_toast();
-		set_note({});
+		set_note(note);
 		ui::set_plain_text(m_summary, message);
 		m_summary->show();
 		m_summary->setFocus();
@@ -120,6 +124,15 @@ public:
 		set_note(note);
 		m_toasted = std::string{message};
 		ui::toast(message);
+	}
+
+	// Only a note, with no success or failure to go with it (a press that
+	// moved the reader's typing somewhere and has nothing else to say): the
+	// summary hidden, the note said in place, as announce()'s is.
+	void note_only(std::string_view note)
+	{
+		m_summary->hide();
+		set_note(note);
 	}
 
 	// Neither speaking — for a handler that is about to decide which.

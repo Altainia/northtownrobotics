@@ -1610,6 +1610,40 @@ TEST_CASE("a card holding another up says so, in its own class")
 	CHECK(text_of(badge).find("Holding up 1 task") != std::string::npos);
 }
 
+TEST_CASE("a card with checklist items shows the count, named")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"board-checklist-count"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     with    = db.create_task(minimal_task("With a list"), 1);
+	const auto     without = db.create_task(minimal_task("Without"), 1);
+	const auto     list    = db.add_checklist(with, "Pit", 1);
+	REQUIRE(list.has_value());
+	const auto items = db.add_items(*list, {"One", "Two"});
+	REQUIRE(items.has_value());
+	REQUIRE(db.set_ticked(items->front(), true, 1).has_value());
+
+	tasks::board_view board{db,
+	                        users,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                        1};
+	const auto        html = render(board);
+	INFO(html);
+	CHECK(html.find("class=\"card-checklist\"") != std::string::npos);
+	CHECK(html.find("role=\"img\"") != std::string::npos);
+	CHECK(html.find("aria-label=\"Checklist: 1 of 2 done\"") != std::string::npos);
+	CHECK(html.find("\u2611 1/2") != std::string::npos);
+
+	CHECK(find_descendant_with_class(find_card_for(&board, with), "card-checklist") != nullptr);
+	CHECK(find_descendant_with_class(find_card_for(&board, without), "card-checklist") == nullptr);
+}
+
 TEST_CASE("the board's own links are page links, never this tab's session")
 {
 	Wt::Test::WTestEnvironment env;
@@ -2957,4 +2991,96 @@ TEST_CASE("live: an open quick look gets its note from the board's tick, even fo
 	CHECK(note->text().toUTF8() == "This task was changed since you opened it. Reload it to see the change.");
 	CHECK(b.board->quick_look_for_test() == editor);
 	CHECK(editor->title_value() == "Mount, typed");
+}
+
+TEST_CASE("live: a tick elsewhere sets the card's count in place, untinted")
+{
+	live_board b{"board-live-checklist"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto wire  = b.db.create_task(minimal_task("Wire"), 1);
+	const auto list  = b.db.add_checklist(mount, "Pit", 1);
+	REQUIRE(list.has_value());
+	const auto items = b.db.add_items(*list, {"One", "Two"});
+	REQUIRE(items.has_value());
+	REQUIRE(b.db.set_ticked(items->front(), true, 1).has_value());
+	b.open();
+	auto* const wire_card  = b.card(wire);
+	auto* const mount_card = b.card(mount);
+	REQUIRE(wire_card != nullptr);
+	// Ids as well as pointers: a card drawn again may reuse the old one's memory.
+	const auto  wire_id  = wire_card->id();
+	const auto  mount_id = mount_card->id();
+	auto* const before   = find_descendant_with_class(mount_card, "card-checklist");
+	REQUIRE(before != nullptr);
+	CHECK(text_of(before).find("1/2") != std::string::npos);
+
+	REQUIRE(b.db.set_ticked(items->back(), true, 2).has_value());
+	b.tick();
+
+	REQUIRE(b.card(mount)->id() == mount_id);
+	auto* const after = find_descendant_with_class(mount_card, "card-checklist");
+	REQUIRE(after != nullptr);
+	CHECK(text_of(after).find("2/2") != std::string::npos);
+	CHECK(after->attributeValue("aria-label") == "Checklist: 2 of 2 done");
+	CHECK_FALSE(mount_card->hasStyleClass("board-card-updated"));
+	REQUIRE(b.card(wire)->id() == wire_id);
+	CHECK_FALSE(wire_card->hasStyleClass("board-card-updated"));
+	CHECK(board_says(*b.board).empty());
+
+	// A first checklist on a card with none: the count is added in place.
+	const auto wire_list = b.db.add_checklist(wire, "Bench", 1);
+	REQUIRE(wire_list.has_value());
+	REQUIRE(b.db.add_items(*wire_list, {"Solder"}).has_value());
+	b.tick();
+	REQUIRE(b.card(wire)->id() == wire_id);
+	auto* const added = find_descendant_with_class(wire_card, "card-checklist");
+	REQUIRE(added != nullptr);
+	CHECK(text_of(added).find("0/1") != std::string::npos);
+	CHECK_FALSE(wire_card->hasStyleClass("board-card-updated"));
+}
+
+TEST_CASE("live: a title changed and a box ticked at once redraws the card, tinted, with the new count")
+{
+	live_board b{"board-live-checklist-title"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto list  = b.db.add_checklist(mount, "Pit", 1);
+	REQUIRE(list.has_value());
+	const auto items = b.db.add_items(*list, {"One", "Two"});
+	REQUIRE(items.has_value());
+	b.open();
+	// The id, not the pointer: a card drawn again may reuse the old one's memory.
+	const auto mount_card = b.card(mount)->id();
+
+	const auto t = b.db.find_task(mount).value();
+	REQUIRE(b.db.update_task(mount, tasks::update_fields{.title = "Mount the arm"}, t.version, 2).has_value());
+	REQUIRE(b.db.set_ticked(items->front(), true, 2).has_value());
+	b.tick();
+
+	CHECK(b.card(mount)->id() != mount_card);
+	CHECK(b.card(mount)->hasStyleClass("board-card-updated"));
+	CHECK(text_of(b.card(mount)).find("Mount the arm") != std::string::npos);
+	auto* const count = find_descendant_with_class(b.card(mount), "card-checklist");
+	REQUIRE(count != nullptr);
+	CHECK(text_of(count).find("1/2") != std::string::npos);
+}
+
+TEST_CASE("live: a card's last checklist deleted elsewhere takes its count away, untinted")
+{
+	live_board b{"board-live-checklist-gone"};
+	const auto mount = b.db.create_task(minimal_task("Mount"), 1);
+	const auto list  = b.db.add_checklist(mount, "Pit", 1);
+	REQUIRE(list.has_value());
+	REQUIRE(b.db.add_items(*list, {"One"}).has_value());
+	REQUIRE(b.db.set_ticked(b.db.checklists_for(mount).front().items.front().id, true, 1).has_value());
+	b.open();
+	auto* const mount_card = b.card(mount);
+	const auto  mount_id   = mount_card->id();
+	REQUIRE(find_descendant_with_class(mount_card, "card-checklist") != nullptr);
+
+	REQUIRE(b.db.delete_checklist(*list, "Pit", 1, 2).has_value());
+	b.tick();
+
+	REQUIRE(b.card(mount)->id() == mount_id);
+	CHECK(find_descendant_with_class(mount_card, "card-checklist") == nullptr);
+	CHECK_FALSE(mount_card->hasStyleClass("board-card-updated"));
 }
