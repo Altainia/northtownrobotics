@@ -495,6 +495,7 @@ namespace tasks
 		m_card_items.clear();
 		m_card_controls.clear();
 		m_card_people.clear();
+		m_card_checklists.clear();
 		m_tinted.clear();
 
 		// Whether a card may be lifted, for the drag script and its styles:
@@ -1232,6 +1233,7 @@ namespace tasks
 		}
 		ui::focus_in_place({m_focus_target_id});
 	}
+
 	void board_view::set_card_checklist(long long task_id, const checklist_total& total)
 	{
 		const auto found = m_card_checklists.find(task_id);

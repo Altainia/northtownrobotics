@@ -143,6 +143,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   and why it polls rather than pushes
 - `docs/superpowers/specs/2026-12-17-forms-polish-design.md` — one order for every form's buttons (`form_actions`), help
   text moved behind the circled "?", the claim link's box, and registering a terminal as a popup
+- `docs/superpowers/specs/2026-12-17-checklists-copy-search-design.md` — checklists on a task (Part 1: per-row writes that
+  never raise the task's version, the 5 s task page, the card's count), and the copy (Part 2) and search (Part 3) built on them
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -961,7 +963,8 @@ Dynamic updates (spec `2026-12-15-dynamic-updates-design.md`) is complete. **Eve
 (`resources/js/live_updates.js`, `window.ntrLiveTick`, `northtown_app`'s `liveTick` `JSignal<std::string, std::string>`
 carrying `document.activeElement.id` and `ntrDialog.dirtyOpen()`, defined in the constructor and again in
 `enableAjax()`, never a `JSlot`) on the period `<html data-live-period>` names (`ui::live_period_ms`,
-`src/widgets/live_period.hpp`: 5000 on every board path `tasks::board_filter_from` accepts and on the account list,
+`src/widgets/live_period.hpp`: 5000 on every board path `tasks::board_filter_from` accepts, on the account list and on a
+task page (`/tasks/<id>` and its comment route, never `/tasks/<id>/archive`),
 60000 on every other signed-in page, 0 signed out and before the upgrade, a new period counted from its change), only
 while the page is visible (a tab shown again past its due time sends one tick, never a burst), and never while a tick is
 in flight, any request of the tab's own is pending (a count over `XMLHttpRequest.prototype.send`, Wt's server-push long
@@ -982,10 +985,10 @@ never does**: move the focus (except a focused card's or row's control following
 or menu, or touch typing. **The board in place** (`board_view`): `tasks::board_revision_now()`
 (`src/tasks/board_revision.hpp`, in memory, one per process, raised after the commit of every write a card or column
 shows — create, a title, type, end date or assignee edit, move, archive, unarchive, blockers, type create, rename,
-recolor and delete, an assignment purge, a review's moves, a display name — never a description, start date, comment,
+recolor and delete, an assignment purge, a review's moves, a display name, every checklist write (the card's count) — never a description, start date, comment,
 watch or notification; read **before** the load) against what it drew; it reloads under its own filter and redraws only
 what `tasks::diff_board` (`board_diff.hpp`, pure: removed, moved by the fewest cards, added, changed by the card's
-fingerprint) finds, each redrawn card `.board-card-updated` (an outline in the `board-updated` role, no transition, taken
+fingerprint, which leaves out the checklist count: a count change alone is set in place, untinted) finds, each redrawn card `.board-card-updated` (an outline in the `board-updated` role, no transition, taken
 off by the browser after 2 s); the tab that made a change tints nothing; a focused card that changed column is said as a
 toast, "<title> moved to <column>.", one that went "<title> was archived." (one only filtered out says nothing); it waits
 while a "⋯" menu is open or the New task popup holds typing. **The quick look is told, never redrawn**
@@ -1004,11 +1007,49 @@ finds under the search and chip in force, each row's cells tinted `.account-row-
 number row typed in or focused are kept), keeps the focus by id, else its heading, and points its close back at the
 redrawn row; it waits while its confirm or name popup is over it and catches up at the first tick after
 (`live_pending()`); a deleted account says "This account was deleted." with a Close; a claim link still shown once the
-account is set up elsewhere says "This link has been used." (`#claim-link-used`, static text, and a toast once per link, since Manage's body is redrawn at each tick). **A board card is never lifted while a tick's answer is still to come** (`window.ntrLive.inFlight()`, read by `board_drag.js`; a lost answer holds lifts back at most 30 s); the lists on `drag_gesture.js` do not wait, because no tick redraws them, and **a list a tick ever redraws must wait the same way**. **`NORTHTOWN_E2E_LIVE_PERIOD_MS`** is
+account is set up elsewhere says "This link has been used." (`#claim-link-used`, static text, and a toast once per link, since Manage's body is redrawn at each tick). **A board card is never lifted while a tick's answer is still to come** (`window.ntrLive.inFlight()`, read by `board_drag.js`; a lost answer holds lifts back at most 30 s); the other lists on `drag_gesture.js` do not wait, because no tick redraws them, and **a list a tick ever redraws must wait the same way** (a checklist's items do: `checklist.js`'s `ready()`). **`NORTHTOWN_E2E_LIVE_PERIOD_MS`** is
 test-only, like `NORTHTOWN_E2E_GOOGLE_BASE`: a ceiling (500–600000 ms) on both periods, honored only alongside
 `NORTHTOWN_SIGNIN_MAX_PER_HOUR`, said on stderr; the e2e suite does not set it. `docs/known-issues.md`, "Dynamic updates",
 has the limits (a visible tab keeps its Wt session, the XHR wrapper to re-check on a Wt upgrade, the in-memory revisions,
 a navigating tick on a redirecting route pushing a history entry, the per-tick reads).
+
+Checklists (spec `2026-12-17-checklists-copy-search-design.md`, Part 1) are complete. **Storage**: `task_checklist` and
+`task_checklist_item` (tasks v3; an item carries its task's id too, and every read joins the item to its own checklist and
+task, so a stray row is never counted); a name is 1–80 code points, an item one line of plain text 1–200, at most 20
+checklists per task and 200 items per checklist, a multi-line paste all or nothing, and text that draws nothing (only
+spaces or invisible characters) is blank (`src/tasks/checklist_rules.{hpp,cpp}`, pure). **Every write is per row**
+(`task_db::add_checklist` … `apply_ticks`, `uncheck_all`), each through `checklist_write`: `db::begin_immediate`, a refusal
+rolled back, `raise_board_revision()` after the commit and only when something was written, and **never the task's
+`version`**, so a tick never makes the quick look's "changed since you opened it" note or the task form dirty (the panel
+is `data-dirty-ignore`). An item edited or deleted since it was drawn, a move whose neighbours drawn either side have gone
+(`list_order::place_in_list`), and a Delete checklist… whose name or item count differs from what the question showed are
+refused with "This checklist changed since it was shown." (moves: `list_order::stale_list_sentence`) and redrawn, the
+typing kept. Adding, renaming and deleting a checklist are Activity events that notify nobody; ticks and
+item edits are not history. **`tasks::checklist_panel`** (`src/tasks/checklist_panel.{hpp,cpp}`, in `task_editor`, on the
+task page and in the quick look) re-derives `edit_details` at every press; an archived task's checklists are drawn
+read-only and a review task has none. Each item is a `ui::form_checkbox` box (`#checklist-item-<iid>-box`) with its
+"ticked by <name> · <when>" (`ui::short_when`, `auth::removed_member_name`), Edit (one edit open at a time; a refused edit's
+words go to "Add an item", said in the note), Delete (immediate) and Move up / Move down; a checklist's "⋯"
+(`#checklist-<cid>-more`, `ntChecklistMoreOutside`) holds Rename…, Move up, Move down, Uncheck all… and Delete checklist…
+(asked through the screen's `confirm_popup`); "+ Add checklist" (`#checklist-add-open`). **Without JavaScript** the "⋯"
+actions are plain buttons in the header (the same ids), the questions are in place (`add_inline_confirmation`), the add
+form is drawn open, a box's change writes nothing, and **Save ticks** (`#checklist-<cid>-save-ticks`) writes only the boxes
+that differ from what was drawn (`apply_ticks`), so a box left as drawn never undoes another's tick; because Wt posts
+every box with any press, another press's redraw keeps the boxes as posted (`m_posted_ticks`) and writes none, and Uncheck
+all or Delete forgets them. **Items drag within their checklist** (`resources/js/checklist.js`, a `drag_gesture.js`
+configuration `checklist`, `keyboard: true`, the documents' geometry): a grip (`#checklist-item-<iid>-grip`, scripts only,
+two or more items, never in the quick look) reports `window.ntrChecklistDrop(checklistId, itemId, index, build)` to
+`checklist_drop_bridge` (built whenever the panel is not in the quick look), and a drop is the Move buttons' own path.
+**Live**: a task page ticks every 5 s; `task_editor` is its `ui::live_screen` (`ctx.show_live(editor)`), and the board's
+quick look calls `task_editor::live_checklists` from `quick_look::live_check(facts)`. `checklist_panel::live_update` reads
+the checklists once per tick and redraws only what differs (a tick elsewhere set in place); it never redraws an add field,
+a row in edit mode or an open rename, holds a checklist while its "⋯" menu or its question is open and catches up after,
+keeps a block deleted elsewhere while it holds typing, shows a reader's hidden empty section once a checklist exists,
+turns read-only when the task is archived or `edit_details` is lost (and never back without a reload), moves the focus
+only through `focus_in_place_if_lost`, and says nothing. **The board card** shows `☑ done/total`
+(`span.card-checklist[role="img"]`, "Checklist: N of M done", only with items), from `task_db::checklist_totals()` read once
+per load; **a change of count alone updates the card in place, with no outline** (the count is left out of the fingerprint
+`diff_board` compares), so a tick never flashes cards on other boards. `copy_checklists_locked` and `checklist_text()` are Parts 2 and 3's hooks.
 
 ## Project-specific hazards
 
@@ -1423,7 +1464,7 @@ nothing — edit through `/admin` instead, and use `--export-content <dir>` to w
 result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
 holds the team's entire task board — every task, its full edit history, the settings
 change log, every comment and its edit history, every watch row, notification preference and
-digest time, every notification and whether it was read, every attachment row, and every blocker link — alongside every
+digest time, every notification and whether it was read, every attachment row, every blocker link, and every checklist and its items with who ticked each and when — alongside every
 contact submission, every contact read mark, every account's email address and verification
 state, every account's Google link, every member's Dates and times setting, every draft of a page, robot, sponsor and event, every
 person's working copies of them (`unsaved_copy`), each item's revision (`item_revision`), and the photo tray's rows (without
@@ -1435,11 +1476,12 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`media`, `draft`, `tasks`, `auth` and `documents` are at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`tasks` is at version 3; `media`, `draft`, `auth` and `documents` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
-`tasks`' adds `task_review` and `task_review_settings` (each under a `sqlite_master` guard), and `auth`'s sets every
+`tasks`' v2 adds `task_review` and `task_review_settings` and its v3 `task_checklist` and `task_checklist_item` (each under a
+`sqlite_master` guard; `tests/task_migration_fixture.hpp` builds a v2 database for the v3 test), and `auth`'s sets every
 parent holding the drafting grant to upload-only (`auth::auth_migrations()`), and `documents`' adds
 `document.highlighted_at` / `highlight_until` (each under a `pragma_table_info` guard), `document_highlight_role` and
 `document_seen` (each under a `sqlite_master` guard); a first start after the draft review
@@ -1459,7 +1501,8 @@ database file keeps it in a directory of its own, or the backup lands in the sha
 `idx_auth_user_username`, `idx_auth_user_display_name_key` (the taken-name check) and
 `idx_auth_user_google_sub` (over non-null `google_sub`; names in `src/auth/auth_schema.hpp`), `draft_db`
 `idx_unsaved_copy_owner_item`, `idx_item_revision_item`, `idx_copy_counter_item`, `idx_draft_submission_item` and
-`idx_draft_sent_back_item`, `task_db` `idx_task_review_task` and `idx_task_review_item`, `media_db`
+`idx_draft_sent_back_item`, `task_db` `idx_task_review_task`, `idx_task_review_item`, `idx_task_checklist_task`,
+`idx_task_checklist_item_checklist` and `idx_task_checklist_item_task`, `media_db`
 `idx_place_place`, `document_db` `idx_document_highlight_role_doc_role` and `idx_document_seen_user`, and `task_db` (the rest), `contact_db` and `attendance_db` theirs. `db::migrator` (`run`,
 `adopt_untracked_schema`, `current_version`, `migration`, `sql_migration`) runs each domain's
 migrations (`media`'s first is above); the next one meets a populated `northtown.db` too, with the same guards,
@@ -1624,7 +1667,7 @@ people Save or Delete that kept a photo, a publish that left a robot's gallery b
 draft), until the screen next speaks. With JavaScript a note's words are not left to Wt's update: `set_note` has `toast.js` (`ntrToast.note`) empty it
 at once, kept drawn through `.is-note-pending`, and write the same words again once the response has settled and no open
 modal popup holds the page around it (at most 3 s), because the update may run while a popup it also closes still makes
-the page inert, or into a region that is itself new; words written since are never overwritten. A note emptied while its words wait (`report`, `clear`, a success with none) sends `ntrToast.unnote`, ending that rewrite, so Wt's empty note stays empty. **A consequence or an instruction is a note, never only a toast.**
+the page inert, or into a region that is itself new; words written since are never overwritten. A note emptied while its words wait (`report`, `clear`, a success with none) sends `ntrToast.unnote`, ending that rewrite, so Wt's empty note stays empty. **A consequence or an instruction is a note, never only a toast.** `note_only(note)` says a note with no success or failure beside it (a press that moved the reader's typing elsewhere).
 A no-JavaScript admin page carries both across its redirect (`render_context::carry_notice` takes an
 `admin::carried_notice` with its `note`; `carried_note`), and `publish_result::note` is a publish's.
 **The two clear each other**, and that is the whole point: `add_live_region` never hides its
@@ -1919,7 +1962,7 @@ notifications", Manage's Permissions, a person's "On the site") it carries `data
 Manage's Permissions and "On the site" are switches only with scripts (`ui::scripted_slot`); without, the Yes / No
 and Allow / Remove buttons and Publish / Unpublish stay. `tests/js/test_switch_system.mjs` (ctest `switch_system`)
 fails on a plain `form_checkbox` outside its short list (the assignee picker's no-JavaScript list, the people
-editor's photo-question boxes).
+editor's photo-question boxes, and a checklist item's box, `checklist_panel`, which is a box and not a setting).
 
 **`src/widgets/form_checkbox.hpp` — every checkbox.** `ui::form_checkbox` is a `WCheckBox`
 whose `setFormData` reads "nothing posted" as unticked when Ajax is off. Wt's own box changes
