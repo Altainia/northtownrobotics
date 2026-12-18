@@ -73,6 +73,8 @@ set(NTR_TASK_DB_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_checklists.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/checklist_rules.cpp
+  # task_search.cpp is pure; every screen that links the store may search.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_search.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
 
 # The task page: task_editor is one class split across three files (the
@@ -1896,6 +1898,13 @@ add_executable(test_checklist_rules test_checklist_rules.cpp
 target_include_directories(test_checklist_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_checklist_rules PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_checklist_rules)
+
+# test_task_search — the matching rules: words, plurals, weighting, in words.
+add_executable(test_task_search test_task_search.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_search.cpp)
+target_include_directories(test_task_search PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_search PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_task_search)
 
 # test_task_checklists — a task's checklists: the tasks domain's version 3
 # migration and the checklist reads and writes.
