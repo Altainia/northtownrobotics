@@ -243,6 +243,9 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
@@ -931,6 +934,9 @@ catch_discover_tests(test_contact_db)
 # anything run from inside a real remove_user / change_role.
 add_executable(test_attendance_db test_attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
@@ -938,6 +944,22 @@ add_executable(test_attendance_db test_attendance_db.cpp
 target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_attendance_db)
+
+# test_schedule_db — lettering schedules: the attendance domain's v2 migration,
+# names and thresholds, meetings refused on overlap or past the limit, a pattern
+# planned again under the write lock, and assignments only ever of students.
+add_executable(test_schedule_db test_schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_schedule_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_schedule_db)
 
 # test_terminal_resource — the door terminal's endpoint through answer_terminal:
 # keys, statuses, refusals, idempotent resends, the batch limit, the roster page,
