@@ -30,6 +30,26 @@ function daysBefore(day: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
 }
 
+// Runs every cleanup step, in order, even when an earlier one throws (a
+// schedule left behind must not keep its student account, or the context,
+// open), then throws what failed: one error as itself, more together.
+async function cleanUp(...steps: Array<() => Promise<unknown>>): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `${errors.length} cleanup steps failed`);
+  }
+}
+
 async function signIn(page: Page, who: { username: string; password: string }) {
   await gotoSettled(page, '/members');
   await submitForm(
@@ -102,8 +122,10 @@ test('a coach creates a schedule from the Schedules tab', async ({ browser }) =>
     await expect(page.locator('#attendance-schedule-name')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#attendance-schedule-name')).toHaveValue(name.toUpperCase());
   } finally {
-    await deleteScheduleIfPresent(page, name);
-    await context.close();
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
   }
 });
 
@@ -139,8 +161,10 @@ test('Delete schedule asks, then removes it', async ({ browser }) => {
     await expect(page.locator('#attendance-schedules-heading')).toBeFocused();
     await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
-    await deleteScheduleIfPresent(page, name);
-    await context.close();
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
   }
 });
 
@@ -197,8 +221,10 @@ test('a pattern shows its count, then adds; one meeting overlapping is refused',
     await expect(page.locator('#attendance-meeting-start')).toHaveValue('17:00');
     await expect(dialog).toBeVisible();
   } finally {
-    await deleteScheduleIfPresent(page, name);
-    await context.close();
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
   }
 });
 
@@ -238,9 +264,11 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
     await expect(plain.locator('#attendance-meetings-2027-05')).toHaveText('May 2027');
     await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(4);
   } finally {
-    await plainContext.close();
-    await deleteScheduleIfPresent(page, name);
-    await context.close();
+    await cleanUp(
+      () => plainContext.close(),
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
   }
 });
 
@@ -309,9 +337,11 @@ test('a coach assigns a student from a date, changes it and removes them', async
     await expect(page.locator(`#attendance-at-risk-${uid}`)).toHaveCount(0);
     await expect(page.locator('#attendance-students-heading')).toBeFocused();
   } finally {
-    await deleteScheduleIfPresent(page, name);
-    await deleteAccountIfPresent(page, username);
-    await context.close();
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => deleteAccountIfPresent(page, username),
+      () => context.close(),
+    );
   }
 });
 
@@ -368,12 +398,18 @@ async function plantLettering(page: Page, tag: string, made: { name?: string; us
 }
 
 async function removeLettering(page: Page, made: { name?: string; username?: string }) {
-  if (made.name !== undefined) {
-    await deleteScheduleIfPresent(page, made.name);
-  }
-  if (made.username !== undefined && !page.isClosed()) {
-    await deleteAccountIfPresent(page, made.username);
-  }
+  await cleanUp(
+    async () => {
+      if (made.name !== undefined) {
+        await deleteScheduleIfPresent(page, made.name);
+      }
+    },
+    async () => {
+      if (made.username !== undefined && !page.isClosed()) {
+        await deleteAccountIfPresent(page, made.username);
+      }
+    },
+  );
 }
 
 // A context of its own, signed in as a newly claimed account.
@@ -435,8 +471,10 @@ test("the coach's card credits the paired visit and marks the forgotten sign-out
     await expect(risk.locator('.lettering-standing')).toHaveText("Can't reach");
     await expect(risk.locator('td').nth(1)).toHaveText('55%');
   } finally {
-    await removeLettering(page, made);
-    await context.close();
+    await cleanUp(
+      () => removeLettering(page, made),
+      () => context.close(),
+    );
   }
 });
 
@@ -502,9 +540,11 @@ test('the student finds their progress only by opening Lettering requirements', 
     await expect(me.locator('#lettering details.record-lettering')).toBeVisible();
     await expect(me.locator('#lettering details.record-lettering')).not.toHaveAttribute('open', /.*/);
   } finally {
-    await student?.context.close();
-    await removeLettering(page, made);
-    await context.close();
+    await cleanUp(
+      async () => student?.context.close(),
+      () => removeLettering(page, made),
+      () => context.close(),
+    );
   }
 });
 
@@ -625,10 +665,12 @@ test('without scripts every schedule action is a post or a page', async ({ brows
     await expect(toast(plain, `Deleted “${name}”.`)).toBeVisible();
     await expect(plain.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
-    await plainContext.close();
-    await deleteScheduleIfPresent(page, name);
-    await deleteAccountIfPresent(page, username);
-    await context.close();
+    await cleanUp(
+      () => plainContext.close(),
+      () => deleteScheduleIfPresent(page, name),
+      () => deleteAccountIfPresent(page, username),
+      () => context.close(),
+    );
   }
 });
 
@@ -685,9 +727,11 @@ test('a signed-out visitor, a student and a mentor get the 404 for every schedul
       }
     }
   } finally {
-    for (const c of opened) await c.close();
-    await removeLettering(page, made);
-    await deleteAccountIfPresent(page, mentorName);
-    await context.close();
+    await cleanUp(
+      ...opened.map((c) => () => c.close()),
+      () => removeLettering(page, made),
+      () => deleteAccountIfPresent(page, mentorName),
+      () => context.close(),
+    );
   }
 });
