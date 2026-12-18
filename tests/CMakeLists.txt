@@ -243,6 +243,9 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
@@ -931,6 +934,9 @@ catch_discover_tests(test_contact_db)
 # anything run from inside a real remove_user / change_role.
 add_executable(test_attendance_db test_attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
@@ -938,6 +944,22 @@ add_executable(test_attendance_db test_attendance_db.cpp
 target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_attendance_db)
+
+# test_schedule_db — lettering schedules: the attendance domain's v2 migration,
+# names and thresholds, meetings refused on overlap or past the limit, a pattern
+# planned again under the write lock, and assignments only ever of students.
+add_executable(test_schedule_db test_schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_schedule_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_schedule_db)
 
 # test_terminal_resource — the door terminal's endpoint through answer_terminal:
 # keys, statuses, refusals, idempotent resends, the batch limit, the roster page,
@@ -969,6 +991,27 @@ add_executable(test_visits test_visits.cpp
 target_include_directories(test_visits PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_visits PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_visits)
+
+# test_lettering — a meeting's credit from the day's visits, the figures, the
+# standing and its boundaries, and the at-risk order.
+add_executable(test_lettering test_lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_lettering PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_lettering PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_lettering)
+
+# test_schedule_rules — a schedule's name and threshold, a meeting's times and
+# overlap, and the pattern planner with its refusals and sentences.
+add_executable(test_schedule_rules test_schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_schedule_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_schedule_rules)
 
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
@@ -1558,6 +1601,7 @@ catch_discover_tests(test_attendance_view)
 # entries, and corrections refused at the press for anyone not holding
 # edit_attendance at that moment (Review Focus 4).
 add_executable(test_student_record_view test_student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
@@ -1567,11 +1611,30 @@ target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_student_record_view)
 
+# test_schedules_view — the lettering schedules screens: the list, New
+# schedule (popup and page), a schedule's page (Edit, Delete schedule, At
+# risk), the press re-checks, and the no-zone sentence.
+add_executable(test_schedules_view test_schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedules_screen.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_schedules_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedules_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_schedules_view)
+
 # test_correct_day — correcting one day: the preview sentence, the record's
 # popup ("Correct this day", "Add a missing day"), and the day page a browser
 # without JavaScript corrects on; refusals said inside the popup, nothing
 # refused written.
 add_executable(test_correct_day test_correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
@@ -1590,6 +1653,17 @@ add_executable(test_day_chart test_day_chart.cpp
 target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_day_chart)
+
+# test_lettering_card — the lettering card: its chart model (a bar per
+# meeting, the running line, the description), the coach's card and the
+# student's, and a window with no meetings.
+add_executable(test_lettering_card test_lettering_card.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_lettering_card PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_lettering_card PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_lettering_card)
 
 # test_disclosure — ui::add_disclosure: its details/summary markup, and the
 # class it writes into that markup refused unless it is a plain class name.

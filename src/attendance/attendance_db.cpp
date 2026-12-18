@@ -349,21 +349,92 @@ namespace attendance
 
 	namespace
 	{
+		bool table_exists(Wt::Dbo::Session& session, const std::string& table)
+		{
+			return session.query<int>("select count(*) from sqlite_master where type = 'table' and name = ?")
+			         .bind(table)
+			         .resultValue() > 0;
+		}
+
+		// What createTables() writes for the three schedule tables, which the
+		// migration test compares with a fresh database column by column.
+		constexpr const char* create_schedule_table   = "create table \"attendance_schedule\" ("
+		                                                "\"id\" integer primary key autoincrement, "
+		                                                "\"version\" integer not null, "
+		                                                "\"name\" text not null, "
+		                                                "\"name_key\" text not null, "
+		                                                "\"threshold\" integer not null)";
+		constexpr const char* create_meeting_table    = "create table \"attendance_meeting\" ("
+		                                                "\"id\" integer primary key autoincrement, "
+		                                                "\"version\" integer not null, "
+		                                                "\"schedule_id\" bigint not null, "
+		                                                "\"day\" text not null, "
+		                                                "\"start_minute\" integer not null, "
+		                                                "\"end_minute\" integer not null)";
+		constexpr const char* create_assignment_table = "create table \"attendance_schedule_student\" ("
+		                                                "\"id\" integer primary key autoincrement, "
+		                                                "\"version\" integer not null, "
+		                                                "\"schedule_id\" bigint not null, "
+		                                                "\"user_id\" bigint not null, "
+		                                                "\"from_day\" text not null)";
+
+		// Additive, and guarded: each table is made only when it is not
+		// there, so a database that already has them (a fresh one, whose
+		// createTables() made them, or one a concurrent first open migrated)
+		// is only stamped. Nothing existing is touched.
+		void add_schedules(Wt::Dbo::Session& session)
+		{
+			for(const auto& [table, create]: {std::pair{"attendance_schedule", create_schedule_table},
+			                                  std::pair{"attendance_meeting", create_meeting_table},
+			                                  std::pair{"attendance_schedule_student", create_assignment_table}})
+			{
+				if(!table_exists(session, table))
+				{
+					session.execute(create);
+				}
+			}
+		}
+
+		// Every lettering schedule the account is assigned to, for the two
+		// hooks. Guarded like document_db::purge_seen_of: a hook may run on a
+		// database the attendance domain has not yet migrated.
+		void delete_assignments_on(Wt::Dbo::Session& session, long long user_id)
+		{
+			if(table_exists(session, "attendance_schedule_student"))
+			{
+				session.execute("delete from attendance_schedule_student where user_id = ?").bind(user_id);
+			}
+		}
+
+		std::vector<db::migrator::migration> attendance_migrations()
+		{
+			return {db::migrator::migration{.version     = 2,
+			                                .description = "lettering schedules: attendance_schedule, "
+			                                               "attendance_meeting and attendance_schedule_student",
+			                                .apply       = add_schedules}};
+		}
+
+		void map_attendance(Wt::Dbo::Session& s)
+		{
+			s.mapClass<number_record>("attendance_number");
+			s.mapClass<number_history_record>("attendance_number_history");
+			s.mapClass<entry_record>("attendance_entry");
+			s.mapClass<void_record>("attendance_void");
+			s.mapClass<correction_log_record>("attendance_correction_log");
+			s.mapClass<notice_seen_record>("attendance_notice_seen");
+			s.mapClass<terminal_record>("attendance_terminal");
+			s.mapClass<roster_change_record>("attendance_roster_change");
+			s.mapClass<refused_record>("attendance_refused");
+			s.mapClass<schedule_record>("attendance_schedule");
+			s.mapClass<meeting_record>("attendance_meeting");
+			s.mapClass<assignment_record>("attendance_schedule_student");
+		}
+
 		// Once per thread for each database (db/shared_connection.hpp).
 		void open_attendance(Wt::Dbo::Session& session, std::unique_ptr<db::immediate_sqlite3> conn)
 		{
 			// Every table comes from createTables() on a fresh database.
-			db::open_domain(session, std::move(conn), "attendance", [](Wt::Dbo::Session& s) {
-				s.mapClass<number_record>("attendance_number");
-				s.mapClass<number_history_record>("attendance_number_history");
-				s.mapClass<entry_record>("attendance_entry");
-				s.mapClass<void_record>("attendance_void");
-				s.mapClass<correction_log_record>("attendance_correction_log");
-				s.mapClass<notice_seen_record>("attendance_notice_seen");
-				s.mapClass<terminal_record>("attendance_terminal");
-				s.mapClass<roster_change_record>("attendance_roster_change");
-				s.mapClass<refused_record>("attendance_refused");
-			});
+			db::open_domain(session, std::move(conn), "attendance", map_attendance, attendance_migrations());
 
 			// One number per account and one account per number. assign_number
 			// checks both under the write lock; these are what hold regardless.
@@ -388,6 +459,15 @@ namespace attendance
 			// The bell's other read, and every record's: one student's entries
 			// in a range of time. Not unique; created the same way.
 			ensure_index(session, "idx_attendance_entry_user_time", "attendance_entry (user_id, occurred_at)");
+			// Lettering schedules: one schedule per name ignoring ASCII case
+			// and one assignment per student and schedule (each write checks
+			// under the write lock; these hold regardless), a schedule's
+			// meetings by day, and a student's assignments.
+			ensure_unique_index(session, "idx_attendance_schedule_name_key", "attendance_schedule (name_key)");
+			ensure_index(session, "idx_attendance_meeting_schedule_day", "attendance_meeting (schedule_id, day)");
+			ensure_unique_index(session, "idx_attendance_schedule_student_pair",
+			                    "attendance_schedule_student (schedule_id, user_id)");
+			ensure_index(session, "idx_attendance_schedule_student_user", "attendance_schedule_student (user_id)");
 		}
 	} // namespace
 
@@ -1302,6 +1382,7 @@ namespace attendance
 		session.execute("delete from attendance_number_history where user_id = ?").bind(user_id);
 		session.execute("delete from attendance_correction_log where user_id = ?").bind(user_id);
 		session.execute("delete from attendance_notice_seen where user_id = ?").bind(user_id);
+		delete_assignments_on(session, user_id);
 		// The upserts that carry the student's name. Seqs are never reused,
 		// so deleting rows leaves every terminal's position meaningful; the
 		// remove below is what a terminal still holding the number acts on.
@@ -1319,6 +1400,9 @@ namespace attendance
 		if(from == auth::role::student && to != auth::role::student)
 		{
 			unassign_on(session, user_id, to_wt(at));
+			// Only a student is assigned to a lettering schedule; changing
+			// back restores nothing.
+			delete_assignments_on(session, user_id);
 		}
 	}
 

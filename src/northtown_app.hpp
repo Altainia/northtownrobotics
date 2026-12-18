@@ -400,7 +400,10 @@ private:
 	// /account/password: a signed-in member's change-password page, the
 	// popup's no-JavaScript twin. Anyone else gets the ordinary 404.
 	bool try_account_path(const std::string& path);
-	bool try_attendance_path(const std::string& path);
+	// /attendance and everything under it (attendance::decide). `carried` is
+	// the notice a no-JavaScript schedules form left for the page it
+	// redirected to (admin::notice_carrier), as try_admin_path takes it.
+	bool try_attendance_path(const std::string& path, const std::optional<admin::carried_notice>& carried);
 
 	// The screens handle_path replaced during the current event, and the
 	// member area populate_member_area replaced (the bell, whose own open

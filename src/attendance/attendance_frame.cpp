@@ -112,6 +112,8 @@ namespace attendance
 			};
 			add_tab(tab::students, "attendance-tab-students", "Students", table_path(range));
 			add_tab(tab::by_day, "attendance-tab-by-day", "Team by day", by_day_path(range));
+			// A schedule has its own span, so no range is carried here.
+			add_tab(tab::schedules, "attendance-tab-schedules", "Schedules", std::string{schedules_root});
 		}
 
 		m_body = addNew<Wt::WContainerWidget>();

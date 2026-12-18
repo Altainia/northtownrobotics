@@ -25,6 +25,10 @@ namespace auth
 // work adds entries, visits and corrections on top of the same tables.
 namespace attendance
 {
+	// The attendance domain's newest schema version. 2 added
+	// attendance_schedule, attendance_meeting and attendance_schedule_student.
+	inline constexpr int attendance_schema_version = 2;
+
 	// A student's school ID: exactly six ASCII digits (global constraint).
 	// Kept as typed, so leading zeros survive ("004211").
 	inline constexpr std::size_t number_digits = 6;
@@ -460,6 +464,9 @@ namespace attendance
 		static void install_hooks(auth::user_db& users, clock_fn clock = {});
 
 	private:
+		// Lettering schedules write on this domain's connection.
+		friend class schedule_db;
+
 		std::chrono::sys_seconds now() const;
 
 		// add_entry's body, on dbo() inside a transaction the caller already

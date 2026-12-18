@@ -245,6 +245,22 @@ $dark-chart-bar:         #7f66c2;
 $dark-chart-bar-weekend: #ad95f0;
 $dark-chart-grid:        #6e6a7b;
 
+// The lettering card (lettering_card.cpp, _lettering.scss), drawn on the
+// surface fill: its bars are chart-bar, a meeting that needs a sign-out is
+// outlined in cal-forgot-ink, and a meeting to come in border, each measured
+// on the surface too (ui-chart-bar-surface, ui-cal-forgot-surface,
+// ui-border-surface). Its own two lines, 3:1 on the surface ("ui"): the
+// running percentage, a blue apart from the purple bars, and the dashed
+// threshold, a grey.
+//
+//   role                 light     on surface   dark      on surface
+//   lettering-running    #1f6a8a   5.6:1        #5cc3e6   8.1:1
+//   lettering-threshold  #5f5b69   6.2:1        #aaa5b8   6.8:1
+$lettering-running:        #1f6a8a;
+$lettering-threshold:      #5f5b69;
+$dark-lettering-running:   #5cc3e6;
+$dark-lettering-threshold: #aaa5b8;
+
 // The album editor's drop bar (album_drag.js): the orange line between two
 // tiles where a dragged photo will land, drawn on the page. 3:1 there ("ui").
 //
@@ -444,6 +460,13 @@ $pair-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $chart-
 $pair-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $chart-bar-weekend, $white);
 $pair-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $chart-grid, $white);
 $pair-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $ink, $white);
+// The lettering card on the surface fill (3:1, "ui"): its bars, the dashed
+// outline of a meeting that needs a sign-out, the running line and the
+// threshold.
+$pair-ui-chart-bar-surface:           contrast.ensure-contrast($size-large, false, $chart-bar, $surface);
+$pair-ui-cal-forgot-surface:          contrast.ensure-contrast($size-large, false, $warning-ink, $surface);
+$pair-ui-lettering-running-surface:   contrast.ensure-contrast($size-large, false, $lettering-running, $surface);
+$pair-ui-lettering-threshold-surface: contrast.ensure-contrast($size-large, false, $lettering-threshold, $surface);
 // The album editor's drop bar against the page (3:1, "ui").
 $pair-ui-album-drop:        contrast.ensure-contrast($size-large, false, $album-drop, $white);
 // A "Used in" landing's outline against the page and a surface fill (3:1, "ui").
@@ -534,6 +557,10 @@ $pair-dark-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $d
 $pair-dark-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $dark-chart-bar-weekend, $dark-page);
 $pair-dark-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $dark-chart-grid, $dark-page);
 $pair-dark-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $dark-text, $dark-page);
+$pair-dark-ui-chart-bar-surface:           contrast.ensure-contrast($size-large, false, $dark-chart-bar, $dark-surface);
+$pair-dark-ui-cal-forgot-surface:          contrast.ensure-contrast($size-large, false, $dark-warning-ink, $dark-surface);
+$pair-dark-ui-lettering-running-surface:   contrast.ensure-contrast($size-large, false, $dark-lettering-running, $dark-surface);
+$pair-dark-ui-lettering-threshold-surface: contrast.ensure-contrast($size-large, false, $dark-lettering-threshold, $dark-surface);
 $pair-dark-ui-album-drop:        contrast.ensure-contrast($size-large, false, $dark-album-drop, $dark-page);
 $pair-dark-ui-use-highlight:         contrast.ensure-contrast($size-large, false, $dark-use-highlight, $dark-page);
 $pair-dark-ui-use-highlight-surface: contrast.ensure-contrast($size-large, false, $dark-use-highlight, $dark-surface);
@@ -636,15 +663,17 @@ $roles-light: (
   'cal-step-2':        list.nth($pair-ui-cal-step-2, 1),           // 1–2 h, and the here-now outline
   'cal-step-3':        list.nth($pair-ui-cal-step-3, 1),           // 2–3 h
   'cal-step-4':        list.nth($pair-ui-cal-step-4, 1),           // 3 h or more
-  'cal-forgot-ink':    list.nth($pair-ui-cal-forgot, 1),           // a forgotten sign-out's stripe
+  'cal-forgot-ink':    shared-fg('cal-forgot-ink', $pair-ui-cal-forgot, $pair-ui-cal-forgot-surface), // a forgotten sign-out's stripe
   'cal-forgot-tint':   $bg-warning,                                // ...and its ground
   'cal-future-border': list.nth($pair-ui-cal-future, 1),           // a future day's dashed edge
   'cal-square-border': list.nth($pair-ui-cal-square-border, 1),    // the edge of a square too pale alone
   // Team by day's chart; each one's 3:1 against page-bg is a ui-chart-* pair.
-  'chart-bar':         list.nth($pair-ui-chart-bar, 1),            // a bar
+  'chart-bar':         shared-fg('chart-bar', $pair-ui-chart-bar, $pair-ui-chart-bar-surface), // a bar
   'chart-bar-weekend': list.nth($pair-ui-chart-bar-weekend, 1),    // a Saturday or Sunday bar
   'chart-grid':        list.nth($pair-ui-chart-grid, 1),           // the gridlines
   'chart-axis':        list.nth($pair-ui-chart-axis, 1),           // the axis line
+  'lettering-running':   list.nth($pair-ui-lettering-running-surface, 1),   // the lettering card's running percentage
+  'lettering-threshold': list.nth($pair-ui-lettering-threshold-surface, 1), // ...and its dashed threshold
   'album-drop':        list.nth($pair-ui-album-drop, 1),           // the album editor's drop bar
   'use-highlight':     shared-fg('use-highlight', $pair-ui-use-highlight, $pair-ui-use-highlight-surface), // a Used in landing's outline
   'board-updated':     list.nth($pair-ui-board-updated-surface, 1),  // a board card another tab just changed
@@ -721,14 +750,16 @@ $roles-dark: (
   'cal-step-2':        list.nth($pair-dark-ui-cal-step-2, 1),
   'cal-step-3':        list.nth($pair-dark-ui-cal-step-3, 1),
   'cal-step-4':        list.nth($pair-dark-ui-cal-step-4, 1),
-  'cal-forgot-ink':    list.nth($pair-dark-ui-cal-forgot, 1),
+  'cal-forgot-ink':    shared-fg('dark cal-forgot-ink', $pair-dark-ui-cal-forgot, $pair-dark-ui-cal-forgot-surface),
   'cal-forgot-tint':   list.nth($pair-dark-warning, 2),
   'cal-future-border': list.nth($pair-dark-ui-cal-future, 1),
   'cal-square-border': list.nth($pair-dark-ui-cal-square-border, 1),
-  'chart-bar':         list.nth($pair-dark-ui-chart-bar, 1),
+  'chart-bar':         shared-fg('dark chart-bar', $pair-dark-ui-chart-bar, $pair-dark-ui-chart-bar-surface),
   'chart-bar-weekend': list.nth($pair-dark-ui-chart-bar-weekend, 1),
   'chart-grid':        list.nth($pair-dark-ui-chart-grid, 1),
   'chart-axis':        list.nth($pair-dark-ui-chart-axis, 1),
+  'lettering-running':   list.nth($pair-dark-ui-lettering-running-surface, 1),
+  'lettering-threshold': list.nth($pair-dark-ui-lettering-threshold-surface, 1),
   'album-drop':        list.nth($pair-dark-ui-album-drop, 1),
   'use-highlight':     shared-fg('use-highlight', $pair-dark-ui-use-highlight, $pair-dark-ui-use-highlight-surface),
   'board-updated':     list.nth($pair-dark-ui-board-updated-surface, 1),
@@ -855,6 +886,10 @@ $contrast-pairs: (
   'ui-chart-bar-weekend': $pair-ui-chart-bar-weekend,
   'ui-chart-grid':     $pair-ui-chart-grid,
   'ui-chart-axis':     $pair-ui-chart-axis,
+  'ui-chart-bar-surface': $pair-ui-chart-bar-surface,
+  'ui-cal-forgot-surface': $pair-ui-cal-forgot-surface,
+  'ui-lettering-running-surface': $pair-ui-lettering-running-surface,
+  'ui-lettering-threshold-surface': $pair-ui-lettering-threshold-surface,
   'ui-album-drop':     $pair-ui-album-drop,
   'ui-use-highlight':  $pair-ui-use-highlight,
   'ui-use-highlight-surface': $pair-ui-use-highlight-surface,
@@ -932,6 +967,10 @@ $contrast-pairs: (
   'dark-ui-chart-bar-weekend': $pair-dark-ui-chart-bar-weekend,
   'dark-ui-chart-grid': $pair-dark-ui-chart-grid,
   'dark-ui-chart-axis': $pair-dark-ui-chart-axis,
+  'dark-ui-chart-bar-surface': $pair-dark-ui-chart-bar-surface,
+  'dark-ui-cal-forgot-surface': $pair-dark-ui-cal-forgot-surface,
+  'dark-ui-lettering-running-surface': $pair-dark-ui-lettering-running-surface,
+  'dark-ui-lettering-threshold-surface': $pair-dark-ui-lettering-threshold-surface,
   'dark-ui-album-drop': $pair-dark-ui-album-drop,
   'dark-ui-use-highlight': $pair-dark-ui-use-highlight,
   'dark-ui-use-highlight-surface': $pair-dark-ui-use-highlight-surface,

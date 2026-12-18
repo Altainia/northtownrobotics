@@ -223,4 +223,11 @@ struct render_context
 	// empty-callable safe: a test's context has none, and a screen checks it
 	// before calling.
 	std::function<void(ui::live_screen*)> show_live{};
+	// Goes to `path` from inside a press, as the application's own
+	// navigations do (northtown_app::navigate_now): the path marked new but
+	// not rendered, so a post without JavaScript is answered with a 302 to
+	// it in this session, and the change notice draws its page. The one home
+	// of that rule for a screen that navigates after a write (the schedules
+	// screens' go_to). Last and defaulted like the rest; empty-callable safe.
+	std::function<void(const std::string&)> navigate{};
 };

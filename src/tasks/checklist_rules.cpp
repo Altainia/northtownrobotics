@@ -19,22 +19,6 @@ namespace tasks
 			return count;
 		}
 
-		// Nothing a reader would see: only whitespace (ASCII's and the Unicode
-		// spaces) and characters that draw nothing, display names' own tables.
-		bool draws_no_text(std::string_view text)
-		{
-			for(std::size_t at = 0; at < text.size();)
-			{
-				const auto unit = text::decode_utf8(text, at);
-				if(!unit.valid || !(auth::is_name_space(unit.code) || auth::draws_nothing(unit.code)))
-				{
-					return false;
-				}
-				at += unit.length;
-			}
-			return true;
-		}
-
 		std::expected<std::string, checklist_error> one_line(std::string_view typed, std::size_t max,
 		                                                     checklist_error blank, checklist_error too_long)
 		{
@@ -59,7 +43,7 @@ namespace tasks
 				at += unit.length;
 			}
 			auto trimmed = text::trim_copy(line);
-			if(draws_no_text(trimmed))
+			if(auth::draws_no_text(trimmed))
 			{
 				return std::unexpected(blank);
 			}
@@ -121,7 +105,7 @@ namespace tasks
 		std::size_t              number = 1;
 		const auto               take   = [&](std::size_t end) {
       const auto line = text::trim(typed.substr(start, end - start));
-      if(!draws_no_text(line))
+      if(!auth::draws_no_text(line))
       {
         out.push_back({.text = std::string{line}, .line = number});
       }

@@ -1,0 +1,228 @@
+#include "attendance/schedule_rules.hpp"
+
+#include "auth/display_name_rules.hpp"
+#include "text.hpp"
+
+namespace attendance
+{
+	std::string schedule_refusal(schedule_error e)
+	{
+		switch(e)
+		{
+		case schedule_error::not_found:
+			return "That schedule no longer exists.";
+		case schedule_error::blank_name:
+			return "Enter a name for the schedule.";
+		case schedule_error::name_too_long:
+			return "A schedule's name can be at most 80 characters.";
+		case schedule_error::name_taken:
+			return "Another schedule already has that name.";
+		case schedule_error::bad_threshold:
+			return "Enter a whole percentage from 1 to 100.";
+		case schedule_error::bad_times:
+			return "A meeting must end after it starts, on the same day.";
+		case schedule_error::bad_date:
+			return "Enter a date.";
+		case schedule_error::overlaps:
+			return "This meeting overlaps another meeting on the same day.";
+		case schedule_error::meeting_gone:
+			return "That meeting is no longer in the schedule.";
+		case schedule_error::too_many_meetings:
+			return "A schedule can have at most 1,000 meetings.";
+		case schedule_error::no_days:
+			return "Choose at least one day of the week.";
+		case schedule_error::dates_reversed:
+			return "The last date must be on or after the first.";
+		case schedule_error::pattern_too_long:
+			return "Choose a first and last date within a year of each other.";
+		case schedule_error::nothing_to_add:
+			return "There is no meeting to add: no date in that range is on the days chosen, or each one overlaps "
+			       "a meeting already in the schedule.";
+		case schedule_error::not_a_student:
+			return "Only students can be assigned.";
+		case schedule_error::not_assigned:
+			return "That student is no longer assigned to this schedule.";
+		case schedule_error::failed:
+			break;
+		}
+		return "The schedule could not be saved. Try again in a moment.";
+	}
+
+	std::expected<std::string, schedule_error> schedule_name_from(std::string_view typed)
+	{
+		std::string collapsed;
+		collapsed.reserve(typed.size());
+		for(const char c: typed)
+		{
+			const bool space = c == ' ' || c == '\t' || c == '\r' || c == '\n';
+			if(space)
+			{
+				if(!collapsed.empty() && collapsed.back() != ' ')
+				{
+					collapsed += ' ';
+				}
+			}
+			else
+			{
+				collapsed += c;
+			}
+		}
+		if(!collapsed.empty() && collapsed.back() == ' ')
+		{
+			collapsed.pop_back();
+		}
+		// Nothing a reader would see (zero-width, bidi or control characters
+		// alone, or Unicode spaces) is as blank as nothing typed.
+		if(auth::draws_no_text(collapsed))
+		{
+			return std::unexpected(schedule_error::blank_name);
+		}
+		std::size_t points = 0;
+		for(std::size_t at = 0; at < collapsed.size(); at += text::decode_utf8(collapsed, at).length)
+		{
+			++points;
+		}
+		if(points > schedule_name_max)
+		{
+			return std::unexpected(schedule_error::name_too_long);
+		}
+		return collapsed;
+	}
+
+	std::expected<int, schedule_error> threshold_from(std::string_view typed)
+	{
+		auto digits = text::trim(typed);
+		if(digits.ends_with('%'))
+		{
+			digits.remove_suffix(1);
+			digits = text::trim(digits);
+		}
+		if(digits.empty() || digits.size() > 3)
+		{
+			return std::unexpected(schedule_error::bad_threshold);
+		}
+		int value = 0;
+		for(const char c: digits)
+		{
+			if(!text::is_ascii_digit(c))
+			{
+				return std::unexpected(schedule_error::bad_threshold);
+			}
+			value = value * 10 + (c - '0');
+		}
+		if(value < 1 || value > 100)
+		{
+			return std::unexpected(schedule_error::bad_threshold);
+		}
+		return value;
+	}
+
+	std::string name_key(std::string_view name)
+	{
+		std::string key{name};
+		for(auto& c: key)
+		{
+			c = text::to_lower(c);
+		}
+		return key;
+	}
+
+	bool overlaps(const meeting& a, const meeting& b)
+	{
+		return a.day == b.day && a.start < b.end && b.start < a.end;
+	}
+
+	std::optional<meeting> first_overlap(const meeting& m, const std::vector<meeting>& existing, long long except_id)
+	{
+		for(const auto& other: existing)
+		{
+			if(except_id != 0 && other.id == except_id)
+			{
+				continue;
+			}
+			if(overlaps(m, other))
+			{
+				return other;
+			}
+		}
+		return std::nullopt;
+	}
+
+	std::optional<schedule_error> meeting_refusal(const meeting& m)
+	{
+		using std::chrono::minutes;
+		if(m.start < minutes{0} || m.end > minutes{1439} || m.end <= m.start)
+		{
+			return schedule_error::bad_times;
+		}
+		return std::nullopt;
+	}
+
+	bool collapses(const meeting& m, const time_zone* zone)
+	{
+		if(zone == nullptr)
+		{
+			return false;
+		}
+		const auto w = window_of(m, zone);
+		return w.end <= w.start;
+	}
+
+	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
+	                                                         const time_zone* zone)
+	{
+		using std::chrono::days;
+		using std::chrono::sys_days;
+		if(p.days.empty())
+		{
+			return std::unexpected(schedule_error::no_days);
+		}
+		if(meeting_refusal(meeting{0, p.first, p.start, p.end}))
+		{
+			return std::unexpected(schedule_error::bad_times);
+		}
+		if(!p.first.ok() || !p.last.ok())
+		{
+			return std::unexpected(schedule_error::bad_date);
+		}
+		const sys_days first{p.first};
+		const sys_days last{p.last};
+		if(last < first)
+		{
+			return std::unexpected(schedule_error::dates_reversed);
+		}
+		if((last - first).count() + 1 > max_pattern_days)
+		{
+			return std::unexpected(schedule_error::pattern_too_long);
+		}
+		pattern_plan plan;
+		for(auto d = first; d <= last; d += days{1})
+		{
+			if(!p.days.contains(std::chrono::weekday{d}))
+			{
+				continue;
+			}
+			const meeting m{0, std::chrono::year_month_day{d}, p.start, p.end};
+			if(collapses(m, zone))
+			{
+				++plan.no_time;
+				continue;
+			}
+			if(first_overlap(m, existing))
+			{
+				++plan.skipped;
+				continue;
+			}
+			plan.to_add.push_back(m);
+		}
+		if(plan.to_add.empty())
+		{
+			return std::unexpected(schedule_error::nothing_to_add);
+		}
+		if(existing.size() + plan.to_add.size() > meetings_per_schedule_max)
+		{
+			return std::unexpected(schedule_error::too_many_meetings);
+		}
+		return plan;
+	}
+} // namespace attendance

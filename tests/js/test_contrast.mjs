@@ -120,6 +120,12 @@ const LIGHT_PAIRS = [
   'ui-chart-bar-weekend',
   'ui-chart-grid',
   'ui-chart-axis',
+  // The lettering card on the surface fill: its bars, a meeting that needs a
+  // sign-out's dashed outline, the running line and the threshold.
+  'ui-chart-bar-surface',
+  'ui-cal-forgot-surface',
+  'ui-lettering-running-surface',
+  'ui-lettering-threshold-surface',
   // The album editor's drop bar against the page.
   'ui-album-drop',
   // A "Used in" landing's outline against the page and a surface fill.

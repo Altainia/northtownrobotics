@@ -1,0 +1,386 @@
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "attendance/lettering.hpp"
+#include "attendance/team_clock.hpp"
+#include "attendance/visits.hpp"
+
+namespace
+{
+	using namespace std::chrono;
+	using namespace std::chrono_literals;
+	using attendance::entry_view;
+	using attendance::figures;
+	using attendance::meeting;
+	using attendance::meeting_phase;
+	using attendance::meeting_result;
+	using attendance::standing;
+
+	const time_zone* chicago()
+	{
+		return locate_zone("America/Chicago");
+	}
+
+	constexpr year_month_day the_day = 2026y / November / 25;
+
+	// A local wall-clock time on `day` in Chicago, as an instant.
+	sys_seconds at(year_month_day day, hours h, minutes m = 0min, seconds s = 0s)
+	{
+		return chicago()->to_sys(local_days{day} + h + m + s);
+	}
+
+	sys_seconds at(hours h, minutes m = 0min, seconds s = 0s)
+	{
+		return at(the_day, h, m, s);
+	}
+
+	// The next morning: the meeting's day has ended.
+	sys_seconds next_morning()
+	{
+		return at(24h + 9h);
+	}
+
+	entry_view terminal(long long id, sys_seconds when)
+	{
+		return entry_view{.id = id, .at = when};
+	}
+
+	entry_view voided(long long id, sys_seconds when)
+	{
+		return entry_view{.id = id, .at = when, .voided = true};
+	}
+
+	meeting meeting_on(long long id, year_month_day day, hours start, hours end)
+	{
+		return meeting{.id = id, .day = day, .start = start, .end = end};
+	}
+
+	// The usual meeting: the_day, 15:00–18:00.
+	meeting usual()
+	{
+		return meeting_on(1, the_day, 15h, 18h);
+	}
+
+	meeting_result one(const std::vector<entry_view>& entries, sys_seconds now, meeting m = usual())
+	{
+		const auto results = attendance::results_for({m}, m.day, entries, now, chicago());
+		REQUIRE(results.size() == 1);
+		return results[0];
+	}
+
+	// Figures with the meeting counts that go with the lengths: one ended
+	// meeting when anything is scheduled so far, one to come when anything
+	// is left.
+	figures fig(seconds scheduled, seconds credited, seconds to_come)
+	{
+		return figures{.scheduled_so_far = scheduled,
+		               .credited         = credited,
+		               .still_to_come    = to_come,
+		               .ended            = scheduled > 0s ? 1 : 0,
+		               .to_come          = to_come > 0s ? 1 : 0};
+	}
+} // namespace
+
+TEST_CASE("lettering: a visit across the whole meeting credits its length", "[lettering]")
+{
+	const auto r = one({terminal(1, at(14h, 50min)), terminal(2, at(18h, 10min))}, next_morning());
+	CHECK(r.phase == meeting_phase::ended);
+	CHECK(r.length == 3h);
+	CHECK(r.credited == 3h);
+	CHECK(r.share_percent() == 100);
+	CHECK_FALSE(r.needs_sign_out);
+	CHECK_FALSE(r.absent());
+}
+
+TEST_CASE("lettering: a forgotten sign-out keeps the paired overlap and marks the meeting", "[lettering]")
+{
+	const auto r =
+	  one({terminal(1, at(14h, 50min)), terminal(2, at(16h)), terminal(3, at(16h, 30min))}, next_morning());
+	CHECK(r.credited == 1h);
+	CHECK(r.needs_sign_out);
+	CHECK_FALSE(r.absent());
+}
+
+TEST_CASE("lettering: a forgotten arrival after the meeting ended does not touch it", "[lettering]")
+{
+	const auto r = one({terminal(1, at(15h)), terminal(2, at(17h)), terminal(3, at(19h))}, next_morning());
+	CHECK(r.credited == 2h);
+	CHECK_FALSE(r.needs_sign_out);
+}
+
+TEST_CASE("lettering: a forgotten arrival alone is no credit and needs a sign-out", "[lettering]")
+{
+	const auto r = one({terminal(1, at(15h, 30min))}, next_morning());
+	CHECK(r.credited == 0s);
+	CHECK(r.needs_sign_out);
+	CHECK_FALSE(r.absent());
+}
+
+TEST_CASE("lettering: still in the building after the meeting ended is credited to its end", "[lettering]")
+{
+	const auto r = one({terminal(1, at(14h, 50min))}, at(19h));
+	CHECK(r.phase == meeting_phase::ended);
+	CHECK(r.credited == 3h);
+	CHECK_FALSE(r.needs_sign_out);
+}
+
+TEST_CASE("lettering: a meeting under way counts nothing", "[lettering]")
+{
+	const auto r = one({terminal(1, at(14h, 50min))}, at(16h));
+	CHECK(r.phase == meeting_phase::in_progress);
+	CHECK(r.credited == 0s);
+	CHECK_FALSE(r.needs_sign_out);
+
+	const auto f = attendance::figures_of({r});
+	CHECK(f.scheduled_so_far == 0s);
+	CHECK(f.credited == 0s);
+	CHECK(f.still_to_come == 3h);
+	CHECK(f.to_come == 1);
+	CHECK(f.ended == 0);
+
+	const auto paired = one({terminal(1, at(14h, 50min)), terminal(2, at(15h, 30min))}, at(16h));
+	CHECK(paired.phase == meeting_phase::in_progress);
+	CHECK(paired.credited == 0s);
+}
+
+TEST_CASE("lettering: a meeting whose end is now has ended", "[lettering]")
+{
+	const auto r = one({terminal(1, at(15h)), terminal(2, at(17h))}, at(18h));
+	CHECK(r.phase == meeting_phase::ended);
+	CHECK(r.credited == 2h);
+}
+
+TEST_CASE("lettering: a meeting to come", "[lettering]")
+{
+	const auto r = one({}, at(14h));
+	CHECK(r.phase == meeting_phase::to_come);
+	CHECK(r.credited == 0s);
+	CHECK_FALSE(r.absent());
+	CHECK(r.share_percent() == 0);
+}
+
+TEST_CASE("lettering: two meetings on one date are credited separately", "[lettering]")
+{
+	const auto results =
+	  attendance::results_for({meeting_on(2, the_day, 17h, 18h), meeting_on(1, the_day, 15h, 16h)}, the_day,
+	                          {terminal(1, at(14h)), terminal(2, at(20h))}, next_morning(), chicago());
+	REQUIRE(results.size() == 2);
+	CHECK(results[0].m.id == 1);
+	CHECK(results[1].m.id == 2);
+	CHECK(results[0].credited == 1h);
+	CHECK(results[1].credited == 1h);
+}
+
+TEST_CASE("lettering: set-aside entries and double presses count as on the record", "[lettering]")
+{
+	const auto r =
+	  one({terminal(1, at(15h)), terminal(2, at(15h, 0min, 30s)), terminal(3, at(18h)), voided(4, at(14h))},
+	      next_morning());
+	CHECK(r.credited == 3h);
+	CHECK_FALSE(r.needs_sign_out);
+}
+
+TEST_CASE("lettering: an absent meeting is absent", "[lettering]")
+{
+	const auto r = one({}, next_morning());
+	CHECK(r.absent());
+	CHECK(r.share_percent() == 0);
+}
+
+TEST_CASE("lettering: only meetings on or after the from date", "[lettering]")
+{
+	const year_month_day       before = 2026y / November / 24;
+	const std::vector<meeting> meetings{meeting_on(1, before, 15h, 18h), meeting_on(2, the_day, 15h, 18h)};
+
+	const auto from_25 = attendance::results_for(meetings, the_day, {}, next_morning(), chicago());
+	REQUIRE(from_25.size() == 1);
+	CHECK(from_25[0].m.day == the_day);
+
+	const auto from_26 = attendance::results_for(meetings, 2026y / November / 26, {}, next_morning(), chicago());
+	CHECK(from_26.empty());
+	const auto f = attendance::figures_of(from_26);
+	CHECK(attendance::standing_of(f, 80) == standing::no_meetings);
+	CHECK_FALSE(attendance::best_possible_percent(f).has_value());
+	CHECK_FALSE(attendance::so_far_percent(f).has_value());
+	CHECK(attendance::standing_label(standing::no_meetings) == "No meetings");
+	CHECK(attendance::standing_slug(standing::no_meetings) == "none");
+}
+
+TEST_CASE("lettering: a meeting across the spring change is its real length", "[lettering]")
+{
+	const year_month_day spring = 2026y / March / 8;
+	const auto           m      = meeting_on(1, spring, 1h, 4h);
+	const auto           w      = attendance::window_of(m, chicago());
+	CHECK(w.end - w.start == 2h);
+	const auto r = one({}, at(spring, 24h + 9h), m);
+	CHECK(r.length == 2h);
+}
+
+TEST_CASE("lettering: a wall time the spring change skips is the transition", "[lettering]")
+{
+	const year_month_day spring = 2026y / March / 8;
+	// 02:30 does not exist that morning in Chicago: the clocks go from 02:00
+	// CST straight to 03:00 CDT, which is 08:00 UTC.
+	const auto w = attendance::window_of(meeting{.id = 1, .day = spring, .start = 150min, .end = 240min}, chicago());
+	CHECK(w.start == sys_days{spring} + 8h);
+	CHECK(w.end == sys_days{spring} + 9h);
+}
+
+TEST_CASE("lettering: the figures of the approved mockup", "[lettering]")
+{
+	const auto f = fig(96h, 71h, 54h);
+	CHECK(attendance::so_far_percent(f) == 73);
+	CHECK(attendance::best_possible_percent(f) == 83);
+	CHECK(attendance::needs_percent(f, 80) == 91);
+	CHECK(attendance::standing_of(f, 80) == standing::close);
+	CHECK(attendance::standing_text(standing::close, f, 80) == "Close — needs 91% of what's left");
+	CHECK(attendance::needs_text(f, 80) == "91%");
+}
+
+TEST_CASE("lettering: standing at its exact boundaries", "[lettering]")
+{
+	CHECK(attendance::standing_of(fig(10h, 8h, 0s), 80) == standing::lettered);
+	CHECK(attendance::standing_of(fig(10h, 7h + 59min, 0s), 80) == standing::did_not_letter);
+	CHECK(attendance::standing_of(fig(10h, 9h + 36min, 2h), 80) == standing::met);
+	CHECK(attendance::standing_of(fig(10h, 7h, 10h), 80) == standing::on_track);
+	CHECK(attendance::needs_percent(fig(10h, 7h, 10h), 80) == 90);
+	CHECK(attendance::standing_of(fig(10h, 6h + 59min, 10h), 80) == standing::close);
+	CHECK(attendance::standing_of(fig(10h, 5h, 2h), 80) == standing::cant_reach);
+	CHECK(attendance::standing_of(fig(0s, 0s, 9h), 80) == standing::on_track);
+	CHECK_FALSE(attendance::so_far_percent(fig(0s, 0s, 9h)).has_value());
+
+	CHECK(attendance::standing_text(standing::on_track, fig(10h, 7h, 10h), 80) == "On track");
+	CHECK(attendance::standing_label(standing::cant_reach) == "Can't reach");
+	CHECK(attendance::standing_label(standing::close) == "Close");
+	CHECK(attendance::standing_label(standing::on_track) == "On track");
+	CHECK(attendance::standing_label(standing::met) == "Met");
+	CHECK(attendance::standing_label(standing::lettered) == "Lettered");
+	CHECK(attendance::standing_label(standing::did_not_letter) == "Did not letter");
+	CHECK(attendance::standing_slug(standing::cant_reach) == "cant-reach");
+	CHECK(attendance::standing_slug(standing::close) == "close");
+	CHECK(attendance::standing_slug(standing::on_track) == "on-track");
+	CHECK(attendance::standing_slug(standing::met) == "met");
+	CHECK(attendance::standing_slug(standing::lettered) == "lettered");
+	CHECK(attendance::standing_slug(standing::did_not_letter) == "did-not-letter");
+}
+
+TEST_CASE("lettering: percentages round toward caution", "[lettering]")
+{
+	CHECK(attendance::so_far_percent(fig(1000min, 799min, 0s)) == 79);
+	CHECK(attendance::best_possible_percent(fig(1000min, 799min, 0s)) == 79);
+
+	const auto more = fig(10h, 0s, 10h);
+	CHECK(attendance::needs_percent(more, 80) == 160);
+	CHECK(attendance::needs_text(more, 80) == "More than is left");
+
+	const auto met = fig(10h, 9h + 36min, 2h);
+	CHECK(attendance::needs_percent(met, 80) == 0);
+	CHECK(attendance::needs_text(met, 80) == "Nothing more");
+	CHECK(attendance::needs_text(fig(10h, 10h, 2h), 80) == "Nothing more");
+	CHECK(attendance::needs_percent(fig(10h, 10h, 2h), 80) < 0);
+
+	const auto final_figures = fig(10h, 8h, 0s);
+	CHECK_FALSE(attendance::needs_percent(final_figures, 80).has_value());
+	CHECK(attendance::needs_text(final_figures, 80) == "—");
+
+	// A need that is a fraction over a whole percent rounds up.
+	CHECK(attendance::needs_percent(fig(10h, 7h - 1s, 10h), 80) == 91);
+}
+
+TEST_CASE("lettering: the running percentage follows each ended meeting", "[lettering]")
+{
+	const year_month_day          d1 = 2026y / November / 23;
+	const year_month_day          d2 = 2026y / November / 24;
+	const year_month_day          d3 = 2026y / November / 25;
+	const year_month_day          d4 = 2026y / November / 26;
+	const std::vector<meeting>    meetings{meeting_on(1, d1, 15h, 18h), meeting_on(2, d2, 15h, 18h),
+                                      meeting_on(3, d3, 15h, 18h), meeting_on(4, d4, 15h, 18h)};
+	const std::vector<entry_view> entries{terminal(1, at(d1, 15h)), terminal(2, at(d1, 18h)),
+	                                      terminal(3, at(d3, 15h)), terminal(4, at(d3, 18h))};
+	const auto                    results = attendance::results_for(meetings, d1, entries, at(d4, 9h), chicago());
+	REQUIRE(results.size() == 4);
+	CHECK(results[1].absent());
+	CHECK(results[3].phase == meeting_phase::to_come);
+
+	const std::vector<std::optional<int>> expected{100, 50, 66, std::nullopt};
+	CHECK(attendance::running_percent(results) == expected);
+
+	const auto f = attendance::figures_of(results);
+	CHECK(f == figures{.scheduled_so_far = 9h, .credited = 6h, .still_to_come = 3h, .ended = 3, .to_come = 1});
+}
+
+TEST_CASE("lettering: figures count meetings needing a sign-out", "[lettering]")
+{
+	const auto r = one({terminal(1, at(15h, 30min))}, next_morning());
+	const auto f = attendance::figures_of({r});
+	CHECK(f.needs_sign_out == 1);
+	CHECK(f.ended == 1);
+	CHECK(f.scheduled_so_far == 3h);
+}
+
+TEST_CASE("lettering: worst first", "[lettering]")
+{
+	const int threshold = 80;
+	auto      row       = [](long long id, std::string name, figures f) {
+    return attendance::risk_row{
+		             .user_id = id, .name = std::move(name), .f = f, .s = attendance::standing_of(f, threshold)};
+	};
+	std::vector<attendance::risk_row> rows{
+	  row(1, "Met Bea", fig(10h, 9h, 1h)),
+	  row(2, "Track Seventy", fig(10h, 7h, 10h)),
+	  row(3, "Close NinetyFive", fig(10h, 6h + 30min, 10h)),
+	  row(4, "Close NinetyTwo", fig(10h, 6h + 48min, 10h)),
+	  row(5, "Cannot Reach", fig(10h, 1h, 1h)),
+	  row(6, "No Meetings", fig(0s, 0s, 0s)),
+	  row(7, "Track Sixty", fig(10h, 6h, 100h)),
+	  row(8, "Met Abe", fig(10h, 9h, 1h)),
+	};
+	CHECK(rows[0].s == standing::met);
+	CHECK(rows[1].s == standing::on_track);
+	CHECK(rows[2].s == standing::close);
+	CHECK(attendance::needs_percent(rows[2].f, threshold) == 95);
+	CHECK(rows[3].s == standing::close);
+	CHECK(attendance::needs_percent(rows[3].f, threshold) == 92);
+	CHECK(rows[4].s == standing::cant_reach);
+	CHECK(rows[5].s == standing::no_meetings);
+	CHECK(rows[6].s == standing::on_track);
+
+	attendance::sort_worst_first(rows, threshold);
+	std::vector<long long> order;
+	for(const auto& r: rows)
+	{
+		order.push_back(r.user_id);
+	}
+	CHECK(order == std::vector<long long>{5, 3, 4, 7, 2, 8, 1, 6});
+}
+
+TEST_CASE("lettering: worst first puts no figure yet after a low one", "[lettering]")
+{
+	const int threshold = 80;
+	auto      row       = [](long long id, std::string name, figures f) {
+    return attendance::risk_row{
+		             .user_id = id, .name = std::move(name), .f = f, .s = attendance::standing_of(f, threshold)};
+	};
+	std::vector<attendance::risk_row> rows{row(1, "Amy", fig(0s, 0s, 9h)), row(2, "Zed", fig(10h, 8h, 5h)),
+	                                       row(3, "Did Not", fig(10h, 1h, 0s))};
+	CHECK(rows[0].s == standing::on_track);
+	CHECK(rows[1].s == standing::on_track);
+	CHECK(rows[2].s == standing::did_not_letter);
+	attendance::sort_worst_first(rows, threshold);
+	CHECK(rows[0].user_id == 3);
+	CHECK(rows[1].user_id == 2);
+	CHECK(rows[2].user_id == 1);
+}
+
+TEST_CASE("lettering: credit_for gives an open visit nothing before the meeting ends", "[lettering]")
+{
+	const auto w   = attendance::window_of(usual(), chicago());
+	const auto day = attendance::derive_day(the_day, {terminal(1, at(14h, 50min))}, at(16h), chicago());
+	REQUIRE(day.open);
+	CHECK(attendance::credit_for(w, day, at(16h)).credited == 0s);
+	CHECK_FALSE(attendance::credit_for(w, day, at(16h)).needs_sign_out);
+	CHECK(attendance::credit_for(w, day, at(18h)).credited == 3h);
+}

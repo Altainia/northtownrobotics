@@ -22,6 +22,7 @@
 #include "documents/highlight.hpp"
 #include "attendance/attendance_view.hpp"
 #include "attendance/correct_day.hpp"
+#include "attendance/schedules_view.hpp"
 #include "attendance/student_record_view.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
@@ -639,9 +640,9 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 
 void northtown_app::handle_path(const std::string& path)
 {
-	// Taken now, whatever this navigation renders: only the admin screen an
-	// admin page without JavaScript went back to may say it (a refusal, a
-	// 404 or a sign-out in between drops it with this local).
+	// Taken now, whatever this navigation renders: only the admin or
+	// schedules screen a page without JavaScript went back to may say it (a
+	// refusal, a 404 or a sign-out in between drops it with this local).
 	const auto carried = m_carried.take();
 
 	// Once, for the first request only: every later navigation is this
@@ -804,7 +805,7 @@ void northtown_app::handle_path(const std::string& path)
 		return;
 	}
 
-	if(try_attendance_path(path))
+	if(try_attendance_path(path, carried))
 	{
 		return;
 	}
@@ -1308,7 +1309,8 @@ render_context northtown_app::make_render_context()
 	    },
 	  .account_notice = m_account_notice,
 	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); },
-	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); }};
+	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); },
+	  .navigate       = [this](const std::string& path) { navigate_now(path); }};
 }
 
 void northtown_app::show_not_found()
@@ -1682,7 +1684,8 @@ bool northtown_app::try_account_path(const std::string& path)
 	return true;
 }
 
-bool northtown_app::try_attendance_path(const std::string& path)
+bool northtown_app::try_attendance_path(const std::string&                          path,
+                                        const std::optional<admin::carried_notice>& carried)
 {
 	if(path != paths::attendance_path && !path.starts_with(paths::attendance_prefix))
 	{
@@ -1726,6 +1729,28 @@ bool northtown_app::try_attendance_path(const std::string& path)
 		// Emits internalPathChanged, so handle_path runs again for the
 		// target and renders it; this call has nothing left to draw.
 		setInternalPath(verdict.redirect_to, true);
+		return true;
+	}
+	if(verdict.what == attendance::decision::kind::render && route.kind == attendance::screen_kind::schedules)
+	{
+		// A schedules screen without JavaScript is a page per form, and its
+		// toast and focus ride the redirect back, as /admin's do.
+		auto ctx = make_render_context();
+		if(carried.has_value())
+		{
+			ctx.carried_notice = carried->text;
+			ctx.carried_focus  = carried->focus_id;
+			ctx.carried_note   = carried->note;
+		}
+		if(auto screen = attendance::make_schedules_view(ctx, route); screen)
+		{
+			setTitle("Schedules | Northtown Robotics");
+			setInternalPathValid(true);
+			m_shell->content()->addWidget(std::move(screen));
+			m_shell->set_active("");
+			return true;
+		}
+		show_not_found();
 		return true;
 	}
 	if(verdict.what == attendance::decision::kind::render)

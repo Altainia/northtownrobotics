@@ -1,0 +1,268 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WPushButton.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "admin_test_fixture.hpp"
+#include "attendance/lettering.hpp"
+#include "attendance/lettering_card.hpp"
+#include "attendance/schedule_db.hpp"
+#include "attendance/visits.hpp"
+#include "display/date_format.hpp"
+#include "widgets/button.hpp"
+
+// The lettering card (attendance/lettering_card.cpp): its chart model (a bar
+// per meeting, the running line, the description), and the card a coach and
+// a student see.
+namespace
+{
+	using namespace std::chrono;
+	using namespace std::chrono_literals;
+	using attendance::entry_view;
+	using attendance::meeting;
+	using attendance::meeting_result;
+
+	const time_zone* chicago()
+	{
+		return locate_zone("America/Chicago");
+	}
+
+	sys_seconds at(year_month_day day, hours h, minutes m = 0min)
+	{
+		return chicago()->to_sys(local_days{day} + h + m);
+	}
+
+	meeting meeting_on(long long id, year_month_day day, hours start, hours end)
+	{
+		return meeting{.id = id, .day = day, .start = start, .end = end};
+	}
+
+	// Noon on Thursday 26 November 2026, as the record's fixture stands.
+	const sys_seconds noon = at(2026y / November / 26, 12h);
+
+	// Five meetings: Mon 3 h of 3 h; Tue the spec's day (14:50 to 16:00,
+	// then 16:30 never signed out: 1 h, needs a sign-out); Wed absent; Thu
+	// 11:00–14:00, under way at noon; Fri to come.
+	std::vector<meeting_result> five_meetings()
+	{
+		const std::vector<meeting> meetings{
+		  meeting_on(1, 2026y / November / 23, 15h, 18h), meeting_on(2, 2026y / November / 24, 15h, 18h),
+		  meeting_on(3, 2026y / November / 25, 15h, 18h), meeting_on(4, 2026y / November / 26, 11h, 14h),
+		  meeting_on(5, 2026y / November / 27, 15h, 18h)};
+		const std::vector<entry_view> entries{{.id = 1, .at = at(2026y / November / 23, 14h, 55min)},
+		                                      {.id = 2, .at = at(2026y / November / 23, 18h, 5min)},
+		                                      {.id = 3, .at = at(2026y / November / 24, 14h, 50min)},
+		                                      {.id = 4, .at = at(2026y / November / 24, 16h)},
+		                                      {.id = 5, .at = at(2026y / November / 24, 16h, 30min)}};
+		return attendance::results_for(meetings, 2026y / November / 1, entries, noon, chicago());
+	}
+
+	// The coach's example: Mon absent, Tue the spec's day, Fri to come.
+	std::vector<meeting_result> three_meetings()
+	{
+		const std::vector<meeting>    meetings{meeting_on(11, 2026y / November / 23, 15h, 18h),
+                                        meeting_on(12, 2026y / November / 24, 15h, 18h),
+                                        meeting_on(13, 2026y / November / 27, 15h, 18h)};
+		const std::vector<entry_view> entries{{.id = 3, .at = at(2026y / November / 24, 14h, 50min)},
+		                                      {.id = 4, .at = at(2026y / November / 24, 16h)},
+		                                      {.id = 5, .at = at(2026y / November / 24, 16h, 30min)}};
+		return attendance::results_for(meetings, 2026y / November / 1, entries, noon, chicago());
+	}
+
+	bool ends_with(const std::string& text, const std::string& tail)
+	{
+		return text.size() >= tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
+	}
+
+	attendance::card_input input_for(std::vector<meeting_result> results, attendance::card_viewer viewer)
+	{
+		return attendance::card_input{
+		  .schedule    = attendance::schedule_entry{.id = 7, .name = "Robotics 2026–27", .threshold = 80},
+		  .assigned    = attendance::assignment{.user_id = 3, .from = 2026y / November / 1},
+		  .results     = std::move(results),
+		  .viewer      = viewer,
+		  .formats     = {},
+		  .this_year   = 2026y,
+		  .add_correct = {}};
+	}
+
+	// A Correct… the way the record draws one with scripts.
+	void add_test_correct(attendance::card_input& in)
+	{
+		in.add_correct = [](Wt::WContainerWidget* cell, const meeting_result& m) {
+			auto* const press = ui::add_button(cell, "Correct…", ui::button_kind::secondary,
+			                                   "lettering-7-correct-" + std::to_string(m.m.id), ui::button_size::small);
+			ui::set_button_label(press, "Correct…", "that meeting");
+		};
+	}
+} // namespace
+
+TEST_CASE("the chart has a bar per meeting, with what each one was", "[lettering_card]")
+{
+	const auto chart = attendance::build_lettering_chart(five_meetings(), 80, {}, 2026y);
+	REQUIRE(chart.bars.size() == 5);
+	CHECK(chart.threshold == 80);
+
+	// Each ended meeting's text says the running percentage after it, as the
+	// line draws it (rounded down).
+	CHECK(ends_with(chart.bars[0].label, ": 3 h of 3 h, 100%, running 100%"));
+	CHECK(chart.bars[0].label.rfind("Mon, Nov 23 · 3:00 pm – 6:00 pm", 0) == 0);
+	CHECK(ends_with(chart.bars[1].label, ": needs a sign-out, 1 h counted, running 66%"));
+	CHECK(ends_with(chart.bars[2].label, ": absent, running 44%"));
+	CHECK(ends_with(chart.bars[3].label, ": in progress"));
+	CHECK(ends_with(chart.bars[4].label, ": still to come"));
+
+	CHECK(chart.bars[0].share == 100);
+	CHECK(chart.bars[0].ended);
+	CHECK(chart.bars[1].share == 33);
+	CHECK(chart.bars[1].needs_sign_out);
+	CHECK(chart.bars[2].absent);
+	CHECK(chart.bars[2].share == 0);
+	CHECK(chart.bars[3].to_come);
+	CHECK_FALSE(chart.bars[3].ended);
+	CHECK(chart.bars[4].to_come);
+	CHECK(chart.bars[4].meeting_id == 5);
+
+	const std::vector<std::optional<int>> running{100, 66, 44, std::nullopt, std::nullopt};
+	for(std::size_t i = 0; i < running.size(); ++i)
+	{
+		INFO(i);
+		CHECK(chart.bars[i].running == running[i]);
+	}
+	CHECK(chart.running_path == "M0.5 0 L1.5 34 L2.5 56");
+	CHECK(chart.description == "Share of each of 5 meetings attended, Nov 23 to Nov 27, 2026. Needs 80%.");
+}
+
+TEST_CASE("the running line survives Wt's XHTML filter", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	attendance::add_lettering_card(&root, input_for(five_meetings(), attendance::card_viewer::coach), "h3");
+	const auto html = render(root);
+	CHECK(html.find(R"(preserveAspectRatio="none")") != std::string::npos);
+	CHECK(html.find(R"(viewBox="0 0 5 100")") != std::string::npos);
+	CHECK(html.find(R"(d="M0.5 0 L1.5 34 L2.5 56")") != std::string::npos);
+}
+
+TEST_CASE("the coach's card: headline, pill, figures, recent meetings, Show all", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for(three_meetings(), attendance::card_viewer::coach);
+	add_test_correct(in);
+	auto* const card = attendance::add_lettering_card(&root, in, "h3");
+	REQUIRE(card != nullptr);
+	CHECK(card->id() == "lettering-7");
+	const auto html = render(root);
+	CHECK(html.find("lettering-card") != std::string::npos);
+
+	CHECK(text_of(root, "lettering-7-heading") == "Lettering: Robotics 2026–27");
+	CHECK(text_of(root, "lettering-7-headline") == "16% of scheduled time so far · needs 80% by Nov 27");
+	CHECK(text_of(root, "lettering-7-standing") == "Can't reach");
+	CHECK(html.find("lettering-standing-cant-reach") != std::string::npos);
+
+	CHECK(text_of(root, "lettering-7-scheduled") == "6 h");
+	CHECK(text_of(root, "lettering-7-credited") == "1 h");
+	CHECK(text_of(root, "lettering-7-to-come") == "3 h");
+	CHECK(text_of(root, "lettering-7-best") == "44%");
+	const auto figures = render(*find_by_id<Wt::WWidget>(root, "lettering-7-figures"));
+	for(const char* label: {"Scheduled so far", "Credited", "Still to come", "Best possible"})
+	{
+		INFO(label);
+		CHECK(figures.find(label) != std::string::npos);
+	}
+
+	// The chart's text: the two that started, newest first.
+	CHECK(html.find("Recent meetings, newest first") != std::string::npos);
+	const auto sign_out = html.find("1 h · 33% · Needs a sign-out");
+	const auto absent   = html.find("Absent · 0%");
+	REQUIRE(sign_out != std::string::npos);
+	REQUIRE(absent != std::string::npos);
+	CHECK(sign_out < absent);
+
+	// Every meeting, oldest first, in a closed disclosure.
+	const auto all = render(*find_by_id<Wt::WWidget>(root, "lettering-7-all"));
+	CHECK(all.find("Show all 3 meetings") != std::string::npos);
+	CHECK(all.find("Every meeting, oldest first") != std::string::npos);
+	CHECK(all.find("Still to come") != std::string::npos);
+	CHECK(
+	  all.substr(all.find("<details"), all.find('>', all.find("<details")) - all.find("<details")).find("open") ==
+	  std::string::npos);
+
+	// The legend in words.
+	for(const char* words: {"Time attended at each meeting", "Running percentage",
+	                        "Needs a sign-out (time after it counts 0 until fixed)", "Still to come", "Needed: 80%"})
+	{
+		INFO(words);
+		CHECK(html.find(words) != std::string::npos);
+	}
+
+	// Correct… on each meeting that started, and none on the one to come.
+	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-correct-11") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-correct-12") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-correct-13") == nullptr);
+}
+
+TEST_CASE("the student's card has no pill, no standing words and no Correct…", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for(three_meetings(), attendance::card_viewer::student);
+	add_test_correct(in); // ignored: a student never gets Correct…
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+	CHECK(text_of(root, "lettering-7-heading") == "Robotics 2026–27");
+	CHECK(text_of(root, "lettering-7-headline") == "16% of scheduled time so far · 80% needed by Nov 27");
+	CHECK(html.find("lettering-standing") == std::string::npos);
+	for(const char* word: {"Can't reach", "Close", "On track"})
+	{
+		INFO(word);
+		CHECK(html.find(word) == std::string::npos);
+	}
+	CHECK(html.find("-correct-") == std::string::npos);
+}
+
+TEST_CASE("a percentage is one spelling, with a word for none", "[lettering_card]")
+{
+	CHECK(attendance::percent(80) == "80%");
+	CHECK(attendance::percent(0) == "0%");
+	CHECK(attendance::percent(std::nullopt) == "—");
+	CHECK(attendance::percent(std::nullopt, "No meetings yet") == "No meetings yet");
+	CHECK(attendance::percent(std::optional<int>{44}, "No meetings yet") == "44%");
+}
+
+TEST_CASE("the standing pill is one drawing for the card and the at-risk table", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	const auto                 f    = attendance::figures_of(three_meetings());
+	auto* const                pill = attendance::add_standing_pill(&root, attendance::standing::close, f, 80);
+	REQUIRE(pill != nullptr);
+	CHECK(pill->isInline());
+	CHECK(pill->styleClass().toUTF8() == "lettering-standing lettering-standing-close");
+	CHECK(pill->text().toUTF8() == attendance::standing_text(attendance::standing::close, f, 80));
+}
+
+TEST_CASE("an assignment from after the last meeting says so", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for({}, attendance::card_viewer::coach);
+	in.assigned.from              = 2026y / December / 1;
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+	CHECK(text_of(root, "lettering-7-none") == "No meetings from Dec 1, 2026 on.");
+	CHECK(html.find("lettering-chart") == std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-figures") == nullptr);
+}

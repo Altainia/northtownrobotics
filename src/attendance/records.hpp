@@ -224,4 +224,62 @@ namespace attendance
 			Wt::Dbo::field(a, client_entry_id, "client_entry_id");
 		}
 	};
+
+	// ── Lettering schedules (attendance v2; schedule_db) ───────────────
+
+	// attendance_schedule: a named set of meetings and the share of them a
+	// student must attend to letter. name_key is the name ASCII lower-cased
+	// (schedule_rules' name_key), unique under idx_attendance_schedule_name_key.
+	struct schedule_record
+	{
+		std::string name;
+		std::string name_key;
+		int         threshold{80};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, name_key, "name_key");
+			Wt::Dbo::field(a, threshold, "threshold");
+		}
+	};
+
+	// attendance_meeting: one local date ("YYYY-MM-DD") and a start and end
+	// wall time on it, in minutes from local midnight. Its instants are the
+	// team's zone's, worked out on every read (lettering's window_of).
+	struct meeting_record
+	{
+		long long   schedule_id{0};
+		std::string day;
+		int         start_minute{0};
+		int         end_minute{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, schedule_id, "schedule_id");
+			Wt::Dbo::field(a, day, "day");
+			Wt::Dbo::field(a, start_minute, "start_minute");
+			Wt::Dbo::field(a, end_minute, "end_minute");
+		}
+	};
+
+	// attendance_schedule_student: a student assigned to a schedule from a
+	// local date ("YYYY-MM-DD") on. Only ever a Student: the removal and
+	// role-change hooks delete the rows.
+	struct assignment_record
+	{
+		long long   schedule_id{0};
+		long long   user_id{0};
+		std::string from_day;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, schedule_id, "schedule_id");
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, from_day, "from_day");
+		}
+	};
 } // namespace attendance

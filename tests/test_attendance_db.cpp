@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "attendance/attendance_db.hpp"
+#include "attendance/schedule_db.hpp"
 #include "auth/accounts_revision.hpp"
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
@@ -441,6 +442,53 @@ TEST_CASE("removing the account purges every attendance row and writes a roster 
 	CHECK_FALSE(f.store.holder_at("001234", f.clock).has_value());
 }
 
+TEST_CASE("removing the account deletes its schedule assignments")
+{
+	fixture                 f{"ntr-test-attendance-purge-schedules"};
+	attendance::schedule_db schedules{f.store, attendance::people_from(f.users)};
+	const auto              day   = std::chrono::year{2027} / 1 / 4;
+	const auto              build = *schedules.create("Build season", "80");
+	const auto              camp  = *schedules.create("Camp", "80");
+	REQUIRE(schedules.add_meeting(build, attendance::meeting{.day = day, .start = 15h, .end = 18h}).has_value());
+	REQUIRE(schedules.add_meeting(camp, attendance::meeting{.day = day, .start = 9h, .end = 12h}).has_value());
+	REQUIRE(schedules.assign(build, {f.sam, f.ria}, day) == 2);
+	REQUIRE(schedules.assign(camp, {f.sam}, day) == 1);
+
+	REQUIRE(f.users.remove_user(f.sam, auth::actor::user(f.admin)) == auth::admin_error::none);
+
+	CHECK(schedules.assignments_for(f.sam).empty());
+	REQUIRE(schedules.assignments_of(build).size() == 1);
+	CHECK(schedules.assignments_of(build)[0].user_id == f.ria);
+	CHECK(schedules.assignments_of(camp).empty());
+	// The schedules and their meetings stay.
+	CHECK(schedules.schedules().size() == 2);
+	CHECK(schedules.meetings_of(build).size() == 1);
+	CHECK(schedules.meetings_of(camp).size() == 1);
+}
+
+TEST_CASE("a role change away from Student deletes every assignment, and changing back restores none")
+{
+	fixture                 f{"ntr-test-attendance-role-schedules"};
+	attendance::schedule_db schedules{f.store, attendance::people_from(f.users)};
+	const auto              day   = std::chrono::year{2027} / 1 / 4;
+	const auto              build = *schedules.create("Build season", "80");
+	const auto              camp  = *schedules.create("Camp", "80");
+	REQUIRE(schedules.assign(build, {f.sam, f.ria}, day) == 2);
+	REQUIRE(schedules.assign(camp, {f.sam}, day) == 1);
+
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, auth::actor::user(f.admin)) == auth::admin_error::none);
+	CHECK(schedules.assignments_for(f.sam).empty());
+	CHECK(schedules.assignments_for(f.ria).size() == 1);
+
+	REQUIRE(f.users.change_role(f.sam, auth::role::student, auth::actor::user(f.admin)) == auth::admin_error::none);
+	CHECK(schedules.assignments_for(f.sam).empty());
+
+	// A change between two other roles touches nothing.
+	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, auth::actor::user(f.admin)) ==
+	        auth::admin_error::none);
+	CHECK(schedules.assignments_for(f.ria).size() == 1);
+}
+
 TEST_CASE("removing an account with no number writes no roster change")
 {
 	fixture f{"ntr-test-attendance-purge-unnumbered"};
@@ -534,13 +582,14 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	{
 		auth::user_db             users{file.path()};
 		attendance::attendance_db store{file.path(), attendance::people_from(users)};
-		CHECK(store.schema_version() == db::migrator::baseline_version);
+		CHECK(store.schema_version() == attendance::attendance_schema_version);
 		sam = users.find_user("sam")->id;
 		REQUIRE_FALSE(store.assign_number(sam, "001234").has_value());
 	}
-	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
-	                        "attendance_correction_log", "attendance_notice_seen", "attendance_terminal",
-	                        "attendance_roster_change", "attendance_refused"})
+	for(const auto* table:
+	    {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
+	     "attendance_correction_log", "attendance_notice_seen", "attendance_terminal", "attendance_roster_change",
+	     "attendance_refused", "attendance_schedule", "attendance_meeting", "attendance_schedule_student"})
 	{
 		INFO(table);
 		CHECK(
@@ -550,13 +599,14 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 
 	auth::user_db             users{file.path()};
 	attendance::attendance_db again{file.path(), attendance::people_from(users)};
-	CHECK(again.schema_version() == db::migrator::baseline_version);
+	CHECK(again.schema_version() == attendance::attendance_schema_version);
 	CHECK(again.number_of(sam) == "001234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The indexes are there (six unique, and one for the bell's and the
-	// record's lookups), and creating them again was harmless.
+	// record's lookups; then the schedules' two unique and two lookups), and
+	// creating them again was harmless.
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
-	                              "'idx_attendance_%'") == 7);
+	                              "'idx_attendance_%'") == 11);
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and "
 	                              "name = 'idx_attendance_notice_seen_day' and sql like 'CREATE UNIQUE%'") == 1);
 }

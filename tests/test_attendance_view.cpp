@@ -11,6 +11,7 @@
 
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
+#include "attendance/attendance_frame.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/attendance_view.hpp"
 #include "attendance/team_clock.hpp"
@@ -397,6 +398,119 @@ TEST_CASE("the terminals screen is not decided here", "[attendance_routes]")
 	CHECK(
 	  attendance::decide(attendance::parse_route("/attendance/terminals"), signed_in(1, auth::role::admin)).what ==
 	  attendance::decision::kind::not_found);
+}
+
+TEST_CASE("schedule routes parse and print", "[attendance_routes]")
+{
+	using page = attendance::schedule_route::page;
+	using attendance::schedule_route;
+	const auto schedule_of = [](const std::string& path) -> std::optional<schedule_route> {
+		const auto r = attendance::parse_route(path);
+		if(r.kind != attendance::screen_kind::schedules)
+		{
+			return std::nullopt;
+		}
+		return r.schedule;
+	};
+
+	CHECK(attendance::schedules_root == "/attendance/schedules");
+	CHECK(attendance::new_schedule_path == "/attendance/schedules/new");
+	CHECK(attendance::schedule_path(12) == "/attendance/schedules/12");
+	CHECK(attendance::schedule_edit_path(12) == "/attendance/schedules/12/edit");
+	CHECK(attendance::meeting_new_path(12) == "/attendance/schedules/12/meetings/new");
+	CHECK(attendance::pattern_path(12) == "/attendance/schedules/12/meetings/pattern");
+	CHECK(attendance::meeting_path(12, 7) == "/attendance/schedules/12/meetings/7");
+	CHECK(attendance::assign_path(12) == "/attendance/schedules/12/students/assign");
+	CHECK(attendance::assigned_path(12, 9) == "/attendance/schedules/12/students/9");
+
+	CHECK(schedule_of("/attendance/schedules") == schedule_route{.what = page::list});
+	CHECK(schedule_of("/attendance/schedules/") == schedule_route{.what = page::list});
+	CHECK(schedule_of(std::string{attendance::new_schedule_path}) == schedule_route{.what = page::new_schedule});
+	CHECK(schedule_of(attendance::schedule_path(12)) == schedule_route{.what = page::schedule, .schedule_id = 12});
+	CHECK(schedule_of(attendance::schedule_edit_path(12)) == schedule_route{.what = page::edit, .schedule_id = 12});
+	CHECK(schedule_of(attendance::meeting_new_path(12)) ==
+	      schedule_route{.what = page::meeting_new, .schedule_id = 12});
+	CHECK(schedule_of(attendance::pattern_path(12)) == schedule_route{.what = page::pattern, .schedule_id = 12});
+	CHECK(schedule_of(attendance::meeting_path(12, 7)) ==
+	      schedule_route{.what = page::meeting, .schedule_id = 12, .meeting_id = 7});
+	CHECK(schedule_of(attendance::assign_path(12)) == schedule_route{.what = page::assign, .schedule_id = 12});
+	CHECK(schedule_of(attendance::assigned_path(12, 9)) ==
+	      schedule_route{.what = page::student, .schedule_id = 12, .meeting_id = 0, .user_id = 9});
+
+	for(const auto* bad:
+	    {"/attendance/schedules/012", "/attendance/schedules/0", "/attendance/schedules/12/meetings",
+	     "/attendance/schedules/12/students", "/attendance/schedules/12/x", "/attendance/schedules/12/meetings/7/x",
+	     "/attendance/schedules/x", "/attendance/schedules/new/x", "/attendance/schedules/12/edit/x",
+	     "/attendance/schedules/12/meetings/07", "/attendance/schedules/12/students/0",
+	     "/attendance/schedules/12/students/assign/x", "/attendance/schedules//", "/attendance/schedulesx",
+	     "/attendance/schedules/-1"})
+	{
+		INFO(bad);
+		CHECK(attendance::parse_route(bad).kind == attendance::screen_kind::not_found);
+	}
+}
+
+TEST_CASE("schedules are for view_attendance alone", "[attendance_routes]")
+{
+	using kind             = attendance::decision::kind;
+	const std::array paths = {std::string{attendance::schedules_root},
+	                          std::string{attendance::new_schedule_path},
+	                          attendance::schedule_path(5),
+	                          attendance::schedule_edit_path(5),
+	                          attendance::meeting_new_path(5),
+	                          attendance::pattern_path(5),
+	                          attendance::meeting_path(5, 5),
+	                          attendance::assign_path(5),
+	                          attendance::assigned_path(5, 5)};
+	for(const auto role: {auth::role::coach, auth::role::admin})
+	{
+		for(const auto& path: paths)
+		{
+			INFO(path);
+			CHECK(attendance::decide(attendance::parse_route(path), signed_in(5, role)).what == kind::render);
+		}
+	}
+	// The student is 5, so their own id is in every path above.
+	for(const auto& session: {signed_in(5, auth::role::student), signed_in(5, auth::role::mentor),
+	                          signed_in(5, auth::role::parent), auth::session_data{}})
+	{
+		for(const auto& path: paths)
+		{
+			INFO(path);
+			CHECK(attendance::decide(attendance::parse_route(path), session).what == kind::not_found);
+		}
+	}
+}
+
+TEST_CASE("the frame draws the Schedules tab, current on a schedules screen", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	using tab = attendance::attendance_frame::tab;
+
+	attendance::attendance_frame schedules{tab::schedules, std::nullopt, "attendance-schedules"};
+	auto* const                  link = find_by_id<Wt::WAnchor>(schedules, "attendance-tab-schedules");
+	REQUIRE(link != nullptr);
+	CHECK(link->link().type() == Wt::LinkType::Url);
+	CHECK(link->attributeValue("data-in-session").toUTF8() == "/attendance/schedules");
+	CHECK(link->attributeValue("aria-current").toUTF8() == "page");
+	const auto html = render(schedules);
+	CHECK(html.find("id=\"attendance-tab-schedules\"") != std::string::npos);
+	CHECK(html.find("/attendance/schedules") != std::string::npos);
+	// After Team by day, which is not current here.
+	CHECK(html.find("attendance-tab-by-day") < html.find("attendance-tab-schedules"));
+	auto* const by_day = find_by_id<Wt::WAnchor>(schedules, "attendance-tab-by-day");
+	REQUIRE(by_day != nullptr);
+	CHECK(by_day->attributeValue("aria-current").toUTF8().empty());
+
+	// Drawn on the table and on Team by day too, not current there.
+	for(const auto current: {tab::students, tab::by_day})
+	{
+		attendance::attendance_frame other{current, std::nullopt, "attendance"};
+		auto* const                  there = find_by_id<Wt::WAnchor>(other, "attendance-tab-schedules");
+		REQUIRE(there != nullptr);
+		CHECK(there->attributeValue("aria-current").toUTF8().empty());
+	}
 }
 
 TEST_CASE("resolve_range: the school year by default, a range when it is two real dates in order",

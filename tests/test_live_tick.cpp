@@ -271,6 +271,17 @@ TEST_CASE("a route the viewer may no longer open, or may now open, changes its v
 	CHECK(route_changed("/admin/photos", drafter, uploader));
 }
 
+TEST_CASE("a schedules path opens for view_attendance alone", "[live]")
+{
+	CHECK(ui::route_verdict_for("/attendance/schedules/3", session_with(auth::role::coach, coach_caps)).opens);
+	CHECK_FALSE(
+	  ui::route_verdict_for("/attendance/schedules/3", session_with(auth::role::student, student_caps)).opens);
+	CHECK_FALSE(route_changed("/attendance/schedules/3", session_with(auth::role::student, student_caps),
+	                          session_with(auth::role::parent, 0)));
+	CHECK(route_changed("/attendance/schedules", session_with(auth::role::coach, coach_caps),
+	                    session_with(auth::role::student, student_caps)));
+}
+
 TEST_CASE("the member area's shape follows exactly what it draws", "[live]")
 {
 	const auto student = session_with(auth::role::student, student_caps);

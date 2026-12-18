@@ -16,6 +16,8 @@
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/correct_day.hpp"
+#include "attendance/lettering_card.hpp"
+#include "attendance/schedule_db.hpp"
 #include "attendance/year_calendar.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_data.hpp"
@@ -172,6 +174,7 @@ namespace attendance
 			{
 				m_host->clear();
 				m_correct_buttons.clear();
+				m_card_correct.clear();
 				m_add_missing   = nullptr;
 				const auto zone = team_zone();
 				add_heading(m_host, "h2", own_record() ? "Your attendance" : m_name);
@@ -256,6 +259,84 @@ namespace attendance
 					build_add_other();
 					build_log();
 				}
+
+				// A card per schedule the student is assigned to, for whoever
+				// sees the team's attendance (spec "A student's progress"):
+				// below everything else, whatever the range.
+				if(may_view_team(m_session))
+				{
+					build_lettering(now);
+				}
+				else if(own_record())
+				{
+					build_own_lettering(now);
+				}
+			}
+
+			// The student's own progress, folded: drawn closed on every
+			// render, never from the route, a toggle or the session, and
+			// with no standing, no Close / Can't reach words and no
+			// Correct… (card_viewer::student). Nothing without an
+			// assignment.
+			void build_own_lettering(sys_seconds now)
+			{
+				schedule_db schedules{m_store, people_from(m_users)};
+				const auto  cards = cards_for(schedules, m_store, m_student, card_viewer::student, now, m_zone, m_formats);
+				if(cards.empty())
+				{
+					return;
+				}
+				auto* const fold =
+				  ui::add_disclosure(m_host, "lettering", "record-lettering", "Lettering requirements", false);
+				for(const auto& in: cards)
+				{
+					add_lettering_card(fold, in, "h3");
+				}
+				auto* const note =
+				  ui::add_paragraph(fold, "Time after a sign-in that was never signed out counts as 0 until a "
+				                          "coach fixes it. Ask a coach if one is wrong.");
+				note->setId("lettering-note");
+			}
+
+			void build_lettering(sys_seconds now)
+			{
+				schedule_db schedules{m_store, people_from(m_users)};
+				for(auto& in: cards_for(schedules, m_store, m_student, card_viewer::coach, now, m_zone, m_formats))
+				{
+					if(shows_controls() && m_dialog != nullptr)
+					{
+						in.add_correct = [this, sid = in.schedule.id, year = in.this_year](Wt::WContainerWidget* cell,
+						                                                                   const meeting_result& m) {
+							build_card_correct(cell, sid, m, year);
+						};
+					}
+					add_lettering_card(m_host, in, "h3");
+				}
+			}
+
+			// A card's "Correct…" for a meeting that has started: with
+			// JavaScript, the record's popup on that day; without, a link to
+			// the day's own page. Named with the meeting it is on.
+			void build_card_correct(Wt::WContainerWidget* cell, long long schedule_id, const meeting_result& m,
+			                        std::chrono::year this_year)
+			{
+				const auto day  = m.m.day;
+				const auto id   = "lettering-" + std::to_string(schedule_id) + "-correct-" + std::to_string(m.m.id);
+				const auto when = display::event_when(span_of(m.m), m_formats, this_year);
+				cell->addNew<ui::scripted_slot>(
+				  [this, day, id, when](Wt::WContainerWidget* slot) {
+					  auto* const press =
+					    ui::add_button(slot, "Correct…", ui::button_kind::secondary, id, ui::button_size::small);
+					  ui::set_button_label(press, "Correct…", when);
+					  press->clicked().connect([this, day, id] { open_correction(day, id); });
+					  m_card_correct[id] = press;
+				  },
+				  [this, day, id, when](Wt::WContainerWidget* slot) {
+					  auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(day_page_path(m_student, day)));
+					  link->setId(id);
+					  ui::set_link_label(link, "Correct…", when);
+					  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+				  });
 			}
 
 			// The calendar of the range (spec: "The student record"), one
@@ -469,8 +550,11 @@ namespace attendance
 
 			// The popup, refilled for this use: "Correct <long date>", or
 			// "Add a missing day" with its date field first.
-			void open_correction(std::optional<year_month_day> day)
+			// `opener`: the id of a card's Correct… that opened it, where focus
+			// goes back after a save; empty for the day list's own controls.
+			void open_correction(std::optional<year_month_day> day, std::string opener = {})
 			{
+				m_opened_from = std::move(opener);
 				m_dialog->set_title(day.has_value() ? "Correct " + long_day(*day, m_formats)
 				                                    : std::string{"Add a missing day"});
 				auto* const content = m_dialog->content();
@@ -502,7 +586,12 @@ namespace attendance
 			{
 				m_days_open = true;
 				build();
-				if(const auto found = m_correct_buttons.find(day); found != m_correct_buttons.end())
+				if(const auto card = m_card_correct.find(m_opened_from);
+				   !m_opened_from.empty() && card != m_card_correct.end())
+				{
+					m_dialog->return_focus_to(*card->second);
+				}
+				else if(const auto found = m_correct_buttons.find(day); found != m_correct_buttons.end())
 				{
 					m_dialog->return_focus_to(*found->second);
 				}
@@ -575,6 +664,10 @@ namespace attendance
 			// back to after a save; and "Add a missing day"'s.
 			std::map<year_month_day, Wt::WWidget*> m_correct_buttons;
 			Wt::WWidget*                           m_add_missing{nullptr};
+			// The cards' Correct… buttons as last drawn, by id, and the one
+			// that opened the popup (empty for the day list's).
+			std::map<std::string, Wt::WWidget*> m_card_correct;
+			std::string                         m_opened_from;
 		};
 	} // namespace
 

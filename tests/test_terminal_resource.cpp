@@ -648,7 +648,7 @@ TEST_CASE("a fresh attendance database matches resends on the client id alone, a
 	temp_db_file file{"ntr-test-terminal-resend-indexes"};
 	{
 		attendance::attendance_db store{file.path()};
-		CHECK(store.schema_version() == db::migrator::baseline_version);
+		CHECK(store.schema_version() == attendance::attendance_schema_version);
 	}
 	CHECK(count_rows(file.path(), "select count(*) from pragma_table_info('attendance_refused') where name = "
 	                              "'client_entry_id'") == 1);

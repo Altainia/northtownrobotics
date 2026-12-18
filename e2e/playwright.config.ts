@@ -199,6 +199,16 @@ export const attendanceViewsAdminCredentials = {
 };
 export const attendanceViewsAdminClaimLinkFile = path.join(TEST_DIR, 'attendance-views-admin-claim.txt');
 
+// attendance-lettering.spec.ts's own: the schedules screens are a coach's or an
+// admin's, and every other bootstrap admin's single-use link is claimed by
+// another file, in another worker.
+const LETTERING_ADMIN_USERNAME = 'e2e-lettering-admin';
+export const letteringAdminCredentials = {
+  username: LETTERING_ADMIN_USERNAME,
+  password: 'e2e-lettering-passphrase',
+};
+export const letteringAdminClaimLinkFile = path.join(TEST_DIR, 'lettering-admin-claim.txt');
+
 // accounts.spec.ts's own: /admin/accounts' grant control is an admin's alone
 // by role, and every other bootstrap admin's single-use link is claimed by
 // another file, in another worker.
@@ -762,6 +772,7 @@ export default defineConfig({
       // attendance-terminal.spec.ts's own — see attendanceAdminCredentials.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_ADMIN_USERNAME} > ${TEST_DIR}/attendance-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_VIEWS_ADMIN_USERNAME} > ${TEST_DIR}/attendance-views-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${LETTERING_ADMIN_USERNAME} > ${TEST_DIR}/lettering-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ACCOUNTS_ADMIN_USERNAME} > ${TEST_DIR}/accounts-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${OVERFLOW_ADMIN_USERNAME} > ${TEST_DIR}/overflow-admin-claim.txt &&`,
       `${BINARY} --approot ${TEST_DIR} --create-admin ${SIGN_OUT_ADMIN_USERNAME} > ${TEST_DIR}/sign-out-admin-claim.txt &&`,

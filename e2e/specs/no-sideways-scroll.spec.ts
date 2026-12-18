@@ -14,6 +14,7 @@ import { openSection, sectionIds } from '../sections';
 import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import { registerTerminalInPopup } from '../terminals';
+import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -33,6 +34,10 @@ const STUDENT = 'e2e-overflow-student';
 const STUDENT_NAME = 'E2E Overflow Student';
 const NUMBER = '730910';
 const TERMINAL = 'E2E overflow door';
+// A lettering schedule the student is assigned to, its name long and one word
+// of it unbroken, so the schedule's page, its forms and the record's card each
+// have a long title to wrap at 390 px.
+const SCHEDULE = 'E2E overflow schedule Unbrokenschedulenamethatrunsonwithoutanyspaceatall';
 const TASK = 'E2E overflow timeline task';
 // A coach who assigns the admin a task with a long title, so the admin's
 // notification list has a row (and a group heading) to wrap at 390 px.
@@ -241,6 +246,8 @@ test.describe.serial('no page scrolls sideways', () => {
   let entryDay = '';
   let rangeFrom = '';
   let notificationId = '';
+  let scheduleId = '';
+  let meetingId = '';
   // The gallery fixture page's eight-photo section, and the robot showing a
   // gallery: each album photo's own page is swept.
   let gallerySection = '';
@@ -277,6 +284,22 @@ test.describe.serial('no page scrolls sideways', () => {
     await allowAttendanceEditing(page, overflowAdminCredentials.username);
     await setAttendanceNumber(page, STUDENT, NUMBER);
     studentId = (await accountId(page, STUDENT))!;
+
+    // A schedule with two meetings that have ended and one to come, the
+    // student assigned from the first: the schedule's page has a row in every
+    // table, and the student's record a lettering card with its chart.
+    await deleteScheduleIfPresent(page, SCHEDULE);
+    scheduleId = await newSchedule(page, SCHEDULE);
+    const today = chicagoDay(new Date());
+    for (const day of [daysBefore(today, 3), daysBefore(today, 1), daysBefore(today, -5)]) {
+      await addMeeting(page, day, '15:00', '18:00');
+    }
+    meetingId =
+      ((await page.locator('#attendance-meetings table tbody tr').first().getAttribute('id')) ?? '').match(
+        /^attendance-meeting-(\d+)$/,
+      )?.[1] ?? '';
+    expect(meetingId).toMatch(/^\d+$/);
+    await assignStudent(page, studentId, daysBefore(today, 3));
 
     await gotoSettled(page, '/attendance/terminals');
     key = await registerTerminalInPopup(page, TERMINAL);
@@ -487,6 +510,15 @@ test.describe.serial('no page scrolls sideways', () => {
     `/attendance/by-day/range/${rangeFrom}/${entryDay}/days`,
     `/attendance/student/${studentId}/range/${rangeFrom}/${entryDay}`,
     `/attendance/student/${studentId}/range/${rangeFrom}/${entryDay}/days`,
+    '/attendance/schedules',
+    '/attendance/schedules/new',
+    `/attendance/schedules/${scheduleId}`,
+    `/attendance/schedules/${scheduleId}/edit`,
+    `/attendance/schedules/${scheduleId}/meetings/pattern`,
+    `/attendance/schedules/${scheduleId}/meetings/new`,
+    `/attendance/schedules/${scheduleId}/meetings/${meetingId}`,
+    `/attendance/schedules/${scheduleId}/students/assign`,
+    `/attendance/schedules/${scheduleId}/students/${studentId}`,
   ];
 
   for (const viewport of VIEWPORTS) {
@@ -723,6 +755,7 @@ test.describe.serial('no page scrolls sideways', () => {
     for (const seeded of longHeadings) removeSeededDocument(seeded);
     longHeadings = [];
     await signIn(page);
+    await deleteScheduleIfPresent(page, SCHEDULE);
     await deleteAccountIfPresent(page, STUDENT);
     await deleteAccountIfPresent(page, NOTIFIER);
     if (typeId !== '') {
