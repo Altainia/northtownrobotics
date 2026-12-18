@@ -239,3 +239,18 @@ TEST_CASE("the timeline is still a named screen")
 	REQUIRE(tasks::find_screen("/tasks/timeline") != nullptr);
 	CHECK(tasks::find_screen("/tasks/timeline")->id == tasks::screen::timeline);
 }
+
+TEST_CASE("a task's copy page has one spelling")
+{
+	CHECK(tasks::copy_task_path(12) == "/tasks/12/copy");
+	CHECK(tasks::copy_task_id_from_path("/tasks/12/copy") == 12);
+	for(const auto* path:
+	    {"/tasks/12/copy/", "/tasks/12/copy/x", "/tasks/0/copy", "/tasks/x/copy", "/tasks/12/copyx", "/tasks/copy"})
+	{
+		INFO(path);
+		CHECK(tasks::copy_task_id_from_path(path) == 0);
+	}
+	// Never the task page, nor a board filter.
+	CHECK(tasks::task_id_from_path("/tasks/12/copy") == 0);
+	CHECK_FALSE(tasks::board_filter_from("/tasks/12/copy").has_value());
+}

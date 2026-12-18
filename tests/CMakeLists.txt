@@ -94,7 +94,10 @@ set(NTR_TASK_EDITOR_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/checklist_panel.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   # The description's and the archive reason's Markdown editor.
-  ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/md_editor.cpp
+  # Copy…'s form (the editor's popup and /tasks/<id>/copy), and its switches.
+  ${CMAKE_SOURCE_DIR}/src/tasks/copy_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp)
 set(NTR_TASK_PAGE_SRC
   ${NTR_TASK_EDITOR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -178,7 +181,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/placement_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
+  # The switches come with the task editor group, below.
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/confirm_popup.cpp
@@ -2117,6 +2120,31 @@ target_link_libraries(test_checklist_panel PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_checklist_panel)
 
+# test_copy_task_form — copying a task (spec 2026-12-17, Part 2): the form's
+# parts and their words, Create copy and its refusals, one copy per form, and
+# the /tasks/<id>/copy page without scripts. test_checklist_panel's sources
+# and libraries: the form is part of the task page's set.
+add_executable(test_copy_task_form test_copy_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
+  ${NTR_TASK_PAGE_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/toast.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp ${CMAKE_SOURCE_DIR}/src/db/upgrade_backup.cpp)
+target_include_directories(test_copy_task_form PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_copy_task_form PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_copy_task_form)
+
 # test_blockers_section — the task editor's Blocked-by fieldset: what it lists,
 # what the picker offers, and which controls the archive freeze and
 # edit_details each take away. Separate from test_task_editor, which is already
@@ -2394,7 +2422,6 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/upload_send.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_switch.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_layout.cpp
   # Task 10: the notifications page, /notifications.

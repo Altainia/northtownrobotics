@@ -463,6 +463,59 @@ TEST_CASE("/tasks/new is the site's 404 for a member who may not create tasks")
 	CHECK(tasks::render_tasks_screen("/tasks/new/done", fx.context()) == nullptr);
 }
 
+TEST_CASE("/tasks/<id>/copy is the copy page for someone who may create tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-copy"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Pack the crate";
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+
+	const auto widget = tasks::render_tasks_screen(tasks::copy_task_path(id), fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find(">Copy this task<") != std::string::npos);
+	CHECK(html.find("id=\"copy-title\"") != std::string::npos);
+	CHECK(html.find("value=\"Copy of Pack the crate\"") != std::string::npos);
+	CHECK(html.find("Back to Pack the crate") != std::string::npos);
+	CHECK(html.find("id=\"copy-create\"") != std::string::npos);
+}
+
+TEST_CASE("/tasks/<id>/copy is the 404 for a member without create_tasks, a missing task, a review task, and any "
+          "path under it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-copy-404"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Pack the crate";
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+	const auto review =
+	  fx.tasks_store.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", 2, {2});
+	REQUIRE(review.has_value());
+
+	CHECK(tasks::render_tasks_screen(tasks::copy_task_path(id), fx.context()) != nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/999999/copy", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen(tasks::copy_task_path(review->id), fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen(tasks::copy_task_path(id) + "/", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen(tasks::copy_task_path(id) + "/x", fx.context()) == nullptr);
+
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+	CHECK(tasks::render_tasks_screen(tasks::copy_task_path(id), fx.context()) == nullptr);
+}
+
 // ── The task page and its archive page (layout overhaul, goal 3) ──────────
 
 TEST_CASE("the task page's one h1 is the task's title, not a shell heading")

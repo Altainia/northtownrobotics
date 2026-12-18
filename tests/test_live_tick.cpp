@@ -251,6 +251,8 @@ TEST_CASE("a route the viewer may no longer open, or may now open, changes its v
 	// The task grant opens and closes the new-task and archive pages.
 	CHECK(route_changed("/tasks/new", student, captain));
 	CHECK(route_changed("/tasks/12/archive", captain, student));
+	CHECK(route_changed("/tasks/12/copy", captain, student));
+	CHECK(route_changed("/tasks/12/copy", coach, student));
 	// The drafting and uploading grants change what /admin opens.
 	CHECK(route_changed("/admin/pages", drafter, student));
 	CHECK(route_changed("/admin", drafter, uploader));
@@ -337,4 +339,13 @@ TEST_CASE("a grant changed with the route and the member area unaffected redraws
 {
 	// The comment typed on /tasks/12 survives a coach's name-grant toggle.
 	CHECK(ui::live_tick_step_for(facts(false, false)) == ui::live_tick_step::update);
+}
+
+TEST_CASE("a task's copy page opens by create_tasks", "[live]")
+{
+	const auto student = session_with(auth::role::student, student_caps);
+	const auto captain = session_with(auth::role::student, student_caps | bit(capability::create_tasks));
+	CHECK_FALSE(ui::route_verdict_for("/tasks/12/copy", student).opens);
+	CHECK(ui::route_verdict_for("/tasks/12/copy", captain).opens);
+	CHECK(ui::route_verdict_for("/tasks/12/copy", session_with(auth::role::coach, coach_caps)).opens);
 }

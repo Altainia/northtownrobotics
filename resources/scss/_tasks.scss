@@ -674,6 +674,44 @@ html.board-pen-near .board[data-drag="on"] .board-card {
   margin-bottom: v.$space-md;
 }
 
+// Copy… (copy_task_form.cpp): the title, the column, then a switch per part,
+// stacked. A long unbroken title wraps rather than pushing the popup or the
+// page sideways.
+.copy-task-form {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.copy-task-form .field input,
+.copy-task-form .field select {
+  max-width: 100%;
+}
+
+.copy-task-title {
+  overflow-wrap: anywhere;
+}
+
+.copy-task-title input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.copy-task-parts {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.copy-task-parts .switch-row {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.copy-task-page {
+  max-width: 36rem;
+}
+
 @media (max-width: v.$bp-mobile) {
   .new-task-grid {
     grid-template-columns: 1fr;

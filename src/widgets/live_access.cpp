@@ -25,7 +25,8 @@ namespace ui
 		// The task routes' own gates (tasks_shell.cpp's render_tasks_screen),
 		// from tasks::permissions_for itself: the board for view_board, Board
 		// settings and its type pages for manage_settings, the new-task page
-		// for create_tasks, an archive page for archive_tasks, a review's
+		// for create_tasks, an archive page for archive_tasks, a copy page for
+		// create_tasks, a review's
 		// comment route for admin::may_view_changes. The variant is the bits
 		// the board and the task page draw controls by, so a viewer who lost
 		// one is drawn again without it; may_view_changes only on the comment
@@ -56,6 +57,10 @@ namespace ui
 			else if(tasks::archive_task_id_from_path(path) != 0)
 			{
 				opens = p.archive_tasks;
+			}
+			else if(tasks::copy_task_id_from_path(path) != 0)
+			{
+				opens = p.create_tasks;
 			}
 			else if(comment)
 			{

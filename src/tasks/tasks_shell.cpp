@@ -11,6 +11,7 @@
 #include "tasks/archive_form.hpp"
 #include "tasks/archive_view.hpp"
 #include "tasks/board_view.hpp"
+#include "tasks/copy_task_form.hpp"
 #include "tasks/new_task_form.hpp"
 #include "tasks/notifications_view.hpp"
 #include "tasks/permissions.hpp"
@@ -310,6 +311,26 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings);
 			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, check, ctx.session.user_id,
 			                                         ctx.site_url);
+			return shell;
+		}
+
+		// "Copy…" without JavaScript: the popup's form as a page. The site's
+		// 404 for anyone who may not create tasks, a missing task, and a
+		// review task, which is never copied (its menu offers no Copy…).
+		if(const auto task_id = copy_task_id_from_path(path); task_id != 0)
+		{
+			const auto task = ctx.tasks_store.find_task(task_id);
+			if(!perms.create_tasks || !task.has_value() || task->review.has_value())
+			{
+				return nullptr;
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Copy this task", perms.manage_settings);
+			shell->body()->addNew<copy_task_page>(new_task_context{.db           = ctx.tasks_store,
+			                                                       .users        = ctx.users,
+			                                                       .capabilities = ctx.session.capabilities,
+			                                                       .check        = check,
+			                                                       .viewer_id    = ctx.session.user_id},
+			                                      task_id);
 			return shell;
 		}
 
