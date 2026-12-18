@@ -107,7 +107,10 @@ document_resource::reply document_resource::answer(const auth::session_data&    
 		std::cerr << "documents: /document/" << *id << " could not be read: " << e.what() << "\n";
 		return refusal();
 	}
-	if(!row.has_value() || !documents::may_open(session, row->roles) || !media::is_served_kind(row->kind))
+	// A link has no file to send, whoever asks: the same 404, before any
+	// path is built.
+	if(!row.has_value() || row->is_link() || !documents::may_open(session, row->roles) ||
+	   !media::is_served_kind(row->kind))
 	{
 		return refusal();
 	}

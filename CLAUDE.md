@@ -143,6 +143,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   and why it polls rather than pushes
 - `docs/superpowers/specs/2026-12-17-forms-polish-design.md` — one order for every form's buttons (`form_actions`), help
   text moved behind the circled "?", the claim link's box, and registering a terminal as a popup
+- `docs/superpowers/specs/2026-12-17-document-links-design.md` — a team document as a link: one row, one order, and why
+  "Who can open it" only hides a link
 - `docs/superpowers/specs/2026-12-17-checklists-copy-search-design.md` — checklists on a task (Part 1: per-row writes that
   never raise the task's version, the 5 s task page, the card's count), and the copy (Part 2) and search (Part 3) built on them
 
@@ -959,6 +961,20 @@ colour roles are `highlight-surface`, `highlight-link` and `highlight-glow` (the
 decoration, with no pair; the words carry the state), with the pairs `*-highlight` and `ui-brand-highlight`. **Every
 signed-in role has the bell** (the header_panel paragraph, below).
 
+Links as team documents (spec `2026-12-17-document-links-design.md`) are complete. A document is **a file or a link**
+(`kind` `link`, `document.url`, documents v3, no file in `media/documents/`). The address is
+`documents::link_address_from` (`src/documents/link_address.hpp`) over `links::website_from`, at most 2,000 bytes,
+refused on `#documents-url` (never marked required: both parts are drawn without scripts), and the store
+(`document_db::insert_link`, `update_document`'s `bad_address`) and `/documents` accept only an address in that
+rule's stored form, **`documents::is_stored_address`**. The add form's choice is
+`#documents-source` (A file / A link, CSS-switched with scripts, both parts drawn without and only the chosen one
+read), and Edit never offers it or changes `kind`. `/documents` draws a link through `ui::mark_external`, its host
+(`links::host_for_display`) where a file shows its type and size (`documents::meta_line`), and a stored address that is
+not `is_stored_address` as its title alone; the Documents tab's column is "Type" ("Link, <host>"), and a link's delete
+asks "Delete link". `/document/<id>` for a link is the ordinary 404 byte for byte, `remove_document` touches no file for
+one, and highlights, the bell and the glow count links like files. **"Who can open it" only hides a link**
+(`#documents-url-note`; `docs/known-issues.md`).
+
 Dynamic updates (spec `2026-12-15-dynamic-updates-design.md`) is complete. **Every signed-in tab with scripts ticks**
 (`resources/js/live_updates.js`, `window.ntrLiveTick`, `northtown_app`'s `liveTick` `JSignal<std::string, std::string>`
 carrying `document.activeElement.id` and `ntrDialog.dirtyOpen()`, defined in the constructor and again in
@@ -1173,9 +1189,10 @@ one `h1` "Documents", `#documents-heading`; an `h2` per heading holding anything
 lets the viewer open, `#documents-group-<id>`, each heading a `ui::add_disclosure` (`#documents-group-fold-<id>`), closed
 at first, its summary that `h2` and the visible count of what the viewer may open (`#documents-group-count-<id>`,
 " (3 documents)", through `ui::disclosure_suffix`), with a rule in the `border` role between one heading and the next (as on
-`/admin/documents`); each document its title as a `ui::page_link` to
+`/admin/documents`); each file its title as a `ui::page_link` to
 `/document/<id>` (a download, never a new tab), its description, "<type label>, <size>" through
-`media::type_label` and `text::human_size`, and for an `administer_site` holder whose own role is not
+`media::type_label` and `text::human_size` (a link instead its title through `ui::mark_external` and its host,
+`documents::meta_line`), and for an `administer_site` holder whose own role is not
 ticked, `documents::visible_to_line`; nothing to open, `#documents-empty` "There are no documents for you
 yet."); signed out, and every address under `/documents/` (the bare `/documents/` too), the ordinary 404.
 The bare `/documents` reaches the app only because nothing is mounted under `/documents/`, and nothing
@@ -1369,7 +1386,7 @@ keeps (`display_name`). Never file-served: only the `/document/<id>` download, w
 document's roles. **Not site images**: no manifest entry, picker, tray, worklist, `/unlisted/`, History
 or `--export-content` reads it (`find_unlisted_files` scans `img/` and `pending/` only; a test in
 `test_media_store.cpp` and one in `test_image_picker.cpp` pin it). **Do not hand-copy files in or out**:
-a file with no row is nobody's, and a row with no file downloads nothing.
+a file with no row is nobody's, and a row with no file downloads nothing. A link row has no file there.
 
 **libvips 8.15's API only.** Raster uploads are decoded and re-encoded by libvips
 (`src/media/image_shrink.cpp`: `vips_image_new_from_buffer` for the header and the 100-megapixel
@@ -1520,7 +1537,7 @@ through), every entry the terminal sent and every correction to them, which forg
 notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`tasks` is at version 3; `media`, `draft`, `auth` and `documents` are at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`tasks` and `documents` are at version 3; `media`, `draft` and `auth` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
@@ -1528,7 +1545,9 @@ domain's newest version. `media`'s one delta (`media::media_migrations()`) adds 
 `sqlite_master` guard; `tests/task_migration_fixture.hpp` builds a v2 database for the v3 test), and `auth`'s sets every
 parent holding the drafting grant to upload-only (`auth::auth_migrations()`), and `documents`' adds
 `document.highlighted_at` / `highlight_until` (each under a `pragma_table_info` guard), `document_highlight_role` and
-`document_seen` (each under a `sqlite_master` guard); a first start after the draft review
+`document_seen` (each under a `sqlite_master` guard), and its v3 `document.url` (`text not null default ''`, under a
+`pragma_table_info` guard; a fresh database's `url` has no default, so a raw insert such as `e2e/document-fixtures.ts`
+always names it); a first start after the draft review
 release takes up to three backups, one per domain. **A database stamped above what the build knows
 is refused**: `migrator::run` throws, naming the domain and both versions, and `main` fails with `fatal: …`
 and exit 1. So **rolling back a release that migrated means restoring the backup its upgrade wrote**: before the first
@@ -1787,7 +1806,9 @@ cause or the retirement.
 host other than `NORTHTOWN_SITE_URL`'s. `mailto:`, `tel:`, fragments, relative paths, the site's own
 host written absolutely, and anything malformed are not external. The host is the one a browser
 navigates to — after the last `@` of any userinfo, with extra slashes after the scheme repaired — so
-`https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are external. Pure, no Wt. The
+`https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are external. Pure, no Wt.
+`links::host_for_display` is that host, lower-cased, for showing; `website_from` (a sponsor's website) is also the
+team documents' address rule. The
 rendering half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus
 marking, and `ui::mark_external(anchor, text, site_url)` does the same for a `WAnchor`. A marked
 link gets `target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` class, and the

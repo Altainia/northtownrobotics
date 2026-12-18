@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <string>
 
@@ -262,4 +263,28 @@ TEST_CASE("the fallback name rule is shared, one function", "[document_resource]
 	CHECK(media::disposition_fallback_name("\x01\x7F\r\n") == "");
 	CHECK(media::disposition_fallback_name("日本.pdf") == "__.pdf");
 	CHECK(media::disposition_fallback_name(std::string(300, 'x')).size() == 200);
+}
+
+TEST_CASE("document links: /document/<id> for a link is the ordinary 404, byte for byte, even for a coach",
+          "[document_resource][document_links]")
+{
+	env        e{"ntr-docres-link"};
+	const auto link = e.db.insert_link({.heading_id  = e.heading,
+	                                    .title       = "Game manual",
+	                                    .description = "",
+	                                    .roles       = parents,
+	                                    .url         = "https://frc-manual.firstinspires.org/2027/manual.pdf"},
+	                                   1);
+	REQUIRE(link.has_value());
+	const auto planted = documents::stored_path(e.root, *link, documents::link_kind);
+	std::filesystem::create_directories(planted.parent_path());
+	std::ofstream{planted} << "planted";
+
+	for(const auto r: {auth::role::parent, auth::role::coach})
+	{
+		INFO(auth::to_string(r));
+		auto refused = e.answer(signed_in_as(r), path_of(*link));
+		auto missing = e.answer(signed_in_as(r), path_of(*link + 1000));
+		check_same_refusal(refused, missing);
+	}
 }

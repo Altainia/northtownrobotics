@@ -27,10 +27,12 @@ struct render_context; // widgets/render_context.hpp
 
 namespace Wt
 {
+	class WButtonGroup;
 	class WCheckBox;
 	class WComboBox;
 	class WFileUpload;
 	class WPushButton;
+	class WRadioButton;
 } // namespace Wt
 
 namespace ui
@@ -82,6 +84,17 @@ namespace admin
 	// its field, the typing kept), the size held to
 	// tasks::attachment_ceiling_mb(), then documents::accept_document and
 	// documents::add_document. An edit is documents::document_db::update_document.
+	//
+	// A document may be a link (spec 2026-12-17-document-links-design.md).
+	// Adding, the form starts with the choice #documents-source ("What to
+	// add": #documents-source-file "A file", checked, or
+	// #documents-source-link "A link"), then #documents-file-part (the file
+	// field, its note and error) and #documents-link-part (Address,
+	// #documents-url, and its note #documents-url-note). With scripts the
+	// stylesheet shows only the chosen part; without, both are drawn and only
+	// the chosen one is read. Editing never switches the kind: a file's edit
+	// draws no address, and a link's draws its address and no file. The
+	// address is documents::link_address_from's, refused on its field.
 	class document_form: public Wt::WContainerWidget
 	{
 	public:
@@ -126,19 +139,29 @@ namespace admin
 		void        fill_headings(Wt::WComboBox* select, const std::vector<documents::heading_entry>& headings,
 		                          std::optional<long long> selected);
 		void        press_save();
+		bool        adding_link() const;
+		void        add_link_part(Wt::WContainerWidget* parent, const std::string& url);
 		void        uploaded();
 		void        server_refused();
 		void        clear_errors();
 		void        set_roles_error(const std::string& sentence);
 		void        set_file_error(const std::string& sentence);
 		std::string read_spool();
+		// adding_link(): adding, with "A link" chosen. add_link_part(): the
+		// Address field and its note, in `parent`, holding `url`.
 
 		documents_admin_deps m_deps;
 		options              m_options;
 		bool                 m_ready{false};
+		bool                 m_editing_link{false}; // editing a link, never a file or an add
 		std::string          m_sentence;
 		status_region        m_status;
 
+		// Adding: A file or A link.
+		std::shared_ptr<Wt::WButtonGroup> m_source;
+		Wt::WRadioButton*                 m_source_link{nullptr};
+		// The Address, when adding or editing a link.
+		form_field       m_url{};
 		Wt::WFileUpload* m_file{nullptr};
 		Wt::WText*       m_file_error{nullptr};
 		bool             m_file_chosen{false};

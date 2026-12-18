@@ -192,8 +192,14 @@ const adminDocuments = new Map<string, SeededDocument>();
 // fixture-only shape: through the app a document always has a role ticked,
 // and its highlight a row for each. It is enough for the coach's side, which
 // reads only the document's own columns.
-function seedAdminDocument(state: string, scheme: Scheme, highlighted = false): SeededDocument {
+function seedAdminDocument(
+  state: string,
+  scheme: Scheme,
+  highlighted = false,
+  url?: string,
+): SeededDocument {
   const doc = seedDocument({
+    ...(url !== undefined ? { url } : {}),
     heading: `E2E a11y documents admin ${state} (${scheme})`,
     title: `E2E a11y admin document ${state} (${scheme})`,
     roles: highlighted ? [] : ['parent'],
@@ -7250,6 +7256,33 @@ const states: PageState[] = [
       seededDocuments.delete(scheme);
     },
   },
+  {
+    // /documents with a link: the title opens in a new tab and the meta line
+    // names its host. A Parents link under a heading of its own.
+    name: 'documents page, with a link',
+    session: 'parent',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedDocument({
+        heading: `E2E a11y documents link (${scheme})`,
+        title: `E2E a11y link (${scheme})`,
+        roles: ['parent'],
+        bytes: Buffer.alloc(0),
+        url: 'https://example.org/a11y-link',
+      });
+      seededDocuments.set(`link ${scheme}`, doc);
+      await gotoSettled(page, '/documents');
+      await expect(page.locator(`#documents-group-count-${doc.headingId}`)).toBeVisible();
+      await page.locator(`#documents-group-${doc.headingId}`).click();
+      await expect(page.locator(`#documents-group-fold-${doc.headingId} details`)).toHaveAttribute('open', /.*/);
+      await expect(page.locator(`#document-link-${doc.id}`)).toBeVisible();
+    },
+    present: ['.documents-list a.document-title.external-link', '.document-meta'],
+    cleanup: (scheme) => {
+      removeSeededDocument(seededDocuments.get(`link ${scheme}`));
+      seededDocuments.delete(`link ${scheme}`);
+    },
+  },
   // The Site admin Documents tab's popups, and the add form as a page. Each
   // seeds a heading and a document of its own (an add needs a heading; the
   // delete question and the rename need something to ask about).
@@ -7324,6 +7357,80 @@ const states: PageState[] = [
     cleanup: (scheme) => removeAdminDocument('delete', scheme),
   },
   {
+    name: 'documents admin, add dialog with A link chosen',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('link-add', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await page.locator('#documents-source-link').check();
+      await expect(page.locator('#documents-url')).toBeVisible();
+    },
+    present: [
+      '#documents-source-link:checked',
+      'fieldset#documents-source legend',
+      'label[for="documents-url"]',
+      '#documents-url',
+      '#documents-url-note',
+    ],
+    cleanup: (scheme) => removeAdminDocument('link-add', scheme),
+  },
+  {
+    name: 'documents admin, a refused link address',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('link-refused', scheme);
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-add-${doc.headingId}`);
+      await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      await page.locator('#documents-source-link').check();
+      await submitForm(
+        page,
+        [
+          ['#documents-title', 'E2E a11y refused link'],
+          ['#documents-url', 'javascript:alert(1)'],
+        ],
+        '#documents-save',
+      );
+      await expect(page.locator('#documents-url-error')).toBeVisible();
+    },
+    present: [
+      '#documents-dialog-summary',
+      '#documents-url-error',
+      '#documents-url[aria-describedby="documents-url-note documents-url-error"]',
+    ],
+    cleanup: (scheme) => removeAdminDocument('link-refused', scheme),
+  },
+  {
+    name: 'documents admin, editing a link',
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('link-edit', scheme, false, 'https://example.org/a11y-link');
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-edit-${doc.id}`);
+      await expect(page.locator('dialog#documents-dialog[open] #documents-url')).toBeVisible();
+    },
+    present: ['dialog#documents-dialog[open] #documents-url', '#documents-url-note'],
+    cleanup: (scheme) => removeAdminDocument('link-edit', scheme),
+  },
+  {
+    name: "documents admin, a link's delete question",
+    session: 'coach',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      const doc = seedAdminDocument('link-delete', scheme, false, 'https://example.org/a11y-link');
+      await gotoSettled(page, '/admin/documents');
+      await clickSettled(page, `#documents-delete-${doc.id}`);
+      await expect(page.locator('dialog#documents-confirm[open]')).toBeVisible();
+    },
+    present: ['dialog#documents-confirm[open]', '#documents-delete-document-action'],
+    cleanup: (scheme) => removeAdminDocument('link-delete', scheme),
+  },
+  {
     name: 'documents admin, heading rename dialog open',
     session: 'coach',
     lane: 'site',
@@ -7348,6 +7455,9 @@ const states: PageState[] = [
     },
     present: [
       '#documents-file',
+      '#documents-source-file',
+      '#documents-source-link',
+      '#documents-url',
       '#documents-upload-note',
       'label[for="documents-title"]',
       'fieldset#documents-roles legend',

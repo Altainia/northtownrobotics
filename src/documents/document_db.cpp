@@ -19,6 +19,7 @@
 #include "db/lock_fault.hpp"
 #include "db/open.hpp"
 #include "documents/highlight.hpp"
+#include "documents/link_address.hpp"
 #include "text.hpp"
 
 namespace documents
@@ -46,6 +47,7 @@ namespace documents
 			d.uploaded_by     = row->uploaded_by;
 			d.highlighted_at  = row->highlighted_at;
 			d.highlight_until = row->highlight_until;
+			d.url             = row->url;
 			return d;
 		}
 
@@ -192,14 +194,24 @@ namespace documents
 			}
 		}
 
+		// Additive and guarded, as add_highlights: every existing document
+		// is a file, whose url is "".
+		void add_link_url(Wt::Dbo::Session& session)
+		{
+			if(!column_exists(session, "document", "url"))
+			{
+				session.execute("alter table \"document\" add column \"url\" text not null default ''");
+			}
+		}
+
 		std::vector<db::migrator::migration> documents_migrations()
 		{
-			// The documents domain's first schema change.
-			return {db::migrator::migration{
-			  .version     = 2,
-			  .description = "document highlights: highlighted_at and highlight_until, document_highlight_role and "
-			                 "document_seen",
-			  .apply       = add_highlights}};
+			return {db::migrator::migration{.version     = 2,
+			                                .description = "document highlights: highlighted_at and highlight_until, "
+			                                               "document_highlight_role and document_seen",
+			                                .apply       = add_highlights},
+			        db::migrator::migration{
+			          .version = 3, .description = "document links: document.url", .apply = add_link_url}};
 		}
 
 		// Once per thread for each database (db/shared_connection.hpp).
@@ -411,6 +423,13 @@ namespace documents
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
+			const bool link = row->is_link();
+			// A link's address must already be in its stored form: the form
+			// completes and checks it, and the store only refuses anything else.
+			if(link && !is_stored_address(f.url))
+			{
+				return std::unexpected{document_error::bad_address};
+			}
 			int position = row->position;
 			if(row->heading_id != f.heading_id)
 			{
@@ -432,6 +451,10 @@ namespace documents
 				r->description = f.description;
 				r->roles       = f.roles & all_roles_mask;
 				r->position    = position;
+				if(link)
+				{
+					r->url = f.url;
+				}
 			}
 			if(highlighted_now(to_document(row), now))
 			{
@@ -643,6 +666,48 @@ namespace documents
 				return std::unexpected{document_error::file_failed};
 			}
 			return id;
+		});
+	}
+
+	std::expected<long long, document_error> document_db::insert_link(const document_fields& f, long long added_by)
+	{
+		auto title = text::trim_copy(f.title);
+		if(const auto refused = field_refusal(title, f.roles))
+		{
+			return std::unexpected{*refused};
+		}
+		return write_under_lock(conn(), dbo(), "adding a link", [&]() -> std::expected<long long, document_error> {
+			const int heading_exists =
+			  dbo().query<int>("select count(*) from document_heading").where("id = ?").bind(f.heading_id).resultValue();
+			if(heading_exists == 0)
+			{
+				return std::unexpected{document_error::heading_not_found};
+			}
+			if(!is_stored_address(f.url))
+			{
+				return std::unexpected{document_error::bad_address};
+			}
+			const int last = dbo()
+			                   .query<int>("select coalesce(max(position), 0) from \"document\"")
+			                   .where("heading_id = ?")
+			                   .bind(f.heading_id)
+			                   .resultValue();
+
+			auto row          = std::make_unique<document_record>();
+			row->heading_id   = f.heading_id;
+			row->title        = std::move(title);
+			row->description  = f.description;
+			row->display_name = "";
+			row->kind         = std::string{link_kind};
+			row->size_bytes   = 0;
+			row->roles        = f.roles & all_roles_mask;
+			row->position     = last + 1;
+			row->uploaded_at  = Wt::WDateTime::currentDateTime();
+			row->uploaded_by  = added_by;
+			row->url          = f.url;
+			auto ptr          = dbo().add(std::move(row));
+			dbo().flush();
+			return ptr.id();
 		});
 	}
 

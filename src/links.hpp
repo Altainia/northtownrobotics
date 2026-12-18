@@ -240,4 +240,18 @@ namespace links
 		auto completed = "https://" + std::string{typed};
 		return is_web_address(completed) ? std::optional<std::string>{std::move(completed)} : std::nullopt;
 	}
+
+	// The host a browser goes to for an http(s) address, lower-cased (after any
+	// userinfo, before any port), or "" when there is none: a path, another
+	// scheme or nothing. For showing where a link leads.
+	inline std::string host_for_display(std::string_view url)
+	{
+		url = text::trim(url);
+		if(!is_web_address(url))
+		{
+			return {};
+		}
+		const auto host = detail::host_of(url, detail::scheme_of(url));
+		return host ? text::to_lower(*host) : std::string{};
+	}
 } // namespace links

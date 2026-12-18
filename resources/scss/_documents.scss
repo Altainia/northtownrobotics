@@ -270,8 +270,10 @@
 
 
 // The add and edit form (documents_admin.cpp's document_form): the roles a
-// fieldset of five boxes, each with its label beside it.
-.documents-roles {
+// fieldset of five boxes, each with its label beside it; the choice of a file
+// or a link the same kind of fieldset, first in the form.
+.documents-roles,
+.documents-source {
   border: 0;
   margin: v.$space-md 0 0;
   padding: 0;
@@ -281,6 +283,10 @@
     padding: 0;
     margin-bottom: v.$space-xs;
   }
+}
+
+.documents-source {
+  margin-top: 0;
 }
 
 .documents-role-option {
@@ -304,6 +310,13 @@
     max-width: none;
     width: 100%;
   }
+}
+
+// A file or a link (document_form): with scripts only the chosen part is
+// shown; without, both are, and the server reads the chosen one.
+html[data-scripted] .documents-form:has(#documents-source-link:checked) #documents-file-part,
+html[data-scripted] .documents-form:has(#documents-source-file:checked) #documents-link-part {
+  display: none;
 }
 
 // A highlighted document's row: its Highlight cell beside the title (its
@@ -330,7 +343,8 @@
   padding: 0;
 }
 
-.documents-highlight-option {
+.documents-highlight-option,
+.documents-source-option {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

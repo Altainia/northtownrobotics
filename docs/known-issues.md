@@ -675,6 +675,11 @@ because a redirect inherits the cross-site start and arrives without the cookie 
   highlight whose end was already that far (saved before the limit, or by a hand-written row) is refused
   when Highlighted… is saved as it opened. Indefinitely, a nearer end or Stop highlighting still save, and
   the highlight stays as it was until then. No such highlight can be made now, so it is left.
+- **A link's "Who can open it" only hides it.** The site does not serve the page a link points to, so a role
+  not ticked never sees the link on `/documents` or in the Highlighted section, but anyone given the address
+  opens the page; the form says so beside the address (`#documents-url-note`). Nothing checks that a link
+  still works (a non-goal of the links design). `/document/<id>` for a link is the ordinary 404, byte for
+  byte. Rolling back past documents v3 means restoring `backups/northtown-…-before-documents-v2-to-v3.db`.
 
 ### Alt text per use
 

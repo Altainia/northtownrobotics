@@ -43,6 +43,13 @@ namespace documents
 	// Empty for an empty set, which no stored document has.
 	std::string visible_to_line(role_set roles);
 
+	// The kind of a document that is a link (spec 2026-12-17, links as team
+	// documents): its address is document_entry::url and it has no stored
+	// file. Not a media::file_kinds or image_file_kinds name, so
+	// media::is_served_kind(link_kind) is false and /document/<id> never
+	// serves one.
+	inline constexpr std::string_view link_kind = "link";
+
 	struct heading_entry
 	{
 		long long   id{0};
@@ -59,7 +66,7 @@ namespace documents
 		// The uploaded file's name, kept only here: the download's suggested
 		// name. The stored file is "<id>.<kind>", never this.
 		std::string display_name;
-		// A media::file_kinds or media::image_file_kinds name.
+		// A media::file_kinds or media::image_file_kinds name, or link_kind.
 		std::string   kind;
 		std::int64_t  size_bytes{0};
 		role_set      roles{0};
@@ -72,6 +79,11 @@ namespace documents
 		// (highlight.hpp), never these read alone.
 		Wt::WDateTime highlighted_at;
 		Wt::WDateTime highlight_until;
+		// A link's address, in link_address_from's stored form; empty for a
+		// file.
+		std::string url;
+
+		bool is_link() const { return kind == link_kind; }
 	};
 
 	// When a highlight reached one role ticked on its document, and who
@@ -90,6 +102,11 @@ namespace documents
 	// through the size rule every other file list on the site uses. The
 	// members' page and the Site admin tab both print it.
 	std::string type_and_size(const document_entry& d);
+
+	// The line under a document's title: type_and_size for a file; for a
+	// link, the host it goes to (links::host_for_display), or "Link" when
+	// that is empty.
+	std::string meta_line(const document_entry& d);
 
 	enum class document_error
 	{
@@ -111,6 +128,9 @@ namespace documents
 		// A move checked against the lists it touches found one changed
 		// since it was drawn: nothing moved.
 		list_changed,
+		// A link's address is not a web address in its stored form
+		// (link_address_from): nothing written.
+		bad_address,
 	};
 
 	// The plan's exact copy. empty_title is the document's ("Give the
@@ -142,6 +162,9 @@ namespace documents
 		std::string title;
 		std::string description;
 		role_set    roles{0};
+		// A link's address, in link_address_from's stored form (the form
+		// completes and checks it first). Ignored for a file.
+		std::string url;
 	};
 
 	struct new_document

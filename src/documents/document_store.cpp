@@ -172,6 +172,11 @@ namespace documents
 		{
 			return std::unexpected{removed.error()};
 		}
+		if(removed->is_link())
+		{
+			// A link has no file: the row was all there was.
+			return {};
+		}
 		if(!media::is_served_kind(removed->kind))
 		{
 			// A kind that names no stored file: nothing on disk to remove.

@@ -48,6 +48,10 @@ namespace documents
 		// v2: null when unset (see document_entry).
 		Wt::WDateTime highlighted_at;
 		Wt::WDateTime highlight_until;
+		// v3: a link's address; "" for a file (see document_entry).
+		std::string url;
+
+		bool is_link() const { return kind == link_kind; }
 
 		template<class Action>
 		void persist(Action& a)
@@ -66,6 +70,8 @@ namespace documents
 			// its columns in the order createTables() gives a fresh one.
 			Wt::Dbo::field(a, highlighted_at, "highlighted_at");
 			Wt::Dbo::field(a, highlight_until, "highlight_until");
+			// v3, last for the same reason.
+			Wt::Dbo::field(a, url, "url");
 		}
 	};
 
@@ -124,7 +130,7 @@ namespace documents
 
 	// The only class that touches document_heading, document,
 	// document_highlight_role and document_seen (domain "documents", at
-	// version 2: the highlight columns and tables). Every
+	// version 3: v2 the highlight columns and tables, v3 document.url). Every
 	// read-then-write takes the write lock first (db::read_then_write), so it
 	// waits out another writer for db::busy_timeout_ms rather than failing at
 	// once on promoting a read lock. **No write throws a Wt::Dbo::Exception**:
@@ -173,7 +179,10 @@ namespace documents
 		// heading_not_empty while any document remains under it.
 		std::expected<void, document_error> delete_heading(long long id);
 
-		// A new heading appends it last there. On a document highlighted now
+		// A new heading appends it last there. For a link, f.url is checked
+		// as insert_link checks it (bad_address, nothing written) and
+		// written; for a file it is ignored and url stays "". The kind is
+		// never written. On a document highlighted now
 		// (highlight.hpp, at `now`), in the same transaction: a role row for
 		// each role newly ticked (since `now`, by `actor`) and the rows of
 		// the roles unticked deleted; the roles kept keep theirs. A document
@@ -208,6 +217,13 @@ namespace documents
 		std::expected<long long, document_error> insert_document(
 		  const document_fields& f, std::string_view display_name, std::string_view kind, std::int64_t size_bytes,
 		  long long uploaded_by, const std::function<bool(long long)>& place_file = {});
+
+		// A link (kind link_kind, no file): checks the fields as
+		// insert_document does (empty_title, no_roles, heading_not_found),
+		// then bad_address unless link_address_from(f.url) == f.url (the
+		// address already in its stored form). Placed last under its
+		// heading, added now by `added_by`, size 0 and no display name.
+		std::expected<long long, document_error> insert_link(const document_fields& f, long long added_by);
 
 		// The row half of document_store's remove_document: deletes row `id`
 		// and commits, answering the row as it was so the caller can remove
