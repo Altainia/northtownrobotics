@@ -627,8 +627,8 @@ namespace tasks
 		field(face.type_color);
 		field(std::to_string(face.blockers));
 		field(std::to_string(face.holding_up));
-		field(std::to_string(face.checklist.done));
-		field(std::to_string(face.checklist.total));
+		// Not the checklist count: a tick elsewhere sets it in place, untinted
+		// (set_card_checklist), so the outline means a change to the card itself.
 		field(face.meta.due);
 		field(face.meta.overdue ? "overdue" : "");
 		for(const auto& initials: face.meta.initials)
@@ -820,14 +820,10 @@ namespace tasks
 			ui::add_text(badge, holding_up_mark(face.holding_up));
 		}
 
-		if(face.checklist.total > 0)
 		{
-			// The mark is the picture; the label is the name, so a screen
-			// reader hears "Checklist: 3 of 8 done", not "3/8".
-			auto* const badge = add_tag(meta, "span", "card-checklist");
-			badge->setAttributeValue("role", "img");
-			badge->setAttributeValue("aria-label", checklist_card_label(face.checklist));
-			ui::add_text(badge, checklist_card_mark(face.checklist));
+			auto& parts = m_card_checklists[task.id];
+			parts       = card_checklist{.meta = meta};
+			set_card_checklist(task.id, face.checklist);
 		}
 
 		const auto& card = face.meta;
@@ -839,9 +835,10 @@ namespace tasks
 			// name, what a screen reader gets, once, never the letters alone.
 			auto* const people = ui::add_tooltip_group(meta, card.assigned_to);
 			people->addStyleClass("card-people");
-			m_card_people[task.id]        = people->id();
-			m_card_controls[people->id()] = {task.id, card_control::people};
-			auto* const faces             = add_tag(people, "span", "card-initials");
+			m_card_checklists[task.id].next = people;
+			m_card_people[task.id]          = people->id();
+			m_card_controls[people->id()]   = {task.id, card_control::people};
+			auto* const faces               = add_tag(people, "span", "card-initials");
 			faces->setAttributeValue("aria-hidden", "true");
 			for(const auto& initials: card.initials)
 			{
@@ -868,7 +865,11 @@ namespace tasks
 		// name and the badges were.
 		if(!card.due.empty())
 		{
-			ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
+			auto* const due = ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
+			if(auto& next = m_card_checklists[task.id].next; next == nullptr)
+			{
+				next = due;
+			}
 		}
 		return item;
 	}
@@ -1231,6 +1232,45 @@ namespace tasks
 		}
 		ui::focus_in_place({m_focus_target_id});
 	}
+	void board_view::set_card_checklist(long long task_id, const checklist_total& total)
+	{
+		const auto found = m_card_checklists.find(task_id);
+		if(found == m_card_checklists.end() || found->second.meta == nullptr)
+		{
+			return;
+		}
+		auto& parts = found->second;
+		if(parts.badge != nullptr && parts.drawn == total)
+		{
+			return;
+		}
+		parts.drawn = total;
+		if(total.total == 0)
+		{
+			if(parts.badge != nullptr)
+			{
+				parts.badge->removeFromParent();
+				parts.badge = nullptr;
+				parts.mark  = nullptr;
+			}
+			return;
+		}
+		if(parts.badge == nullptr)
+		{
+			// The mark is the picture; the label is the name, so a screen
+			// reader hears "Checklist: 3 of 8 done", not "3/8". Before the
+			// people (else the due date), as a card draws it.
+			const int at = parts.next != nullptr ? parts.meta->indexOf(parts.next) : parts.meta->count();
+			parts.badge  = parts.meta->insertNew<Wt::WContainerWidget>(at < 0 ? parts.meta->count() : at);
+			parts.badge->setHtmlTagName("span");
+			parts.badge->setStyleClass("card-checklist");
+			parts.badge->setAttributeValue("role", "img");
+			parts.mark = ui::add_text(parts.badge, "");
+		}
+		parts.badge->setAttributeValue("aria-label", checklist_card_label(total));
+		ui::set_plain_text(parts.mark, checklist_card_mark(total));
+	}
+
 	void board_view::forget_card(long long task_id)
 	{
 		if(const auto item = m_card_items.find(task_id); item != m_card_items.end())
@@ -1244,6 +1284,7 @@ namespace tasks
 		m_move_menus.erase(task_id);
 		m_locked_cards.erase(task_id);
 		m_card_people.erase(task_id);
+		m_card_checklists.erase(task_id);
 		std::erase(m_tinted, task_id);
 		std::erase_if(m_card_controls, [task_id](const auto& entry) { return entry.second.first == task_id; });
 	}
@@ -1369,6 +1410,13 @@ namespace tasks
 			build_card(m_column_parts.at(card->column).list, card->position, *shown.at(card->id),
 			           loaded.faces.at(card->id));
 			m_tinted.push_back(card->id);
+		}
+
+		// The checklist counts that moved on cards drawn as they were: in place,
+		// untinted (a card drawn again above already shows its count).
+		for(const auto& task: loaded.shown)
+		{
+			set_card_checklist(task.id, loaded.faces.at(task.id).checklist);
 		}
 
 		// The counts in the headings, where they moved.

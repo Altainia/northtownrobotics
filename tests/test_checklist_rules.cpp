@@ -94,3 +94,36 @@ TEST_CASE("checklist_rules: every refusal has its sentence", "[checklist_rules]"
 	      "The checklist could not be saved. Try again in a moment.");
 	CHECK(checklist_refusal(checklist_error::failed) == "The checklist could not be saved. Try again in a moment.");
 }
+
+TEST_CASE("checklist_rules: a pasted line keeps its own line number", "[checklist_rules]")
+{
+	const auto lines = tasks::pasted_lines("a\n\nb\r\n   \rc\n\xE2\x80\x8B\nd");
+	REQUIRE(lines.size() == 4);
+	CHECK(lines[0].text == "a");
+	CHECK(lines[0].line == 1);
+	CHECK(lines[1].text == "b");
+	CHECK(lines[1].line == 3);
+	CHECK(lines[2].text == "c");
+	CHECK(lines[2].line == 5);
+	CHECK(lines[3].text == "d");
+	CHECK(lines[3].line == 7);
+}
+
+TEST_CASE("checklist_rules: text that draws nothing is blank", "[checklist_rules]")
+{
+	using tasks::checklist_error;
+	// U+200B zero-width space, U+00A0 no-break space, U+3000 ideographic space.
+	CHECK(tasks::checklist_item_from("\xE2\x80\x8B").error() == checklist_error::blank_item);
+	CHECK(tasks::checklist_item_from("\xC2\xA0").error() == checklist_error::blank_item);
+	CHECK(tasks::checklist_item_from("\xE3\x80\x80").error() == checklist_error::blank_item);
+	CHECK(tasks::checklist_item_from(" \xE2\x80\x8B\xC2\xA0\t\xE3\x80\x80\xEF\xBB\xBF ").error() ==
+	      checklist_error::blank_item);
+	CHECK(tasks::checklist_name_from("\xE2\x80\x8B\xC2\xA0").error() == checklist_error::blank_name);
+	// Drawn text among them is kept as typed.
+	CHECK(tasks::checklist_item_from("\xC2\xA0"
+	                                 "Bolts")
+	        .value() == "\xC2\xA0"
+	                    "Bolts");
+	// A pasted line of them alone is no line.
+	CHECK(tasks::pasted_items("a\n\xE2\x80\x8B\xE3\x80\x80\nb") == std::vector<std::string>{"a", "b"});
+}

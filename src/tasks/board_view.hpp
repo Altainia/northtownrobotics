@@ -290,6 +290,22 @@ namespace tasks
 		Wt::WContainerWidget* build_card(Wt::WContainerWidget* list, int index, const task_entry& task,
 		                                 const card_face& face);
 		void                  draw_no_match(bool none);
+		// A card's checklist count ("☑ 3/8", span.card-checklist), held so a
+		// tick sets it in place: its card-meta, the span (null at no item),
+		// its words, what it goes before (the people group, else the due
+		// date; null when neither), and what it shows.
+		struct card_checklist
+		{
+			Wt::WContainerWidget* meta{nullptr};
+			Wt::WContainerWidget* badge{nullptr};
+			Wt::WText*            mark{nullptr};
+			Wt::WWidget*          next{nullptr};
+			checklist_total       drawn{};
+		};
+		std::map<long long, card_checklist> m_card_checklists;
+		// Draws, updates or removes the card's count to show `total`; nothing
+		// when it already does. Never tints the card.
+		void set_card_checklist(long long task_id, const checklist_total& total);
 		// Takes a card off the board and out of every map naming it.
 		void forget_card(long long task_id);
 

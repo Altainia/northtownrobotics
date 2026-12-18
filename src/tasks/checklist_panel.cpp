@@ -162,6 +162,13 @@ namespace tasks
 			m_order.push_back(c.id);
 		}
 		const auto gone = [&](long long id) { return !std::ranges::contains(m_order, id); };
+		if(m_editable &&
+		   (std::ranges::any_of(
+		      add_texts, [&](const auto& entry) { return gone(entry.first) && !text::is_blank(entry.second); }) ||
+		    (m_edit && gone(m_edit->checklist_id) && edit_text && *edit_text != m_edit->opened_with)))
+		{
+			note_deleted_typing();
+		}
 		if(m_rename && gone(m_rename->checklist_id))
 		{
 			m_rename.reset();
@@ -222,6 +229,13 @@ namespace tasks
 
 		auto* const old   = at->second.container;
 		const int   index = m_list->indexOf(old);
+		// Typing the checklist's going takes with it: said, never dropped silently.
+		if(!fresh && m_editable &&
+		   (!text::is_blank(kept_add) ||
+		    (m_edit && m_edit->checklist_id == checklist_id && edit_text && *edit_text != m_edit->opened_with)))
+		{
+			note_deleted_typing();
+		}
 		if(m_edit && m_edit->checklist_id == checklist_id &&
 		   (!fresh || std::ranges::none_of(fresh->items, [&](const auto& i) { return i.id == m_edit->item_id; })))
 		{
@@ -574,6 +588,23 @@ namespace tasks
 		}
 	}
 
+	void checklist_panel::note_deleted_typing()
+	{
+		constexpr std::string_view sentence = "That checklist was deleted elsewhere; your text was not added.";
+		if(m_moved_note.find(sentence) == std::string::npos)
+		{
+			m_moved_note = m_moved_note.empty() ? std::string{sentence} : m_moved_note + " " + std::string{sentence};
+		}
+	}
+
+	void checklist_panel::say_moved_note()
+	{
+		if(!m_moved_note.empty())
+		{
+			m_status.note_only(std::exchange(m_moved_note, {}));
+		}
+	}
+
 	bool checklist_panel::has_id(const std::string& id) const
 	{
 		return find_id(*this, id);
@@ -728,19 +759,24 @@ namespace tasks
 		{
 			return;
 		}
-		const auto lines = pasted_items(typed);
-		if(lines.size() > 1)
+		const auto pasted = pasted_lines(typed);
+		if(pasted.size() > 1)
 		{
-			// A paste: the line at fault is named, and nothing is added.
-			for(std::size_t i = 0; i < lines.size(); ++i)
+			// A paste: the line at fault is named as typed, and nothing is added.
+			for(const auto& line: pasted)
 			{
-				if(const auto item = checklist_item_from(lines[i]); !item)
+				if(const auto item = checklist_item_from(line.text); !item)
 				{
-					m_status.report("Line " + std::to_string(i + 1) + ": " + checklist_refusal(item.error()));
+					m_status.report("Line " + std::to_string(line.line) + ": " + checklist_refusal(item.error()));
 					m_settled.emit();
 					return;
 				}
 			}
+		}
+		std::vector<std::string> lines;
+		for(const auto& line: pasted)
+		{
+			lines.push_back(line.text);
 		}
 		const auto result = m_db.add_items(checklist_id, lines.empty() ? std::vector<std::string>{typed} : lines);
 		if(!result)
@@ -812,6 +848,7 @@ namespace tasks
 			return;
 		}
 		focus(item_id_of(item_id, "-field"));
+		say_moved_note();
 	}
 
 	void checklist_panel::cancel_edit()
@@ -825,6 +862,7 @@ namespace tasks
 		m_edit.reset();
 		redraw_checklist(checklist_id);
 		focus_or_fallback(m_editable ? item_id_of(item_id, "-edit") : item_id_of(item_id, "-box"), checklist_id);
+		say_moved_note();
 	}
 
 	bool checklist_panel::has_draft_in_edit() const
@@ -1915,6 +1953,7 @@ namespace tasks
 		{
 			redraw_checklist(m_rename->checklist_id);
 			focus_or_fallback(checklist_id_of(m_rename->checklist_id, "-name"), m_rename->checklist_id);
+			say_moved_note();
 			return;
 		}
 		if(!m_rename || m_rename->checklist_id != checklist_id)
@@ -1929,6 +1968,7 @@ namespace tasks
 		}
 		redraw_checklist(checklist_id);
 		focus_or_fallback(checklist_id_of(checklist_id, "-name"), checklist_id);
+		say_moved_note();
 	}
 
 	void checklist_panel::cancel_rename()
@@ -1941,6 +1981,7 @@ namespace tasks
 		m_rename.reset();
 		redraw_checklist(checklist_id);
 		focus_or_fallback(actions_focus(checklist_id, "-rename"), checklist_id);
+		say_moved_note();
 	}
 
 	void checklist_panel::save_rename()
@@ -2100,6 +2141,7 @@ namespace tasks
 			redraw_checklist(*previous);
 		}
 		redraw_checklist(checklist_id);
+		say_moved_note();
 	}
 
 	void checklist_panel::draw_question(Wt::WContainerWidget* container, const checklist_entry& c,
@@ -2113,6 +2155,7 @@ namespace tasks
       focus_or_fallback(
         actions_focus(checklist_id, kind == question_kind::uncheck_all ? "-uncheck-all" : "-delete"),
         checklist_id);
+      say_moved_note();
 		};
 		ui::add_inline_confirmation(container, std::move(question), ui::inline_focus::safe)
 		  ->addStyleClass("checklist-question");
@@ -2126,8 +2169,23 @@ namespace tasks
 		}
 	}
 
+	void checklist_panel::refused_in_question(checklist_error e, long long checklist_id, bool asked_in_place)
+	{
+		// A question drawn in place goes with any refusal: refused() redraws
+		// the checklist only for some, and leaves it as drawn for the rest.
+		const bool redrawn = e == checklist_error::stale || e == checklist_error::archived ||
+		                     e == checklist_error::review_locked || e == checklist_error::not_found;
+		if(asked_in_place && !redrawn)
+		{
+			redraw_checklist(checklist_id);
+		}
+		refused(e, checklist_id);
+		focus_after_question();
+	}
+
 	void checklist_panel::uncheck_all(long long checklist_id)
 	{
+		const bool asked_in_place = m_inline && m_inline->checklist_id == checklist_id;
 		m_inline.reset();
 		const auto allowed = may_write();
 		if(!allowed)
@@ -2142,8 +2200,7 @@ namespace tasks
 		const auto result = m_db.uncheck_all(checklist_id);
 		if(!result)
 		{
-			refused(result.error(), checklist_id);
-			focus_after_question();
+			refused_in_question(result.error(), checklist_id, asked_in_place);
 			return;
 		}
 		forget_posted(checklist_id);
@@ -2165,6 +2222,7 @@ namespace tasks
 
 	void checklist_panel::delete_checklist(long long checklist_id)
 	{
+		const bool asked_in_place = m_inline && m_inline->checklist_id == checklist_id;
 		m_inline.reset();
 		const auto found = m_blocks.find(checklist_id);
 		if(found == m_blocks.end())
@@ -2190,8 +2248,7 @@ namespace tasks
 		{
 			// stale (renamed, or items added or removed, since the question
 			// was asked): the checklist is redrawn as it is now and said.
-			refused(result.error(), checklist_id);
-			focus_after_question();
+			refused_in_question(result.error(), checklist_id, asked_in_place);
 			return;
 		}
 		if(m_rename && m_rename->checklist_id == checklist_id)
@@ -2203,6 +2260,11 @@ namespace tasks
 			m_edit.reset();
 		}
 		forget_posted(checklist_id);
+		// Its add field's typing goes with it, as the question said.
+		if(const auto own = m_blocks.find(checklist_id); own != m_blocks.end() && own->second.add_field != nullptr)
+		{
+			own->second.add_field->setText({});
+		}
 		draw_list();
 		m_status.announce("Deleted the checklist " + quoted(std::as_const(name)) + ".",
 		                  std::exchange(m_moved_note, {}));

@@ -1,5 +1,6 @@
 #include "checklist_rules.hpp"
 
+#include "auth/display_name_rules.hpp"
 #include "text.hpp"
 
 namespace tasks
@@ -16,6 +17,22 @@ namespace tasks
 				++count;
 			}
 			return count;
+		}
+
+		// Nothing a reader would see: only whitespace (ASCII's and the Unicode
+		// spaces) and characters that draw nothing, display names' own tables.
+		bool draws_no_text(std::string_view text)
+		{
+			for(std::size_t at = 0; at < text.size();)
+			{
+				const auto unit = text::decode_utf8(text, at);
+				if(!unit.valid || !(auth::is_name_space(unit.code) || auth::draws_nothing(unit.code)))
+				{
+					return false;
+				}
+				at += unit.length;
+			}
+			return true;
 		}
 
 		std::expected<std::string, checklist_error> one_line(std::string_view typed, std::size_t max,
@@ -42,7 +59,7 @@ namespace tasks
 				at += unit.length;
 			}
 			auto trimmed = text::trim_copy(line);
-			if(trimmed.empty())
+			if(draws_no_text(trimmed))
 			{
 				return std::unexpected(blank);
 			}
@@ -97,15 +114,16 @@ namespace tasks
 		return one_line(typed, checklist_item_max, checklist_error::blank_item, checklist_error::item_too_long);
 	}
 
-	std::vector<std::string> pasted_items(std::string_view typed)
+	std::vector<pasted_line> pasted_lines(std::string_view typed)
 	{
-		std::vector<std::string> out;
-		std::size_t              start = 0;
-		const auto               take  = [&](std::size_t end) {
+		std::vector<pasted_line> out;
+		std::size_t              start  = 0;
+		std::size_t              number = 1;
+		const auto               take   = [&](std::size_t end) {
       const auto line = text::trim(typed.substr(start, end - start));
-      if(!line.empty())
+      if(!draws_no_text(line))
       {
-        out.emplace_back(line);
+        out.push_back({.text = std::string{line}, .line = number});
       }
 		};
 		for(std::size_t at = 0; at < typed.size(); ++at)
@@ -118,11 +136,22 @@ namespace tasks
 					++at;
 				}
 				start = at + 1;
+				++number;
 			}
 		}
 		if(start < typed.size())
 		{
 			take(typed.size());
+		}
+		return out;
+	}
+
+	std::vector<std::string> pasted_items(std::string_view typed)
+	{
+		std::vector<std::string> out;
+		for(auto& line: pasted_lines(typed))
+		{
+			out.push_back(std::move(line.text));
 		}
 		return out;
 	}

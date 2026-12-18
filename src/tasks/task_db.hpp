@@ -997,7 +997,10 @@ namespace tasks
 		// assignees, the "created" event and the assignees' "assigned".
 		long long create_task_locked(const create_fields& fields, long long actor_id);
 		// copy_checklists' body: the caller holds the transaction and has
-		// checked both tasks. Writes no event.
+		// checked both tasks. Writes no event. The caller also checks that the
+		// target stays within the 20-checklist limit (checklists_per_task_max)
+		// before calling, and calls raise_board_revision() after its own
+		// commit (the card's count changed).
 		void copy_checklists_locked(long long source_task_id, long long target_task_id);
 		// A checklist write's refusal for the task it reaches: not_found,
 		// archived or review_locked; nullopt when it may be written. Assumes

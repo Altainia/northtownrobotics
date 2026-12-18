@@ -1610,3 +1610,59 @@ TEST_CASE("live: an editable panel with no checklist turned read-only is hidden"
 	tick_page(editor);
 	CHECK(panel->isHidden());
 }
+
+TEST_CASE("an edit's words moved by Rename are said then, and not again at the next press", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-moved-note", {"a", "b"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	panel.open_edit_for_test(fx.items[0]);
+	panel.type_edit_for_test(fx.items[0], "a, mine");
+	REQUIRE(fx.db.delete_item(fx.items[0], "a").has_value());
+	tick_page(page.editor); // keeps the edit row
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-rename"));
+	CHECK(panel.new_item_text_for_test(fx.checklist) == "a, mine");
+	CHECK(text_of(panel, "task-checklists-summary-note") == "Your words were put in Add an item.");
+
+	click(panel, id_of("checklist-", fx.checklist, "-rename-cancel"));
+	panel.add_item_for_test(fx.checklist);
+	CHECK(toasts.said() == "Added.");
+	CHECK(text_of(panel, "task-checklists-summary-note").empty());
+}
+
+TEST_CASE("an add refused because its checklist was deleted elsewhere says the text was not added",
+          "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-gone-add", {"a"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	panel.type_new_item_for_test(fx.checklist, "one\ntwo\nthree");
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 1, 2).has_value());
+	panel.add_item_for_test(fx.checklist);
+
+	CHECK(panel.summary_text() == "This checklist changed since it was shown.");
+	CHECK(text_of(panel, "task-checklists-summary-note") ==
+	      "That checklist was deleted elsewhere; your text was not added.");
+}
+
+TEST_CASE("a paste refused names the line as typed, blank lines counted", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-paste-line", {}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	panel.type_new_item_for_test(fx.checklist, "ok\n\n" + std::string(201, 'x'));
+	panel.add_item_for_test(fx.checklist);
+	CHECK(panel.summary_text() == "Line 3: An item can be at most 200 characters.");
+}

@@ -339,6 +339,9 @@ namespace tasks
 		void move_checklist(long long checklist_id, int step);
 		void ask(long long checklist_id, question_kind kind);
 		void uncheck_all(long long checklist_id);
+		// Uncheck all's or Delete's refusal: a question drawn in place is
+		// taken away whatever the refusal, then refused() and the focus.
+		void refused_in_question(checklist_error e, long long checklist_id, bool asked_in_place);
 		// A question's answer that was refused: the popup's close focuses the
 		// summary (or the section's heading), since the opener may be gone.
 		void             focus_after_question();
@@ -357,7 +360,13 @@ namespace tasks
 		// An edit's words, whose item went, into `add_text` (after what it
 		// holds), with m_moved_note saying so.
 		void move_edit_words(std::string& add_text, const std::optional<std::string>& edit_text);
-		bool has_draft_in_edit() const;
+		// A redraw found a checklist gone whose block held typing (its add
+		// field, or an edit in it): m_moved_note says the text was not added.
+		void note_deleted_typing();
+		// A press that redrew and has nothing else to say says m_moved_note
+		// now, alone in the note, so it is never left for a later press.
+		void                        say_moved_note();
+		bool                        has_draft_in_edit() const;
 		const checklist_item_entry* drawn_item(long long item_id, long long* checklist_id = nullptr) const;
 	};
 } // namespace tasks

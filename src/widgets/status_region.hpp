@@ -126,6 +126,15 @@ public:
 		ui::toast(message);
 	}
 
+	// Only a note, with no success or failure to go with it (a press that
+	// moved the reader's typing somewhere and has nothing else to say): the
+	// summary hidden, the note said in place, as announce()'s is.
+	void note_only(std::string_view note)
+	{
+		m_summary->hide();
+		set_note(note);
+	}
+
 	// Neither speaking — for a handler that is about to decide which.
 	void clear()
 	{

@@ -46,14 +46,26 @@ namespace tasks
 	std::string checklist_refusal(checklist_error e, std::size_t room = 0);
 
 	// Every tab and line or page break (LF, VT, FF, CR, U+0085, U+2028,
-	// U+2029) becomes a space, then the text is trimmed: blank is
+	// U+2029) becomes a space, then the text is trimmed: blank (nothing but
+	// whitespace, the Unicode spaces included, and characters that draw
+	// nothing, as pasted_lines judges it) is
 	// blank_name / blank_item, over the maximum in code points (each
 	// text::decode_utf8 unit counting one) name_too_long / item_too_long.
 	std::expected<std::string, checklist_error> checklist_name_from(std::string_view typed);
 	std::expected<std::string, checklist_error> checklist_item_from(std::string_view typed);
 
-	// One entry per line (LF, CR LF or CR) whose trimmed text is not blank,
-	// each trimmed, in order. Each is still to be checked by checklist_item_from.
+	// One entry per line (LF, CR LF or CR) whose trimmed text is not blank
+	// (blank: nothing but whitespace, the Unicode spaces included, and
+	// characters that draw nothing, auth::display_name_rules' tables), each
+	// trimmed, in order, with its line number as typed (from 1, every line
+	// counted, blank or not). Each is still to be checked by checklist_item_from.
+	struct pasted_line
+	{
+		std::string text;
+		std::size_t line{0};
+	};
+	std::vector<pasted_line> pasted_lines(std::string_view typed);
+	// pasted_lines' texts alone.
 	std::vector<std::string> pasted_items(std::string_view typed);
 
 	// "3 of 8".
