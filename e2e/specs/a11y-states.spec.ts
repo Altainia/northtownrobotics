@@ -60,7 +60,7 @@ import {
   setAttendanceNumber,
 } from '../accounts';
 import { openRegisterTerminal, registerTerminalInPopup } from '../terminals';
-import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
+import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule, openScheduleFold } from '../schedules';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -2121,21 +2121,25 @@ const states: PageState[] = [
     ],
   },
   {
-    // A schedule with meetings and an assigned student, its Students tab: the
-    // at-risk table and its standing pill, and the Students table, each drawn
-    // only once there is something in it.
+    // A schedule with meetings and an assigned student, its Students tab: At
+    // risk opened (drawn closed: the student Can't reach, nobody is Close),
+    // its counts in the summary, the at-risk table and its standing pill, and
+    // the Students table, each drawn only once there is something in it.
     name: 'a schedule page',
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
       const made = await letteringSchedule(page, 'page', scheme);
+      await openScheduleFold(page, 'attendance-at-risk-fold');
       await expect(page.locator(`#attendance-at-risk-${made.student}`)).toBeVisible();
     },
     present: [
       '#attendance-schedule-heading',
       '#attendance-schedule-tab-students[aria-current="page"]',
+      '#attendance-at-risk-fold > details[open] #attendance-at-risk-heading',
+      '#attendance-at-risk-counts .lettering-standing',
       '#attendance-at-risk table caption',
-      '.lettering-standing',
+      '#attendance-at-risk table .lettering-standing',
       '#attendance-students table caption',
     ],
     undo: async (page, scheme) => removeLettering(page, 'page', scheme),
@@ -2154,8 +2158,36 @@ const states: PageState[] = [
       '#attendance-schedule-tab-dates[aria-current="page"]',
       '#attendance-pattern-open',
       '#attendance-meetings h4',
+      // Today's month is drawn open, with no meeting today: its row says so.
+      '#attendance-meetings-today',
     ],
     undo: async (page, scheme) => removeLettering(page, 'dates', scheme),
+  },
+  {
+    // A past month on the Dates tab, drawn closed and opened by its summary:
+    // its count beside the month and its meetings' table.
+    name: "a schedule's past month opened",
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const made = await letteringSchedule(page, 'past-month', scheme, {
+        meetings: false,
+        assign: false,
+        tab: 'dates',
+      });
+      const day = daysBefore(chicagoDay(new Date()), 45);
+      await addMeeting(page, day, '15:00', '18:00');
+      await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
+      const fold = `attendance-meetings-${day.slice(0, 7)}-fold`;
+      await expect(page.locator(`#${fold} > details`)).not.toHaveAttribute('open', /.*/);
+      await openScheduleFold(page, fold);
+    },
+    present: [
+      '#attendance-meetings details[open] h4',
+      '#attendance-meetings details[open] .attendance-fold-count',
+      '#attendance-meetings details[open] table caption',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'past-month', scheme),
   },
   {
     // Add meetings from a pattern, past Next: the weekday switches and the
@@ -2229,6 +2261,8 @@ const states: PageState[] = [
     lane: 'attendance',
     reach: async (page, scheme) => {
       const made = await letteringSchedule(page, 'meeting-remove', scheme, { assign: false, tab: 'dates' });
+      // Its month may be the last one (early in a month), drawn closed.
+      await openScheduleFold(page, `attendance-meetings-${made.meetingDay.slice(0, 7)}-fold`);
       await askScheduleQuestion(page, `#attendance-meeting-${made.meeting}-remove`);
       await expect(page.locator('#attendance-meeting-remove-safe')).toBeFocused();
     },
@@ -2454,6 +2488,7 @@ const states: PageState[] = [
         letteringSchedule(admin, 'plain-meeting-remove', scheme, { assign: false }),
       );
       await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
+      await openScheduleFold(page, `attendance-meetings-${made.meetingDay.slice(0, 7)}-fold`);
       await page.locator(`#attendance-meeting-${made.meeting}-remove`).click();
       await expect(page.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
     },

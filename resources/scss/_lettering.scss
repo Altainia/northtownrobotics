@@ -85,6 +85,60 @@
   color: v.role(pill-off);
 }
 
+// A schedule's folds (spec 2026-12-18-schedule-tabs-design.md, goals 4 and 5):
+// At risk, whose summary is its h3 and a pill per standing present, and each
+// month, whose summary is its h4 and how many meetings it holds. A long
+// summary wraps rather than widening the page.
+.attendance-fold-summary {
+  min-height: 44px;
+  padding: v.$space-xs 0;
+  list-style-position: inside;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  h3,
+  h4 {
+    display: inline;
+    margin: 0;
+  }
+}
+
+.attendance-fold-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin-inline-start: v.$space-sm;
+  vertical-align: middle;
+}
+
+.attendance-fold-count {
+  color: v.role(text-muted);
+}
+
+.attendance-fold-holder + .attendance-fold-holder {
+  margin-block-start: v.$space-sm;
+}
+
+// Today on the Dates tab (goal 6): its meeting's row, or the row standing in
+// its place, on the timeline's today tint, in body text measured on it
+// ($pair-body-timeline-today; its focus ring is $pair-focus-timeline-today).
+.attendance-meeting-today > td {
+  background: v.role(timeline-today);
+  color: v.role(text);
+}
+
+.attendance-today-tag {
+  font-weight: 700;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-inline-end: v.$space-xs;
+}
+
+#attendance-meetings-today td {
+  font-style: italic;
+}
+
 // A schedule's meetings: the two ways to add them, then a table per month.
 .attendance-meetings-actions,
 .attendance-students-actions {

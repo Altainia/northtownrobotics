@@ -2,6 +2,7 @@
 
 #include <Wt/WString.h>
 #include <Wt/WText.h>
+#include <Wt/WWebWidget.h>
 
 #include <algorithm>
 #include <string>
@@ -27,19 +28,36 @@ namespace attendance
 		return value.has_value() ? std::to_string(*value) + "%" : std::string{none};
 	}
 
+	namespace
+	{
+		// `words` in the pill of standing `s`: the pill and the count share
+		// one look.
+		Wt::WText* add_pill(Wt::WContainerWidget* parent, standing s, const std::string& words)
+		{
+			auto* const pill =
+			  ui::add_text(parent, words, "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
+			if(s == standing::met)
+			{
+				// Met's check is decoration: the words carry the standing. The
+				// words are escaped and the rest is a constant, so XHTML is safe
+				// here.
+				pill->setTextFormat(Wt::TextFormat::XHTML);
+				pill->setText(
+				  Wt::WString::fromUTF8(R"(<span class="lettering-standing-check" aria-hidden="true">✓</span>)" +
+				                        Wt::WWebWidget::escapeText(Wt::WString::fromUTF8(words)).toUTF8()));
+			}
+			return pill;
+		}
+	} // namespace
+
 	Wt::WText* add_standing_pill(Wt::WContainerWidget* parent, standing s, const figures& f, int threshold)
 	{
-		auto* const pill = ui::add_text(parent, standing_text(s, f, threshold),
-		                                "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
-		if(s == standing::met)
-		{
-			// Met's check is decoration: the word carries the standing. Every
-			// part of this markup is a constant, so XHTML is safe here.
-			pill->setTextFormat(Wt::TextFormat::XHTML);
-			pill->setText(Wt::WString::fromUTF8(R"(<span class="lettering-standing-check" aria-hidden="true">✓</span>)" +
-			                                    std::string{standing_label(s)}));
-		}
-		return pill;
+		return add_pill(parent, s, standing_text(s, f, threshold));
+	}
+
+	Wt::WText* add_standing_count(Wt::WContainerWidget* parent, standing s, int count)
+	{
+		return add_pill(parent, s, std::to_string(count) + " " + std::string{standing_label(s)});
 	}
 
 	namespace

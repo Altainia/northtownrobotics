@@ -156,6 +156,31 @@ fire('toggle', h1);
 check(headingReports[1], ['documents-heading-fold-7', 1], 'an opening is sent at once');
 check(reported.length, 3, 'no heading reaches ntrSectionToggle');
 check(window.ntrSectionFlush === window.ntrToggleFlush, true, 'ntrSectionFlush is the same flush');
+// And a schedule page's folds (At risk, each month) to
+// window.ntrScheduleFoldToggle, held the same way until it exists.
+const scheduleFold = (id, drawnOpen) => {
+  const attrs = { 'data-schedule-fold': '', 'data-schedule-fold-open': drawnOpen };
+  return {
+    id,
+    hasAttribute: (n) => n in attrs,
+    getAttribute: (n) => (n in attrs ? attrs[n] : null),
+  };
+};
+const scheduleReports = [];
+const m1 = details(scheduleFold('attendance-meetings-2026-11-fold', '0'), true);
+fire('toggle', m1);
+check(scheduleReports, [], 'nothing sent before ntrScheduleFoldToggle exists');
+window.ntrScheduleFoldToggle = (id, open) => scheduleReports.push([id, open]);
+window.ntrToggleFlush();
+check(scheduleReports, [['attendance-meetings-2026-11-fold', 1]], 'a month opened reaches ntrScheduleFoldToggle');
+const risk = details(scheduleFold('attendance-at-risk-fold', '1'), true);
+fire('toggle', risk);
+check(scheduleReports.length, 1, 'At risk drawn open is not reported back');
+risk.open = false;
+fire('toggle', risk);
+check(scheduleReports[1], ['attendance-at-risk-fold', 0], 'At risk closed is reported');
+check(headingReports.length + reported.length, 5, 'no schedule fold reaches the other two');
+
 // A <details> whose parent is neither kind is not reported.
 const stray = details({ id: 'x', hasAttribute: () => false, getAttribute: () => null }, true);
 fire('toggle', stray);

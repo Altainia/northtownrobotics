@@ -40,6 +40,18 @@ export async function scheduleTab(page: Page, which: 'students' | 'dates') {
   await expect(tab).toHaveAttribute('aria-current', 'page');
 }
 
+// Opens one of a schedule page's folds (At risk, `attendance-at-risk-fold`, or
+// a month, `attendance-meetings-<yyyy>-<mm>-fold`) by its summary, as a person
+// does, when it is drawn closed. With or without scripts: a <details> opens in
+// the browser.
+export async function openScheduleFold(page: Page, foldId: string) {
+  const details = page.locator(`#${foldId} > details`);
+  if ((await details.getAttribute('open')) === null) {
+    await page.locator(`#${foldId} > details > summary`).click();
+  }
+  await expect(details).toHaveAttribute('open', /.*/);
+}
+
 /** One meeting through the Dates tab's Add one meeting… popup. The page is on the schedule. */
 export async function addMeeting(page: Page, day: string, start: string, end: string) {
   await scheduleTab(page, 'dates');

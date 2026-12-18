@@ -377,6 +377,8 @@ $pair-diff-added:     contrast.ensure-contrast($size-body, false, $diff-added-in
 // the same darker ink everywhere on the timeline, which only gains on the page.
 $pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-ink, $timeline-today-tint);
 $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
+// Body text on the tint: a schedule's row for today (_lettering.scss).
+$pair-body-timeline-today:  contrast.ensure-contrast($size-body, false, $ink, $timeline-today-tint);
 // An unhandled inbox row the viewer has not opened (_admin.scss .inbox-row-new),
 // on its tint: the row's text and bold subject, and the New tag's word and
 // outline (body-inbox-new); the subject link (link-inbox-new,
@@ -521,6 +523,7 @@ $pair-dark-diff-removed:   contrast.ensure-contrast($size-body, false, $dark-dif
 $pair-dark-diff-added:     contrast.ensure-contrast($size-body, false, $dark-diff-added-ink, $dark-diff-added-tint);
 $pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
 $pair-dark-focus-timeline-today: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-timeline-today-tint);
+$pair-dark-body-timeline-today:  contrast.ensure-contrast($size-body, false, $dark-text, $dark-timeline-today-tint);
 $pair-dark-body-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-text, $dark-inbox-new-tint);
 $pair-dark-link-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-link, $dark-inbox-new-tint);
 $pair-dark-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $dark-focus, $dark-inbox-new-tint);
@@ -614,7 +617,7 @@ $color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new, $pair-body-highlight), // body text on page-bg, surface, raised, pale, inbox-new and highlight-surface
+  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new, $pair-body-highlight, $pair-body-timeline-today), // body text on page-bg, surface, raised, pale, inbox-new, highlight-surface and timeline-today
   'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface, $pair-muted-highlight), // secondary text on page-bg, raised, surface and highlight-surface
   'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
@@ -705,7 +708,7 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new, $pair-dark-body-highlight),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new, $pair-dark-body-highlight, $pair-dark-body-timeline-today),
   'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface, $pair-dark-muted-highlight),
   'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
@@ -857,6 +860,7 @@ $contrast-pairs: (
   'diff-added':        $pair-diff-added,
   'timeline-today':    $pair-timeline-today,
   'focus-timeline-today': $pair-focus-timeline-today,
+  'body-timeline-today': $pair-body-timeline-today,
   'body-inbox-new':    $pair-body-inbox-new,
   'link-inbox-new':    $pair-link-inbox-new,
   'focus-inbox-new':   $pair-focus-inbox-new,
@@ -939,6 +943,7 @@ $contrast-pairs: (
   'dark-diff-added':   $pair-dark-diff-added,
   'dark-timeline-today': $pair-dark-timeline-today,
   'dark-focus-timeline-today': $pair-dark-focus-timeline-today,
+  'dark-body-timeline-today': $pair-dark-body-timeline-today,
   'dark-body-inbox-new': $pair-dark-body-inbox-new,
   'dark-link-inbox-new': $pair-dark-link-inbox-new,
   'dark-focus-inbox-new': $pair-dark-focus-inbox-new,

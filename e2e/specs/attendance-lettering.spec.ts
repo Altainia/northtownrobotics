@@ -7,7 +7,14 @@ import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAcc
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { expectToast, toast } from '../toasts';
-import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule, scheduleTab } from '../schedules';
+import {
+  addMeeting,
+  assignStudent,
+  deleteScheduleIfPresent,
+  newSchedule,
+  openScheduleFold,
+  scheduleTab,
+} from '../schedules';
 
 // Lettering schedules (spec 2026-12-17-attendance-lettering-design.md), end to
 // end: the Schedules tab beside the coach table and Team by day, a schedule
@@ -313,6 +320,10 @@ test('a coach assigns a student from a date, changes it and removes them', async
     const row = page.locator(`#attendance-assigned-${uid}`);
     await expect(row).toContainText(student);
     await expect(row).toContainText('Feb 1, 2027');
+    // At risk is drawn closed: nobody is Close (No meetings yet).
+    await expect(page.locator('#attendance-at-risk-fold > details')).not.toHaveAttribute('open', /.*/);
+    await expect(page.locator('#attendance-at-risk-counts')).toHaveText('1 No meetings');
+    await openScheduleFold(page, 'attendance-at-risk-fold');
     await expect(page.locator(`#attendance-at-risk-${uid}`)).toBeVisible();
 
     // Change… moves the from date.
@@ -639,6 +650,8 @@ test('without scripts every schedule action is a post or a page', async ({ brows
     const firstMeeting = plain.locator('#attendance-meetings table tbody tr').first();
     const mid = ((await firstMeeting.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
     expect(mid).toMatch(/^\d+$/);
+    // June 2027 is not this month: drawn closed, opened by its summary.
+    await openScheduleFold(plain, 'attendance-meetings-2027-06-fold');
     await plain.locator(`#attendance-meeting-${mid}-remove`).click();
     await expect(plain.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
     await plain.locator('#attendance-meeting-remove-action').click();

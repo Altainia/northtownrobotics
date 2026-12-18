@@ -45,6 +45,8 @@ const LIGHT_PAIRS = [
   // it on a phone, and the focus ring of those names.
   'timeline-today',
   'focus-timeline-today',
+  // Body text on that tint: a schedule's row for today.
+  'body-timeline-today',
   'body-inbox-new',
   'link-inbox-new',
   'focus-inbox-new',

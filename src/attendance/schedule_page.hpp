@@ -6,6 +6,7 @@
 #include <Wt/WWidget.h>
 
 #include <chrono>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -103,8 +104,17 @@ namespace attendance
 		void save_change_for_test() { save_change(); }
 		void remove_student_for_test(long long uid) { unassign_pressed(uid); }
 
+		// What window.ntrScheduleFoldToggle reports: a fold's wrapper id and
+		// 1 when it opened, 0 when it closed.
+		void fold_toggled_for_test(const std::string& fold_id, int open) { fold_toggled(fold_id, open); }
+
 	private:
 		void draw(Wt::WContainerWidget* host) override;
+		// Kept for the screen's life when `fold_id` is At risk's or a
+		// month's, so the next redraw draws it as the person left it.
+		void fold_toggled(const std::string& fold_id, int open);
+		// How a fold is drawn: as the person last left it, else `by_default`.
+		bool fold_open(const std::string& fold_id, bool by_default) const;
 		void draw_actions(Wt::WContainerWidget* host, const schedule_entry& s);
 		void draw_edit_form(Wt::WContainerWidget* host, const schedule_entry& s);
 		// The Students tab (At risk, then the Students) and the Dates tab
@@ -115,8 +125,11 @@ namespace attendance
 		std::string facts_text(const schedule_entry& s);
 
 		void draw_meetings(Wt::WContainerWidget* host);
+		// A month's fold: drawn open by month_drawn_open unless the person
+		// left it otherwise, today's meeting tinted and tagged, or a row in
+		// today's place when it has none.
 		void draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month, const time_zone* zone,
-		                std::chrono::year this_year);
+		                year_month_day today);
 
 		// The pattern's form and the one meeting's form, into `holder`: the
 		// popup's fresh div, or the page.
@@ -182,6 +195,10 @@ namespace attendance
 		long long   m_id;
 		mode        m_mode;
 		std::string m_name; // as last drawn, for the heading once it is gone
+
+		// By fold id (attendance-at-risk-fold, attendance-meetings-<yyyy>-<mm>-
+		// fold), open or closed as the browser last reported; never stored.
+		std::map<std::string, bool> m_folds;
 
 		ui::modal_dialog*    m_dialog{nullptr};
 		ui::confirm_popup*   m_confirm{nullptr};

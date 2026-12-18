@@ -1752,3 +1752,271 @@ TEST_CASE("a pattern whose every date the clocks skip says so", "[schedules_view
 	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-pattern-count") == nullptr);
 	CHECK(f.schedules.meetings_of(id).empty());
 }
+
+// ---- Folds, counts and today (spec 2026-12-18-schedule-tabs-design.md,
+// goals 4 to 7) -------------------------------------------------------------
+
+namespace
+{
+	// The <details> inside the disclosure wrapper `id`, as rendered: its
+	// opening tag up to the end of its <summary>.
+	std::string details_of(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find(R"(id=")" + id + '"');
+		REQUIRE(at != std::string::npos);
+		const auto start = html.find("<details", at);
+		REQUIRE(start != std::string::npos);
+		const auto end = html.find("</summary>", start);
+		REQUIRE(end != std::string::npos);
+		return html.substr(start, end - start);
+	}
+
+	bool drawn_open(const std::string& html, const std::string& id)
+	{
+		const auto d = details_of(html, id);
+		return d.substr(0, d.find('>')).find("open=") != std::string::npos;
+	}
+
+	// A schedule of five ended meetings (Nov 16-20, 3 h each) and one to come
+	// (Nov 30), with Amy at all five (Met), Bo at four (On track) and, when
+	// asked, Ria at three and 2 h 41 m (Close).
+	long long risk_schedule(schedules_fixture& f, bool with_ria)
+	{
+		const auto amy = student(f.r, "amy", "Amy");
+		const auto bo  = student(f.r, "bo", "Bo");
+		const auto id  = *f.schedules.create("Build season", "80");
+		for(const auto day: {2026y / November / 16, 2026y / November / 17, 2026y / November / 18,
+		                     2026y / November / 19, 2026y / November / 20, 2026y / November / 30})
+		{
+			REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+		}
+		const std::vector<year_month_day> ended{2026y / November / 16, 2026y / November / 17, 2026y / November / 18,
+		                                        2026y / November / 19, 2026y / November / 20};
+		for(std::size_t i = 0; i < 5; ++i)
+		{
+			attend(f.r, amy, ended[i], 15h, 18h);
+			if(i < 4)
+			{
+				attend(f.r, bo, ended[i], 15h, 18h);
+			}
+			if(with_ria && i < 3)
+			{
+				attend(f.r, f.r.ria, ended[i], 15h, 18h);
+			}
+		}
+		std::vector<long long> who{amy, bo};
+		if(with_ria)
+		{
+			attend(f.r, f.r.ria, ended[3], 15h, 17h + 41min);
+			who.push_back(f.r.ria);
+		}
+		REQUIRE(f.schedules.assign(id, who, 2026y / November / 1) == static_cast<int>(who.size()));
+		return id;
+	}
+
+	// Meetings on the given days of `month`, 3:00 to 6:00 pm.
+	void meetings_on(schedules_fixture& f, long long id, year_month month, std::initializer_list<unsigned> days)
+	{
+		for(const auto d: days)
+		{
+			REQUIRE(f.schedules.add_meeting(
+			  id, attendance::meeting{.day = month / std::chrono::day{d}, .start = 15h, .end = 18h}));
+		}
+	}
+} // namespace
+
+TEST_CASE("At risk folds, open when anyone is Close, its counts in the summary", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = risk_schedule(f, true);
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(drawn_open(html, "attendance-at-risk-fold"));
+	const auto summary = details_of(html, "attendance-at-risk-fold");
+	// The heading, then a pill per standing present, in the spec's order.
+	const auto heading = summary.find(R"(<h3 id="attendance-at-risk-heading")");
+	const auto close   = summary.find("1 Close");
+	const auto on      = summary.find("1 On track");
+	const auto met     = summary.find("1 Met");
+	REQUIRE(heading != std::string::npos);
+	REQUIRE(close != std::string::npos);
+	REQUIRE(on != std::string::npos);
+	REQUIRE(met != std::string::npos);
+	CHECK(heading < close);
+	CHECK(close < on);
+	CHECK(on < met);
+	CHECK(summary.find("0 ") == std::string::npos);
+	CHECK(summary.find("lettering-standing-close") != std::string::npos);
+	CHECK(summary.find("lettering-standing-on-track") != std::string::npos);
+	CHECK(summary.find("lettering-standing-met") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-at-risk-heading") == "At risk");
+	// The students and Assign follow it, outside any fold.
+	const auto fold_end = html.find("</details>", html.find(R"(id="attendance-at-risk-fold")"));
+	const auto students = html.find(R"(id="attendance-students")");
+	REQUIRE(students != std::string::npos);
+	CHECK(fold_end < students);
+	CHECK(html.find("<details", students) == std::string::npos);
+}
+
+TEST_CASE("At risk is drawn closed when nobody is Close", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = risk_schedule(f, false);
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK_FALSE(drawn_open(html, "attendance-at-risk-fold"));
+	CHECK(details_of(html, "attendance-at-risk-fold").find("1 On track") != std::string::npos);
+}
+
+TEST_CASE("with nobody assigned, At risk is no fold", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = *f.schedules.create("Camp", "75");
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "attendance-at-risk-empty") == "No students are assigned yet.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-at-risk-fold") == nullptr);
+}
+
+TEST_CASE("each month folds: the current one open, the ones before and after closed", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / November, {30});
+	meetings_on(f, id, 2026y / December, {1, 3, 7, 9, 14, 16, 18, 21});
+	meetings_on(f, id, 2027y / January, {4});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK_FALSE(drawn_open(html, "attendance-meetings-2026-11-fold"));
+	CHECK(drawn_open(html, "attendance-meetings-2026-12-fold"));
+	CHECK_FALSE(drawn_open(html, "attendance-meetings-2027-01-fold"));
+	CHECK(text_of(*widget, "attendance-meetings-2026-12") == "December 2026");
+	const auto summary = details_of(html, "attendance-meetings-2026-12-fold");
+	CHECK(summary.find(R"(<h4 id="attendance-meetings-2026-12")") != std::string::npos);
+	CHECK(summary.find(" (8 meetings)") != std::string::npos);
+	CHECK(details_of(html, "attendance-meetings-2026-11-fold").find(" (1 meeting)") != std::string::npos);
+}
+
+TEST_CASE("the next month is open when the coming week reaches into it", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 27, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2027y / January, {2});
+	meetings_on(f, id, 2027y / February, {1});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(drawn_open(html, "attendance-meetings-2027-01-fold"));
+	CHECK_FALSE(drawn_open(html, "attendance-meetings-2027-02-fold"));
+}
+
+TEST_CASE("a meeting today is tinted and tagged", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / December, {17, 18, 21});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html  = render(*widget);
+	const auto today = f.schedules.meetings_of(id)[1].id;
+	const auto at    = html.find(R"(<tr id="attendance-meeting-)" + std::to_string(today) + '"');
+	REQUIRE(at != std::string::npos);
+	const auto row = html.substr(at, html.find("</tr>", at) - at);
+	CHECK(row.find("attendance-meeting-today") != std::string::npos);
+	CHECK(cells_of(row)[0] == "Today, Fri, Dec 18 · 3:00 pm – 6:00 pm");
+	CHECK(html.find("attendance-meeting-today", html.find("</tr>", at)) == std::string::npos);
+	CHECK(html.find(R"(id="attendance-meetings-today")") == std::string::npos);
+}
+
+TEST_CASE("with no meeting today, a row says so in its place", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / December, {17, 21});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html     = render(*widget);
+	const auto meetings = f.schedules.meetings_of(id);
+	const auto before   = html.find(R"(<tr id="attendance-meeting-)" + std::to_string(meetings[0].id) + '"');
+	const auto none     = html.find(R"(id="attendance-meetings-today")");
+	const auto after    = html.find(R"(<tr id="attendance-meeting-)" + std::to_string(meetings[1].id) + '"');
+	REQUIRE(none != std::string::npos);
+	CHECK(before < none);
+	CHECK(none < after);
+	CHECK(cells_of(html.substr(none, html.find("</tr>", none) - none)) ==
+	      std::vector<std::string>{"Today — no meeting"});
+}
+
+TEST_CASE("with no month drawn for today, nothing marks it", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / November, {30});
+	meetings_on(f, id, 2027y / January, {4});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-meetings-today") == nullptr);
+}
+
+TEST_CASE("a fold the person toggled is kept through a redraw", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / November, {30});
+	meetings_on(f, id, 2026y / December, {1, 18});
+	{
+		auto widget = f.open(attendance::schedule_dates_path(id));
+		REQUIRE(widget != nullptr);
+		auto& page = page_of(*widget);
+		page.fold_toggled_for_test("attendance-meetings-2026-11-fold", 1);
+		page.fold_toggled_for_test("attendance-meetings-2026-12-fold", 0);
+		// Anything else is not a fold of this page, and is ignored.
+		page.fold_toggled_for_test("attendance-meetings-2026-13-fold", 1);
+		page.fold_toggled_for_test("documents-heading-fold-1", 1);
+		page.remove_meeting_for_test(f.schedules.meetings_of(id)[1].id);
+		click(*widget, "attendance-meeting-remove-action");
+		REQUIRE(f.schedules.meetings_of(id).size() == 2);
+		const auto html = render(*widget);
+		CHECK(drawn_open(html, "attendance-meetings-2026-11-fold"));
+		// The default would draw today's month open: the person closed it.
+		CHECK_FALSE(drawn_open(html, "attendance-meetings-2026-12-fold"));
+		CHECK(attribute_of(*widget, "attendance-meetings-2026-11-fold", "data-schedule-fold-open") == "1");
+	}
+	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	page.fold_toggled_for_test("attendance-at-risk-fold", 0);
+	page.reload();
+	CHECK_FALSE(drawn_open(render(*widget), "attendance-at-risk-fold"));
+	page.fold_toggled_for_test("attendance-at-risk-fold", 1);
+	page.reload();
+	CHECK(drawn_open(render(*widget), "attendance-at-risk-fold"));
+}
