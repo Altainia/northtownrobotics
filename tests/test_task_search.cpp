@@ -90,3 +90,44 @@ TEST_CASE("search: where it matched, in words", "[task_search]")
 	CHECK(tasks::found_count_text(4) == "4 tasks found.");
 	CHECK(tasks::no_match_text("wheels") == "No tasks match \xE2\x80\x9Cwheels\xE2\x80\x9D.");
 }
+
+TEST_CASE("search: a description-only match scores 1 and names only the description", "[task_search]")
+{
+	const auto hit = tasks::match_task(tasks::parse_query("solder"), "Wire the board", "Use solder here", "");
+	CHECK(hit.matched);
+	CHECK(hit.score == 1);
+	CHECK(hit.in_description);
+	CHECK_FALSE(hit.in_title);
+	CHECK_FALSE(hit.in_checklist);
+}
+
+TEST_CASE("search: a word found in every place scores 3, not more", "[task_search]")
+{
+	const auto hit = tasks::match_task(tasks::parse_query("solder"), "Solder", "solder it", "Solder iron");
+	CHECK(hit == tasks::search_hit{true, 3, true, true, true});
+}
+
+TEST_CASE("search: every place combination in words", "[task_search]")
+{
+	CHECK(tasks::found_in_text({true, 1, false, true, false}) == "Found in the description.");
+	CHECK(tasks::found_in_text({true, 1, false, false, true}) == "Found in a checklist.");
+	CHECK(tasks::found_in_text({true, 4, true, true, false}) == "Found in the title and the description.");
+	CHECK(tasks::found_in_text({true, 2, false, true, true}) == "Found in the description and a checklist.");
+}
+
+TEST_CASE("search: empty and blank input, and counts", "[task_search]")
+{
+	CHECK(tasks::parse_query("").empty());
+	CHECK(tasks::parse_query("   ").empty());
+	CHECK(tasks::search_query_text("").empty());
+	CHECK(tasks::search_query_text("   ").empty());
+	CHECK(tasks::search_query_text("a\nb") == "a b");
+	CHECK(tasks::found_count_text(0) == "0 tasks found.");
+}
+
+TEST_CASE("search: forms of words ending in ies and es", "[task_search]")
+{
+	// "ty" is shorter than 3, so no "tie"-style form is derived from "ties".
+	CHECK(tasks::word_forms("ties") == Words{"ties"});
+	CHECK(tasks::word_forms("boxes") == Words{"boxes", "box", "boxe"});
+}
