@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -370,6 +370,408 @@ test('a coach assigns a student from a date, changes it and removes them', async
   } finally {
     await deleteScheduleIfPresent(page, name);
     await deleteAccountIfPresent(page, username);
+    await context.close();
+  }
+});
+
+// ---- The card, the student's fold, and the no-JavaScript paths ------------
+
+const LETTERING_STUDENT_PASSWORD = 'northtown-lettering-student-secret';
+
+// Adds an entry at `time` on one day of a student's record, through the day
+// page (two steps there: what the day becomes, then Confirm).
+async function addOnDayPage(page: Page, id: string, day: string, time: string) {
+  await gotoSettled(page, `/attendance/student/${id}/day/${day}`);
+  await submitForm(page, [['#correct-add-time', time]], '#correct-add');
+  await clickSettled(page, '#correct-add-confirm');
+  await expectToast(page, 'Added.');
+}
+
+// One meeting through the schedule page's Add meeting… popup.
+async function addMeeting(page: Page, day: string, start: string, end: string) {
+  const dialog = page.locator('dialog#attendance-schedule-dialog');
+  await clickSettled(page, '#attendance-meeting-new-open');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#attendance-meeting-date')).toBeFocused();
+  await setForm(page, [
+    ['#attendance-meeting-date', day],
+    ['#attendance-meeting-start', start],
+    ['#attendance-meeting-end', end],
+  ]);
+  await clickSettled(page, '#attendance-meeting-add');
+  await expect(dialog).toBeHidden();
+  await expectToast(page, 'Added the meeting.');
+}
+
+type PlantedLettering = {
+  name: string;
+  username: string;
+  scheduleId: string;
+  studentId: string;
+  studentClaim: string;
+  days: { absent: string; forgotten: string; toCome: string };
+};
+
+// A Student, a schedule with meetings 3:00–6:00 pm three days ago, two days
+// ago and in five days, the student assigned from three days ago, and two days
+// ago a visit 2:50–4:00 then a sign-in at 4:30 never signed out. The caller
+// removes it in `finally` through removeLettering (the schedule, then the
+// account), whatever was made before a failure.
+async function plantLettering(page: Page, tag: string, made: { name?: string; username?: string }) {
+  const today = chicagoDay(new Date());
+  const days = { absent: daysBefore(today, 3), forgotten: daysBefore(today, 2), toCome: daysBefore(today, -5) };
+  const name = `E2E lettering ${tag}`;
+  const username = `e2e-lettering-student-${tag}`;
+  made.username = username;
+  const studentClaim = await createAccount(page, username, `Lettering Student ${tag}`, 'Student');
+  const studentId = (await accountId(page, username)) ?? '';
+  expect(studentId).toMatch(/^\d+$/);
+
+  made.name = name;
+  const scheduleId = await newSchedule(page, name);
+  for (const day of [days.absent, days.forgotten, days.toCome]) {
+    await addMeeting(page, day, '15:00', '18:00');
+  }
+
+  const dialog = page.locator('dialog#attendance-schedule-dialog');
+  await clickSettled(page, '#attendance-assign-open');
+  await expect(dialog).toBeVisible();
+  await setForm(page, [
+    [`#attendance-assign-student-${studentId}`, { checked: true }],
+    ['#attendance-assign-from', days.absent],
+  ]);
+  await clickSettled(page, '#attendance-assign-save');
+  await expect(dialog).toBeHidden();
+  await expectToast(page, 'Assigned 1 student.');
+
+  for (const time of ['14:50', '16:00', '16:30']) {
+    await addOnDayPage(page, studentId, days.forgotten, time);
+  }
+  const planted: PlantedLettering = { name, username, scheduleId, studentId, studentClaim, days };
+  return planted;
+}
+
+async function removeLettering(page: Page, made: { name?: string; username?: string }) {
+  if (made.name !== undefined) {
+    await deleteScheduleIfPresent(page, made.name);
+  }
+  if (made.username !== undefined && !page.isClosed()) {
+    await deleteAccountIfPresent(page, made.username);
+  }
+}
+
+// A context of its own, signed in as a newly claimed account.
+async function claimedContext(browser: Browser, claim: string, username: string) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await claimAccount(page, claim, LETTERING_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password: LETTERING_STUDENT_PASSWORD });
+  return { context, page };
+}
+
+test("the coach's card credits the paired visit and marks the forgotten sign-out", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const tag = Date.now().toString(36);
+  const made: { name?: string; username?: string } = {};
+  const { context, page } = await adminPage(browser);
+  try {
+    const planted = await plantLettering(page, tag, made);
+    const sid = planted.scheduleId;
+    const card = page.locator(`#lettering-${sid}`);
+
+    await gotoSettled(page, `/attendance/student/${planted.studentId}`);
+    await expect(page.locator(`#lettering-${sid}-heading`)).toHaveText(`Lettering: ${planted.name}`);
+    await expect(page.locator(`#lettering-${sid}-scheduled`)).toHaveText('6 h');
+    await expect(page.locator(`#lettering-${sid}-credited`)).toHaveText('1 h');
+    await expect(page.locator(`#lettering-${sid}-to-come`)).toHaveText('3 h');
+    await expect(page.locator(`#lettering-${sid}-best`)).toHaveText('44%');
+    await expect(page.locator(`#lettering-${sid}-standing`)).toHaveText("Can't reach");
+
+    // Recent meetings, newest first: the forgotten day keeps its paired
+    // 3:00–4:00, and the day before is absent.
+    const recent = card.locator('table').first();
+    await expect(recent.locator('caption')).toHaveText('Recent meetings, newest first');
+    const rows = recent.locator('tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('1 h · 33% · Needs a sign-out');
+    await expect(rows.nth(1).locator('td').nth(1)).toHaveText('Absent · 0%');
+
+    // Correct… on that row opens the record's popup on its day; a 5:30 pm
+    // sign-out credits 3:00–4:00 and 4:30–5:30, with no reload.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const correct = rows.nth(0).getByRole('button', { name: /^Correct…/ });
+    await expect(correct).toBeVisible();
+    await clickSettled(page, correct);
+    await expect(page.locator('dialog#correct-dialog[open]')).toBeVisible();
+    await setForm(page, [['#correct-add-time', '17:30']]);
+    await clickSettled(page, '#correct-add');
+    await expect(page.locator('dialog#correct-dialog')).not.toHaveAttribute('open', /.*/);
+    await expectToast(page, 'Added.');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('2 h · 66%');
+    await expect(page.locator(`#lettering-${sid}-credited`)).toHaveText('2 h');
+    // (2 + 3) of 9: still short of 80%.
+    await expect(page.locator(`#lettering-${sid}-best`)).toHaveText('55%');
+    await expect(page.locator(`#lettering-${sid}-standing`)).toHaveText("Can't reach");
+
+    // The schedule's at-risk row says the same standing as the card.
+    await gotoSettled(page, `/attendance/schedules/${sid}`);
+    const risk = page.locator(`#attendance-at-risk-${planted.studentId}`);
+    await expect(risk.locator('.lettering-standing')).toHaveText("Can't reach");
+    await expect(risk.locator('td').nth(1)).toHaveText('55%');
+  } finally {
+    await removeLettering(page, made);
+    await context.close();
+  }
+});
+
+test('the student finds their progress only by opening Lettering requirements', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const tag = Date.now().toString(36);
+  const made: { name?: string; username?: string } = {};
+  const { context, page } = await adminPage(browser);
+  let student: { context: BrowserContext; page: Page } | undefined;
+  try {
+    const planted = await plantLettering(page, tag, made);
+    const sid = planted.scheduleId;
+    student = await claimedContext(browser, planted.studentClaim, planted.username);
+    const me = student.page;
+
+    await gotoSettled(me, '/attendance/me');
+    const fold = me.locator('#lettering details.record-lettering');
+    await expect(fold).toBeVisible();
+    await expect(fold).not.toHaveAttribute('open', /.*/);
+
+    // Nothing outside the fold says a percentage, a standing or lettering.
+    const outside = await me.evaluate(() => {
+      const main = document.querySelector('main');
+      if (main === null) return '';
+      const copy = main.cloneNode(true) as HTMLElement;
+      copy.querySelector('#lettering')?.remove();
+      copy.querySelectorAll('dialog').forEach((d) => d.remove());
+      return copy.textContent ?? '';
+    });
+    expect(outside).not.toContain('%');
+    for (const word of ["Can't reach", 'On track']) {
+      expect(outside).not.toContain(word);
+    }
+    expect(outside).not.toMatch(/\bClose\b/);
+    // A word, not part of a username ("added by e2e-lettering-admin").
+    expect(outside).not.toMatch(/(?<![-\w])lettering(?![-\w])/i);
+
+    // The bell holds no lettering row.
+    await clickSettled(me, '#notification-toggle');
+    const panel = me.locator('#notification-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toContainText(/lettering/i);
+    await expect(panel).not.toContainText('%');
+    await me.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+
+    // Opened: the card and the note, with no standing and no Correct….
+    await fold.locator('> summary').click();
+    await expect(fold).toHaveAttribute('open', /.*/);
+    await expect(me.locator(`#lettering-${sid}`)).toBeVisible();
+    await expect(me.locator(`#lettering-${sid}-heading`)).toHaveText(planted.name);
+    await expect(me.locator(`#lettering-${sid}-credited`)).toHaveText('1 h');
+    await expect(me.locator('#lettering-note')).toHaveText(
+      'Time after a sign-in that was never signed out counts as 0 until a coach fixes it. Ask a coach if one is wrong.',
+    );
+    await expect(me.locator('#lettering .lettering-standing')).toHaveCount(0);
+    await expect(me.locator('#lettering')).not.toContainText("Can't reach");
+    await expect(me.getByRole('button', { name: /Correct…/ })).toHaveCount(0);
+    await expect(me.getByRole('link', { name: /Correct…/ })).toHaveCount(0);
+
+    // Drawn closed again on the next visit.
+    await me.reload();
+    await expect(me.locator('#lettering details.record-lettering')).toBeVisible();
+    await expect(me.locator('#lettering details.record-lettering')).not.toHaveAttribute('open', /.*/);
+  } finally {
+    await student?.context.close();
+    await removeLettering(page, made);
+    await context.close();
+  }
+});
+
+test('without scripts every schedule action is a post or a page', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const tag = Date.now().toString(36);
+  const name = `E2E lettering ${tag}`;
+  const username = `e2e-lettering-plain-${tag}`;
+  const student = `Lettering Plain ${tag}`;
+  const { context, page } = await adminPage(browser);
+  const plainContext = await browser.newContext({ storageState: letteringAdminStateFile, javaScriptEnabled: false });
+  markUnscripted(plainContext);
+  try {
+    await createAccount(page, username, student, 'Student');
+    const uid = (await accountId(page, username)) ?? '';
+    expect(uid).toMatch(/^\d+$/);
+    const plain = await plainContext.newPage();
+    const landed = (id: string) => new RegExp(`/attendance/schedules/${id}(\\?wtd=[^&]+)?$`);
+
+    // New schedule is a page.
+    await gotoSettled(plain, '/attendance/schedules');
+    await plain.locator('#attendance-schedule-new-open').click();
+    await expect(plain).toHaveURL(/\/attendance\/schedules\/new(\?wtd=[^&]+)?$/);
+    await submitForm(plain, [['#attendance-schedule-name', name]], '#attendance-schedule-create');
+    await expect(plain.locator('#attendance-schedule-heading')).toHaveText(name);
+    const id = new URL(plain.url()).pathname.match(/^\/attendance\/schedules\/(\d+)$/)?.[1] ?? '';
+    expect(id).toMatch(/^\d+$/);
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, `Created “${name}”.`)).toBeVisible();
+
+    // A pattern in two steps.
+    await plain.locator('#attendance-pattern-open').click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/meetings/pattern(\\?wtd=[^&]+)?$`));
+    await submitForm(
+      plain,
+      [
+        ['#attendance-pattern-day-thu', { checked: true }],
+        ['#attendance-pattern-start', '18:00'],
+        ['#attendance-pattern-end', '20:00'],
+        ['#attendance-pattern-first', '2027-06-03'],
+        ['#attendance-pattern-last', '2027-06-10'],
+      ],
+      '#attendance-pattern-next',
+    );
+    await expect(plain.locator('#attendance-pattern-count')).toHaveText(
+      'This adds 2 meetings, from Jun 3, 2027 to Jun 10, 2027.',
+    );
+    await plain.locator('#attendance-pattern-add').click();
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, 'Added 2 meetings.')).toBeVisible();
+
+    // One meeting, on its own page.
+    await plain.locator('#attendance-meeting-new-open').click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/meetings/new(\\?wtd=[^&]+)?$`));
+    await submitForm(
+      plain,
+      [
+        ['#attendance-meeting-date', '2027-06-12'],
+        ['#attendance-meeting-start', '09:00'],
+        ['#attendance-meeting-end', '12:00'],
+      ],
+      '#attendance-meeting-add',
+    );
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, 'Added the meeting.')).toBeVisible();
+    await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(3);
+
+    // Assign students… is a page.
+    await plain.locator('#attendance-assign-open').click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/students/assign(\\?wtd=[^&]+)?$`));
+    await submitForm(
+      plain,
+      [
+        [`#attendance-assign-student-${uid}`, { checked: true }],
+        ['#attendance-assign-from', '2027-06-01'],
+      ],
+      '#attendance-assign-save',
+    );
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, 'Assigned 1 student.')).toBeVisible();
+    await expect(plain.locator(`#attendance-assigned-${uid}`)).toContainText('Jun 1, 2027');
+
+    // Change… the from date is a page.
+    await plain.locator(`#attendance-assigned-${uid}-change`).click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/students/${uid}(\\?wtd=[^&]+)?$`));
+    await submitForm(plain, [['#attendance-assigned-from', '2027-06-05']], '#attendance-assigned-save');
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, 'Saved.')).toBeVisible();
+    await expect(plain.locator(`#attendance-assigned-${uid}`)).toContainText('Jun 5, 2027');
+
+    // Remove a meeting: asked in place, safe first, then removed.
+    const firstMeeting = plain.locator('#attendance-meetings table tbody tr').first();
+    const mid = ((await firstMeeting.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
+    expect(mid).toMatch(/^\d+$/);
+    await plain.locator(`#attendance-meeting-${mid}-remove`).click();
+    await expect(plain.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
+    await plain.locator('#attendance-meeting-remove-action').click();
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, 'Removed the meeting.')).toBeVisible();
+    await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(2);
+
+    // Remove a student: asked in place too.
+    await plain.locator(`#attendance-assigned-${uid}-remove`).click();
+    await expect(plain.locator('#attendance-assignment-remove-safe')).toHaveAttribute('autofocus', /.*/);
+    await plain.locator('#attendance-assignment-remove-action').click();
+    await expect(plain).toHaveURL(landed(id));
+    await expect(toast(plain, `Removed ${student} from ${name}.`)).toBeVisible();
+    await expect(plain.locator('#attendance-students-empty')).toHaveText('No students are assigned yet.');
+
+    // Delete schedule: asked in place, then back to the list.
+    await plain.locator('#attendance-schedule-delete-open').click();
+    await expect(plain.locator('#attendance-schedule-delete-safe')).toHaveAttribute('autofocus', /.*/);
+    await expect(plain.locator('#attendance-schedule-delete-explanation')).toHaveText(
+      'Its meetings and assignments are removed. Attendance entries are not touched.',
+    );
+    await plain.locator('#attendance-schedule-delete-action').click();
+    await expect(plain).toHaveURL(/\/attendance\/schedules(\?wtd=[^&]+)?$/);
+    await expect(toast(plain, `Deleted “${name}”.`)).toBeVisible();
+    await expect(plain.getByRole('link', { name, exact: true })).toHaveCount(0);
+  } finally {
+    await plainContext.close();
+    await deleteScheduleIfPresent(page, name);
+    await deleteAccountIfPresent(page, username);
+    await context.close();
+  }
+});
+
+test('a signed-out visitor, a student and a mentor get the 404 for every schedules path', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const tag = Date.now().toString(36);
+  const made: { name?: string; username?: string } = {};
+  const mentorName = `e2e-lettering-mentor-${tag}`;
+  const { context, page } = await adminPage(browser);
+  const opened: BrowserContext[] = [];
+  try {
+    const planted = await plantLettering(page, tag, made);
+    const sid = planted.scheduleId;
+    await gotoSettled(page, `/attendance/schedules/${sid}`);
+    const mid =
+      ((await page.locator('#attendance-meetings table tbody tr').first().getAttribute('id')) ?? '').match(
+        /^attendance-meeting-(\d+)$/,
+      )?.[1] ?? '';
+    expect(mid).toMatch(/^\d+$/);
+    const mentorClaim = await createAccount(page, mentorName, `Lettering Mentor ${tag}`, 'Mentor');
+
+    const paths = [
+      '/attendance/schedules',
+      '/attendance/schedules/new',
+      `/attendance/schedules/${sid}`,
+      `/attendance/schedules/${sid}/edit`,
+      `/attendance/schedules/${sid}/meetings/new`,
+      `/attendance/schedules/${sid}/meetings/pattern`,
+      `/attendance/schedules/${sid}/meetings/${mid}`,
+      `/attendance/schedules/${sid}/students/assign`,
+      `/attendance/schedules/${sid}/students/${planted.studentId}`,
+    ];
+    // The admin reaches each, so a 404 below is the gate and not a bad path.
+    for (const path of paths) {
+      await gotoSettled(page, path);
+      await expect(page.locator('h1'), path).not.toHaveText('Page not found');
+    }
+
+    const signedOut = await browser.newContext();
+    opened.push(signedOut);
+    const studentSide = await claimedContext(browser, planted.studentClaim, planted.username);
+    opened.push(studentSide.context);
+    const mentorSide = await claimedContext(browser, mentorClaim, mentorName);
+    opened.push(mentorSide.context);
+    const visitors: [string, Page][] = [
+      ['signed out', await signedOut.newPage()],
+      ['student', studentSide.page],
+      ['mentor', mentorSide.page],
+    ];
+    for (const [who, visitor] of visitors) {
+      for (const path of paths) {
+        await gotoSettled(visitor, path);
+        await expect(visitor.locator('h1'), `${who}: ${path}`).toHaveText('Page not found');
+      }
+    }
+  } finally {
+    for (const c of opened) await c.close();
+    await removeLettering(page, made);
+    await deleteAccountIfPresent(page, mentorName);
     await context.close();
   }
 });
