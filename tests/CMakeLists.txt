@@ -1610,6 +1610,20 @@ target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_student_record_view)
 
+# test_schedules_view — the lettering schedules screens: the list, New
+# schedule (popup and page), the press re-checks, and the no-zone sentence.
+add_executable(test_schedules_view test_schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_schedules_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedules_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_schedules_view)
+
 # test_correct_day — correcting one day: the preview sentence, the record's
 # popup ("Correct this day", "Add a missing day"), and the day page a browser
 # without JavaScript corrects on; refusals said inside the popup, nothing

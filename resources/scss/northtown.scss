@@ -23,6 +23,7 @@
 @use 'icons';
 @use 'attendance';
 @use 'attendance_graphs';
+@use 'lettering';
 
 // Light on :root. Dark for a dark device unless the visitor chose Light, and
 // dark again for an explicit Dark whatever the device says. Auto is the

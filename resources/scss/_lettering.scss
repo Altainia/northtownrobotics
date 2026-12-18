@@ -1,0 +1,15 @@
+@use 'variables' as v;
+
+// Lettering schedules (spec 2026-12-17-attendance-lettering-design.md): the
+// schedules list and each schedule's page (src/attendance/schedules_view.cpp).
+// Every colour is a role (_variables.scss); nothing here paints one yet.
+
+// "+ New schedule", between the heading and the list.
+.attendance-schedules-actions {
+  margin-block: v.$space-sm v.$space-md;
+}
+
+// The list's counts read as figures, lined up in their columns.
+.attendance-schedules-list td {
+  font-variant-numeric: tabular-nums;
+}

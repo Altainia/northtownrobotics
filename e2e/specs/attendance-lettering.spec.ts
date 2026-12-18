@@ -1,0 +1,166 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { letteringAdminClaimLinkFile, letteringAdminCredentials, serverDatabaseFile } from '../playwright.config';
+import { CLAIM_LINK, allowAttendanceEditing } from '../accounts';
+import { claimAccount } from '../claim-flow';
+import { clickSettled, gotoSettled, submitForm } from '../wt-helpers';
+import { expectToast } from '../toasts';
+
+// Lettering schedules (spec 2026-12-17-attendance-lettering-design.md), end to
+// end: the Schedules tab beside the coach table and Team by day, a schedule
+// made through New schedule. It has an admin of its own
+// (letteringAdminCredentials), which allows itself attendance editing; every
+// schedule it makes is named "E2E lettering …" and removed in `finally`.
+
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+const letteringAdminStateFile = path.join(path.dirname(letteringAdminClaimLinkFile), 'lettering-admin-storage-state.json');
+
+// The calendar date in the team's zone, YYYY-MM-DD.
+function chicagoDay(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+// A YYYY-MM-DD `days` before another.
+function daysBefore(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+async function signIn(page: Page, who: { username: string; password: string }) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    'main .button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+async function adminPage(browser: Browser) {
+  const context = await browser.newContext({ storageState: letteringAdminStateFile });
+  const page = await context.newPage();
+  return { context, page };
+}
+
+// "+ New schedule" from the list, through its popup; answers the new
+// schedule's id, read from the page it lands on.
+async function newSchedule(page: Page, name: string): Promise<string> {
+  await gotoSettled(page, '/attendance/schedules');
+  await clickSettled(page, '#attendance-schedule-new-open');
+  await expect(page.locator('dialog#attendance-schedule-dialog[open]')).toBeVisible();
+  await expect(page.locator('#attendance-schedule-name')).toBeFocused();
+  await expect(page.locator('#attendance-schedule-threshold')).toHaveValue('80');
+  await page.locator('#attendance-schedule-name').fill(name);
+  await clickSettled(page, '#attendance-schedule-create');
+  await expect(page.locator('#attendance-schedule-heading')).toHaveText(name);
+  const id = new URL(page.url()).pathname.match(/^\/attendance\/schedules\/(\d+)$/)?.[1] ?? '';
+  expect(id).toMatch(/^\d+$/);
+  return id;
+}
+
+// node:sqlite, loaded without its "SQLite is an experimental feature" warning
+// (document-fixtures.ts does the same).
+type Sqlite = typeof import('node:sqlite');
+function loadSqlite(): Sqlite {
+  const emitWarning = process.emitWarning;
+  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+    const text = typeof warning === 'string' ? warning : warning.message;
+    if (!text.includes('SQLite is an experimental feature')) {
+      (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
+    }
+  }) as typeof process.emitWarning;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('node:sqlite') as Sqlite;
+  } finally {
+    process.emitWarning = emitWarning;
+  }
+}
+
+// Removes the schedule called `name`, its meetings and its assignments, when
+// there is one. Straight from the server's database: nothing on the server
+// holds the schedules in memory, and the screens do not update in place, so a
+// page drawn after this reads the rows as they are. (A schedule's own Delete
+// schedule… arrives with its page; this cleans up whatever a failed test left.)
+async function deleteScheduleIfPresent(page: Page, name: string) {
+  const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile);
+  try {
+    db.exec('PRAGMA busy_timeout = 10000');
+    const rows = db.prepare('select id from attendance_schedule where name = ?').all(name) as { id: number }[];
+    for (const { id } of rows) {
+      db.prepare('delete from attendance_meeting where schedule_id = ?').run(id);
+      db.prepare('delete from attendance_schedule_student where schedule_id = ?').run(id);
+      db.prepare('delete from attendance_schedule where id = ?').run(id);
+    }
+  } finally {
+    db.close();
+  }
+  if (!page.isClosed()) {
+    await gotoSettled(page, '/attendance/schedules');
+    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
+  }
+}
+
+test.describe('fixture', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+
+  test('lettering fixture: the admin claims its link and allows itself attendance editing', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const claim = readFileSync(letteringAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+      expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+      // A rerun finds the link already spent, and only needs to sign in.
+      try {
+        await claimAccount(page, claim, letteringAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+      } catch (error) {
+        console.log(`e2e: lettering admin not claimed here (${String(error).split('\n')[0]}); signing in`);
+      }
+      await signIn(page, letteringAdminCredentials);
+      await allowAttendanceEditing(page, letteringAdminCredentials.username);
+      await context.storageState({ path: letteringAdminStateFile });
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test('a coach creates a schedule from the Schedules tab', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    await gotoSettled(page, '/attendance/');
+    await clickSettled(page, '#attendance-tab-schedules');
+    await expect(page.locator('#attendance-schedules-heading')).toHaveText('Schedules');
+    await expect(page.locator('#attendance-tab-schedules')).toHaveAttribute('aria-current', 'page');
+
+    await newSchedule(page, name);
+    await expectToast(page, `Created “${name}”.`);
+    await expect(page.locator('#attendance-schedule-heading')).toBeFocused();
+
+    // The list names it, with no meetings or students yet.
+    await gotoSettled(page, '/attendance/schedules');
+    const row = page.getByRole('row', { name: new RegExp(name) });
+    await expect(row).toContainText('None yet');
+    await expect(row.getByRole('link', { name, exact: true })).toBeVisible();
+
+    // A second with the same name is refused on its field, keeping the typing.
+    await clickSettled(page, '#attendance-schedule-new-open');
+    await page.locator('#attendance-schedule-name').fill(name.toUpperCase());
+    await clickSettled(page, '#attendance-schedule-create');
+    await expect(page.locator('#attendance-schedule-name-error')).toHaveText('Another schedule already has that name.');
+    await expect(page.locator('#attendance-schedule-name')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#attendance-schedule-name')).toHaveValue(name.toUpperCase());
+  } finally {
+    await deleteScheduleIfPresent(page, name);
+    await context.close();
+  }
+});
