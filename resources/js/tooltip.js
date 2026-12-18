@@ -116,7 +116,8 @@
   // Documents' grips and Move arrows, Accounts' Set up) as often as not, and
   // the box clipped a tooltip that ran past its edge, or cut it off below
   // its last row. Without JavaScript the stylesheet's placement stands.
-  var PLACED = '.icon-button, .icon-link';
+  var PLACED = '.icon-button, .icon-link, .tooltip-link, .lettering-chart-block .tooltip-holder';
+  window.ntrTooltip = { PLACED: PLACED };
 
   function pin(button) {
     if (pinned && pinned !== button) unpin();
@@ -274,6 +275,8 @@
   // it. Only the controls that can be showing one are asked.
   var SHOWN =
     '.icon-button:is(:hover, :focus-visible), .icon-link:is(:hover, :focus-visible), ' +
+    '.tooltip-link:is(:hover, :focus-visible), ' +
+    '.lettering-chart-block .tooltip-holder:is(:hover, :focus-within), ' +
     '[data-help-button][aria-expanded="true"]';
   function placeShown() {
     var controls = document.querySelectorAll(SHOWN);

@@ -105,4 +105,10 @@ fire('click', button);
 fire('pointerdown', outside);
 check(expanded(), 'false', 'a press elsewhere closes it');
 
+const placed = window.ntrTooltip && window.ntrTooltip.PLACED;
+assert.ok(placed, 'tooltip.js defines window.ntrTooltip.PLACED');
+const parts = placed.split(',').map((x) => x.trim());
+assert.ok(parts.includes('.tooltip-link'), 'a chart bar (.tooltip-link) is placed over itself');
+count += 1;
+
 console.log(`tooltip_place: ${count} checks passed`);

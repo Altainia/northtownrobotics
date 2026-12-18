@@ -439,6 +439,17 @@ test("the coach's card credits the paired visit and marks the forgotten sign-out
     await expect(page.locator(`#lettering-${sid}-best`)).toHaveText('44%');
     await expect(page.locator(`#lettering-${sid}-standing`)).toHaveText("Can't reach");
 
+    // A bar's tooltip sits over the bar, not at the chart's left edge.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const bars = card.locator('.lettering-chart-block .tooltip-holder');
+    const middle = bars.nth(Math.floor((await bars.count()) / 2));
+    await middle.hover();
+    const middleTip = middle.locator('.icon-tooltip');
+    await expect(middleTip).toBeVisible();
+    const middleBox = (await middle.boundingBox())!;
+    const middleTipBox = (await middleTip.boundingBox())!;
+    expect(Math.abs(middleTipBox.x + middleTipBox.width / 2 - (middleBox.x + middleBox.width / 2))).toBeLessThanOrEqual(4);
+
     // Recent meetings, newest first: the forgotten day keeps its paired
     // 3:00–4:00, and the day before is absent.
     const recent = card.locator('table').first();

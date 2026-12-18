@@ -435,6 +435,13 @@ test.describe('the attendance screens', () => {
       await coach.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const bar = coach.page.locator(`#by-day-chart a.chart-bar[href$="#day-${today}"]`);
       await expect(bar).toHaveAttribute('href', new RegExp(`/attendance/by-day${range}/days(\\?[^#]*)?#day-${today}$`));
+      // Its tooltip sits over the bar, not pinned to the frame's left edge.
+      await bar.hover();
+      const barTip = bar.locator('.icon-tooltip');
+      await expect(barTip).toBeVisible();
+      const barBox = (await bar.boundingBox())!;
+      const barTipBox = (await barTip.boundingBox())!;
+      expect(Math.abs(barTipBox.x + barTipBox.width / 2 - (barBox.x + barBox.width / 2))).toBeLessThanOrEqual(4);
       await bar.click();
       await expect(byDayTable).toHaveAttribute('open', /.*/);
       await expect(coach.page.locator(`#day-${today}`)).toBeInViewport();

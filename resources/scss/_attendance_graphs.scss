@@ -308,7 +308,7 @@ $chart-bar-max: 2.5rem;
   }
 }
 
-.chart-frame .icon-tooltip {
+html:not([data-scripted]) .chart-frame .icon-tooltip {
   left: 0;
   transform: none;
 }

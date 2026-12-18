@@ -287,6 +287,10 @@
 
 .documents-source {
   margin-top: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-lg;
 }
 
 .documents-role-option {

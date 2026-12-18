@@ -296,7 +296,9 @@ $lettering-bar-max: 2.5rem;
   }
 }
 
-.lettering-chart-block .icon-tooltip {
+// Without scripts the stylesheet pins it; with them tooltip.js places it over
+// its bar.
+html:not([data-scripted]) .lettering-chart-block .icon-tooltip {
   left: 0;
   transform: none;
 }

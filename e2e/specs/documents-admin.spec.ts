@@ -427,6 +427,17 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page).toHaveURL(new RegExp(`/admin/documents/new/${headingId}$`));
       }
       await expect(page.locator('#documents-source-file')).toBeChecked();
+      if (javaScriptEnabled) {
+        // A file and A link sit in one row at a phone's and a desktop's width.
+        const original = page.viewportSize();
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          const fileBox = (await page.locator('#documents-source-file').boundingBox())!;
+          const linkBox = (await page.locator('#documents-source-link').boundingBox())!;
+          expect(fileBox.y).toBe(linkBox.y);
+        }
+        if (original) await page.setViewportSize(original);
+      }
       await expect(page.locator('#documents-file-group')).toBeVisible();
       if (javaScriptEnabled) {
         await expect(page.locator('#documents-url')).toBeHidden();
