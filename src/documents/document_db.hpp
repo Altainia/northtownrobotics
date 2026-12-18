@@ -51,6 +51,8 @@ namespace documents
 		// v3: a link's address; "" for a file (see document_entry).
 		std::string url;
 
+		bool is_link() const { return kind == link_kind; }
+
 		template<class Action>
 		void persist(Action& a)
 		{

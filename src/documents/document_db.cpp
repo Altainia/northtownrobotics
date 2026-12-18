@@ -431,7 +431,7 @@ namespace documents
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
-			const bool link = row->kind == link_kind;
+			const bool link = row->is_link();
 			if(link && !stored_address(f.url))
 			{
 				return std::unexpected{document_error::bad_address};

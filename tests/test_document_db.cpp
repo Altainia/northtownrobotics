@@ -1087,12 +1087,12 @@ TEST_CASE("document_db: a version 1 documents database is migrated to 3, backed 
 	CHECK_FALSE(std::filesystem::exists(fresh.dir / "backups"));
 }
 
-TEST_CASE("document_db: version 2 finds the columns and tables already there and only stamps",
+TEST_CASE("document_db: version 1 finds the columns and tables already there and only stamps",
           "[documents][highlight]")
 {
 	const auto file = make_scratch("documents-migration-present");
 	std::thread{[&] { documents::document_db opened{file.db}; }}.join();
-	raw_exec(file.db, {"update schema_version set version = 2 where domain = 'documents'"});
+	raw_exec(file.db, {"update schema_version set version = 1 where domain = 'documents'"});
 	{
 		documents::document_db opened{file.db};
 		CHECK(raw_int(file.db, documents_version) == 3);
