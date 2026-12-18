@@ -154,7 +154,7 @@ TEST_CASE("a path that is not exactly a filter is not a board")
 
 TEST_CASE("a search query round-trips through the board and archive paths")
 {
-	for(const std::string q: {"O?Brien", "#12", "back\\slash", "“quoted”", "Ünion", "a/b/c"})
+	for(const std::string q: {"O?Brien", "#12", "back\\slash", "“quoted”", "Ünion", "a/b/c", "100%"})
 	{
 		CAPTURE(q);
 		const auto parsed = tasks::board_filter_from(tasks::board_path({tasks::board_filter::all, std::nullopt, q}));
@@ -162,6 +162,37 @@ TEST_CASE("a search query round-trips through the board and archive paths")
 		CHECK(parsed->query == q);
 		CHECK(tasks::archive_query_from(tasks::archive_path(q)) == q);
 	}
+}
+
+TEST_CASE("a query holding a dot segment is not an address: a browser would strip it")
+{
+	for(const std::string q: {".", "..", "a/.", "a/..", "./a", "../a", "a/./b", "a/../b"})
+	{
+		CAPTURE(q);
+		CHECK_FALSE(tasks::query_is_addressable(q));
+		CHECK_FALSE(tasks::board_filter_from("/tasks/find/" + q).has_value());
+		CHECK_FALSE(tasks::board_filter_from("/tasks/mine/type/3/find/" + q).has_value());
+		CHECK_FALSE(tasks::archive_query_from("/tasks/archive/find/" + q).has_value());
+	}
+	// Dots that are not a whole segment are words like any other.
+	for(const std::string q: {"...", ".a", "a.", "a/.b", "a./b", "v1.2", "a/.../b", "x/"})
+	{
+		CAPTURE(q);
+		CHECK(tasks::query_is_addressable(q));
+		CHECK(tasks::board_filter_from("/tasks/find/" + q).has_value());
+		CHECK(tasks::archive_query_from("/tasks/archive/find/" + q).has_value());
+	}
+}
+
+TEST_CASE("a query ending in a slash is the query with its slash")
+{
+	// Deliberate: the query is the rest of the path, and "x/" is how it was
+	// typed (search_query_text trims whitespace, not slashes).
+	const auto parsed = tasks::board_filter_from("/tasks/find/x/");
+	REQUIRE(parsed.has_value());
+	CHECK(parsed->query == "x/");
+	CHECK(tasks::board_path(*parsed) == "/tasks/find/x/");
+	CHECK(tasks::archive_query_from("/tasks/archive/find/x/") == std::optional<std::string>{"x/"});
 }
 
 TEST_CASE("the archive's search has one spelling")

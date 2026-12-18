@@ -240,6 +240,28 @@ namespace tasks
 	// padded, two spaces) is not a query, and routing's 404.
 	inline constexpr std::string_view find_segment = "/find/";
 
+	// Whether `query` can be kept in an address: no "/"-separated part of it is
+	// exactly "." or "..", which a browser removes from a path (a reload, a
+	// copied link) before the server sees it. Such a query still filters in
+	// place; it is only never written into the address, and never read from one.
+	constexpr bool query_is_addressable(std::string_view query)
+	{
+		while(true)
+		{
+			const auto end  = query.find('/');
+			const auto part = query.substr(0, end);
+			if(part == "." || part == "..")
+			{
+				return false;
+			}
+			if(end == std::string_view::npos)
+			{
+				return true;
+			}
+			query.remove_prefix(end + 1);
+		}
+	}
+
 	namespace detail
 	{
 		// Whether `rest` starts with the whole segment `segment` ("/mine"),
@@ -262,7 +284,7 @@ namespace tasks
 				return std::nullopt;
 			}
 			const auto query = segment.substr(find_segment.size());
-			if(query.empty() || search_query_text(query) != query)
+			if(query.empty() || search_query_text(query) != query || !query_is_addressable(query))
 			{
 				return std::nullopt;
 			}

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WDateTime.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
@@ -23,6 +25,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/quick_look.hpp"
 #include "tasks/task_db.hpp"
+#include "tasks/task_search.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/actor_check.hpp"
 #include "widgets/live_screen.hpp"
@@ -165,6 +168,14 @@ namespace tasks
 		std::string  dialog_title_for_test() const;
 		// As the browser's close (Escape, Close, an outside click).
 		void close_dialog_for_test();
+		// The search box: typing `typed` (each keystroke's textInput), and
+		// Enter; what #board-search-status says; a filter chip's href by its
+		// label; and the last no-JavaScript Search's redirect.
+		void        search_typed_for_test(const std::string& typed);
+		void        search_entered_for_test();
+		std::string search_status_for_test() const;
+		std::string chip_href_for_test(const std::string& label) const;
+		std::string redirected_for_test() const { return m_redirected; }
 
 	private:
 		task_db&       m_db;
@@ -176,6 +187,38 @@ namespace tasks
 		ui::actor_check      m_check;
 		long long            m_viewer_id{0};
 		board_options        m_options;
+		// The search in force: m_options.filter.query parsed, from the address
+		// at construction and from the box after each keystroke.
+		search_query m_query;
+		// Each live task's checklist text, read with the board only while a
+		// query is in force (matches() reads it); empty otherwise.
+		std::map<long long, std::string> m_checklist_text;
+		// The search box, its spoken count (#board-search-status), and the
+		// filter chips, relinked as the query is typed so each keeps it.
+		Wt::WLineEdit* m_search{nullptr};
+		Wt::WText*     m_search_status{nullptr};
+		struct filter_chip
+		{
+			enum board_filter::who who;
+			std::string            label;
+			Wt::WAnchor*           link{nullptr};
+		};
+		std::vector<filter_chip> m_chips;
+		// The last no-JavaScript Search's redirect (a test seam's answer).
+		std::string m_redirected;
+		// A keystroke in the box: the board filtered in place, the chips
+		// relinked; Enter or leaving the box: the address follows; without
+		// scripts, Search: a redirect to the address.
+		void search_typed();
+		void write_address();
+		void search_submitted();
+		// The filter as an address may hold it: the query left out when a
+		// browser would rewrite it (tasks::query_is_addressable).
+		board_filter addressable_filter() const;
+		void         relink_chips();
+		// Each column's "No matching tasks." and the spoken count, for what
+		// `drawn` shows.
+		void draw_search_marks(const std::vector<drawn_card>& drawn);
 
 		// The board's announcements: a move, a refusal, a create.
 		status_region                         m_status;
@@ -290,6 +333,7 @@ namespace tasks
 		Wt::WContainerWidget* build_card(Wt::WContainerWidget* list, int index, const task_entry& task,
 		                                 const card_face& face);
 		void                  draw_no_match(bool none);
+		std::string           m_no_match_words;
 		// A card's checklist count ("☑ 3/8", span.card-checklist), held so a
 		// tick sets it in place: its card-meta, the span (null at no item),
 		// its words, what it goes before (the people group, else the due
@@ -324,6 +368,9 @@ namespace tasks
 		{
 			Wt::WText*            heading{nullptr};
 			Wt::WContainerWidget* list{nullptr};
+			// "No matching tasks.", shown while a query is in force and the
+			// column shows no card.
+			Wt::WText* empty{nullptr};
 		};
 		std::vector<drawn_card>                                   m_drawn;
 		std::int64_t                                              m_drawn_revision{0};
