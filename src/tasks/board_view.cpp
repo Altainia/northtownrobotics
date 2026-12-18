@@ -156,7 +156,8 @@ namespace tasks
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_check{std::move(check)},
 	  m_viewer_id{viewer_id},
-	  m_options{std::move(options)}
+	  m_options{std::move(options)},
+	  m_query{parse_query(m_options.filter.query)}
 	{
 		setStyleClass("board");
 
@@ -359,13 +360,28 @@ namespace tasks
 		switch(f.who)
 		{
 		case board_filter::mine:
-			return std::ranges::contains(task.assignee_ids, m_viewer_id);
+			if(!std::ranges::contains(task.assignee_ids, m_viewer_id))
+			{
+				return false;
+			}
+			break;
 		case board_filter::unassigned:
-			return task.assignee_ids.empty();
+			if(!task.assignee_ids.empty())
+			{
+				return false;
+			}
+			break;
 		case board_filter::all:
 			break;
 		}
-		return true;
+		if(m_query.empty())
+		{
+			return true;
+		}
+		const auto checklists = m_checklist_text.find(task.id);
+		return match_task(m_query, task.title, task.description,
+		                  checklists == m_checklist_text.end() ? std::string_view{} : checklists->second)
+		  .matched;
 	}
 
 	void board_view::build_create_control(Wt::WContainerWidget* parent)
@@ -403,11 +419,15 @@ namespace tasks
 
 		// Links, not toggle buttons: each is a URL (a bookmark, a new tab,
 		// no JavaScript needed), and the one in force is the current page.
+		// Each keeps the type and the search (relink_chips, as the search is
+		// typed).
 		auto* const chips = add_tag(bar, "ul", "board-filter-chips");
 		const auto  chip  = [&](enum board_filter::who who, const std::string& label) {
       auto* const item = add_tag(chips, "li", "");
-      const auto  path = board_path({who, current.type_id});
-      auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
+      auto        to   = addressable_filter();
+      to.who           = who;
+      auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(board_path(to)));
+      m_chips.push_back({who, label, link});
       ui::set_plain_text(link, label);
       ui::style_as_filter_chip(link, who == current.who);
       if(who == current.who)
@@ -452,13 +472,17 @@ namespace tasks
 		// Apply, for everyone: a select that navigated on change would
 		// redraw the board on every arrow key (Chrome and Firefox fire
 		// change per step), dropping a keyboard user's place (WCAG 3.2.2).
-		const auto apply = [select, ids, who = current.who] {
+		// It reads the filter at the press, so the search typed since the
+		// board was drawn goes with it.
+		const auto apply = [this, select, ids] {
 			const auto index = select->currentIndex();
 			if(index < 0 || static_cast<std::size_t>(index) >= ids->size())
 			{
 				return;
 			}
-			const auto  path = board_path({who, (*ids)[index]});
+			auto to          = addressable_filter();
+			to.type_id       = (*ids)[index];
+			const auto  path = board_path(to);
 			auto* const app  = Wt::WApplication::instance();
 			if(app->environment().ajax())
 			{
@@ -468,13 +492,159 @@ namespace tasks
 			{
 				// A form post: a redirect, so the address bar (and a
 				// bookmark of it) names the filter the board now shows.
-				// Absolute: bookmarkUrl is relative to this page, and from
-				// /tasks/mine it would resolve to /tasks/tasks/... (the 404).
-				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
+				// It takes the posted search too: Wt posts every field
+				// with any press.
+				redirect_plain(to, m_search->text().toUTF8());
 			}
 		};
 		auto* const go = ui::add_button(type_box, "Apply", ui::button_kind::secondary, "board-type-apply");
 		go->clicked().connect(apply);
+
+		// The search: filters in place as it is typed, as Accounts' does.
+		auto* const find         = add_tag(bar, "div", "board-search");
+		auto* const search_label = find->addNew<Wt::WLabel>();
+		ui::set_plain_text(search_label, "Search tasks");
+		search_label->setStyleClass("visually-hidden");
+		m_search = find->addNew<search_box>(Wt::WString::fromUTF8(current.query));
+		m_search->setId("board-search");
+		m_search->setAttributeValue("type", "search");
+		m_search->setAttributeValue("autocomplete", "off");
+		m_search->setPlaceholderText("Search tasks…");
+		search_label->setBuddy(m_search);
+		m_search->textInput().connect(this, [this] { search_typed(); });
+		// The address follows on Enter and on leaving the box, never per
+		// keystroke: each write is a history entry (Wt has no replace).
+		m_search->enterPressed().connect(this, [this] { write_address(); });
+		m_search->blurred().connect(this, [this] { write_address(); });
+		m_search->posted = [this](const std::string& typed) { search_posted(typed); };
+		// Without JavaScript, a Search that goes to the address; nothing with
+		// it, since typing already filtered.
+		find
+		  ->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+		                              [this](Wt::WContainerWidget* slot) {
+			                              auto* const search = ui::add_button(slot, "Search", ui::button_kind::secondary,
+			                                                                  "board-search-submit");
+			                              search->clicked().connect([this] { search_submitted(); });
+		                              })
+		  ->setStyleClass("board-search-slot");
+
+		// The count, spoken: hiding cards in place is otherwise silent.
+		m_search_status = ui::add_paragraph(this, "", "board-search-status");
+		m_search_status->setId("board-search-status");
+		m_search_status->setAttributeValue("role", "status");
+		m_search_status->setAttributeValue("aria-live", "polite");
+	}
+
+	board_filter board_view::addressable_filter() const
+	{
+		auto filter = m_options.filter;
+		if(!query_is_addressable(filter.query))
+		{
+			filter.query.clear();
+		}
+		return filter;
+	}
+
+	void board_view::relink_chips()
+	{
+		for(const auto& chip: m_chips)
+		{
+			auto to = addressable_filter();
+			to.who  = chip.who;
+			chip.link->setLink(ui::page_link(board_path(to)));
+		}
+	}
+
+	void board_view::search_typed()
+	{
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
+		auto query            = search_query_text(m_search->text().toUTF8());
+		// A space added or taken away changes nothing drawn: no rebuild,
+		// which would send the whole board again and close an open menu.
+		if(query == m_options.filter.query)
+		{
+			return;
+		}
+		m_options.filter.query = std::move(query);
+		m_query                = parse_query(m_options.filter.query);
+		rebuild();
+		relink_chips();
+	}
+
+	void board_view::write_address()
+	{
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		auto* const app  = Wt::WApplication::instance();
+		const auto  path = board_path(addressable_filter());
+		if(app->internalPath() != path)
+		{
+			app->setInternalPath(path, false);
+		}
+	}
+
+	void board_view::search_submitted()
+	{
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		redirect_plain(m_options.filter, m_search->text().toUTF8());
+	}
+
+	void board_view::search_posted(const std::string& typed)
+	{
+		// No sign-in re-check here: this runs while Wt reads the post, where
+		// retiring the screen is not safe, and a redirect to the board's own
+		// address is routed (and re-checked) like any other request.
+		if(search_query_text(typed) != m_options.filter.query)
+		{
+			redirect_plain(m_options.filter, typed);
+		}
+	}
+
+	void board_view::redirect_plain(board_filter to, const std::string& typed)
+	{
+		to.query = search_query_text(typed);
+		if(!query_is_addressable(to.query))
+		{
+			to.query.clear();
+		}
+		// Absolute: bookmarkUrl is relative to this page, and from
+		// /tasks/mine it would resolve to /tasks/tasks/... (the 404).
+		auto* const app = Wt::WApplication::instance();
+		m_redirected    = app->makeAbsoluteUrl(ui::bookmark_url(board_path(to)));
+		app->redirect(m_redirected);
+	}
+
+	void board_view::draw_search_marks(const std::vector<drawn_card>& drawn)
+	{
+		// A query with no words ("?", "&") filters nothing, so nothing is
+		// "found": the board reads as unsearched, the text kept in the box.
+		const bool searching = !m_query.empty();
+		for(const auto& [column, parts]: m_column_parts)
+		{
+			const bool none = !std::ranges::contains(drawn, column, &drawn_card::column);
+			const bool show = searching && none;
+			if(parts.empty->isHidden() == show)
+			{
+				parts.empty->setHidden(!show);
+			}
+		}
+		const auto words = searching ? found_count_text(drawn.size()) : std::string{};
+		if(m_search_status->text().toUTF8() != words)
+		{
+			ui::set_plain_text(m_search_status, words);
+		}
 	}
 
 	void board_view::rebuild()
@@ -516,6 +686,7 @@ namespace tasks
 		m_drawn          = drawn_of(loaded);
 		m_drawn_revision = loaded.revision;
 		m_drawn_day      = today();
+		draw_search_marks(m_drawn);
 	}
 
 	board_view::board_load board_view::read_board()
@@ -526,6 +697,12 @@ namespace tasks
 		out.revision = m_db.board_revision();
 
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
+		// Only while searching: matches() reads it, and nothing else does.
+		m_checklist_text.clear();
+		if(!m_query.empty())
+		{
+			m_checklist_text = m_db.checklist_text();
+		}
 		m_rendered.clear();
 		for(const auto& t: all)
 		{
@@ -644,18 +821,27 @@ namespace tasks
 
 	void board_view::draw_no_match(bool none)
 	{
-		const bool show = m_options.filter != board_filter{} && none;
-		if(show == m_no_match_shown)
+		// A query with no words is no filter (draw_search_marks).
+		auto filters = m_options.filter;
+		if(m_query.empty())
+		{
+			filters.query.clear();
+		}
+		const bool show = filters != board_filter{} && none;
+		const auto words =
+		  filters.query.empty() ? std::string{"No tasks match these filters."} : no_match_text(filters.query);
+		if(show == m_no_match_shown && (!show || words == m_no_match_words))
 		{
 			return;
 		}
 		m_no_match_shown = show;
+		m_no_match_words = words;
 		m_no_match->clear();
 		if(!show)
 		{
 			return;
 		}
-		ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
+		ui::add_paragraph(m_no_match, words, "board-no-match-text");
 		auto* const back = m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
 		ui::set_plain_text(back, "Show all tasks");
 		back->setStyleClass("board-no-match-link");
@@ -684,12 +870,15 @@ namespace tasks
 		auto* const heading =
 		  ui::add_heading(section, "h2", std::format("{} ({})", status_label(column), mine.size()));
 
-		auto* const list       = add_tag(section, "ul", "board-cards");
-		m_column_parts[column] = {heading, list};
+		auto* const list = add_tag(section, "ul", "board-cards");
 		for(const auto& task: mine)
 		{
 			build_card(list, -1, task, loaded.faces.at(task.id));
 		}
+		// Shown by draw_search_marks while a search leaves the column empty.
+		auto* const empty = ui::add_paragraph(section, "No matching tasks.", "board-column-empty");
+		empty->setHidden(true);
+		m_column_parts[column] = {heading, list, empty};
 
 		build_add_control(section, column);
 	}
@@ -1337,8 +1526,10 @@ namespace tasks
 		// moving the board.
 		m_quick_look->live_check(current_live_facts());
 
+		// While a query is in force every tick reads the board: a description
+		// edit moves no board revision, yet may change what the search finds.
 		const auto day = today();
-		if(m_db.board_revision() == m_drawn_revision && m_drawn_day == day)
+		if(m_query.empty() && m_db.board_revision() == m_drawn_revision && m_drawn_day == day)
 		{
 			return;
 		}
@@ -1433,6 +1624,7 @@ namespace tasks
 			}
 		}
 		draw_no_match(loaded.shown.empty());
+		draw_search_marks(after);
 
 		m_drawn          = after;
 		m_drawn_revision = loaded.revision;
@@ -1505,5 +1697,27 @@ namespace tasks
 				}
 			}
 		}
+	}
+
+	void board_view::search_typed_for_test(const std::string& typed)
+	{
+		m_search->setText(Wt::WString::fromUTF8(typed));
+		search_typed();
+	}
+
+	void board_view::search_entered_for_test()
+	{
+		write_address();
+	}
+
+	std::string board_view::search_status_for_test() const
+	{
+		return m_search_status->text().toUTF8();
+	}
+
+	std::string board_view::chip_href_for_test(const std::string& label) const
+	{
+		const auto found = std::ranges::find(m_chips, label, &filter_chip::label);
+		return found == m_chips.end() ? std::string{} : found->link->link().url();
 	}
 } // namespace tasks

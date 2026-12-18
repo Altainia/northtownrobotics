@@ -283,7 +283,9 @@ namespace tasks
 			return shell;
 		}
 
-		if(info != nullptr && info->id == screen::archive)
+		// The Archive, searched or not: /tasks/archive, /tasks/archive/find/<q>
+		// (archive_query_from); anything else under it is the 404.
+		if(const auto query = archive_query_from(path); query.has_value())
 		{
 			auto shell = std::make_unique<tasks_shell>(screen::archive, "Archive", perms.manage_settings);
 			// No permissions or capabilities to pass through, exactly as the
@@ -292,7 +294,7 @@ namespace tasks
 			// all the gating this screen needs (requires_manage is false in
 			// tasks_screens — see its comment there), and the screen carries
 			// no write controls for a permission to govern.
-			shell->body()->addNew<archive_view>(ctx.tasks_store, ctx.users);
+			shell->body()->addNew<archive_view>(ctx.tasks_store, ctx.users, check, *query);
 			return shell;
 		}
 

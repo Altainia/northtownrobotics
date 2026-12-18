@@ -1939,6 +1939,26 @@ namespace tasks
 		return out;
 	}
 
+	std::map<long long, Wt::WDateTime> task_db::archived_at()
+	{
+		using row = std::tuple<long long, Wt::WDateTime>;
+		Wt::Dbo::Transaction t{dbo()};
+		// Ordered by event id, so the last assignment per task is its latest
+		// archive: finished_at's reason, a wall clock can step backwards.
+		const auto rows = dbo()
+		                    .query<row>("select task_id, occurred_at from task_event")
+		                    .where("event_type = 'archived'")
+		                    .orderBy("id")
+		                    .resultList();
+		std::map<long long, Wt::WDateTime> out;
+		for(const auto& r: rows)
+		{
+			out[std::get<0>(r)] = std::get<1>(r);
+		}
+		t.commit();
+		return out;
+	}
+
 	bool task_db::is_blocked_locked(long long task_id)
 	{
 		auto links = dbo().find<task_blocker_record>().where("blocked_task_id = ?").bind(task_id).resultList();

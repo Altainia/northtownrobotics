@@ -1615,6 +1615,23 @@ too, created through the editor's own Archive button rather than a direct databa
 stays canonical, and a drop goes through `perform_move`, so it makes the same live-region
 announcement and puts focus back on the moved card's "⋯".
 
+**Search scores every task in memory, on each keystroke and each 5 s tick while a query is in
+force.** `#board-search` (spec `2026-12-17-checklists-copy-search-design.md`, Part 3) has no index:
+each keystroke reloads the live board and reads every task's checklist text (`checklist_text()`, one
+query), then `match_task` runs over each task in memory; and while a query is in force every tick
+does the same, even when the board revision has not moved, because a description edit raises no
+revision yet can change what the search finds. That is fine at a few thousand tasks; a board ten
+times larger would want an index (or a revision for descriptions) before it wants anything else.
+A side effect of the tick's read: while searching, a tick takes in a description edit made
+elsewhere (`m_rendered`'s version), so a move after it is not refused as stale the way it is with no
+search; the move never touches the description, so nothing is lost.
+
+**A query with a `.` or `..` segment never reaches the address.** A browser removes a path segment
+that is exactly `.` or `..` (`%2E` too) before it sends the request, so `/tasks/find/a/../b` would
+reload as `/tasks/find/b`. `board_filter_from` and `archive_query_from` refuse such a query (the
+404), and the box filters by it in place but writes the address, and links the chips, without the
+query (`tasks::query_is_addressable`); without scripts, Search redirects to the board without it.
+
 ---
 
 ## The archiving UI (`/tasks/archive`)

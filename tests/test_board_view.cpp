@@ -3,6 +3,7 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
@@ -3083,4 +3084,486 @@ TEST_CASE("live: a card's last checklist deleted elsewhere takes its count away,
 	REQUIRE(b.card(mount)->id() == mount_id);
 	CHECK(find_descendant_with_class(mount_card, "card-checklist") == nullptr);
 	CHECK_FALSE(mount_card->hasStyleClass("board-card-updated"));
+}
+
+// ── Searching the board (spec 2026-12-17-checklists-copy-search-design.md,
+// Part 3) ──────────────────────────────────────────────────────────────
+
+namespace
+{
+	// The column's section (data-status), or null.
+	Wt::WContainerWidget* column_section(Wt::WWidget* root, tasks::status column)
+	{
+		std::vector<Wt::WContainerWidget*> boxes;
+		collect<Wt::WContainerWidget>(root, boxes);
+		for(auto* const box: boxes)
+		{
+			if(box->hasStyleClass("board-column") &&
+			   box->attributeValue("data-status") == std::string{tasks::to_string(column)})
+			{
+				return box;
+			}
+		}
+		return nullptr;
+	}
+
+	// The column's "No matching tasks." as shown, or empty when none shows.
+	std::string column_empty_text(Wt::WWidget* root, tasks::status column)
+	{
+		auto* const section = column_section(root, column);
+		if(section == nullptr)
+		{
+			return {};
+		}
+		std::vector<Wt::WText*> texts;
+		collect<Wt::WText>(section, texts);
+		for(auto* const t: texts)
+		{
+			if(t->hasStyleClass("board-column-empty") && !t->isHidden())
+			{
+				return t->text().toUTF8();
+			}
+		}
+		return {};
+	}
+
+	// The search fixture: "Order omni wheels" (To do), "Pack spares" with a
+	// checklist item "AA batteries" (In progress), "Paint the pit" (Done),
+	// and an archived "Old wheels".
+	struct search_tasks
+	{
+		long long wheels{0};
+		long long spares{0};
+		long long pit{0};
+		long long old_wheels{0};
+
+		explicit search_tasks(tasks::task_db& db)
+		{
+			wheels             = db.create_task(minimal_task("Order omni wheels"), 1);
+			auto spares_task   = minimal_task("Pack spares");
+			spares_task.status = tasks::status::in_progress;
+			spares             = db.create_task(spares_task, 1);
+			const auto list    = db.add_checklist(spares, "Bag", 1);
+			REQUIRE(list.has_value());
+			REQUIRE(db.add_items(*list, {"AA batteries"}).has_value());
+			auto pit_task   = minimal_task("Paint the pit");
+			pit_task.status = tasks::status::done;
+			pit             = db.create_task(pit_task, 1);
+			old_wheels      = db.create_task(minimal_task("Old wheels"), 1);
+			REQUIRE(db.archive_task(old_wheels, db.find_task(old_wheels)->version, 1).has_value());
+		}
+	};
+
+	std::unique_ptr<tasks::board_view> search_board(tasks::task_db& db, auth::user_db& users,
+	                                                tasks::board_filter filter = {})
+	{
+		tasks::board_options options;
+		options.filter = std::move(filter);
+		return std::make_unique<tasks::board_view>(
+		  db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach),
+		  fixed_actor(auth::capabilities_for(auth::role::coach)), 1, std::move(options));
+	}
+} // namespace
+
+TEST_CASE("a search in the address shows only matching cards, in their own order", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-address"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto board = search_board(db, users, {tasks::board_filter::all, std::nullopt, "wheels"});
+	CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+	CHECK(find_card_for(board.get(), t.spares) == nullptr);
+	CHECK(find_card_for(board.get(), t.pit) == nullptr);
+	CHECK(column_empty_text(board.get(), tasks::status::todo).empty());
+	CHECK(column_empty_text(board.get(), tasks::status::in_progress) == "No matching tasks.");
+	CHECK(column_empty_text(board.get(), tasks::status::done) == "No matching tasks.");
+	CHECK(board->search_status_for_test() == "1 task found.");
+	CHECK(headings(*board)[0] == "To do (1)");
+
+	// The box holds the query from the address.
+	auto* const box = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+	CHECK(box->text().toUTF8() == "wheels");
+	CHECK(box->attributeValue("type") == "search");
+	CHECK(box->attributeValue("autocomplete") == "off");
+	CHECK(box->placeholderText().toUTF8() == "Search tasks…");
+
+	// Without a query no column says "No matching tasks." and nothing is counted.
+	const auto plain = search_board(db, users);
+	CHECK(column_empty_text(plain.get(), tasks::status::review).empty());
+	CHECK(plain->search_status_for_test().empty());
+}
+
+TEST_CASE("the board's search never shows an archived task", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-archived"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto board = search_board(db, users, {tasks::board_filter::all, std::nullopt, "old wheels"});
+	CHECK(find_card_for(board.get(), t.old_wheels) == nullptr);
+	CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+	CHECK(text_of(board.get()).find("No tasks match “old wheels”.") != std::string::npos);
+}
+
+TEST_CASE("typing filters in place and the chips keep the query", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-typing"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	app.setInternalPath("/tasks");
+
+	const auto board = search_board(db, users);
+	board->search_typed_for_test("battery");
+	CHECK(find_card_for(board.get(), t.spares) != nullptr);
+	CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+	CHECK(find_card_for(board.get(), t.pit) == nullptr);
+	CHECK(board->search_status_for_test() == "1 task found.");
+	CHECK(board->chip_href_for_test("Mine") == app.bookmarkUrl("/tasks/mine/find/battery"));
+	CHECK(board->chip_href_for_test("All") == app.bookmarkUrl("/tasks/find/battery"));
+	CHECK(app.internalPath() == "/tasks");
+
+	board->search_entered_for_test();
+	CHECK(app.internalPath() == "/tasks/find/battery");
+}
+
+TEST_CASE("nothing matching says so with the query", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-none"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto board = search_board(db, users);
+	board->search_typed_for_test("zzz");
+	const auto said = text_of(board.get());
+	CHECK(said.find("No tasks match “zzz”.") != std::string::npos);
+	CHECK(said.find("No tasks match these filters.") == std::string::npos);
+	CHECK(anchor_to(*board, "/tasks") != nullptr);
+	CHECK(said.find("Show all tasks") != std::string::npos);
+	CHECK(board->search_status_for_test() == "0 tasks found.");
+
+	// Another query that finds nothing says its own words.
+	board->search_typed_for_test("qqq");
+	CHECK(text_of(board.get()).find("No tasks match “qqq”.") != std::string::npos);
+	CHECK(text_of(board.get()).find("“zzz”") == std::string::npos);
+}
+
+TEST_CASE("emptying the box shows every card again and writes the plain address", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-empty"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	app.setInternalPath("/tasks/find/wheels");
+
+	const auto board = search_board(db, users, {tasks::board_filter::all, std::nullopt, "wheels"});
+	REQUIRE(find_card_for(board.get(), t.spares) == nullptr);
+	board->search_typed_for_test("   ");
+	CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+	CHECK(find_card_for(board.get(), t.spares) != nullptr);
+	CHECK(find_card_for(board.get(), t.pit) != nullptr);
+	CHECK(column_empty_text(board.get(), tasks::status::review).empty());
+	CHECK(board->search_status_for_test().empty());
+	CHECK(board->chip_href_for_test("Mine") == app.bookmarkUrl("/tasks/mine"));
+
+	board->search_entered_for_test();
+	CHECK(app.internalPath() == "/tasks");
+}
+
+TEST_CASE("a query a browser would rewrite filters in place and leaves the query out of the address",
+          "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-dots"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	app.setInternalPath("/tasks/mine");
+
+	const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, ""});
+	board->search_typed_for_test("wheels/..");
+	// "wheels" is the one word: the dots are punctuation.
+	CHECK(board->search_status_for_test() == "0 tasks found.");
+	CHECK(board->chip_href_for_test("All") == app.bookmarkUrl("/tasks"));
+	board->search_entered_for_test();
+	CHECK(app.internalPath() == "/tasks/mine");
+}
+
+TEST_CASE("a query with no words is no search for what the reader sees", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-no-words"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	app.setInternalPath("/tasks");
+
+	SECTION("from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::all, std::nullopt, "?"});
+		CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+		CHECK(find_card_for(board.get(), t.spares) != nullptr);
+		CHECK(board->search_status_for_test().empty());
+		CHECK(column_empty_text(board.get(), tasks::status::review).empty());
+		CHECK(text_of(board.get()).find("No tasks match") == std::string::npos);
+		// The text stays in the box and the chips.
+		auto* const box = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+		REQUIRE(box != nullptr);
+		CHECK(box->text().toUTF8() == "?");
+		CHECK(board->chip_href_for_test("Mine") == app.bookmarkUrl("/tasks/mine/find/?"));
+	}
+	SECTION("typed")
+	{
+		const auto board = search_board(db, users);
+		board->search_typed_for_test("& -");
+		CHECK(find_card_for(board.get(), t.pit) != nullptr);
+		CHECK(board->search_status_for_test().empty());
+		CHECK(column_empty_text(board.get(), tasks::status::review).empty());
+		board->search_entered_for_test();
+		CHECK(app.internalPath() == "/tasks/find/& -");
+	}
+	SECTION("nothing under the other filters says the filters' sentence")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "?"});
+		const auto said  = text_of(board.get());
+		CHECK(said.find("No tasks match these filters.") != std::string::npos);
+		CHECK(said.find("No tasks match \xE2\x80\x9C") == std::string::npos);
+		CHECK(board->search_status_for_test().empty());
+	}
+	SECTION("with no other filter nothing is said at all")
+	{
+		temp_db        empty_file{"board-search-no-words-empty"};
+		tasks::task_db empty_db{empty_file.path()};
+		auth::user_db  empty_users{empty_file.path()};
+		const auto     board = search_board(empty_db, empty_users, {tasks::board_filter::all, std::nullopt, "?"});
+		CHECK(text_of(board.get()).find("No tasks match") == std::string::npos);
+	}
+}
+
+TEST_CASE("typing that leaves the query as it was redraws nothing", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-unchanged"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto board = search_board(db, users);
+	board->search_typed_for_test("wheels");
+	// A mark on the drawn card: a rebuild draws a new one without it (an
+	// address alone could be reused by the new card).
+	const auto marked = [&] {
+		auto* const card = find_card_for(board.get(), t.wheels);
+		return card != nullptr && card->objectName() == "drawn-before";
+	};
+	auto* const card = find_card_for(board.get(), t.wheels);
+	REQUIRE(card != nullptr);
+	card->setObjectName("drawn-before");
+	board->search_typed_for_test("wheels ");
+	CHECK(marked());
+	board->search_typed_for_test("  wheels");
+	CHECK(marked());
+	board->search_typed_for_test("wheel");
+	CHECK_FALSE(marked());
+}
+
+TEST_CASE("a search under Mine or Unassigned keeps both filters", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-chips"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	auto                        mine_match = minimal_task("Mount the wheels");
+	mine_match.assignee_ids                = {1};
+	const auto mounted                     = db.create_task(mine_match, 1);
+	auto       mine_other                  = minimal_task("Sweep the shop");
+	mine_other.assignee_ids                = {1};
+	const auto swept                       = db.create_task(mine_other, 1);
+
+	SECTION("Mine, from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "wheels"});
+		CHECK(find_card_for(board.get(), mounted) != nullptr);
+		CHECK(find_card_for(board.get(), swept) == nullptr);
+		CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Mine, typed")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, ""});
+		board->search_typed_for_test("sweep");
+		CHECK(find_card_for(board.get(), swept) != nullptr);
+		CHECK(find_card_for(board.get(), mounted) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Unassigned, from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::unassigned, std::nullopt, "wheels"});
+		CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+		CHECK(find_card_for(board.get(), t.spares) == nullptr);
+		CHECK(find_card_for(board.get(), mounted) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Unassigned, typed")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::unassigned, std::nullopt, ""});
+		board->search_typed_for_test("paint");
+		CHECK(find_card_for(board.get(), t.pit) != nullptr);
+		CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+		CHECK(find_card_for(board.get(), swept) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+}
+
+TEST_CASE("live: a tick filters by the typed query and leaves the box alone", "[board_view][search]")
+{
+	live_board         b{"board-live-search"};
+	const search_tasks t{b.db};
+	b.app.setInternalPath("/tasks");
+	b.open();
+	b.board->search_typed_for_test("spares");
+	REQUIRE(b.card(t.spares) != nullptr);
+	REQUIRE(b.card(t.pit) == nullptr);
+
+	const auto rename = [&](long long id, const std::string& title) {
+		const auto           loaded = b.db.find_task(id).value();
+		tasks::update_fields edit;
+		edit.title = title;
+		REQUIRE(b.db.update_task(id, edit, loaded.version, 2).has_value());
+	};
+	rename(t.pit, "Paint spares bin");
+	rename(t.spares, "Pack kit");
+	b.tick();
+
+	CHECK(b.card(t.pit) != nullptr);
+	CHECK(b.card(t.spares) == nullptr);
+	auto* const box = dynamic_cast<Wt::WLineEdit*>(widget_with_id(b.board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+	CHECK(box->text().toUTF8() == "spares");
+	CHECK(b.app.internalPath() == "/tasks");
+	CHECK(b.board->search_status_for_test() == "1 task found.");
+	CHECK(column_empty_text(b.board.get(), tasks::status::in_progress) == "No matching tasks.");
+	CHECK(column_empty_text(b.board.get(), tasks::status::done).empty());
+
+	// A description edit moves no board revision, but a search reads it.
+	const auto           loaded = b.db.find_task(t.wheels).value();
+	tasks::update_fields edit;
+	edit.title       = loaded.title;
+	edit.description = "Spares for the drive";
+	REQUIRE(b.db.update_task(t.wheels, edit, loaded.version, 2).has_value());
+	b.tick();
+	CHECK(b.card(t.wheels) != nullptr);
+	CHECK(b.board->search_status_for_test() == "2 tasks found.");
+}
+
+TEST_CASE("without scripts Search posts to the address", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-plain"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto  board = search_board(db, users);
+	auto* const box   = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+	box->setText("zip  ties ");
+	auto* const go = button_with_id(*board, "board-search-submit");
+	REQUIRE(go != nullptr);
+	go->clicked().emit(Wt::WMouseEvent{});
+	// Absolute (the timeline's rule), one space between the words.
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks/find/zip ties")));
+	CHECK(board->redirected_for_test().ends_with("tasks/find/zip%20ties"));
+
+	// A query the browser would rewrite goes to the board without it.
+	box->setText("a/./b");
+	go->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks")));
+}
+
+TEST_CASE("without scripts Enter, pressing any button, takes the posted search to the address",
+          "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-plain-enter"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	// Enter submits the page's form through its first submit button (the
+	// header's mail or bell toggle): the box sees the post as it is read.
+	const auto  board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "wheels"});
+	auto* const box   = dynamic_cast<tasks::search_box*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+
+	// The words as drawn: no press of anything else is taken over.
+	const Wt::Http::ParameterValues same{"  wheels "};
+	box->setFormData({same, {}});
+	CHECK(board->redirected_for_test().empty());
+
+	const Wt::Http::ParameterValues typed{" zip  ties"};
+	box->setFormData({typed, {}});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks/mine/find/zip ties")));
+}
+
+TEST_CASE("without scripts Apply takes the posted search with it", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-plain-apply"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	// Enter in the box may press Apply (the form's first submit button), and
+	// Wt posts every field with any press: the typed words go with it.
+	const auto  board = search_board(db, users);
+	auto* const box   = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+	box->setText(" zip  ties");
+	auto* const apply = button_with_id(*board, "board-type-apply");
+	REQUIRE(apply != nullptr);
+	apply->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks/find/zip ties")));
+
+	box->setText("a/../b");
+	apply->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks")));
 }

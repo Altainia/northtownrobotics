@@ -298,6 +298,29 @@ TEST_CASE("list_archived_tasks is empty when nothing has been archived")
 	CHECK(db.list_archived_tasks().empty());
 }
 
+TEST_CASE("archived_at is the latest archive of each archived task")
+{
+	temp_db        file{"tasks-archived-at"};
+	tasks::task_db db{file.path()};
+
+	const auto twice = db.create_task(minimal_task("Archived twice"), 1);
+	const auto never = db.create_task(minimal_task("Never archived"), 1);
+
+	REQUIRE(db.archive_task(twice, db.find_task(twice).value().version, 1).has_value());
+	const auto first = db.archived_at().at(twice);
+	REQUIRE(db.unarchive_task(twice, db.find_task(twice).value().version, 1).has_value());
+	REQUIRE(db.archive_task(twice, db.find_task(twice).value().version, 1).has_value());
+
+	const auto archived = db.archived_at();
+	REQUIRE(archived.contains(twice));
+	CHECK(archived.at(twice) >= first);
+	CHECK_FALSE(archived.contains(never));
+	// The second archive's own time: the last event is that archive.
+	const auto events = db.events_for(twice);
+	REQUIRE(events.back().event_type == "archived");
+	CHECK(archived.at(twice) == events.back().occurred_at);
+}
+
 TEST_CASE("finished_at is each task's LAST move into Done, and nothing for one never moved there")
 {
 	temp_db        file{"tasks-finished-at"};

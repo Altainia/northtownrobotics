@@ -141,6 +141,40 @@
   border-radius: 4px;
 }
 
+// The search: the box grows to fill the rest of the filters' row, and wraps
+// below the chips and Type on a phone.
+.board-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.board-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.board-search-status {
+  margin: 0 0 v.$space-md;
+  color: v.role(text-muted);
+}
+
+// Collapsed, never display: none: a live region taken out of the tree while
+// empty arrives holding its first count, which is often not read.
+.board-search-status:empty {
+  margin: 0;
+}
+
+// A column a search leaves empty says so, rather than look broken.
+.board-column-empty {
+  margin: 0 0 v.$space-sm;
+  color: v.role(text-muted);
+}
+
 .board-no-match {
   margin-bottom: v.$space-md;
 }
@@ -2354,6 +2388,40 @@ html:has(.task-save-bar) {
 .archive-detail {
   color: v.role(text-muted);
   margin: v.$space-xs 0 0;
+}
+
+// The search, as the board's: the box and, without scripts, Search beside it.
+.archive-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  max-width: 24rem;
+  margin-bottom: v.$space-sm;
+}
+
+.archive-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.archive-search-status {
+  margin: 0 0 v.$space-md;
+  color: v.role(text-muted);
+}
+
+// Collapsed, never display: none: a live region taken out of the tree while
+// empty arrives holding its first count, which is often not read.
+.archive-search-status:empty {
+  margin: 0;
+}
+
+// Where a search found each result.
+.archive-found {
+  color: v.role(text-muted);
+  margin: v.$space-xs 0 0;
+  font-style: italic;
 }
 
 // The archived notice on a frozen task's editor. Given the same weight as

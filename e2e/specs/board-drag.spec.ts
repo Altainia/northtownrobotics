@@ -16,7 +16,7 @@ import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { addAssignee, openNewTaskPopup } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
-import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // Dragging a board card onto another column with a mouse or pen
@@ -950,6 +950,13 @@ test.describe('at phone width with a mouse', () => {
     const region = await page.locator('.board > .form-summary').boundingBox();
     expect(region === null || region.y + region.height < 0, 'the summary is still in sight').toBe(true);
     await expect(card(page, second)).toBeInViewport();
+
+    // No tick from here on: the refusal must come from the drop. A tick that
+    // came due during the drag goes out at the release, in the same request
+    // as the drop (Wt sends the drop's signal some 60 ms after the release),
+    // so the hold below held the tick too, and the second lift waited for its
+    // answer (board_drag.js) past the last move this test makes.
+    await holdLiveTicks(page);
 
     // The first drop's answer held back until the second card is lifted.
     const firstId = await card(page, first).getAttribute('data-task-id');

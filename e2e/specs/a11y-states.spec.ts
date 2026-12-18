@@ -7842,6 +7842,72 @@ const states: PageState[] = [
     present: [`${ACCOUNT_DIALOG} #claim-link-used`, `${ACCOUNT_DIALOG} #claim-link`],
     undo: async (page, scheme) => deleteAccountIfPresent(page, liveAccount('used', scheme)),
   },
+  {
+    // Task search (spec 2026-12-17-checklists-copy-search-design.md, Part 3):
+    // the board filtered in place by a word held only by the checklist
+    // task's item; the other columns say "No matching tasks.".
+    name: 'the board searched, in place',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await checklistTaskPath(page, scheme);
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#board-search').pressSequentially('Gaffer');
+      await expect(page.locator('#board-search-status')).not.toBeEmpty();
+    },
+    present: ['#board-search', '#board-search-status:not(:empty)', '.board-column-empty:visible'],
+  },
+  {
+    name: 'the board searched with no match',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/find/zqnomatch');
+    },
+    present: ['.board-no-match-text'],
+  },
+  {
+    name: 'the archive searched',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await ensureArchivedSearchTask(page, scheme);
+      await gotoSettled(page, '/tasks/archive/find/archived');
+    },
+    present: ['#archive-search', '[id^="archive-found-"]', '#archive-search-status:not(:empty)'],
+  },
+  {
+    name: 'the archive searched with no match',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/archive/find/zqnomatch');
+    },
+    present: ['#archive-no-match'],
+  },
+  {
+    name: 'the board search without scripts',
+    session: 'coach',
+    lane: 'tasks',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('#board-search-submit')).toBeVisible();
+    },
+    present: ['#board-search', '#board-search-submit'],
+  },
+  {
+    name: 'the archive search without scripts',
+    session: 'coach',
+    lane: 'tasks',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/archive');
+      await expect(page.locator('#archive-search-submit')).toBeVisible();
+    },
+    present: ['#archive-search-submit'],
+  },
   // "documents page, empty" is not here: a parent with nothing to open is
   // global state that documents.spec.ts changes from another worker. It is
   // scanned by the serial-after-all project (empty-documents.spec.ts).
@@ -7886,6 +7952,18 @@ async function asCoachElsewhere<T>(page: Page, work: (other: Page) => Promise<T>
 }
 
 // A task assigned to the coach, made in the New task popup; its id.
+// An archived task of this scheme, made once and reused: "A11y archived search".
+async function ensureArchivedSearchTask(page: Page, scheme: Scheme): Promise<void> {
+  const title = `A11y archived search (${scheme})`;
+  await gotoSettled(page, '/tasks/archive/find/archived');
+  if ((await page.locator('[id^="archive-found-"]', { hasText: title }).count()) > 0) {
+    return;
+  }
+  const id = await createOwnTask(page, title);
+  await gotoSettled(page, `/tasks/${id}`);
+  await archiveTask(page);
+}
+
 async function createOwnTask(page: Page, title: string): Promise<string> {
   await gotoSettled(page, '/tasks');
   await openNewTaskPopup(page);

@@ -963,7 +963,7 @@ Dynamic updates (spec `2026-12-15-dynamic-updates-design.md`) is complete. **Eve
 (`resources/js/live_updates.js`, `window.ntrLiveTick`, `northtown_app`'s `liveTick` `JSignal<std::string, std::string>`
 carrying `document.activeElement.id` and `ntrDialog.dirtyOpen()`, defined in the constructor and again in
 `enableAjax()`, never a `JSlot`) on the period `<html data-live-period>` names (`ui::live_period_ms`,
-`src/widgets/live_period.hpp`: 5000 on every board path `tasks::board_filter_from` accepts, on the account list and on a
+`src/widgets/live_period.hpp`: 5000 on every board path `tasks::board_filter_from` accepts (a `/find/<q>` search included), on the account list and on a
 task page (`/tasks/<id>` and its comment route, never `/tasks/<id>/archive`),
 60000 on every other signed-in page, 0 signed out and before the upgrade, a new period counted from its change), only
 while the page is visible (a tab shown again past its due time sends one tick, never a burst), and never while a tick is
@@ -1074,6 +1074,26 @@ and tells `popup_host::copied` (the quick look redraws its board); "Create copy 
 **Without JavaScript** Copy… is a link to `/tasks/<id>/copy` (`copy_task_page`, `tasks::copy_task_path`, exact; the 404
 without `create_tasks`, for a missing task and a review task; an archived source copies), which after "Create copy" says
 the same and draws a fresh form; it ticks on the 60 s period, gated by `create_tasks` in the route verdict.
+
+Task search (spec `2026-12-17-checklists-copy-search-design.md`, Part 3) is complete. **The rules** are
+`src/tasks/task_search.{hpp,cpp}` (pure): `search_text` / `search_query_text` (ASCII lower-cased, other letters as typed,
+ASCII symbols, Unicode spaces and punctuation, the smart quotes and dashes included, read as spaces), `word_forms` (plain
+plurals both ways; "ies" to "y" and less its "s"; "es" stripped only after s, x, z, ch, sh or o), `parse_query` and
+`match_task` (every word, or a form, in the title, description or a checklist's name or item, `checklist_text()`; 3 per
+word in the title, else 1), with `found_in_text`, `found_count_text` and `no_match_text`. **A query that parses to no
+words is no search** for everything a person reads (no count, no "No matching tasks.", the Archive's own order), though
+it stays in the box and the address. **The board** has `#board-search` (`tasks::search_box`,
+`src/tasks/search_box.hpp`) filtering in place as typed, under its chips and Type, each column saying "No matching
+tasks." when it has none, and a polite `#board-search-status` count; **the Archive** `#archive-search`, ranking by score,
+then `task_db::archived_at()`, each result saying where it matched (`#archive-found-<id>`), `#archive-no-match`
+otherwise. **The address** is `/tasks[/mine|/unassigned][/type/<id>]/find/<q>` (`board_filter::query`, `board_path`,
+`board_filter_from`) and `/tasks/archive/find/<q>` (`archive_path`, `archive_query_from`), one spelling each, anything
+else the 404, written with `setInternalPath(path, false)` on Enter and on blur, never per keystroke; a query with a `.`
+or `..` segment filters in place and never reaches the address (`query_is_addressable`). An unchanged normalized query
+redraws nothing. **Without scripts** each has a Search button, and `search_box::setFormData` takes any post whose box
+text changed to the search address (Enter presses the page's first submit button, the header's mail icon or bell, so a
+bell pressed after typing lands on the search). **A board `/find/` path ticks every 5 s, and a tick re-reads the board
+whenever a query is in force** (a description edit raises no board revision); the Archive ticks at 60 s.
 
 ## Project-specific hazards
 
