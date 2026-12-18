@@ -20,10 +20,11 @@ namespace documents
 	// in the headings' order, and a list of those documents in theirs. Each is
 	// its title (a file's a page link to /document/<id>, a download, never a
 	// new tab; a link's its address, through ui::mark_external, so a new tab
-	// when it leads off the site, or plain text when the stored address is
-	// not a web address), its description when it has one, meta_line ("<type
-	// label>, <size>", or a link's host), and, for an administer_site holder
-	// whose own role is not in the document's set, its "Visible to: …" line.
+	// when it leads off the site, or plain text when the address is not in
+	// its stored form, is_stored_address), its description when it has one,
+	// meta_line ("<type label>, <size>", or a link's host), and, for an
+	// administer_site holder whose own role is not in the document's set,
+	// its "Visible to: …" line.
 	// With nothing to open, #documents-empty says so.
 	//
 	// Read once, at construction: a role or a set changed since shows at the

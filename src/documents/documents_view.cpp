@@ -10,10 +10,10 @@
 #include <vector>
 
 #include "auth/capability.hpp"
-#include "links.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "documents/highlight.hpp"
+#include "documents/link_address.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/external_links.hpp"
 #include "widgets/icons.hpp"
@@ -65,9 +65,10 @@ namespace documents
 			// navigation the browser turns into one: Firefox, opening an image
 			// or a PDF itself, left the page's connection to Wt hanging
 			// otherwise. A link opens its address, marked and in a new tab when
-			// it leads off the site (ui::mark_external); an address that is not
-			// a web address (only a hand-edited row holds one) is drawn as its
-			// title alone, never an href.
+			// it leads off the site (ui::mark_external); an address not in its
+			// stored form (is_stored_address, the store's own rule; only a
+			// hand-edited row holds one) is drawn as its title alone, never an
+			// href.
 			Wt::WWebWidget* link = nullptr;
 			if(!d.is_link())
 			{
@@ -76,7 +77,7 @@ namespace documents
 				ui::set_plain_text(anchor, d.title);
 				link = anchor;
 			}
-			else if(links::is_web_address(d.url))
+			else if(is_stored_address(d.url))
 			{
 				auto* const anchor = line->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, d.url));
 				ui::mark_external(anchor, d.title, site_url);

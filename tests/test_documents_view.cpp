@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "admin_test_fixture.hpp"
 #include "documents/document_db.hpp"
@@ -744,4 +745,38 @@ TEST_CASE(
 	CHECK(html.find("id=\"highlighted-document-unseen-" + key + "\"") != std::string::npos);
 	CHECK(text_of(*view, "documents-highlighted-count") == " (1 document)");
 	CHECK(text_of(*view, "highlighted-document-meta-" + key) == "frc-manual.firstinspires.org");
+}
+
+TEST_CASE("document links: a stored address with an inner or trailing space is drawn unlinked",
+          "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-link-spaced"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h     = add_heading(db, "Game");
+	const auto inner = add_link(db, h, "Inner space", role_bit(auth::role::parent));
+	const auto trail = add_link(db, h, "Trailing space", role_bit(auth::role::parent));
+	raw_exec(fixture.db_path.string(),
+	         "update \"document\" set url = 'https://frc-manual.firstinspires.org/2027/the "
+	         "manual.pdf' where id = " +
+	           std::to_string(inner));
+	raw_exec(fixture.db_path.string(),
+	         "update \"document\" set url = '" + manual_address + " ' where id = " + std::to_string(trail));
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+	for(const auto [id, title]: {std::pair{inner, "Inner space"}, std::pair{trail, "Trailing space"}})
+	{
+		const auto tag = tag_of(html, "document-link-" + std::to_string(id));
+		INFO(tag);
+		CHECK_FALSE(tag.starts_with("<a"));
+		CHECK(tag.find("href") == std::string::npos);
+		CHECK(text_of(*view, "document-link-" + std::to_string(id)) == title);
+	}
+	CHECK(html.find("frc-manual.firstinspires.org/2027") == std::string::npos);
 }

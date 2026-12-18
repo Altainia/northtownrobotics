@@ -44,6 +44,14 @@ namespace documents
 		return *completed;
 	}
 
+	// Whether `url` is already a link address in its stored form: what the
+	// store accepts and the only address /documents draws as an href.
+	inline bool is_stored_address(std::string_view url)
+	{
+		const auto stored = link_address_from(url);
+		return stored.has_value() && *stored == url;
+	}
+
 	inline std::string_view address_sentence(address_refusal r)
 	{
 		switch(r)

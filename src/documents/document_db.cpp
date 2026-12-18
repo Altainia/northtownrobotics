@@ -90,14 +90,6 @@ namespace documents
 			return std::nullopt;
 		}
 
-		// A link's address must already be in its stored form: the form
-		// completes and checks it, and the store only refuses anything else.
-		bool stored_address(const std::string& url)
-		{
-			const auto stored = link_address_from(url);
-			return stored.has_value() && *stored == url;
-		}
-
 		// Every write: `body` under the write lock (db::read_then_write),
 		// committed when it answered a value and rolled back when it answered
 		// a refusal. A Wt::Dbo::Exception anywhere in it, the COMMIT's among
@@ -432,7 +424,9 @@ namespace documents
 				return std::unexpected{document_error::heading_not_found};
 			}
 			const bool link = row->is_link();
-			if(link && !stored_address(f.url))
+			// A link's address must already be in its stored form: the form
+			// completes and checks it, and the store only refuses anything else.
+			if(link && !is_stored_address(f.url))
 			{
 				return std::unexpected{document_error::bad_address};
 			}
@@ -689,7 +683,7 @@ namespace documents
 			{
 				return std::unexpected{document_error::heading_not_found};
 			}
-			if(!stored_address(f.url))
+			if(!is_stored_address(f.url))
 			{
 				return std::unexpected{document_error::bad_address};
 			}
