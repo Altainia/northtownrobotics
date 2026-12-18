@@ -129,6 +129,32 @@ const decodedPath = (url: string) => decodeURIComponent(new URL(url).pathname);
 test.describe('searching the board', () => {
   test.use({ storageState: searchCoachStateFile });
 
+  test('the empty count is rendered and takes no room, on the board and the archive', async ({ page }) => {
+    test.setTimeout(60_000);
+    // display: none would take the live region out of the tree, and a region
+    // that arrives holding its first count is often not read.
+    for (const [at, id] of [
+      ['/tasks', '#board-search-status'],
+      ['/tasks/archive', '#archive-search-status'],
+    ] as const) {
+      await openBoard(page, at);
+      const status = page.locator(id);
+      await expect(status, at).toHaveText('');
+      const box = await status.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          display: style.display,
+          height: el.getBoundingClientRect().height,
+          margins: [style.marginTop, style.marginBottom],
+        };
+      });
+      expect(box.display, at).not.toBe('none');
+      expect(box.height, at).toBe(0);
+      expect(box.margins, at).toEqual(['0px', '0px']);
+      await expect(page.getByRole('status').and(status), at).toHaveCount(1);
+    }
+  });
+
   test('typing filters the board in place, and Enter puts it in the address', async ({ page }) => {
     test.setTimeout(90_000);
     const word = uniqueWord();

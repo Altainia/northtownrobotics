@@ -163,8 +163,10 @@
   color: v.role(text-muted);
 }
 
+// Collapsed, never display: none: a live region taken out of the tree while
+// empty arrives holding its first count, which is often not read.
 .board-search-status:empty {
-  display: none;
+  margin: 0;
 }
 
 // A column a search leaves empty says so, rather than look broken.
@@ -2409,8 +2411,10 @@ html:has(.task-save-bar) {
   color: v.role(text-muted);
 }
 
+// Collapsed, never display: none: a live region taken out of the tree while
+// empty arrives holding its first count, which is often not read.
 .archive-search-status:empty {
-  display: none;
+  margin: 0;
 }
 
 // Where a search found each result.
