@@ -1049,7 +1049,31 @@ turns read-only when the task is archived or `edit_details` is lost (and never b
 only through `focus_in_place_if_lost`, and says nothing. **The board card** shows `☑ done/total`
 (`span.card-checklist[role="img"]`, "Checklist: N of M done", only with items), from `task_db::checklist_totals()` read once
 per load; **a change of count alone updates the card in place, with no outline** (the count is left out of the fingerprint
-`diff_board` compares), so a tick never flashes cards on other boards. `copy_checklists_locked` and `checklist_text()` are Parts 2 and 3's hooks.
+`diff_board` compares), so a tick never flashes cards on other boards. `copy_checklists_locked` is the copy's (below) and `checklist_text()` Part 3's hook.
+
+Copying a task (spec `2026-12-17-checklists-copy-search-design.md`, Part 2) is complete. **The write** is
+`task_db::copy_task(copy_request, actor)`: one immediate write reading the source under its lock, copying the title and
+column given, and, as asked, the type (only while it exists), the description, the checklists (unticked), the assignees
+(only those in the caller's `eligible_assignees`, the `use_task_board` holders read at the press) and the live blockers
+(`blocker_is_satisfied`: an archived or Done blocker is left out); never dates, comments, attachments, watches or the
+archived flag, and never a write to the source. It records a "copied" event `{"copied_from", "", "<id>"}` that notifies
+nobody (`notifies_watchers` skips it), read in Activity as "copied this from #12" (`copied_from_of`; the `#12` an
+`a.activity-task-link` page link, a new tab in the quick look), and refuses `not_found`, `review_locked`,
+`nested_transaction` and `failed`. **The `try` ends at the commit**: the board revision and the auto-watches (the creator
+and each copied assignee, each in its own `after_review_commit`) run after it, so a failure there never answers a refusal
+for a copy that exists. **The form** is `tasks::copy_task_form` (`src/tasks/copy_task_form.{hpp,cpp}`, `#copy-task-form`):
+Title (`#copy-title`, "Copy of <title>"), Column (`#copy-column`, the first column, never the source's) and a
+`ui::add_switch` per part the source has (`#copy-type`, `-description`, `-checklists`, `-assignees`, `-blockers`; on, on,
+on, off, off, each label naming what comes with it), then Cancel, "Create copy and open", "Create copy". A press
+re-checks the sign-in and `create_tasks` and calls `copy_task`; a form that made a copy ignores every later press
+(`spent()`). **Copy…** (`#task-copy`) is first in the task page's and the quick look's "⋯" for `create_tasks`, on live and
+archived tasks, never a review task, and drawn only with its popup, `#task-copy-dialog`, built in `task_editor`'s
+constructor before the first draw and refilled per open (`#task-copy-summary`), the title focused and selected (Wt's
+`setSelection` takes code points and converts them for the browser). "Create copy" closes it, says `Copied as “<title>”.`
+and tells `popup_host::copied` (the quick look redraws its board); "Create copy and open" goes to `/tasks/<new id>`.
+**Without JavaScript** Copy… is a link to `/tasks/<id>/copy` (`copy_task_page`, `tasks::copy_task_path`, exact; the 404
+without `create_tasks`, for a missing task and a review task; an archived source copies), which after "Create copy" says
+the same and draws a fresh form; it ticks on the 60 s period, gated by `create_tasks` in the route verdict.
 
 ## Project-specific hazards
 
@@ -1819,7 +1843,7 @@ as Escape; below 48rem it fills the viewport (`_dialog.scss`). **The server and 
 one open/closed state between them**: a close the browser does itself arrives as a `JSignal`
 carrying the open's sequence number, so a stale report for an earlier open is ignored, and
 `closed()` / `on_next_close()` fire exactly once per open however it closed. Focus returns to the
-opener unless `return_focus_to()` names another target — which a handler must, when the row the
+opener unless `return_focus_to()` (called **after** `open()`, which forgets any earlier one) names another target — which a handler must, when the row the
 opener sat in is being removed. A hand-rolled overlay gets none of that, and the focus rule is
 the part that drifts. A screen owns its popups, built in its constructor, each cleared and refilled
 per use, never rebuilt: a `modal_dialog` for its forms and a `ui::confirm_popup` (below) for its
