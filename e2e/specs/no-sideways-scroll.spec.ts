@@ -389,6 +389,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/tasks/new',
     `/tasks/${taskId}`,
     `/tasks/${taskId}/archive`,
+    `/tasks/${taskId}/copy`,
     '/tasks/timeline',
     '/tasks/timeline/mine',
     '/tasks/timeline/days/7',
