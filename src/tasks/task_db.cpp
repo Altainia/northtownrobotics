@@ -574,6 +574,9 @@ namespace tasks
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
+		// Outside the try: the watches below read them after the commit.
+		create_fields fields;
+		long long     id{0};
 		try
 		{
 			const auto source = dbo().find<task_record>().where("id = ?").bind(request.source_id).resultValue();
@@ -588,7 +591,6 @@ namespace tasks
 				return std::unexpected{task_error::review_locked};
 			}
 
-			create_fields fields;
 			fields.title  = request.title;
 			fields.status = request.status;
 			if(request.type && source->type_id != 0 &&
@@ -617,7 +619,7 @@ namespace tasks
 				}
 			}
 
-			const auto id = create_task_locked(fields, actor_id);
+			id = create_task_locked(fields, actor_id);
 
 			if(request.checklists)
 			{
@@ -670,16 +672,6 @@ namespace tasks
 
 			dbo().flush();
 			guard->commit();
-			raise_board_revision();
-
-			// After the commit, as create_task's: consider_auto_watch opens
-			// its own transaction.
-			consider_auto_watch(actor_id, id, /*on_create=*/true);
-			for(const auto user_id: fields.assignee_ids)
-			{
-				consider_auto_watch(user_id, id, /*on_create=*/false);
-			}
-			return id;
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
@@ -689,6 +681,21 @@ namespace tasks
 			guard->rollback();
 			return std::unexpected{task_error::failed};
 		}
+
+		// The copy is committed from here on: nothing below may answer a
+		// refusal, or a second press would make a second copy.
+		raise_board_revision();
+		// After the commit, as create_task's: consider_auto_watch opens its
+		// own transaction. A watch that fails is logged and the copy answered,
+		// leaving a task with fewer watchers, which is recoverable by hand.
+		// Each on its own, so one that fails does not cost the others.
+		after_review_commit("watching a copied task", [&] { consider_auto_watch(actor_id, id, /*on_create=*/true); });
+		for(const auto user_id: fields.assignee_ids)
+		{
+			after_review_commit("watching a copied task",
+			                    [&] { consider_auto_watch(user_id, id, /*on_create=*/false); });
+		}
+		return id;
 	}
 
 	std::expected<task_entry, task_error> task_db::archive_task(long long id, int expected_version,

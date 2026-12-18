@@ -56,6 +56,21 @@ namespace
 		}
 
 		std::size_t task_count() { return store.list_tasks(true).size(); }
+
+		void raw(const std::string& sql)
+		{
+			Wt::Dbo::Transaction t{store.session_for_test()};
+			store.session_for_test().execute(sql);
+			t.commit();
+		}
+
+		long long raw_value(const std::string& sql)
+		{
+			Wt::Dbo::Transaction t{store.session_for_test()};
+			const auto           value = store.session_for_test().query<long long>(sql).resultValue();
+			t.commit();
+			return value;
+		}
 	};
 } // namespace
 
@@ -204,6 +219,7 @@ TEST_CASE("copy: a missing source is not_found and writes nothing", "[task_copy]
 	r.source_id           = 999;
 	CHECK(fx.store.copy_task(r, actor).error() == tasks::task_error::not_found);
 	CHECK(fx.task_count() == count);
+	CHECK(fx.store.board_revision() == revision);
 
 	const auto gone = fx.store.create_task(minimal_task("Gone"), actor);
 	{
@@ -211,10 +227,11 @@ TEST_CASE("copy: a missing source is not_found and writes nothing", "[task_copy]
 		fx.store.session_for_test().execute("delete from task where id = ?").bind(gone);
 		t.commit();
 	}
-	r.source_id = gone;
+	const auto after_delete = fx.store.board_revision();
+	r.source_id             = gone;
 	CHECK(fx.store.copy_task(r, actor).error() == tasks::task_error::not_found);
 	CHECK(fx.task_count() == count);
-	CHECK(fx.store.board_revision() >= revision);
+	CHECK(fx.store.board_revision() == after_delete);
 }
 
 TEST_CASE("copy: a review task is refused", "[task_copy]")
@@ -234,25 +251,75 @@ TEST_CASE("copy: the creator and the copied assignees watch it, and nobody is to
 {
 	copy_fixture fx;
 	fx.fill_source();
-	fx.store.set_watching(9, fx.source, true);
+	// A watch row already standing for the id the copy will be given, written
+	// some other way: the "copied" event finds a watcher inside its own
+	// write, so only notifies_watchers' skip by name keeps it from telling 9.
+	const auto next_id = fx.raw_value("select seq from sqlite_sequence where name = 'task'") + 1;
+	fx.raw("insert into task_watch (version, user_id, task_id, is_watching) values (0, 9, " +
+	       std::to_string(next_id) + ", 1)");
 
 	auto r               = fx.request("Copy of Pack");
 	r.assignees          = true;
-	r.eligible_assignees = {8, 9};
+	r.eligible_assignees = {8};
 	const auto made      = fx.store.copy_task(r, actor);
 	REQUIRE(made.has_value());
+	REQUIRE(*made == next_id);
 
 	const auto watchers = fx.store.watchers_of(*made);
 	CHECK(std::ranges::contains(watchers, actor));
 	CHECK(std::ranges::contains(watchers, 8LL));
-	CHECK_FALSE(std::ranges::contains(watchers, 9LL));
+	CHECK(std::ranges::contains(watchers, 9LL));
 	for(const long long user: {8LL, 9LL, actor})
 	{
 		for(const auto& n: fx.store.notifications_for(user, true, 0, 0))
 		{
-			CHECK(n.kind != "copied");
+			CHECK((n.task_id != *made || n.kind == "assigned"));
 		}
 	}
+	CHECK(fx.store.unread_count(9) == 0);
+}
+
+TEST_CASE("copy: a watch that fails after the commit still answers the copy", "[task_copy]")
+{
+	copy_fixture fx;
+	fx.fill_source();
+	fx.raw("create trigger refuse_watch before insert on task_watch begin select raise(abort, 'refused'); end");
+	const auto count = fx.task_count();
+
+	auto r               = fx.request("Copy of Pack");
+	r.assignees          = true;
+	r.eligible_assignees = {8};
+	const auto made      = fx.store.copy_task(r, actor);
+	REQUIRE(made.has_value());
+	CHECK(fx.task_count() == count + 1);
+	CHECK(fx.store.find_task(*made)->assignee_ids == std::vector<long long>{8});
+	CHECK(fx.store.watchers_of(*made).empty());
+}
+
+TEST_CASE("copy: a source past the checklist limit is refused after the write and leaves nothing", "[task_copy]")
+{
+	copy_fixture fx;
+	for(int c = 0; c < 20; ++c)
+	{
+		REQUIRE(fx.store.add_checklist(fx.source, "List " + std::to_string(c), actor).has_value());
+	}
+	fx.raw("insert into task_checklist (version, task_id, name, sort_order) values (0, " +
+	       std::to_string(fx.source) + ", 'One too many', 20)");
+	const auto count      = fx.task_count();
+	const auto events     = fx.raw_value("select count(*) from task_event");
+	const auto checklists = fx.raw_value("select count(*) from task_checklist");
+	const auto revision   = fx.store.board_revision();
+
+	CHECK(fx.store.copy_task(fx.request("Too many"), actor).error() == tasks::task_error::failed);
+	CHECK(fx.task_count() == count);
+	CHECK(fx.raw_value("select count(*) from task_event") == events);
+	CHECK(fx.raw_value("select count(*) from task_checklist") == checklists);
+	CHECK(fx.store.board_revision() == revision);
+
+	// The session kept nothing queued: the next write is only its own.
+	const auto next = fx.store.create_task(minimal_task("Next"), actor);
+	CHECK(fx.task_count() == count + 1);
+	CHECK(fx.store.find_task(next)->title == "Next");
 }
 
 TEST_CASE("copy: inside an open transaction it refuses and writes nothing", "[task_copy]")

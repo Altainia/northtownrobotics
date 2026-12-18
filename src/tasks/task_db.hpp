@@ -993,8 +993,9 @@ namespace tasks
 		// post_comment_locked wrote into.
 		void engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted);
 		// A review write's watch work after its commit (consider_auto_watch,
-		// engage_watches_for_comment): a failure is logged and its queued
-		// changes forgotten, and the committed write still answers success.
+		// engage_watches_for_comment), and copy_task's: a failure is logged
+		// and its queued changes forgotten, and the committed write still
+		// answers success.
 		void after_review_commit(std::string_view what, const std::function<void()>& work) noexcept;
 		void forget_queued() noexcept;
 
