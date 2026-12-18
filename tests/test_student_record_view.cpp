@@ -13,11 +13,13 @@
 #include "attendance_record_fixture.hpp"
 #include "attendance/attendance_db.hpp"
 #include "attendance/attendance_routes.hpp"
+#include "attendance/schedule_db.hpp"
 #include "attendance/student_record_view.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
 #include "display/date_format.hpp"
+#include "widgets/modal_dialog.hpp"
 
 // /attendance/student/<id> (attendance/student_record_view.cpp): one student's
 // days, totals, set-aside entries, and the corrections a holder of
@@ -496,4 +498,141 @@ TEST_CASE("only the student whose record it is gets Attendance notices, and none
 		const zone_unset_in_scope unset;
 		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 	}
+}
+
+namespace
+{
+	// Two schedules Sam is assigned to: "Alpha" meets Mon 16 Nov 3–6 pm (Sam
+	// was there 3:00–6:25) and Fri 27 Nov; "Beta" meets Wed 18 Nov 3–6 pm
+	// (Sam signed in at 3:00 and never out).
+	struct two_schedules
+	{
+		long long alpha{0};
+		long long beta{0};
+		long long alpha_monday{0};
+		long long alpha_friday{0};
+		long long beta_wednesday{0};
+
+		explicit two_schedules(record_fixture& f)
+		{
+			attendance::schedule_db db{f.store, attendance::people_from(f.fixture.users)};
+			// Created in reverse name order: the cards follow the names.
+			beta          = *db.create("Beta", "80");
+			alpha         = *db.create("Alpha", "75");
+			const auto at = [](year_month_day day) {
+				return attendance::meeting{.id = 0, .day = day, .start = 15h, .end = 18h};
+			};
+			alpha_monday   = *db.add_meeting(alpha, at(2026y / November / 16));
+			alpha_friday   = *db.add_meeting(alpha, at(2026y / November / 27));
+			beta_wednesday = *db.add_meeting(beta, at(2026y / November / 18));
+			REQUIRE(db.assign(alpha, {f.sam}, 2026y / November / 1));
+			REQUIRE(db.assign(beta, {f.sam}, 2026y / November / 1));
+		}
+	};
+
+	std::size_t at_in(const std::string& html, const std::string& what)
+	{
+		const auto found = html.find(what);
+		INFO(what);
+		CHECK(found != std::string::npos);
+		return found;
+	}
+} // namespace
+
+TEST_CASE("a coach's record shows a card per schedule, below what was there", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	const two_schedules s{f};
+	const auto          alpha = "lettering-" + std::to_string(s.alpha);
+	const auto          beta  = "lettering-" + std::to_string(s.beta);
+
+	SECTION("an editor: after the correction log, with Correct…")
+	{
+		f.grant(f.coach);
+		f.sign_in(f.coach, auth::role::coach);
+		auto       widget = f.open_sam();
+		const auto html   = render(*widget);
+		const auto log    = at_in(html, R"(id="correction-log")");
+		const auto a      = at_in(html, "id=\"" + alpha + "\"");
+		const auto b      = at_in(html, "id=\"" + beta + "\"");
+		CHECK(log < a);
+		CHECK(a < b);
+		CHECK(text_of(*widget, alpha + "-heading") == "Lettering: Alpha");
+		CHECK(text_of(*widget, beta + "-heading") == "Lettering: Beta");
+		CHECK(has(*widget, alpha + "-correct-" + std::to_string(s.alpha_monday)));
+		CHECK(has(*widget, beta + "-correct-" + std::to_string(s.beta_wednesday)));
+		// A meeting to come has none.
+		CHECK_FALSE(has(*widget, alpha + "-correct-" + std::to_string(s.alpha_friday)));
+		// Beta's day was never signed out of: 0 credited, marked.
+		CHECK(html_of(*widget, beta).find("0 min · 0% · Needs a sign-out") != std::string::npos);
+	}
+
+	SECTION("a coach without edit_attendance: after the day list, with no Correct…")
+	{
+		auto       widget = f.open_sam();
+		const auto html   = render(*widget);
+		const auto days   = at_in(html, R"(id="record-day-list")");
+		const auto a      = at_in(html, "id=\"" + alpha + "\"");
+		const auto b      = at_in(html, "id=\"" + beta + "\"");
+		CHECK(days < a);
+		CHECK(a < b);
+		CHECK(html.find("-correct-") == std::string::npos);
+	}
+}
+
+TEST_CASE("Correct… opens that day's correction", "[student_record_view]")
+{
+	SECTION("with scripts, the record's popup on that day")
+	{
+		Wt::Test::WTestEnvironment environment;
+		Wt::WApplication           app{environment};
+		record_fixture             f;
+		f.seed();
+		const two_schedules s{f};
+		f.grant(f.coach);
+		f.sign_in(f.coach, auth::role::coach);
+		auto widget = f.open_sam();
+		click(*widget, "lettering-" + std::to_string(s.alpha) + "-correct-" + std::to_string(s.alpha_monday));
+		auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "correct-dialog");
+		REQUIRE(dialog != nullptr);
+		CHECK(dialog->is_open());
+		CHECK(dialog->title() == "Correct Monday, November 16, 2026");
+	}
+
+	SECTION("without scripts, a link to the day's page")
+	{
+		Wt::Test::WTestEnvironment environment;
+		environment.setAjax(false);
+		Wt::WApplication app{environment};
+		record_fixture   f;
+		f.seed();
+		const two_schedules s{f};
+		f.grant(f.coach);
+		f.sign_in(f.coach, auth::role::coach);
+		auto       widget = f.open_sam();
+		const auto link =
+		  html_of(*widget, "lettering-" + std::to_string(s.alpha) + "-correct-" + std::to_string(s.alpha_monday));
+		CHECK(link.find("<a") != std::string::npos);
+		CHECK(link.find("attendance/student/" + std::to_string(f.sam) + "/day/2026-11-16") != std::string::npos);
+	}
+}
+
+TEST_CASE("a coach's record without an assignment draws no card", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	f.grant(f.coach);
+	f.sign_in(f.coach, auth::role::coach);
+	attendance::schedule_db db{f.store, attendance::people_from(f.fixture.users)};
+	const auto              unassigned = *db.create("Alpha", "80");
+	(void)*db.add_meeting(unassigned,
+	                      attendance::meeting{.id = 0, .day = 2026y / November / 16, .start = 15h, .end = 18h});
+	auto widget = f.open_sam();
+	CHECK(render(*widget).find("lettering-card") == std::string::npos);
+	CHECK_FALSE(has(*widget, "lettering-" + std::to_string(unassigned)));
 }

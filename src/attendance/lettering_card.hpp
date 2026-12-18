@@ -1,0 +1,93 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "attendance/lettering.hpp"
+#include "attendance/schedule_db.hpp"
+#include "display/date_format.hpp"
+
+// A student's progress against one lettering schedule (spec
+// 2026-12-17-attendance-lettering-design.md, "A student's progress"): the
+// headline, the coach's standing pill, four figures, a chart with a bar per
+// meeting and the running percentage, and its text, a table of the recent
+// meetings and every meeting behind "Show all N meetings". The coach's view
+// of a record draws one per schedule; the student's own record draws the
+// same card without the pill, the standing words or Correct….
+//
+// Built on the server, like day_chart.cpp: the bars are grid columns sized by
+// custom properties, and the running line an SVG path through Wt's XHTML
+// filter, so it works without scripts.
+namespace attendance
+{
+	// A meeting as display::event_when takes it: its day and its two wall
+	// times ("Mon, Nov 23 · 3:00 pm – 6:00 pm").
+	display::event_span span_of(const meeting& m);
+
+	struct lettering_bar
+	{
+		long long          meeting_id{0};
+		int                share{0}; // 0..100, height
+		bool               ended{false}, absent{false}, needs_sign_out{false};
+		bool               to_come{false}; // in progress included
+		std::optional<int> running;        // running_percent
+		// "Mon, Jan 4 · 3:00 pm – 6:00 pm: 1 h of 3 h, 33%" / "…: needs a
+		// sign-out, 1 h counted" / "…: absent" / "…: in progress" / "…: still
+		// to come"
+		std::string label;
+	};
+
+	struct lettering_chart
+	{
+		std::vector<lettering_bar> bars;
+		int                        threshold{80};
+		// SVG path data in a viewBox "0 0 <bars> 100": "M0.5 0 L1.5 50 …",
+		// one point at the middle of each ended meeting's column; empty with
+		// no ended meeting.
+		std::string running_path;
+		// "Share of each of 32 meetings attended, Jan 4 to Mar 18, 2027.
+		// Needs 80%."
+		std::string description;
+	};
+
+	lettering_chart build_lettering_chart(const std::vector<meeting_result>& results, int threshold,
+	                                      const display::date_format& formats, std::chrono::year this_year);
+
+	enum class card_viewer
+	{
+		coach,
+		student,
+	};
+
+	struct card_input
+	{
+		schedule_entry              schedule;
+		assignment                  assigned;
+		std::vector<meeting_result> results;
+		card_viewer                 viewer{card_viewer::coach};
+		display::date_format        formats{};
+		std::chrono::year           this_year{};
+		// Correct… for a meeting that has started, drawn into its row's
+		// actions cell: nullptr draws none (a student, or no
+		// edit_attendance). Never called for a student's card.
+		std::function<void(Wt::WContainerWidget* cell, const meeting_result&)> add_correct;
+	};
+
+	// A section#lettering-<schedule id>.lettering-card, its heading at level
+	// `heading_tag` ("h3") and the chart's and table's one below it.
+	Wt::WContainerWidget* add_lettering_card(Wt::WContainerWidget* parent, const card_input& in,
+	                                         const char* heading_tag);
+
+	// The student's cards, read for `user_id`: assignments_for (by schedule
+	// name), each schedule's meetings, and one entries_for over the span of
+	// every meeting. A card ignores the record's range: a schedule has its
+	// own. add_correct is left empty for the caller.
+	std::vector<card_input> cards_for(schedule_db& schedules, attendance_db& store, long long user_id,
+	                                  card_viewer viewer, sys_seconds now, const time_zone* zone,
+	                                  const display::date_format& formats);
+} // namespace attendance

@@ -1601,6 +1601,7 @@ catch_discover_tests(test_attendance_view)
 # entries, and corrections refused at the press for anyone not holding
 # edit_attendance at that moment (Review Focus 4).
 add_executable(test_student_record_view test_student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
@@ -1614,6 +1615,7 @@ catch_discover_tests(test_student_record_view)
 # schedule (popup and page), a schedule's page (Edit, Delete schedule, At
 # risk), the press re-checks, and the no-zone sentence.
 add_executable(test_schedules_view test_schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/schedules_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/schedules_screen.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/schedule_page.cpp
@@ -1632,6 +1634,7 @@ catch_discover_tests(test_schedules_view)
 # without JavaScript corrects on; refusals said inside the popup, nothing
 # refused written.
 add_executable(test_correct_day test_correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
@@ -1650,6 +1653,17 @@ add_executable(test_day_chart test_day_chart.cpp
 target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
 catch_discover_tests(test_day_chart)
+
+# test_lettering_card — the lettering card: its chart model (a bar per
+# meeting, the running line, the description), the coach's card and the
+# student's, and a window with no meetings.
+add_executable(test_lettering_card test_lettering_card.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering_card.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_lettering_card PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_lettering_card PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2 PkgConfig::VIPS)
+catch_discover_tests(test_lettering_card)
 
 # test_disclosure — ui::add_disclosure: its details/summary markup, and the
 # class it writes into that markup refused unless it is a plain class name.

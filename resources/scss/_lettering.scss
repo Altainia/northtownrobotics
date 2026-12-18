@@ -115,3 +115,229 @@
 #attendance-pattern-count {
   margin-block: v.$space-md 0;
 }
+
+// ── The lettering card (lettering_card.cpp) ─────────────────────────────────
+// One per schedule on a record: a surface panel holding the headline and the
+// coach's pill, four figures, the chart and its text. Every color on the
+// surface is measured there (ui-*-surface pairs).
+
+$lettering-chart-height: 160px;
+$lettering-bar-min: 0.75rem;
+$lettering-bar-max: 2.5rem;
+
+.lettering-card {
+  margin-block: v.$space-md;
+  padding: v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 8px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+
+  > :first-child {
+    margin-block-start: 0;
+  }
+}
+
+.lettering-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+}
+
+.lettering-headline {
+  margin: 0;
+  font-weight: 600;
+}
+
+.lettering-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: v.$space-sm;
+  margin: v.$space-md 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lettering-figure {
+  display: flex;
+  flex-direction: column;
+}
+
+.lettering-figure-label {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.lettering-figure-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+// The chart: a bar per meeting in equal columns (no gap between them, so the
+// running line's points, at each column's middle, sit over its bar), with the
+// threshold and the running line drawn over the same grid cell. The tooltips
+// are placed against the block, outside the box that scrolls, as Team by
+// day's are; the hidden names in it are pinned to its corner.
+.lettering-chart-block {
+  position: relative;
+  margin-block: v.$space-md;
+}
+
+.lettering-chart-block .visually-hidden {
+  top: 0;
+  left: 0;
+}
+
+.scroll-region.lettering-chart-scroll {
+  position: static;
+  overflow-x: auto;
+  padding: v.$space-xs v.$space-xs v.$space-md;
+}
+
+.lettering-chart {
+  display: grid;
+  grid-template-rows: $lettering-chart-height;
+  grid-template-columns: 100%;
+  min-width: calc(var(--bars, 1) * #{$lettering-bar-min});
+  max-width: calc(var(--bars, 1) * #{$lettering-bar-max});
+
+  > * {
+    grid-row: 1;
+    grid-column: 1;
+  }
+}
+
+.lettering-plot {
+  display: grid;
+  grid-template-columns: repeat(var(--bars, 1), 1fr);
+  align-items: end;
+  height: $lettering-chart-height;
+  border-bottom: 1px solid v.role(border);
+}
+
+// The bar is the whole column (the tooltip's hover target); its fill is the
+// ::before, as tall as the share attended.
+.lettering-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  padding-inline: 2px;
+
+  &::before {
+    content: '';
+    flex: 1;
+    box-sizing: border-box;
+    height: calc(var(--share, 0) * 1%);
+    min-height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: v.role(chart-bar);
+  }
+}
+
+// Absent: a stub on the axis.
+.lettering-bar.is-absent::before {
+  height: 4px;
+}
+
+// Needs a sign-out: what was counted, outlined dashed in the warning edge.
+.lettering-bar.is-needs-sign-out::before {
+  min-height: 0.75rem;
+  border: 2px dashed v.role(cal-forgot-ink);
+}
+
+// Still to come (or under way): a thin dashed outline the full height.
+.lettering-bar.is-to-come::before {
+  height: 100%;
+  border: 1px dashed v.role(border);
+  background: transparent;
+}
+
+.lettering-threshold {
+  align-self: end;
+  height: calc(var(--threshold, 80) * 1%);
+  border-top: 2px dashed v.role(lettering-threshold);
+  pointer-events: none;
+}
+
+.lettering-running-holder {
+  height: 100%;
+  pointer-events: none;
+}
+
+.lettering-running {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+
+  path {
+    fill: none;
+    stroke: v.role(lettering-running);
+    stroke-width: 2.5px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+.lettering-chart-block .icon-tooltip {
+  left: 0;
+  transform: none;
+}
+
+.lettering-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs v.$space-md;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.lettering-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+}
+
+.lettering-swatch {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.lettering-swatch-bar {
+  background: v.role(chart-bar);
+}
+
+.lettering-swatch-running {
+  height: 3px;
+  background: v.role(lettering-running);
+}
+
+.lettering-swatch-needs-sign-out {
+  border: 2px dashed v.role(cal-forgot-ink);
+  background: v.role(chart-bar);
+}
+
+.lettering-swatch-to-come {
+  border: 1px dashed v.role(border);
+}
+
+.lettering-swatch-threshold {
+  height: 0;
+  border-top: 2px dashed v.role(lettering-threshold);
+}
+
+.lettering-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.lettering-actions {
+  white-space: nowrap;
+}

@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "attendance/lettering.hpp"
+#include "attendance/lettering_card.hpp"
 #include "attendance/student_record_view.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/display_name.hpp"
@@ -136,14 +137,6 @@ namespace attendance
 			edit->setAttributeValue("type", type);
 			edit->setValueText(Wt::WString::fromUTF8(value));
 			return add_form_field(parent, id, label, std::move(edit), false);
-		}
-
-		display::event_span span_of(const meeting& m)
-		{
-			return display::event_span{.start_day  = m.day,
-			                           .start_time = std::chrono::seconds{m.start},
-			                           .end_time   = std::chrono::seconds{m.end},
-			                           .end_day    = std::nullopt};
 		}
 
 		// "It runs 3:00 pm – 6:00 pm.", after the overlap's sentence.
