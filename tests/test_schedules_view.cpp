@@ -33,12 +33,21 @@ namespace
 		record_fixture                       r;
 		attendance::schedule_db              schedules{r.store, attendance::people_from(r.fixture.users)};
 		std::optional<admin::carried_notice> carried;
+		// What render_context::navigate was last asked to go to.
+		std::optional<std::string> navigated;
 
 		std::unique_ptr<Wt::WWidget> open(const std::string& path)
 		{
 			auto ctx         = r.fixture.context();
 			ctx.attendance   = &r.store;
 			ctx.carry_notice = [this](admin::carried_notice notice) { carried = std::move(notice); };
+			// As northtown_app::navigate_now, recording where it went.
+			ctx.navigate = [this](const std::string& path) {
+				navigated       = path;
+				auto* const app = Wt::WApplication::instance();
+				app->setInternalPath(path, false);
+				app->internalPathChanged().emit(app->internalPath());
+			};
 			return attendance::make_schedules_view(ctx, attendance::parse_route(path), [this] { return r.now; });
 		}
 
@@ -157,6 +166,30 @@ TEST_CASE("the list names each schedule with its span, students and how many are
 	CHECK(html.find(R"(id="attendance-schedule-new-open")") != std::string::npos);
 }
 
+TEST_CASE("the list's Behind column counts Did not letter once a schedule has ended", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	// Sam: Nov 16 15:00–18:25, Nov 17's entry set aside, Nov 18 no departure.
+	f.r.seed();
+	const auto ended = *f.schedules.create("Fall camp", "80");
+	for(const auto day: {2026y / November / 16, 2026y / November / 17})
+	{
+		REQUIRE(f.schedules.add_meeting(ended, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+	}
+	// Sam: 3 h of 6, and nothing left: Did not letter.
+	REQUIRE(f.schedules.assign(ended, {f.r.sam}, 2026y / November / 1) == 1);
+
+	auto       widget = f.open_list();
+	const auto html   = render(*widget);
+	CHECK(html.find(">Behind<") != std::string::npos);
+	CHECK(html.find("Close or can") == std::string::npos);
+	const auto row = cells_of(row_of(*widget, ended));
+	REQUIRE(row.size() == 5);
+	CHECK(row[4] == "1");
+}
+
 TEST_CASE("with none, the list says so", "[schedules_view]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -199,6 +232,8 @@ TEST_CASE("New schedule creates it and goes to its page", "[schedules_view]")
 	CHECK(all[0].schedule.name == "Build season");
 	CHECK(all[0].schedule.threshold == 80);
 	CHECK(app.internalPath() == attendance::schedule_path(all[0].schedule.id));
+	// Through the application's own navigation, not a copy of it.
+	CHECK(f.navigated == attendance::schedule_path(all[0].schedule.id));
 	CHECK_FALSE(dialog->is_open());
 	// The page it lands on says it, and focuses its heading.
 	REQUIRE(f.carried.has_value());
@@ -847,6 +882,30 @@ TEST_CASE("the count says which dates a pattern skips", "[schedules_view][meetin
 	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-pattern-next") != nullptr);
 }
 
+TEST_CASE("a date the clocks skip is counted apart at Next and at Add", "[schedules_view][meetings]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	const auto                  id     = *f.schedules.create("Sundays", "80");
+	auto                        widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	// 2027-03-14 in Chicago: 2:00 to 3:00 does not happen.
+	page.open_pattern_for_test();
+	page.fill_pattern_for_test({std::chrono::Sunday}, "02:10", "02:40", "2027-03-07", "2027-03-21");
+	page.pattern_next_for_test();
+	CHECK(text_of(*widget, "attendance-pattern-count") ==
+	      "This adds 2 meetings, from Mar 7, 2027 to Mar 21, 2027. 1 date is skipped: its start time does not "
+	      "exist that day (the clocks go forward).");
+	CHECK(render(*widget).find("Add 2 meetings") != std::string::npos);
+	page.pattern_add_for_test();
+	CHECK(f.schedules.meetings_of(id).size() == 2);
+	CHECK(toasts.said() ==
+	      "Added 2 meetings. 1 date was skipped: its start time does not exist that day (the clocks go forward).");
+}
+
 TEST_CASE("pattern refusals land on their fields", "[schedules_view][meetings]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -1028,6 +1087,30 @@ TEST_CASE("a meeting removed in another tab answers the next press", "[schedules
 	CHECK(f.schedules.meetings_of(id).empty());
 }
 
+TEST_CASE("without scripts a meeting removed since its page was drawn leaves no form",
+          "[schedules_view][meetings]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	const auto        id = *f.schedules.create("Build season", "80");
+	const auto        a =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
+	auto widget = f.open(attendance::meeting_path(id, a));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "attendance-meeting-save") != nullptr);
+	REQUIRE(f.schedules.remove_meeting(id, a));
+	page.fill_meeting_for_test("2027-01-05", "16:00", "18:00");
+	page.save_meeting_for_test();
+	CHECK(page.summary_text() == "That meeting is no longer in the schedule.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-meeting-save") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-meeting-date") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-schedule-back") != nullptr);
+	CHECK(f.schedules.meetings_of(id).empty());
+}
+
 TEST_CASE("without scripts the pattern is a page in two steps", "[schedules_view][meetings]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -1198,9 +1281,16 @@ TEST_CASE("assigning ticked students with one from date", "[schedules_view][stud
 	page.open_assign_for_test();
 	page.assign_for_test();
 	CHECK(text_of(*widget, "attendance-assign-list-error") == "Choose at least one student.");
+	CHECK(attribute_of(*widget, "attendance-assign-list", "aria-invalid") == "true");
 	CHECK(f.schedules.assignments_of(id).empty());
 
+	// Fixed, and the list is no longer marked, though the from date now is.
 	page.tick_student_for_test(f.r.sam, true);
+	page.set_from_for_test("not a date");
+	page.assign_for_test();
+	CHECK(text_of(*widget, "attendance-assign-list-error").empty());
+	CHECK(attribute_of(*widget, "attendance-assign-list", "aria-invalid") != "true");
+
 	page.set_from_for_test("2027-02-01");
 	page.assign_for_test();
 	const auto assigned = f.schedules.assignments_of(id);
@@ -1228,6 +1318,37 @@ TEST_CASE("assigning ticked students with one from date", "[schedules_view][stud
 	CHECK(none.find(R"(id="attendance-assign-save")") == std::string::npos);
 	CHECK(none.find(R"(id="attendance-assign-from")") == std::string::npos);
 	CHECK(none.find(R"(id="attendance-assign-close")") != std::string::npos);
+}
+
+TEST_CASE("students assigned meanwhile in another tab are said to be already assigned",
+          "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	const auto                  id     = *f.schedules.create("Build season", "80");
+	auto                        widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+
+	// One ticked, assigned since by another tab.
+	page.open_assign_for_test();
+	page.tick_student_for_test(f.r.sam, true);
+	REQUIRE(f.schedules.assign(id, {f.r.sam}, 2026y / November / 2) == 1);
+	page.assign_for_test();
+	CHECK(toasts.said() == "Sam Student was already assigned.");
+	CHECK(f.schedules.assignments_of(id).size() == 1);
+
+	// Two ticked, both assigned since.
+	const auto ana = student(f.r, "ana", "Ana");
+	page.open_assign_for_test();
+	page.tick_student_for_test(ana, true);
+	page.tick_student_for_test(f.r.ria, true);
+	REQUIRE(f.schedules.assign(id, {ana, f.r.ria}, 2026y / November / 2) == 2);
+	page.assign_for_test();
+	CHECK(toasts.said() == "They were already assigned.");
+	CHECK(f.schedules.assignments_of(id).size() == 3);
 }
 
 TEST_CASE("a student who stopped being one is named and nothing is assigned", "[schedules_view][students]")

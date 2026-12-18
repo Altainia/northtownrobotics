@@ -14,6 +14,11 @@
 #include "widgets/actor_check.hpp"
 #include "widgets/render_context.hpp"
 
+namespace Wt
+{
+	class WAnchor;
+}
+
 namespace ui
 {
 	class modal_dialog;
@@ -31,6 +36,10 @@ namespace attendance
 	// Whether this session runs scripts now.
 	bool schedules_scripted();
 
+	// A row's header cell (th scope="row") holding a page link to `path`
+	// named `label`: a schedule in the list, a student in the at-risk table.
+	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label);
+
 	// What every schedules screen keeps from the render_context, which is a
 	// stack local that dies when the render returns.
 	struct schedules_deps
@@ -41,6 +50,8 @@ namespace attendance
 		now_fn                                     now;
 		ui::actor_check                            check;
 		std::function<void(admin::carried_notice)> carry_notice;
+		// render_context::navigate: go_to's navigation.
+		std::function<void(const std::string&)> navigate;
 		// The signed-in account, the actor Assign students reads the roster
 		// as.
 		long long viewer{0};

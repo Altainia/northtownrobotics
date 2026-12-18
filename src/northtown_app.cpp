@@ -1309,7 +1309,8 @@ render_context northtown_app::make_render_context()
 	    },
 	  .account_notice = m_account_notice,
 	  .carry_notice   = [this](admin::carried_notice notice) { m_carried.leave(std::move(notice)); },
-	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); }};
+	  .show_live      = [this](ui::live_screen* screen) { show_live(screen); },
+	  .navigate       = [this](const std::string& path) { navigate_now(path); }};
 }
 
 void northtown_app::show_not_found()

@@ -693,6 +693,25 @@ TEST_CASE("the student's Lettering requirements is closed on every render", "[st
 	CHECK(details_tag(render(*again), "lettering").find("open") == std::string::npos);
 }
 
+TEST_CASE("with no time zone, the student's own record says so and folds no lettering",
+          "[student_record_view][lettering]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	const two_schedules s{f};
+	f.sign_in(f.sam, auth::role::student);
+	const zone_unset_in_scope unset;
+	auto                      widget = f.open_sam();
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "attendance-no-zone").find("NORTHTOWN_TIMEZONE") != std::string::npos);
+	const auto html = render(*widget);
+	CHECK(html.find("id=\"lettering\"") == std::string::npos);
+	CHECK(html.find("Lettering requirements") == std::string::npos);
+	CHECK(html.find("id=\"lettering-" + std::to_string(s.alpha) + "\"") == std::string::npos);
+}
+
 TEST_CASE("a student with no assignment sees no Lettering requirements", "[student_record_view][lettering]")
 {
 	Wt::Test::WTestEnvironment environment;

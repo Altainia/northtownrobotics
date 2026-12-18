@@ -235,6 +235,7 @@ namespace attendance
 		struct assign_fields
 		{
 			std::vector<std::pair<long long, Wt::WCheckBox*>> students;
+			Wt::WContainerWidget*                             list{nullptr}; // the fieldset
 			Wt::WText*                                        list_error{nullptr};
 			form_field                                        from;
 		};

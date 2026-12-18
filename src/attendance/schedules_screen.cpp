@@ -10,12 +10,24 @@
 #include "attendance/schedules_view.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace attendance
 {
 	bool schedules_scripted()
 	{
 		return Wt::WApplication::instance()->environment().ajax();
+	}
+
+	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label)
+	{
+		auto* const cell = row->addNew<Wt::WContainerWidget>();
+		cell->setHtmlTagName("th");
+		cell->setAttributeValue("scope", "row");
+		auto* const link = cell->addNew<Wt::WAnchor>(ui::page_link(path));
+		ui::set_plain_text(link, label);
+		return link;
 	}
 
 	schedules_deps schedules_deps_of(const render_context& ctx, now_fn now)
@@ -26,6 +38,7 @@ namespace attendance
 		                      .now          = std::move(now),
 		                      .check        = ui::make_actor_check(ctx),
 		                      .carry_notice = ctx.carry_notice,
+		                      .navigate     = ctx.navigate,
 		                      .viewer       = ctx.session.user_id};
 	}
 
@@ -113,13 +126,13 @@ namespace attendance
 		{
 			dialog->close();
 		}
-		// As northtown_app::navigate_now: marked new but not rendered, so a
-		// post without JavaScript is answered with a 302 to `path`, in this
-		// session, which keeps the carried notice (setInternalPath(path, true)
-		// records it as rendered too, and the address stayed on the form's).
-		// The emit draws the page at `path` in place of this screen.
-		auto* const app = Wt::WApplication::instance();
-		app->setInternalPath(path, false);
-		app->internalPathChanged().emit(app->internalPath());
+		// The application's own navigation (render_context::navigate): a post
+		// without JavaScript is answered with a 302 to `path` in this
+		// session, which keeps the carried notice, and the page at `path` is
+		// drawn in place of this screen.
+		if(m_deps.navigate)
+		{
+			m_deps.navigate(path);
+		}
 	}
 } // namespace attendance

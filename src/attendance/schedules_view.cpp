@@ -199,20 +199,15 @@ namespace attendance
 					return;
 				}
 				const auto now  = now_from(m_deps.now);
-				auto*      rows = ui::add_scrolling_table(
-          host, "Lettering schedules",
-          {"Schedule", "First meeting", "Last meeting", "Students", "Close or can't reach"},
-          "admin-table attendance-schedules-list");
+				auto*      rows = ui::add_scrolling_table(host, "Lettering schedules",
+				                                          {"Schedule", "First meeting", "Last meeting", "Students", "Behind"},
+				                                          "admin-table attendance-schedules-list");
 				for(const auto& summary: all)
 				{
 					auto* const tr = add_row(rows);
 					tr->setId("attendance-schedule-row-" + std::to_string(summary.schedule.id));
-					auto* const name = tr->addNew<Wt::WContainerWidget>();
-					name->setHtmlTagName("th");
-					name->setAttributeValue("scope", "row");
-					auto* const link = name->addNew<Wt::WAnchor>(ui::page_link(schedule_path(summary.schedule.id)));
-					link->setId("attendance-schedule-link-" + std::to_string(summary.schedule.id));
-					ui::set_plain_text(link, summary.schedule.name);
+					add_row_header_link(tr, schedule_path(summary.schedule.id), summary.schedule.name)
+					  ->setId("attendance-schedule-link-" + std::to_string(summary.schedule.id));
 
 					const auto day = [this](const std::optional<meeting>& m) {
 						return m.has_value() ? display::short_date(m->day, m_deps.formats, true) : std::string{"None yet"};
@@ -225,7 +220,10 @@ namespace attendance
 					{
 						for(const auto& row: risk_rows_for(m_db, m_deps.store, m_deps.users, summary.schedule, now, *zone))
 						{
-							if(row.s == standing::close || row.s == standing::cant_reach)
+							// Behind: Close or Can't reach while meetings are to
+							// come, and Did not letter once none are, so an
+							// ended schedule still shows who fell short.
+							if(row.s == standing::close || row.s == standing::cant_reach || row.s == standing::did_not_letter)
 							{
 								++at_risk;
 							}

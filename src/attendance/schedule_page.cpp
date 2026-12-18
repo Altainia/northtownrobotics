@@ -147,6 +147,23 @@ namespace attendance
 			       display::clock(std::chrono::seconds{other.end}, formats) + ".";
 		}
 
+		// " 1 date was skipped: its start time does not exist that day (the
+		// clocks go forward).", or "is skipped" before Add; nothing for 0.
+		std::string no_time_text(int n, bool done)
+		{
+			if(n <= 0)
+			{
+				return {};
+			}
+			if(n == 1)
+			{
+				return std::string{" 1 date "} + (done ? "was" : "is") +
+				       " skipped: its start time does not exist that day (the clocks go forward).";
+			}
+			return " " + std::to_string(n) + " dates " + (done ? "were" : "are") +
+			       " skipped: their start times do not exist those days (the clocks go forward).";
+		}
+
 		std::string pattern_added_text(const pattern_added& a)
 		{
 			auto out = "Added " + count_of(static_cast<std::size_t>(a.added), "meeting", "meetings") + ".";
@@ -158,12 +175,7 @@ namespace attendance
 			{
 				out += " " + std::to_string(a.skipped) + " were skipped: they overlap meetings already in the schedule.";
 			}
-			return out;
-		}
-
-		std::string percent_or(const std::optional<int>& value, std::string_view none)
-		{
-			return value.has_value() ? std::to_string(*value) + "%" : std::string{none};
+			return out + no_time_text(a.no_time, true);
 		}
 
 		Wt::WAnchor* add_back_link(Wt::WContainerWidget* parent)
@@ -292,6 +304,16 @@ namespace attendance
 			{
 				return;
 			}
+			if(m_mode == mode::meeting)
+			{
+				// Removed since: the summary says so, and there is nothing to
+				// edit (as a student's page does).
+				const auto meetings = m_db.meetings_of(m_id);
+				if(std::ranges::find(meetings, m_meeting.meeting_id, &meeting::id) == meetings.end())
+				{
+					return;
+				}
+			}
 			auto* const form = host->addNew<Wt::WContainerWidget>();
 			if(m_mode == mode::pattern)
 			{
@@ -410,19 +432,11 @@ namespace attendance
 		{
 			auto* const tr = add_row(body);
 			tr->setId("attendance-at-risk-" + std::to_string(row.user_id));
-			auto* const name = tr->addNew<Wt::WContainerWidget>();
-			name->setHtmlTagName("th");
-			name->setAttributeValue("scope", "row");
-			auto* const link = name->addNew<Wt::WAnchor>(ui::page_link(record_path(row.user_id)));
-			ui::set_plain_text(link, row.name);
-			add_cell(tr, percent_or(so_far_percent(row.f), "No meetings yet"));
-			add_cell(tr, percent_or(best_possible_percent(row.f), "—"));
+			add_row_header_link(tr, record_path(row.user_id), row.name);
+			add_cell(tr, percent(so_far_percent(row.f), "No meetings yet"));
+			add_cell(tr, percent(best_possible_percent(row.f)));
 			add_cell(tr, needs_text(row.f, s.threshold));
-			auto* const standing_cell = ui::add_data_cell(tr);
-			auto* const pill          = standing_cell->addNew<Wt::WText>();
-			ui::set_plain_text(pill, standing_text(row.s, row.f, s.threshold));
-			pill->setInline(true);
-			pill->setStyleClass("lettering-standing lettering-standing-" + std::string{standing_slug(row.s)});
+			add_standing_pill(ui::add_data_cell(tr), row.s, row.f, s.threshold);
 		}
 	}
 
@@ -841,6 +855,7 @@ namespace attendance
 			count +=
 			  " " + std::to_string(plan.skipped) + " dates are skipped: they overlap meetings already in the schedule.";
 		}
+		count += no_time_text(plan.no_time, false);
 		// Before the actions, which it explains.
 		ui::add_paragraph(holder, count)->setId("attendance-pattern-count");
 
@@ -948,7 +963,9 @@ namespace attendance
 		}
 
 		const pattern p{.days = m_pattern.days, .start = *start, .end = *end, .first = *first, .last = *last};
-		const auto    plan = plan_pattern(p, m_db.meetings_of(m_id));
+		// The team's zone, as Add plans it under the lock, so the count is
+		// what Add adds.
+		const auto plan = plan_pattern(p, m_db.meetings_of(m_id), team_zone().value_or(nullptr));
 		if(!plan)
 		{
 			const auto why = schedule_refusal(plan.error());
@@ -1443,6 +1460,10 @@ namespace attendance
 		// Every Student not yet assigned, by name.
 		const auto                 assigned = m_db.assignments_of(m_id);
 		std::vector<named_student> candidates;
+		// list_users answers only a manage_users holder (empty otherwise),
+		// which every view_attendance role is today: were the two ever split,
+		// this list would say "Every student is already assigned." to a coach
+		// who may assign but not list accounts.
 		for(const auto& user: m_deps.users.list_users(auth::actor::user(m_deps.viewer)))
 		{
 			if(user.user_role == auth::role::student &&
@@ -1474,6 +1495,7 @@ namespace attendance
 		}
 
 		auto* const list = holder->addNew<Wt::WContainerWidget>();
+		f.list           = list;
 		list->setHtmlTagName("fieldset");
 		list->setId("attendance-assign-list");
 		list->setStyleClass("field attendance-assign-list");
@@ -1577,6 +1599,7 @@ namespace attendance
 		}
 		m_assign.from = text_of(f.from);
 		f.list_error->setText("");
+		f.list->setAttributeValue("aria-invalid", "");
 		clear_field_error(f.from);
 
 		first_refusal refused;
@@ -1584,6 +1607,8 @@ namespace attendance
 		{
 			refused.sentence = "Choose at least one student.";
 			f.list_error->setText(Wt::WString::fromUTF8(refused.sentence));
+			// As set_field_error marks a field: the words, and the list itself.
+			f.list->setAttributeValue("aria-invalid", "true");
 		}
 		const auto from = parse_iso_day(m_assign.from);
 		if(!from)
@@ -1619,7 +1644,12 @@ namespace attendance
 				return;
 			}
 		}
-		const auto text = "Assigned " + count_of(static_cast<std::size_t>(*done), "student", "students") + ".";
+		// None newly assigned: every one ticked was assigned meanwhile (in
+		// another tab), their from date kept.
+		const auto text =
+		  *done > 0 ? "Assigned " + count_of(static_cast<std::size_t>(*done), "student", "students") + "."
+		  : m_assign.ticked.size() == 1 ? person_name(m_deps.users, m_assign.ticked.front()) + " was already assigned."
+		                                : std::string{"They were already assigned."};
 		if(!in_popup())
 		{
 			go_to(schedule_path(m_id), text, "attendance-assign-open", nullptr);

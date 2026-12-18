@@ -3913,8 +3913,9 @@ with the terminal's builders. What it deliberately does, and does not do:
   card row offers **Correct…**. A student who forgets often reads lower than they are until then.
 - **Meeting times are wall times in the team's zone**, so a meeting across a daylight-saving change
   is its real length (an hour shorter or longer), and a student there throughout still has 100%. A
-  single meeting inside the spring-forward gap is refused; a pattern skips such dates and counts
-  them.
+  single meeting inside the spring-forward gap is refused; a pattern skips such dates, counts
+  them apart from the dates it skips for overlapping, and says so in its own sentence at Next and
+  after Add ("its start time does not exist that day (the clocks go forward)").
 - **No time zone, no schedules.** With `NORTHTOWN_TIMEZONE` unset the schedules screens and the
   record's cards show the same notice as every attendance screen, never figures in UTC, so a card
   never disagrees with the record it sits on (confirmed with the coaches, 2026-12-18).
@@ -3924,7 +3925,8 @@ with the terminal's builders. What it deliberately does, and does not do:
   and a pattern's count is planned again).
 - **The chart's hidden labels need a screen-reader check before release** (NVDA and VoiceOver):
   the bars, the threshold and the running line are drawn on the server with each bar's words
-  visually hidden, and only DOM order and axe are checked by the suite.
+  visually hidden (an ended meeting's ending ", running N%", the line's value after it), and only
+  DOM order and axe are checked by the suite.
 
 ## The layout overhaul
 
