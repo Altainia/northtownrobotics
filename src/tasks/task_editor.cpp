@@ -123,18 +123,21 @@ namespace tasks
 		setStyleClass("task-editor");
 		// Once, not per rebuild: the menu it closes is rebuilt, the signal is not.
 		m_more_outside.pressed().connect([this] { close_more(false); });
+		// The copy popup before the first draw, so the menu that draws Copy…
+		// knows it is there (Copying a task, spec 2026-12-17 Part 2): for
+		// create_tasks, never on a review task, which offers no Copy…. Built
+		// once, never in rebuild(), as the archive popup is.
+		if(const auto task = m_db.find_task(m_task_id);
+		   m_permissions.create_tasks && task.has_value() && !task->review.has_value())
+		{
+			m_copy_dialog = addNew<ui::modal_dialog>("task-copy-dialog", "Copy this task");
+		}
 		rebuild();
 		// The archive popup, built once with the page and never again (see
 		// the header): only its content is refilled, and that is plain divs.
 		if(m_permissions.archive_tasks)
 		{
 			m_dialog = addNew<ui::modal_dialog>("archive-dialog", "Archive this task?");
-		}
-		// The copy popup likewise (Copying a task, spec 2026-12-17 Part 2):
-		// for create_tasks, never on a review task, which offers no Copy….
-		if(m_permissions.create_tasks && !m_review_locked)
-		{
-			m_copy_dialog = addNew<ui::modal_dialog>("task-copy-dialog", "Copy this task");
 		}
 	}
 

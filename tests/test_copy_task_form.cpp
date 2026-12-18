@@ -486,3 +486,29 @@ TEST_CASE("without scripts Copy… is a link to the copy page", "[copy_task_form
 	CHECK(tag.find("tasks/" + std::to_string(fx.source) + "/copy\"") != std::string::npos);
 	CHECK(html.find("id=\"task-copy\"") < html.find("id=\"archive-toggle\""));
 }
+
+TEST_CASE("Copy… is never drawn without the popup it opens", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	form_fixture                fx{"copy-menu-no-popup"};
+
+	// Drawn for someone without create_tasks (no copy popup is built), whose
+	// re-check at a later press reads a coach: a save adopts the fresh
+	// permissions, and an archive then rebuilds the page and its menu.
+	const auto held    = auth::capabilities_for(auth::role::coach);
+	auto       drawn   = tasks::permissions_for(held, fx.db.settings());
+	drawn.create_tasks = false;
+	auto* const editor =
+	  app.root()->addNew<tasks::task_editor>(fx.db, fx.source, drawn, held, fixed_actor(held), fx.coach, fx.users);
+	REQUIRE_FALSE(editor->has_copy_control());
+	editor->set_title_for_test("Pack the big crate");
+	editor->save_for_test();
+	editor->press_archive_for_test();
+	REQUIRE(fx.db.find_task(fx.source)->is_archived);
+	editor->press_more_for_test();
+
+	CHECK_FALSE(editor->has_copy_control());
+	CHECK(render(*editor).find("id=\"task-copy\"") == std::string::npos);
+}

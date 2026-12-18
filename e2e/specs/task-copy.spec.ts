@@ -139,6 +139,19 @@ async function makeSource(page: Page, title: string): Promise<string> {
   return id!;
 }
 
+// A bare task made through the New task popup; answers its id.
+async function makePlainTask(page: Page, title: string): Promise<string> {
+  await gotoSettled(page, '/tasks');
+  await openNewTaskPopup(page);
+  await submitForm(page, [['#task-title', title]], '#task-create');
+  await expect(page.locator('#board-dialog')).toBeHidden();
+  await expectToast(page, 'Created.');
+  const href = await page.locator('.board-card', { hasText: title }).locator('a.card-title').getAttribute('href');
+  const id = new URL(href!, page.url()).pathname.match(/^\/tasks\/(\d+)$/)?.[1];
+  expect(id, `no task id in the ${title} card's href`).toBeTruthy();
+  return id!;
+}
+
 // "⋯", then Copy…: the popup open, its title focused.
 async function openCopyPopup(page: Page, scope = '') {
   await clickSettled(page, `${scope} #task-more`.trim());
@@ -242,6 +255,46 @@ test.describe('copying a task', () => {
     await expect(look.locator('#task-more')).toBeFocused();
   });
 
+  test('a title with an emoji is selected whole', async ({ page }) => {
+    test.setTimeout(90_000);
+    const title = `🤖 ${uniqueTitle('emoji')}`;
+    const source = await makePlainTask(page, title);
+    await gotoSettled(page, `/tasks/${source}`);
+    await openCopyPopup(page);
+    const value = `Copy of ${title}`;
+    await expect(page.locator('#copy-title')).toHaveValue(value);
+    // JavaScript's length counts UTF-16 units, as the selection does: the
+    // emoji is two of them.
+    await expect.poll(() => titleSelection(page)).toEqual([0, value.length, value.length]);
+    // Typing replaces all of it.
+    await page.keyboard.type('Spare robot');
+    await expect(page.locator('#copy-title')).toHaveValue('Spare robot');
+  });
+
+  test('Create copy and open from the quick look opens the copy on a live page', async ({ page }) => {
+    test.setTimeout(90_000);
+    const title = uniqueTitle('quick open');
+    const source = await makePlainTask(page, title);
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    await openCopyPopup(page, '#board-dialog');
+    await clickSettled(page, '#copy-create-open');
+    await expect(page).toHaveURL(new RegExp(`/tasks/(?!${source}$)\\d+$`));
+    await expect(page.locator('h1')).toHaveText(`Copy of ${title}`);
+    await waitForDomQuiet(page);
+    // No popup is left open, and nothing on the page is inert.
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.querySelector('[inert]') === null)).toBe(true);
+    const board = page.locator('.task-breadcrumb a', { hasText: 'Task board' });
+    await board.focus();
+    await expect(board).toBeFocused();
+    await board.click();
+    await expect(page).toHaveURL(/\/tasks$/);
+  });
+
   test('Escape on the copy popup asks only when the title was changed', async ({ page }) => {
     test.setTimeout(90_000);
     const title = uniqueTitle('escape');
@@ -266,18 +319,10 @@ test.describe('copying a task', () => {
   test('the copy popup holds a long title on a phone', async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 390, height: 844 });
-    const title = 'x'.repeat(200);
-    await gotoSettled(page, '/tasks');
-    await openNewTaskPopup(page);
-    await submitForm(page, [['#task-title', title]], '#task-create');
-    await expect(page.locator('#board-dialog')).toBeHidden();
-    await expectToast(page, 'Created.');
-    const href = await page
-      .locator('.board-card', { hasText: title })
-      .first()
-      .locator('a.card-title')
-      .getAttribute('href');
-    const source = new URL(href!, page.url()).pathname.match(/^\/tasks\/(\d+)$/)![1];
+    // Unbroken and 200 characters long, and this run's own.
+    const unique = randomUUID().replace(/-/g, '');
+    const title = unique + 'x'.repeat(200 - unique.length);
+    const source = await makePlainTask(page, title);
     const fits = () =>
       page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -362,5 +407,22 @@ test.describe('a student without the task grant', () => {
     } finally {
       await studentContext.close();
     }
+  });
+});
+
+test.describe('the archive popup', () => {
+  test.use({ storageState: copyCoachStateFile });
+
+  test('Escape on the archive popup returns the focus to the "⋯"', async ({ page }) => {
+    test.setTimeout(90_000);
+    const source = await makePlainTask(page, uniqueTitle('archive escape'));
+    await gotoSettled(page, `/tasks/${source}`);
+    await openTaskMenu(page);
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await waitForDomQuiet(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#archive-dialog')).toBeHidden();
+    await expect(page.locator('#task-more')).toBeFocused();
   });
 });

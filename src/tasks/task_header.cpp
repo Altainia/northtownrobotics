@@ -176,8 +176,10 @@ namespace tasks
 		m_more_menu->setId("task-more-menu");
 		m_more_menu->hide();
 
-		// Copy… first: it is offered on a live and an archived task alike.
-		if(m_permissions.create_tasks)
+		// Copy… first: it is offered on a live and an archived task alike,
+		// and only when the editor holds the popup it opens (built in the
+		// constructor, for the permissions the editor was drawn with).
+		if(m_permissions.create_tasks && m_copy_dialog != nullptr)
 		{
 			auto* const item = add_tag(m_more_menu, "li", "");
 			auto* const copy = ui::add_menu_item(item, {}, "task-copy");
@@ -379,13 +381,7 @@ namespace tasks
 		{
 			return;
 		}
-		// Focus returns to the "⋯" when the popup closes: the menu item that
-		// opened it is hidden with the menu.
 		close_more(false);
-		if(m_more != nullptr)
-		{
-			m_dialog->return_focus_to(*m_more);
-		}
 
 		auto* const content = m_dialog->content();
 		content->clear();
@@ -398,6 +394,13 @@ namespace tasks
 		  own_link_mode(), mention_names_json(board_roster(m_users, m_viewer_id), m_viewer_id));
 		m_dialog->set_title("Archive this task?");
 		m_dialog->open();
+		// Focus returns to the "⋯" when the popup closes: the menu item that
+		// opened it is hidden with the menu. After open(), which forgets any
+		// target named for an earlier use.
+		if(m_more != nullptr)
+		{
+			m_dialog->return_focus_to(*m_more);
+		}
 		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_archive_form->first_control()))
 		{
 			first->setFocus();
@@ -440,7 +443,9 @@ namespace tasks
 		if(auto* const title = m_copy_form->title_control())
 		{
 			title->setFocus();
-			title->setSelection(0, title->text().value().size());
+			// In code points: Wt's setUnicodeSelectionRange turns them into the
+			// browser's UTF-16 units, so an emoji is counted once here.
+			title->setSelection(0, static_cast<int>(title->text().value().size()));
 		}
 	}
 
