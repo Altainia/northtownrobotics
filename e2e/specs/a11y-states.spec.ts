@@ -7922,7 +7922,8 @@ async function signIn(page: Page, who: { username: string; password: string }) {
 // may be (200 characters). Made through the board's New task popup and the
 // panel's own controls, in a scripted browser of the coach's own (an
 // unscripted state's page cannot drive the popup), the first time a state
-// asks for it; read off the board after that.
+// asks for it; read off /tasks/mine after that. Assigned to the coach, so it
+// is never one of the shared board's unassigned tasks.
 const CHECKLIST_NAME = 'Packing';
 const CHECKLIST_TICKED = 'Gaffer tape';
 const CHECKLIST_UNTICKED = 'Zip ties';
@@ -7933,16 +7934,19 @@ function checklistTaskTitle(scheme: Scheme): string {
 }
 
 function checklistTaskCard(page: Page, scheme: Scheme) {
-  return page.locator('.board-card', { hasText: checklistTaskTitle(scheme) }).locator('a.card-title').first();
+  return page.locator('.board-card', { hasText: checklistTaskTitle(scheme) }).locator('a.card-title');
 }
 
 async function checklistTaskPath(page: Page, scheme: Scheme): Promise<string> {
   const title = checklistTaskTitle(scheme);
-  await gotoSettled(page, '/tasks');
-  if ((await checklistTaskCard(page, scheme).count()) === 0) {
+  await gotoSettled(page, '/tasks/mine');
+  const found = await checklistTaskCard(page, scheme).count();
+  expect(found, `more than one ${title} card on /tasks/mine`).toBeLessThanOrEqual(1);
+  if (found === 0) {
     await asCoachElsewhere(page, async (maker) => {
-      await gotoSettled(maker, '/tasks');
+      await gotoSettled(maker, '/tasks/mine');
       await openNewTaskPopup(maker);
+      await addAssignee(maker, a11yCoachCredentials.username, '#task-assignees');
       await submitForm(maker, [['#task-title', title]], '#task-create');
       await expect(maker.locator('#board-dialog')).toBeHidden();
       await expectToast(maker, 'Created.');
@@ -7964,7 +7968,7 @@ async function checklistTaskPath(page: Page, scheme: Scheme): Promise<string> {
         .check();
       await expect(maker.locator(`#checklist-${cid}-count`)).toHaveText('1 of 3');
     });
-    await gotoSettled(page, '/tasks');
+    await gotoSettled(page, '/tasks/mine');
   }
   return cardPath(page, scheme);
 }
