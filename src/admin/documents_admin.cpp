@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WButtonGroup.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WEnvironment.h>
@@ -9,6 +10,7 @@
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WRadioButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
@@ -32,6 +34,7 @@
 #include "attendance/team_clock.hpp"
 #include "documents/document_store.hpp"
 #include "documents/highlight.hpp"
+#include "documents/link_address.hpp"
 #include "media/file_types.hpp"
 #include "media/request_limit.hpp"
 #include "tasks/attachment_limits.hpp"
@@ -63,6 +66,20 @@ namespace admin
 		constexpr std::string_view no_heading_yet   = "Add a heading first.";
 		constexpr std::string_view upload_note =
 		  "Files are shared exactly as uploaded, including any location a camera saved in a photo.";
+		// Beside a link's address: its roles only hide it.
+		constexpr std::string_view link_note =
+		  "Who can open it only hides this link on Documents. Anyone with the address can still open the page.";
+		// The Type cell: a file's type and size, or "Link, <host>" ("Link"
+		// alone when no host can be read).
+		std::string type_cell(const documents::document_entry& d)
+		{
+			if(!d.is_link())
+			{
+				return documents::type_and_size(d);
+			}
+			const auto host = documents::meta_line(d);
+			return host == "Link" ? host : "Link, " + host;
+		}
 		// What a refusal of administer_site says it may no longer do.
 		constexpr std::string_view permission_phrase = "manage team documents";
 
@@ -262,9 +279,10 @@ namespace admin
 		{
 			return ui::confirmation{
 			  .question     = "Delete " + d.title + "?",
-			  .explanation  = "Members will no longer be able to download it.",
+			  .explanation  = d.is_link() ? "Members will no longer see this link. The page it points to is not changed."
+			                              : "Members will no longer be able to download it.",
 			  .safe_label   = "Cancel",
-			  .action_label = "Delete document",
+			  .action_label = d.is_link() ? "Delete link" : "Delete document",
 			  .action_kind  = ui::button_kind::destructive,
 			  .id           = "documents-delete-document",
 			  .must_type    = std::nullopt,
@@ -478,15 +496,48 @@ namespace admin
 		ui::track_dirty(this, std::string{document_form_id});
 		m_status.attach(this, m_options.summary_id, false);
 
+		m_editing_link = editing.has_value() && editing->is_link();
+		if(m_editing_link)
+		{
+			add_link_part(this, editing->url);
+		}
 		if(!editing.has_value())
 		{
+			// A file or a link: one choice, then each one's part. With
+			// scripts the stylesheet shows the chosen part alone; without,
+			// both are drawn and deliver() reads only the chosen one.
+			auto* const source = addNew<Wt::WContainerWidget>();
+			source->setHtmlTagName("fieldset");
+			source->setId("documents-source");
+			source->setStyleClass("field documents-source");
+			ui::add_tagged(source, "legend", "What to add");
+			m_source          = std::make_shared<Wt::WButtonGroup>();
+			const auto option = [this, source](const std::string& id, const std::string& words) {
+				auto* const row = source->addNew<Wt::WContainerWidget>();
+				row->setStyleClass("documents-source-option");
+				auto* const button = row->addNew<Wt::WRadioButton>();
+				button->setId(id);
+				m_source->addButton(button);
+				auto* const label = row->addNew<Wt::WLabel>();
+				ui::set_plain_text(label, words);
+				label->setBuddy(button);
+				return button;
+			};
+			auto* const file_choice = option("documents-source-file", "A file");
+			m_source_link           = option("documents-source-link", "A link");
+			m_source->setCheckedButton(file_choice);
+
+			auto* const file_part = addNew<Wt::WContainerWidget>();
+			file_part->setId("documents-file-part");
+			file_part->setStyleClass("documents-source-part");
+
 			// WFileUpload is not a WFormWidget, so add_form_field cannot label
 			// it; a <label> around it does, whatever element its Ajax upgrade
 			// puts the real <input> in (upload_form.cpp says why at length).
 			// The label and its circled "?" side by side: the "?" is never
 			// inside the <label> (a button in a <label> would be what it
 			// labels).
-			auto* const file_field = addNew<Wt::WContainerWidget>();
+			auto* const file_field = file_part->addNew<Wt::WContainerWidget>();
 			file_field->setStyleClass("documents-file-field");
 			auto* const group = file_field->addNew<Wt::WContainerWidget>();
 			group->setHtmlTagName("label");
@@ -509,8 +560,8 @@ namespace admin
 			m_file->setAttributeValue("aria-describedby", "documents-file-help-text");
 			hide_upload_iframe(group, m_file);
 
-			ui::add_paragraph(this, std::string{upload_note}, "field-help")->setId("documents-upload-note");
-			m_file_error = addNew<Wt::WText>();
+			ui::add_paragraph(file_part, std::string{upload_note}, "field-help")->setId("documents-upload-note");
+			m_file_error = file_part->addNew<Wt::WText>();
 			m_file_error->setTextFormat(Wt::TextFormat::Plain);
 			m_file_error->setId("documents-file-error");
 			m_file_error->setInline(false);
@@ -518,13 +569,15 @@ namespace admin
 			// A scripted_slot, so /admin/documents/new loaded as plain HTML
 			// gains the preview when the page upgrades; without scripts there
 			// is nothing to say in its place.
-			addNew<ui::scripted_slot>(
+			file_part->addNew<ui::scripted_slot>(
 			  [group](Wt::WContainerWidget* slot) { add_upload_preview(slot, group, "documents-file"); },
 			  [](Wt::WContainerWidget*) {});
 
 			m_file->changed().connect([this] { m_file_chosen = true; });
 			m_file->uploaded().connect([this] { uploaded(); });
 			m_file->fileTooLarge().connect([this](::int64_t) { server_refused(); });
+
+			add_link_part(this, {});
 		}
 
 		auto title = std::make_unique<Wt::WLineEdit>();
@@ -608,6 +661,28 @@ namespace admin
 		save->clicked().connect([this] { press_save(); });
 	}
 
+	void document_form::add_link_part(Wt::WContainerWidget* parent, const std::string& url)
+	{
+		auto* const part = parent->addNew<Wt::WContainerWidget>();
+		part->setId("documents-link-part");
+		part->setStyleClass("documents-source-part");
+		// No type="url": the browser's own check would stop the press before
+		// the server could say what is wrong in the site's words.
+		auto address = std::make_unique<Wt::WLineEdit>();
+		address->setAttributeValue("autocomplete", "off");
+		address->setAttributeValue("inputmode", "url");
+		address->setValueText(Wt::WString::fromUTF8(url));
+		m_url = add_form_field(part, "documents-url", "Address", std::move(address), true);
+		ui::add_paragraph(part, std::string{link_note}, "field-help")->setId("documents-url-note");
+		m_url.control->setAttributeValue("aria-describedby", "documents-url-note documents-url-error");
+	}
+
+	bool document_form::adding_link() const
+	{
+		return !m_options.editing.has_value() && m_source != nullptr && m_source_link != nullptr &&
+		       m_source->checkedButton() == m_source_link;
+	}
+
 	std::string document_form::read_spool()
 	{
 		if(m_file == nullptr || m_file->empty())
@@ -641,7 +716,8 @@ namespace admin
 		{
 			return;
 		}
-		if(m_file == nullptr)
+		// A link sends no file, even one chosen in the hidden file part.
+		if(m_file == nullptr || adding_link())
 		{
 			deliver({}, {});
 			return;
@@ -691,6 +767,10 @@ namespace admin
 		if(m_file_error != nullptr)
 		{
 			m_file_error->setText("");
+		}
+		if(m_url.control != nullptr)
+		{
+			clear_field_error(m_url);
 		}
 	}
 
@@ -763,8 +843,27 @@ namespace admin
 			refusals.push_back(sentence);
 		}
 
+		// A link, added or edited: its address, completed. A file's checks
+		// are not run for one.
+		const bool  link = m_editing_link || adding_link();
+		std::string url;
+		if(link)
+		{
+			const auto address = documents::link_address_from(m_url.control->valueText().toUTF8());
+			if(address)
+			{
+				url = *address;
+			}
+			else
+			{
+				const auto sentence = std::string{documents::address_sentence(address.error())};
+				set_field_error(m_url, sentence);
+				refusals.push_back(sentence);
+			}
+		}
+
 		std::optional<documents::accepted_document> accepted;
-		if(adding)
+		if(adding && !link)
 		{
 			const auto                                               limit_mb = tasks::attachment_ceiling_mb();
 			std::expected<documents::accepted_document, std::string> file =
@@ -794,9 +893,19 @@ namespace admin
 		  .title       = title,
 		  .description = text::trim_copy(m_description.control->valueText().toUTF8()),
 		  .roles       = roles,
+		  .url         = url,
 		};
+		if(link)
+		{
+			// What is stored, back in the field: a bare host gains https://.
+			m_url.control->setValueText(Wt::WString::fromUTF8(url));
+		}
 		std::expected<long long, documents::document_error> result = std::unexpected{documents::document_error::busy};
-		if(adding)
+		if(adding && link)
+		{
+			result = m_deps.db.insert_link(fields, m_deps.session.user_id);
+		}
+		else if(adding)
 		{
 			result = documents::add_document(m_deps.db, m_deps.media_dir,
 			                                 documents::new_document{.fields          = fields,
@@ -1182,7 +1291,7 @@ namespace admin
 			// list with nothing highlighted is no wider than it was; a pill
 			// in it reads beside the title.
 			ui::add_header_cell(header_row, "Highlight")->setStyleClass("visually-hidden");
-			for(const auto* const label: {"Type and size", "Who can open it", "Actions"})
+			for(const auto* const label: {"Type", "Who can open it", "Actions"})
 			{
 				ui::add_header_cell(header_row, label);
 			}
@@ -1246,7 +1355,7 @@ namespace admin
 			ui::add_text(state, " " + highlight_end_words(d, m_deps.formats), "documents-highlight-end")
 			  ->setId("documents-highlight-end-" + key);
 		}
-		ui::add_cell(row, documents::type_and_size(d));
+		ui::add_cell(row, type_cell(d));
 
 		auto* const roles = ui::add_data_cell(row, "documents-admin-roles");
 		auto* const list  = roles->addNew<Wt::WContainerWidget>();

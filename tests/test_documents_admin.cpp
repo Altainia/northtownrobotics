@@ -7,6 +7,7 @@
 #include <Wt/WComboBox.h>
 #include <Wt/WFileUpload.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WRadioButton.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -1414,4 +1415,314 @@ TEST_CASE("a heading alone has no grip and is not marked for dragging", "[docume
 	const auto after = render(*screen);
 	CHECK(has(after, "id=\"documents-heading-grip-" + std::to_string(only) + "\""));
 	CHECK(has(after, "id=\"documents-heading-grip-" + std::to_string(other) + "\""));
+}
+
+// ── Links as team documents (spec 2026-12-17-document-links-design.md) ──────
+
+namespace
+{
+	const std::string url_note =
+	  "Who can open it only hides this link on Documents. Anyone with the address can still open the page.";
+
+	long long add_link(documents_admin_fixture& f, long long heading, const std::string& title,
+	                   const std::string& url)
+	{
+		const auto id = f.db.insert_link(documents::document_fields{.heading_id  = heading,
+		                                                            .title       = title,
+		                                                            .description = {},
+		                                                            .roles       = role_bit(auth::role::parent),
+		                                                            .url         = url},
+		                                 f.coach_id);
+		REQUIRE(id.has_value());
+		return *id;
+	}
+
+	void choose_source(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const radio = find_by_id<Wt::WRadioButton>(root, id);
+		REQUIRE(radio != nullptr);
+		REQUIRE(radio->group() != nullptr);
+		radio->group()->setCheckedButton(radio);
+	}
+
+	bool documents_dir_empty(const documents_admin_fixture& f)
+	{
+		const auto dir = f.fixture.media_root / "documents";
+		return !std::filesystem::exists(dir) || std::filesystem::is_empty(dir);
+	}
+} // namespace
+
+TEST_CASE("document links: the add popup offers A file or A link, A file chosen, with the address and its note",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	auto                        screen = f.open();
+
+	click(*screen, "documents-add-" + std::to_string(trips));
+	const auto html = render(*screen);
+	for(const auto* id: {"documents-source", "documents-source-file", "documents-source-link", "documents-file-part",
+	                     "documents-file", "documents-link-part", "documents-url", "documents-url-note"})
+	{
+		INFO(id);
+		CHECK(has(html, "id=\"" + std::string{id} + "\""));
+	}
+	CHECK(has(html, ">What to add<"));
+	CHECK(has(html, ">A file<"));
+	CHECK(has(html, ">A link<"));
+	CHECK(find_by_id<Wt::WRadioButton>(*screen, "documents-source-file")->isChecked());
+	CHECK_FALSE(find_by_id<Wt::WRadioButton>(*screen, "documents-source-link")->isChecked());
+	CHECK(text_of(*screen, "documents-url-note") == url_note);
+	auto* const url = find_by_id<Wt::WFormWidget>(*screen, "documents-url");
+	REQUIRE(url != nullptr);
+	CHECK(url->attributeValue("aria-describedby") == "documents-url-note documents-url-error");
+	CHECK(url->attributeValue("inputmode") == "url");
+	CHECK(url->attributeValue("autocomplete") == "off");
+	CHECK_FALSE(has(html, "type=\"url\""));
+	// The choice comes first, then the file's part, then the link's.
+	CHECK(at(html, "id=\"documents-source\"") < at(html, "id=\"documents-file-part\""));
+	CHECK(at(html, "id=\"documents-file-part\"") < at(html, "id=\"documents-link-part\""));
+	CHECK(at(html, "id=\"documents-link-part\"") < at(html, "id=\"documents-title\""));
+}
+
+TEST_CASE("document links: a link is added with a bare host completed, and Edit shows its address and no choice",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	auto                        screen = f.open();
+
+	click(*screen, "documents-add-" + std::to_string(trips));
+	choose_source(*screen, "documents-source-link");
+	type_into(*screen, "documents-title", "Game manual");
+	type_into(*screen, "documents-url", "frc-manual.firstinspires.org/2027/manual.pdf");
+	tick(*screen, "documents-role-parent");
+	click(*screen, "documents-save");
+
+	const auto docs = f.db.documents();
+	REQUIRE(docs.size() == 1);
+	const auto& d = docs.front();
+	CHECK(d.kind == "link");
+	CHECK(d.url == "https://frc-manual.firstinspires.org/2027/manual.pdf");
+	CHECK(d.roles == role_bit(auth::role::parent));
+	CHECK(documents_dir_empty(f));
+	CHECK(test_support::toast_said() == "Added Game manual.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	const auto html = render(*screen);
+	CHECK(has(html, ">Type<"));
+	CHECK_FALSE(has(html, "Type and size"));
+	CHECK(has(html, ">Link, frc-manual.firstinspires.org<"));
+
+	click(*screen, "documents-edit-" + std::to_string(d.id));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+	CHECK(value_of(*screen, "documents-url") == "https://frc-manual.firstinspires.org/2027/manual.pdf");
+	const auto edit = render(*screen);
+	CHECK_FALSE(has(edit, "id=\"documents-source\""));
+	CHECK_FALSE(has(edit, "id=\"documents-file\""));
+	CHECK(has(edit, "id=\"documents-url-note\""));
+}
+
+TEST_CASE("document links: a refused address is said on its field, the rest kept, nothing added",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	const auto                  before = f.db.documents().size();
+	auto                        screen = f.open();
+
+	click(*screen, "documents-add-" + std::to_string(trips));
+	choose_source(*screen, "documents-source-link");
+	type_into(*screen, "documents-title", "Game manual");
+	type_into(*screen, "documents-url", "javascript:alert(1)");
+	click(*screen, "documents-save");
+
+	const std::string not_web = "Enter a web address, such as https://www.firstinspires.org.";
+	CHECK(text_of(*screen, "documents-url-error") == not_web);
+	CHECK(text_of(*screen, "documents-roles-error") == "Choose at least one role.");
+	const auto said = text_of(*screen, "documents-dialog-summary");
+	CHECK(said.find(not_web) != std::string::npos);
+	CHECK(said.find("Choose at least one role.") != std::string::npos);
+	CHECK(value_of(*screen, "documents-url") == "javascript:alert(1)");
+	CHECK(value_of(*screen, "documents-title") == "Game manual");
+	CHECK(f.db.documents().size() == before);
+	// The file's checks are not run for a link.
+	CHECK(text_of(*screen, "documents-file-error").empty());
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+
+	type_into(*screen, "documents-url", "   ");
+	tick(*screen, "documents-role-parent");
+	click(*screen, "documents-save");
+	CHECK(text_of(*screen, "documents-url-error") == "Enter the link's address.");
+	CHECK(f.db.documents().size() == before);
+}
+
+TEST_CASE("document links: Edit on a file never offers an address, and a link's edit never offers a file",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	const auto                  slip   = f.document(trips, "Permission slip");
+	const auto                  link   = add_link(f, trips, "Game manual", "https://www.firstinspires.org");
+	auto                        screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(slip));
+	{
+		const auto html = render(*screen);
+		for(const auto* id:
+		    {"documents-source", "documents-link-part", "documents-url", "documents-url-note", "documents-file"})
+		{
+			INFO(id);
+			CHECK_FALSE(has(html, "id=\"" + std::string{id} + "\""));
+		}
+	}
+	click(*screen, "documents-edit-" + std::to_string(link));
+	{
+		const auto html = render(*screen);
+		for(const auto* id: {"documents-source", "documents-file-part", "documents-file", "documents-upload-note"})
+		{
+			INFO(id);
+			CHECK_FALSE(has(html, "id=\"" + std::string{id} + "\""));
+		}
+		CHECK(has(html, "id=\"documents-url\""));
+	}
+
+	// The pages without JavaScript draw the same.
+	CHECK_FALSE(has(render(*f.open("/admin/documents/" + std::to_string(slip))), "id=\"documents-url\""));
+	const auto page = render(*f.open("/admin/documents/" + std::to_string(link)));
+	CHECK(has(page, "id=\"documents-url\""));
+	CHECK_FALSE(has(page, "id=\"documents-file\""));
+	CHECK_FALSE(has(page, "id=\"documents-source\""));
+}
+
+TEST_CASE("document links: a link's edit changes its address; a bad one is refused and keeps the old",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips  = f.heading("Field trips");
+	const auto                  link   = add_link(f, trips, "Game manual", "https://www.firstinspires.org");
+	auto                        screen = f.open();
+
+	click(*screen, "documents-edit-" + std::to_string(link));
+	type_into(*screen, "documents-url", "firstinspires.org/robotics/frc ");
+	click(*screen, "documents-save");
+	CHECK(f.db.find(link)->url == "https://firstinspires.org/robotics/frc");
+	CHECK(f.db.find(link)->kind == "link");
+	CHECK(test_support::toast_said() == "Saved Game manual.");
+
+	click(*screen, "documents-edit-" + std::to_string(link));
+	type_into(*screen, "documents-url", "file:///etc/passwd");
+	click(*screen, "documents-save");
+	CHECK(text_of(*screen, "documents-url-error") == "Enter a web address, such as https://www.firstinspires.org.");
+	CHECK(value_of(*screen, "documents-url") == "file:///etc/passwd");
+	CHECK(f.db.find(link)->url == "https://firstinspires.org/robotics/frc");
+	CHECK(find_by_id<ui::modal_dialog>(*screen, "documents-dialog")->is_open());
+}
+
+TEST_CASE("document links: a link's delete asks about the link, removes the row and no file",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips = f.heading("Field trips");
+	const auto                  link  = add_link(f, trips, "Game manual", "https://www.firstinspires.org");
+	// An orphan file under the link's id, as a failed file step could leave.
+	const auto orphan = documents::stored_path(f.fixture.media_root, link, "pdf");
+	std::filesystem::create_directories(orphan.parent_path());
+	std::ofstream{orphan, std::ios::binary} << "%PDF-1.4";
+	auto screen = f.open();
+
+	const std::string explanation = "Members will no longer see this link. The page it points to is not changed.";
+	click(*screen, "documents-delete-" + std::to_string(link));
+	REQUIRE(find_by_id<ui::modal_dialog>(*screen, "documents-confirm")->is_open());
+	CHECK(text_of(*screen, "documents-delete-document-explanation") == explanation);
+	auto* const action = find_by_id<Wt::WPushButton>(*screen, "documents-delete-document-action");
+	REQUIRE(action != nullptr);
+	CHECK(action->text().toUTF8() == "Delete link");
+	click(*screen, "documents-delete-document-action");
+	CHECK_FALSE(f.db.find(link).has_value());
+	CHECK(std::filesystem::exists(orphan));
+	CHECK(test_support::toast_said() == "Deleted Game manual.");
+	CHECK_FALSE(has(render(*screen), "documents-row-" + std::to_string(link)));
+
+	// The page without JavaScript asks the same.
+	const auto other = add_link(f, trips, "Rules", "https://www.firstinspires.org");
+	auto       page  = f.open("/admin/documents/" + std::to_string(other) + "/delete");
+	CHECK(text_of(*page, "documents-delete-document-explanation") == explanation);
+	CHECK(find_by_id<Wt::WPushButton>(*page, "documents-delete-document-action")->text().toUTF8() == "Delete link");
+	click(*page, "documents-delete-document-action");
+	CHECK_FALSE(f.db.find(other).has_value());
+}
+
+TEST_CASE("document links: a link row has a grip and moves like a file", "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  first  = f.heading("First");
+	const auto                  second = f.heading("Second");
+	const auto                  a      = f.document(first, "Alpha");
+	const auto                  link   = add_link(f, first, "Game manual", "https://www.firstinspires.org");
+	const auto                  b      = f.document(second, "Beta");
+	auto                        screen = f.open();
+
+	CHECK(has(render(*screen), "id=\"documents-grip-" + std::to_string(link) + "\""));
+
+	click(*screen, "documents-up-" + std::to_string(link));
+	CHECK(placement(f.db) == std::vector<std::pair<long long, long long>>{{first, link}, {first, a}, {second, b}});
+
+	drop(*screen, link, second, 1, build_for(*screen, first, second));
+	CHECK(placement(f.db) == std::vector<std::pair<long long, long long>>{{first, a}, {second, b}, {second, link}});
+	CHECK(f.db.find(link)->is_link());
+}
+
+TEST_CASE("document links: without scripts the chosen radio decides, and the other part's typing is kept",
+          "[documents_admin][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	documents_admin_fixture     f;
+	const auto                  trips = f.heading("Field trips");
+
+	auto       page = f.open("/admin/documents/new/" + std::to_string(trips));
+	const auto html = render(*page);
+	CHECK(has(html, "id=\"documents-file\""));
+	CHECK(has(html, "id=\"documents-url\""));
+	CHECK(find_by_id<Wt::WRadioButton>(*page, "documents-source-file")->isChecked());
+
+	type_into(*page, "documents-title", "Game manual");
+	type_into(*page, "documents-url", "firstinspires.org/robotics/frc");
+	tick(*page, "documents-role-parent");
+	click(*page, "documents-save");
+	CHECK(text_of(*page, "documents-file-error") == "Choose a file to upload.");
+	CHECK(text_of(*page, "documents-url-error").empty());
+	CHECK(value_of(*page, "documents-url") == "firstinspires.org/robotics/frc");
+	CHECK(f.db.documents().empty());
+
+	choose_source(*page, "documents-source-link");
+	click(*page, "documents-save");
+	const auto docs = f.db.documents();
+	REQUIRE(docs.size() == 1);
+	CHECK(docs.front().is_link());
+	CHECK(docs.front().url == "https://firstinspires.org/robotics/frc");
+	CHECK(documents_dir_empty(f));
 }

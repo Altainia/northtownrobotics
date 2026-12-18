@@ -41,6 +41,8 @@ let dragCoach: { username: string; password: string } | undefined;
 let headingsCoach: { username: string; password: string } | undefined;
 // The layout tests' coach (tooltips, a long title's row), for the same reason.
 let layoutCoach: { username: string; password: string } | undefined;
+// The link tests' coach (links as team documents), for the same reason.
+let linkCoach: { username: string; password: string } | undefined;
 // The highlight tests' coach, for the same reason.
 let highlightCoach: { username: string; password: string } | undefined;
 let parent: { username: string; password: string } | undefined;
@@ -99,6 +101,7 @@ test('the documents tab admin claims the account; a coach and a drafter are made
   headingsCoach = await members.create(browser, 'headcoach', 'Coach');
   layoutCoach = await members.create(browser, 'layoutcoach', 'Coach');
   highlightCoach = await members.create(browser, 'highcoach', 'Coach');
+  linkCoach = await members.create(browser, 'linkcoach', 'Coach');
   drafter = await members.create(browser, 'drafter');
   parent = await members.create(browser, 'parent', 'Parent');
   student = await members.create(browser, 'student', 'Student');
@@ -376,6 +379,133 @@ for (const javaScriptEnabled of [true, false]) {
 
     // The heading goes too.
     const cleanup = await signedIn(browser, coach!);
+    try {
+      await gotoSettled(cleanup.page, '/admin/documents');
+      await clickSettled(cleanup.page, `#documents-heading-delete-${headingId}`);
+      await clickSettled(cleanup.page, '#documents-delete-heading-action');
+      await expect(cleanup.page.locator(`#documents-heading-${headingId}`)).toHaveCount(0);
+    } finally {
+      await cleanup.context.close();
+    }
+  });
+}
+
+// Links as team documents (spec 2026-12-17-document-links-design.md): the
+// add form's A file / A link, the address completed and edited, and a link's
+// delete, which removes only its row.
+for (const javaScriptEnabled of [true, false]) {
+  const how = javaScriptEnabled ? 'with scripts' : 'without scripts';
+
+  test(`${how}, a coach adds a link for parents, edits its address, and deletes it`, async ({ browser }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now().toString(36);
+    const headingTitle = `E2E tab links ${javaScriptEnabled ? 'scripted' : 'plain'} ${stamp}`;
+    const title = `E2E tab FRC page ${stamp}`;
+    const { context, page } = await signedIn(browser, linkCoach!, javaScriptEnabled);
+    let headingId = '';
+    try {
+      if (javaScriptEnabled) {
+        await gotoSettled(page, '/admin/documents');
+        await clickSettled(page, '#documents-add-heading');
+        await page.locator('#documents-heading-title').fill(headingTitle);
+        await clickSettled(page, '#documents-heading-save');
+        await expect(page.locator('dialog#documents-heading-dialog[open]')).toHaveCount(0);
+      } else {
+        await gotoSettled(page, '/admin/documents/headings/new');
+        await submitForm(page, [['#documents-heading-title', headingTitle]], '#documents-heading-save');
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      headingId = await headingIdNamed(page, headingTitle);
+
+      // The choice: A file at first. With scripts only the chosen part shows;
+      // without, both do and the chosen one is read.
+      if (javaScriptEnabled) {
+        await clickSettled(page, `#documents-add-${headingId}`);
+        await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      } else {
+        await page.locator(`#documents-add-${headingId}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/new/${headingId}$`));
+      }
+      await expect(page.locator('#documents-source-file')).toBeChecked();
+      await expect(page.locator('#documents-file-group')).toBeVisible();
+      if (javaScriptEnabled) {
+        await expect(page.locator('#documents-url')).toBeHidden();
+        await page.locator('#documents-source-link').check();
+        await expect(page.locator('#documents-url')).toBeVisible();
+        await expect(page.locator('#documents-file-group')).toBeHidden();
+      } else {
+        await expect(page.locator('#documents-url')).toBeVisible();
+      }
+      await expect(page.locator('#documents-url-note')).toHaveText(
+        'Who can open it only hides this link on Documents. Anyone with the address can still open the page.',
+      );
+      await submitForm(
+        page,
+        [
+          ['#documents-source-link', { checked: true }],
+          ['#documents-url', 'firstinspires.org/robotics/frc'],
+          ['#documents-title', title],
+          ['#documents-role-parent', { checked: true }],
+        ],
+        '#documents-save',
+      );
+      if (javaScriptEnabled) {
+        await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+        await expectToast(page, `Added ${title}.`);
+      } else {
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      const id = await documentIdUnder(page, headingId, title);
+      const row = page.locator(`#documents-row-${id}`);
+      await expect(row).toContainText('Link, firstinspires.org');
+      await expect(row).toContainText('Parents');
+      // Its address is the ordinary 404, a coach's included.
+      expect((await page.request.get(`/document/${id}`)).status()).toBe(404);
+
+      // Edit: the stored address, and no choice or file.
+      if (javaScriptEnabled) {
+        await clickSettled(page, `#documents-edit-${id}`);
+        await expect(page.locator('dialog#documents-dialog[open]')).toBeVisible();
+      } else {
+        await page.locator(`#documents-edit-${id}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}$`));
+      }
+      await expect(page.locator('#documents-url')).toHaveValue('https://firstinspires.org/robotics/frc');
+      await expect(page.locator('#documents-source')).toHaveCount(0);
+      await expect(page.locator('#documents-file-group')).toHaveCount(0);
+      await submitForm(page, [['#documents-url', 'https://www.firstinspires.org']], '#documents-save');
+      if (javaScriptEnabled) {
+        await expect(page.locator('dialog#documents-dialog[open]')).toHaveCount(0);
+        await expectToast(page, `Saved ${title}.`);
+      } else {
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      await expect(row).toContainText('Link, www.firstinspires.org');
+
+      // Delete link: the row goes.
+      if (javaScriptEnabled) {
+        await clickSettled(page, `#documents-delete-${id}`);
+        await expect(page.locator('dialog#documents-confirm[open]')).toBeVisible();
+      } else {
+        await page.locator(`#documents-delete-${id}`).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/documents/${id}/delete$`));
+      }
+      await expect(page.locator('#documents-delete-document-explanation')).toHaveText(
+        'Members will no longer see this link. The page it points to is not changed.',
+      );
+      await expect(page.locator('#documents-delete-document-action')).toHaveText('Delete link');
+      if (javaScriptEnabled) {
+        await clickSettled(page, '#documents-delete-document-action');
+      } else {
+        await submitForm(page, [], '#documents-delete-document-action');
+        await expect(page).toHaveURL(/\/admin\/documents$/);
+      }
+      await expect(page.locator(`#documents-row-${id}`)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+
+    const cleanup = await signedIn(browser, linkCoach!);
     try {
       await gotoSettled(cleanup.page, '/admin/documents');
       await clickSettled(cleanup.page, `#documents-heading-delete-${headingId}`);
@@ -793,6 +923,45 @@ test('with scripts, a document is dragged to another heading, within it, into an
     await context.close();
     removeSeededDocument(one);
     removeSeededDocument(two);
+  }
+});
+
+test('with scripts, a link is dragged to another heading like a file', async ({ browser }) => {
+  const stamp = Date.now().toString(36);
+  const link = seedDocument({
+    heading: `E2E tab link drag one ${stamp}`,
+    title: `E2E link drag manual ${stamp}`,
+    roles: ['parent'],
+    bytes: Buffer.alloc(0),
+    url: 'https://frc-manual.firstinspires.org/2027/manual.pdf',
+  });
+  const file = seedDocument({
+    heading: `E2E tab link drag two ${stamp}`,
+    title: `E2E link drag file ${stamp}`,
+    roles: ['parent'],
+    bytes: pdfBytes('link drag two'),
+  });
+  const title = `E2E link drag manual ${stamp}`;
+  const { context, page } = await signedIn(browser, linkCoach!);
+  try {
+    await gotoSettled(page, '/admin/documents');
+    await expect(page.locator(`#documents-row-${link.id}`)).toContainText('Link, frc-manual.firstinspires.org');
+    await moveAndSay(
+      page,
+      () =>
+        mouseDrag(
+          page,
+          page.locator(`#documents-grip-${link.id}`),
+          partOf(page.locator(`#documents-row-${file.id}`), true),
+        ),
+      `Moved ${title} to position 2 of 2 under E2E tab link drag two ${stamp}.`,
+    );
+    await gotoSettled(page, '/admin/documents');
+    expect(await documentsUnder(page, file.headingId)).toEqual([String(file.id), String(link.id)]);
+  } finally {
+    await context.close();
+    removeSeededDocument(link);
+    removeSeededDocument(file);
   }
 });
 
