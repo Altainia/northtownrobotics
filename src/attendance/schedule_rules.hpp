@@ -108,6 +108,12 @@ namespace attendance
 		int                  no_time{0}; // collapses in `zone`: the clocks went forward
 	};
 
+	// The pattern's dates sorted as plan_pattern sorts them (to_add, skipped,
+	// no_time), with none of its refusals: for saying why a plan that
+	// refused nothing_to_add has nothing.
+	pattern_plan tally_pattern(const pattern& p, const std::vector<meeting>& existing,
+	                           const time_zone* zone = nullptr);
+
 	// The pattern's meetings, oldest first, each with id 0. A date whose
 	// meeting collapses in `zone` is skipped and counted in no_time (checked
 	// first, so such a date is never also an overlap); a date whose meeting
@@ -116,12 +122,6 @@ namespace attendance
 	// max_pattern_days counting both ends), nothing_to_add (no date on the
 	// chosen days, or every one is skipped) and too_many_meetings (existing
 	// plus to_add over meetings_per_schedule_max).
-	// The pattern's dates sorted as plan_pattern sorts them (to_add, skipped,
-	// no_time), with none of its refusals: for saying why a plan that
-	// refused nothing_to_add has nothing.
-	pattern_plan tally_pattern(const pattern& p, const std::vector<meeting>& existing,
-	                           const time_zone* zone = nullptr);
-
 	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
 	                                                         const time_zone* zone = nullptr);
 } // namespace attendance

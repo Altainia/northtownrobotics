@@ -295,7 +295,8 @@ namespace attendance
 
 	bool at_risk_drawn_open(const std::vector<std::pair<standing, int>>& counts)
 	{
-		return std::ranges::any_of(counts, [](const auto& c) { return c.first == standing::close && c.second > 0; });
+		// standing_counts leaves out a standing with none, so present is enough.
+		return std::ranges::contains(counts, standing::close, &std::pair<standing, int>::first);
 	}
 
 	std::string standing_text(standing s, const figures& f, int threshold)

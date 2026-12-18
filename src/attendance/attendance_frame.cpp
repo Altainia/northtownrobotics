@@ -73,8 +73,21 @@ namespace attendance
 		return auth::name_or_username(user->display_name, user->username);
 	}
 
-	void add_view_tabs(Wt::WContainerWidget* parent, std::string_view aria_label, const std::vector<view_tab>& tabs)
+	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label)
 	{
+		auto* const cell = row->addNew<Wt::WContainerWidget>();
+		cell->setHtmlTagName("th");
+		cell->setAttributeValue("scope", "row");
+		auto* const link = cell->addNew<Wt::WAnchor>(ui::page_link(path));
+		ui::set_plain_text(link, label);
+		return link;
+	}
+
+	Wt::WAnchor* add_view_tabs(Wt::WContainerWidget* parent, std::string_view aria_label,
+	                           const std::vector<view_tab>& tabs)
+	{
+		Wt::WAnchor* current = nullptr;
+
 		auto* const navigation = parent->addNew<Wt::WContainerWidget>();
 		navigation->setHtmlTagName("nav");
 		navigation->setStyleClass("admin-nav");
@@ -98,8 +111,10 @@ namespace attendance
 			{
 				link->setAttributeValue("aria-current", "page");
 				link->addStyleClass("is-active");
+				current = link;
 			}
 		}
+		return current;
 	}
 
 	attendance_frame::attendance_frame(tab current, const std::optional<range_text>& range,
@@ -113,7 +128,7 @@ namespace attendance
 
 		if(current != tab::none)
 		{
-			add_view_tabs(
+			m_current_tab = add_view_tabs(
 			  this, "Attendance views",
 			  {{"attendance-tab-students", "Students", table_path(range), current == tab::students},
 			   {"attendance-tab-by-day", "Team by day", by_day_path(range), current == tab::by_day},
@@ -124,6 +139,14 @@ namespace attendance
 		m_body = addNew<Wt::WContainerWidget>();
 		m_body->setStyleClass("admin-body");
 		m_status.attach(m_body, status_id + "-summary");
+	}
+
+	void attendance_frame::set_sub_tabs_drawn(bool drawn)
+	{
+		if(m_current_tab != nullptr)
+		{
+			m_current_tab->setAttributeValue("aria-current", drawn ? "true" : "page");
+		}
 	}
 
 	void add_no_zone(Wt::WContainerWidget* parent)

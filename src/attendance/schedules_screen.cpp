@@ -5,29 +5,18 @@
 #include <Wt/WEnvironment.h>
 #include <Wt/WFormWidget.h>
 
+#include <stdexcept>
 #include <utility>
 
 #include "attendance/schedules_view.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/modal_dialog.hpp"
-#include "widgets/page_link.hpp"
-#include "widgets/ui_text.hpp"
 
 namespace attendance
 {
 	bool schedules_scripted()
 	{
 		return Wt::WApplication::instance()->environment().ajax();
-	}
-
-	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label)
-	{
-		auto* const cell = row->addNew<Wt::WContainerWidget>();
-		cell->setHtmlTagName("th");
-		cell->setAttributeValue("scope", "row");
-		auto* const link = cell->addNew<Wt::WAnchor>(ui::page_link(path));
-		ui::set_plain_text(link, label);
-		return link;
 	}
 
 	schedules_deps schedules_deps_of(const render_context& ctx, now_fn now)
@@ -75,6 +64,13 @@ namespace attendance
 	  m_deps{std::move(deps)},
 	  m_db{m_deps.store, people_from(m_deps.users)}
 	{
+		// go_to's navigation. Without it a save that moves on would stay put
+		// with no sign, so a screen is never built without it; the
+		// application's render_context always carries one.
+		if(!m_deps.navigate)
+		{
+			throw std::invalid_argument{"schedules screens need render_context::navigate"};
+		}
 		m_outer = body()->addNew<Wt::WContainerWidget>();
 	}
 
@@ -129,10 +125,8 @@ namespace attendance
 		// The application's own navigation (render_context::navigate): a post
 		// without JavaScript is answered with a 302 to `path` in this
 		// session, which keeps the carried notice, and the page at `path` is
-		// drawn in place of this screen.
-		if(m_deps.navigate)
-		{
-			m_deps.navigate(path);
-		}
+		// drawn in place of this screen. Never empty: the constructor refuses
+		// deps without it.
+		m_deps.navigate(path);
 	}
 } // namespace attendance

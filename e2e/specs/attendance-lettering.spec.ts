@@ -1,4 +1,4 @@
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -869,14 +869,14 @@ test('At risk opens for a Close student, and Met is reached before the schedule 
 
     // Nobody is Close again: closed, and Met in the summary.
     await expect(fold).not.toHaveAttribute('open', /.*/);
-    await expect(page.locator('#attendance-at-risk-counts')).toHaveText(/^✓\s*1 Met$/);
+    await expect(page.locator('#attendance-at-risk-counts')).toHaveText(/^✓ 1 Met$/);
     await openScheduleFold(page, 'attendance-at-risk-fold');
     // A solid pill, "✓ Met": the check is decoration, hidden from the
     // accessibility tree, and the word carries the standing.
     const pill = page.locator(`#attendance-at-risk-${uid} .lettering-standing`);
     await expect(pill).toHaveClass(/\blettering-standing-met\b/);
     await expect(pill).toBeVisible();
-    await expect(pill).toHaveText(/^✓\s*Met$/);
+    await expect(pill).toHaveText(/^✓ Met$/);
     const check = pill.locator('.lettering-standing-check');
     await expect(check).toHaveText('✓');
     await expect(check).toHaveAttribute('aria-hidden', 'true');
@@ -890,7 +890,7 @@ test('At risk opens for a Close student, and Met is reached before the schedule 
   }
 });
 
-test('a fold opened or closed stays so while a meeting in another month is removed', async ({ browser }) => {
+test('a fold opened or closed stays so while a meeting in it or another month is removed', async ({ browser }) => {
   test.setTimeout(180_000);
   const name = `E2E lettering ${Date.now().toString(36)}`;
   const { context, page } = await adminPage(browser);
@@ -899,7 +899,10 @@ test('a fold opened or closed stays so while a meeting in another month is remov
     const today = chicagoDay(new Date());
     const past = daysBefore(today, 45);
     const later = daysBefore(today, -40);
-    for (const day of [past, today, later]) {
+    // A second meeting in the past month, the one the person opens: the day
+    // before, unless that is in the month before.
+    const pastOther = past.endsWith('-01') ? daysBefore(past, -1) : daysBefore(past, 1);
+    for (const day of [past, pastOther, today, later]) {
       await addMeeting(page, day, '15:00', '18:00');
     }
     await gotoSettled(page, `/attendance/schedules/${id}/dates`);
@@ -920,21 +923,37 @@ test('a fold opened or closed stays so while a meeting in another month is remov
     await page.locator(`#attendance-meetings-${today.slice(0, 7)}-fold > details > summary`).click();
     await expect(foldOf(today)).not.toHaveAttribute('open', /.*/);
 
-    // A meeting in a third month, removed: the tab is drawn again, and each
-    // fold the person set stays as they left it.
-    await openScheduleFold(page, `attendance-meetings-${later.slice(0, 7)}-fold`);
-    const laterRow = foldOf(later).locator('tbody tr').first();
-    const mid = ((await laterRow.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
-    expect(mid).toMatch(/^\d+$/);
-    await clickSettled(page, `#attendance-meeting-${mid}-remove`);
+    // The meeting rows of a month's fold (never its "no meeting today" row).
+    const meetingRows = (day: string) => foldOf(day).locator('tbody tr[id^="attendance-meeting-"]');
     const confirm = page.locator('dialog#attendance-schedule-confirm');
-    await expect(confirm).toBeVisible();
-    await clickSettled(page, '#attendance-meeting-remove-action');
-    await expect(confirm).toBeHidden();
-    await expectToast(page, 'Removed the meeting.');
-    await expect(page.locator(`#attendance-meeting-${mid}`)).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`/attendance/schedules/${id}/dates$`));
+    // Removes the meeting in `row` through that row's own Remove; the tab is
+    // drawn again on its own address.
+    const removeMeetingIn = async (row: Locator) => {
+      const mid = ((await row.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
+      expect(mid).toMatch(/^\d+$/);
+      await clickSettled(page, `#attendance-meeting-${mid}-remove`);
+      await expect(confirm).toBeVisible();
+      await clickSettled(page, '#attendance-meeting-remove-action');
+      await expect(confirm).toBeHidden();
+      await expectToast(page, 'Removed the meeting.');
+      await expect(page.locator(`#attendance-meeting-${mid}`)).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/attendance/schedules/${id}/dates$`));
+    };
+
+    // A meeting in a third month, removed: each fold the person set stays as
+    // they left it.
+    await openScheduleFold(page, `attendance-meetings-${later.slice(0, 7)}-fold`);
+    await expect(meetingRows(later)).toHaveCount(1);
+    await removeMeetingIn(meetingRows(later));
     await expect(foldOf(past)).toHaveAttribute('open', /.*/);
+    await expect(foldOf(today)).not.toHaveAttribute('open', /.*/);
+
+    // A meeting in the month the person opened, removed: that fold stays
+    // open, its other meeting still listed.
+    await expect(meetingRows(past)).toHaveCount(2);
+    await removeMeetingIn(meetingRows(past).nth(pastOther < past ? 0 : 1));
+    await expect(foldOf(past)).toHaveAttribute('open', /.*/);
+    await expect(meetingRows(past)).toHaveCount(1);
     await expect(foldOf(today)).not.toHaveAttribute('open', /.*/);
 
     // Never stored: a new visit draws each as before.

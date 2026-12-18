@@ -39,11 +39,12 @@ namespace attendance
 			if(s == standing::met)
 			{
 				// Met's check is decoration: the words carry the standing. The
-				// words are escaped and the rest is a constant, so XHTML is safe
-				// here.
+				// space is the check's own, so plain text reads "✓ Met" while
+				// the accessible name is "Met". The words are escaped and the
+				// rest is a constant, so XHTML is safe here.
 				pill->setTextFormat(Wt::TextFormat::XHTML);
 				pill->setText(
-				  Wt::WString::fromUTF8(R"(<span class="lettering-standing-check" aria-hidden="true">✓</span>)" +
+				  Wt::WString::fromUTF8(R"(<span class="lettering-standing-check" aria-hidden="true">✓ </span>)" +
 				                        Wt::WWebWidget::escapeText(Wt::WString::fromUTF8(words)).toUTF8()));
 			}
 			return pill;

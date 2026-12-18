@@ -8,6 +8,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 
@@ -119,6 +120,16 @@ namespace
 		return out;
 	}
 
+	// A press with scripts stays on the tab it was made on: nothing
+	// navigates, and that tab's section is drawn while the other's is not.
+	void check_still_on(Wt::WWidget& root, const std::optional<std::string>& navigated, bool dates)
+	{
+		CHECK_FALSE(navigated.has_value());
+		const auto html = render(root);
+		CHECK((html.find(R"(id="attendance-meetings")") != std::string::npos) == dates);
+		CHECK((html.find(R"(id="attendance-students")") != std::string::npos) == !dates);
+	}
+
 	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& attribute)
 	{
 		const auto html = render(root);
@@ -183,6 +194,8 @@ TEST_CASE("the list names each schedule with its span, students and how many are
 	CHECK(row_of(*widget, build).find("attendance/schedules/" + std::to_string(build) + '"') != std::string::npos);
 	CHECK(html.find(R"(id="attendance-schedules-empty")") == std::string::npos);
 	CHECK(html.find(R"(id="attendance-schedule-new-open")") != std::string::npos);
+	// The list has no tabs of its own, so Schedules is the page.
+	CHECK(attribute_of(*widget, "attendance-tab-schedules", "aria-current") == "page");
 }
 
 TEST_CASE("the list's Behind column counts Not met once a schedule has ended", "[schedules_view]")
@@ -392,6 +405,22 @@ TEST_CASE("without scripts New schedule is its own page", "[schedules_view]")
 	CHECK(f.carried->focus_id == "attendance-schedule-heading");
 }
 
+TEST_CASE("a schedules screen is never built without the navigate hook", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	// go_to's navigation is render_context::navigate: without it every save
+	// that moves on would silently stay put, so building such a screen is
+	// refused at once rather than at the first press.
+	auto ctx       = f.r.fixture.context();
+	ctx.attendance = &f.r.store;
+	REQUIRE_FALSE(ctx.navigate);
+	CHECK_THROWS_AS(attendance::make_schedules_view(ctx, attendance::parse_route("/attendance/schedules"),
+	                                                [&f] { return f.r.now; }),
+	                std::invalid_argument);
+}
+
 TEST_CASE("the screen shows the no-zone sentence while the zone is unset", "[schedules_view]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -546,7 +575,8 @@ TEST_CASE("the at-risk table puts the furthest behind first", "[schedules_view]"
 	CHECK(at_risk_row(html, f.r.sam).find("attendance/student/" + std::to_string(f.r.sam) + '"') !=
 	      std::string::npos);
 	// Met's check is drawn before its word, aria-hidden: the word carries it.
-	CHECK(cells_of(at_risk_row(html, amy))[4] == "✓Met");
+	// As plain text the two read apart, "✓ Met".
+	CHECK(cells_of(at_risk_row(html, amy))[4] == "✓ Met");
 	CHECK(cells_of(at_risk_row(html, f.r.sam))[4] == "Can't reach");
 	CHECK(cells_of(at_risk_row(html, bo))[4] == "On track");
 
@@ -649,8 +679,10 @@ TEST_CASE("a schedule's page is two tabs, Students and Dates", "[schedules_view]
 		CHECK(dates->text().toUTF8() == "Dates");
 		CHECK(attribute_of(root, "attendance-schedule-tab-" + current, "aria-current") == "page");
 		CHECK(attribute_of(root, "attendance-schedule-tab-" + other, "aria-current").empty());
-		// The attendance frame's own tabs are still there, Schedules current.
-		CHECK(attribute_of(root, "attendance-tab-schedules", "aria-current") == "page");
+		// The attendance frame's own tabs are still there, Schedules the
+		// current section ("true") while the schedule's own tab is the page,
+		// as the admin bar's Content tab and its sub-tabs are.
+		CHECK(attribute_of(root, "attendance-tab-schedules", "aria-current") == "true");
 	};
 
 	{
@@ -786,6 +818,8 @@ TEST_CASE("without scripts Edit is its own page", "[schedules_view]")
 	REQUIRE(widget != nullptr);
 	CHECK(text_of(*widget, "attendance-schedule-heading") == "Build season");
 	CHECK(f.value_of(*widget, "attendance-schedule-name") == "Build season");
+	// The edit page draws no Students / Dates tabs, so Schedules is the page.
+	CHECK(attribute_of(*widget, "attendance-tab-schedules", "aria-current") == "page");
 	type_into(*widget, "attendance-schedule-threshold", "70%");
 	click(*widget, "attendance-schedule-save");
 	CHECK(f.schedules.find(id)->threshold == 70);
@@ -929,6 +963,7 @@ TEST_CASE("the spec's pattern adds 46 meetings after showing the count", "[sched
 	CHECK(f.schedules.meetings_of(id).size() == 46);
 	CHECK(toasts.said() == "Added 46 meetings.");
 	CHECK_FALSE(dialog->is_open());
+	check_still_on(*widget, f.navigated, true);
 	CHECK(text_of(*widget, "attendance-meetings-heading") == "Meetings");
 	CHECK(render(*widget).find(R"(id="attendance-meetings-2027-01")") != std::string::npos);
 
@@ -1170,6 +1205,7 @@ TEST_CASE("edit and remove a meeting", "[schedules_view][meetings]")
 	click(*widget, "attendance-meeting-remove-action");
 	CHECK(f.schedules.meetings_of(id).size() == 1);
 	CHECK(toasts.said() == "Removed the meeting.");
+	check_still_on(*widget, f.navigated, true);
 	CHECK(focus == "attendance-meeting-" + std::to_string(b) + "-edit");
 
 	// The last in its month sends the focus to the section's heading.
@@ -1298,6 +1334,8 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 	{
 		auto  widget = f.open(attendance::schedule_dates_path(id));
 		auto& page   = page_of(*widget);
+		app.setInternalPath(attendance::schedule_dates_path(id), false);
+		f.navigated.reset();
 		page.remove_meeting_for_test(mid);
 		const auto html   = render(*widget);
 		const auto safe   = html.find(R"(id="attendance-meeting-remove-safe")");
@@ -1308,6 +1346,9 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 		click(*widget, "attendance-meeting-remove-action");
 		CHECK(f.schedules.meetings_of(id).empty());
 		CHECK(text_of(*widget, "attendance-meetings-empty") == "There are no meetings yet.");
+		// Answered in place on the Dates tab's own address.
+		CHECK_FALSE(f.navigated.has_value());
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
 	}
 }
 
@@ -1412,6 +1453,7 @@ TEST_CASE("assigning ticked students with one from date", "[schedules_view][stud
 	CHECK(assigned[0] == attendance::assignment{.user_id = f.r.sam, .from = 2027y / February / 1});
 	CHECK(toasts.said() == "Assigned 1 student.");
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog")->is_open());
+	check_still_on(*widget, f.navigated, false);
 	const auto html = render(*widget);
 	CHECK(html.find(R"(id="attendance-at-risk-)" + std::to_string(f.r.sam) + '"') != std::string::npos);
 	CHECK(cells_of(assigned_row(html, f.r.sam))[1] == "Feb 1, 2027");
@@ -1518,6 +1560,7 @@ TEST_CASE("Change moves the from date and the figures follow", "[schedules_view]
 	page.save_change_for_test();
 	CHECK_FALSE(dialog->is_open());
 	CHECK(toasts.said() == "Saved.");
+	check_still_on(*widget, f.navigated, false);
 	REQUIRE(f.schedules.assignments_of(id).size() == 1);
 	CHECK(f.schedules.assignments_of(id)[0].from == 2026y / November / 17);
 	const auto html = render(*widget);
@@ -1577,6 +1620,7 @@ TEST_CASE("Remove asks, then the student leaves the figures", "[schedules_view][
 	click(*widget, "attendance-assignment-remove-action");
 	REQUIRE(f.schedules.assignments_of(id).size() == 1);
 	CHECK(toasts.said() == "Removed Ana from Build season.");
+	check_still_on(*widget, f.navigated, false);
 	const auto html = render(*widget);
 	CHECK(html.find(R"(id="attendance-assigned-)" + std::to_string(ana) + '"') == std::string::npos);
 	CHECK(html.find(R"(id="attendance-at-risk-)" + std::to_string(ana) + '"') == std::string::npos);
@@ -1685,6 +1729,18 @@ namespace
 		CHECK(attribute_of(root, form_id, "data-dirty-form") == "1");
 		CHECK(attribute_of(root, save_id, "data-clean-disabled") == "1");
 		CHECK(attribute_of(root, save_id, "data-dirty-label") == label);
+		// And it is inside the form it follows, so the form's own Enter and
+		// its dirty state are the button's.
+		auto* const form = find_by_id<Wt::WWidget>(root, form_id);
+		auto* const save = find_by_id<Wt::WWidget>(root, save_id);
+		REQUIRE(form != nullptr);
+		REQUIRE(save != nullptr);
+		bool inside = false;
+		for(auto* at = save->parent(); at != nullptr; at = at->parent())
+		{
+			inside = inside || at == form;
+		}
+		CHECK(inside);
 	}
 } // namespace
 
@@ -2009,10 +2065,30 @@ TEST_CASE("a fold the person toggled is kept through a redraw", "[schedules_view
 		CHECK_FALSE(drawn_open(html, "attendance-meetings-2026-12-fold"));
 		CHECK(attribute_of(*widget, "attendance-meetings-2026-11-fold", "data-schedule-fold-open") == "1");
 	}
-	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
-	auto widget = f.open(attendance::schedule_path(id));
+	// A month the page did not draw is not one of its folds, though it reads
+	// as a month: a forged report for it is not kept, so the month, once it
+	// has a meeting, is drawn as its default says (closed: neither today's
+	// month nor reached by the coming week).
+	auto  widget = f.open(attendance::schedule_dates_path(id));
+	auto& page   = page_of(*widget);
+	page.fold_toggled_for_test("attendance-meetings-2027-02-fold", 1);
+	meetings_on(f, id, 2027y / February, {1});
+	page.reload();
+	CHECK_FALSE(drawn_open(render(*widget), "attendance-meetings-2027-02-fold"));
+}
+
+TEST_CASE("At risk closed by the person stays closed through a redraw", "[schedules_view][folds]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	// Ria is Close, so At risk's default is open: only the person's toggle
+	// can draw it closed.
+	const auto id     = risk_schedule(f, true);
+	auto       widget = f.open(attendance::schedule_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
+	REQUIRE(drawn_open(render(*widget), "attendance-at-risk-fold"));
 	page.fold_toggled_for_test("attendance-at-risk-fold", 0);
 	page.reload();
 	CHECK_FALSE(drawn_open(render(*widget), "attendance-at-risk-fold"));

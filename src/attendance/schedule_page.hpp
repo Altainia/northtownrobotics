@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <utility>
@@ -48,11 +49,11 @@ namespace attendance
 	class schedule_page: public schedules_screen_base
 	{
 	public:
-		// page: the schedule's Students tab; dates: its Dates tab; edit: its name and threshold; pattern,
-		// meeting_new and meeting: the pattern, Add one meeting and a
-		// meeting's Edit as pages; assign and student: Assign students and a
-		// student's Change… as pages (`item` names the meeting or the
-		// student).
+		// page: the schedule's Students tab; dates: its Dates tab; edit: its
+		// name and threshold; pattern, meeting_new and meeting: the pattern,
+		// Add one meeting and a meeting's Edit as pages; assign and student:
+		// Assign students and a student's Change… as pages (`item` names the
+		// meeting or the student).
 		enum class mode
 		{
 			page,
@@ -110,8 +111,9 @@ namespace attendance
 
 	private:
 		void draw(Wt::WContainerWidget* host) override;
-		// Kept for the screen's life when `fold_id` is At risk's or a
-		// month's, so the next redraw draws it as the person left it.
+		// Kept for the screen's life when `fold_id` is a fold the last draw
+		// drew (At risk's or a month's), so the next redraw draws it as the
+		// person left it; any other id, forged or stale, is ignored.
 		void fold_toggled(const std::string& fold_id, int open);
 		// How a fold is drawn: as the person last left it, else `by_default`.
 		bool fold_open(const std::string& fold_id, bool by_default) const;
@@ -199,6 +201,8 @@ namespace attendance
 		// By fold id (attendance-at-risk-fold, attendance-meetings-<yyyy>-<mm>-
 		// fold), open or closed as the browser last reported; never stored.
 		std::map<std::string, bool> m_folds;
+		// The fold ids the last draw drew: the only ones a report may name.
+		std::set<std::string> m_drawn_folds;
 
 		ui::modal_dialog*    m_dialog{nullptr};
 		ui::confirm_popup*   m_confirm{nullptr};

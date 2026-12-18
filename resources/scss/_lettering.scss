@@ -64,8 +64,9 @@
   color: v.role(standing-met-text);
 }
 
+// Met's check: the space after it is in its own text, so no margin.
 .lettering-standing-check {
-  margin-inline-end: 0.25em;
+  white-space: pre;
 }
 
 .lettering-standing-close {
@@ -130,8 +131,6 @@
 .attendance-today-tag {
   font-weight: 700;
   font-size: 0.75rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   margin-inline-end: v.$space-xs;
 }
 

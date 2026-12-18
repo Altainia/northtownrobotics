@@ -139,7 +139,8 @@ namespace attendance
 	// track, Met, No meetings, a standing with none left out.
 	std::vector<std::pair<standing, int>> standing_counts(const std::vector<standing>& standings);
 	// The at-risk fold is drawn open when anyone is Close: the one standing
-	// a coach can still act on.
+	// a coach can still act on. `counts` is standing_counts', which holds no
+	// standing with none.
 	bool at_risk_drawn_open(const std::vector<std::pair<standing, int>>& counts);
 	// The coach's pill: the label, and for Close " — needs N% of what's left".
 	std::string standing_text(standing s, const figures& f, int threshold);

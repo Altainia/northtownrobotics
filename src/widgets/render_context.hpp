@@ -1,7 +1,7 @@
 #pragma once
 
-#include <filesystem>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -241,6 +241,8 @@ struct render_context
 	// not rendered, so a post without JavaScript is answered with a 302 to
 	// it in this session, and the change notice draws its page. The one home
 	// of that rule for a screen that navigates after a write (the schedules
-	// screens' go_to). Last and defaulted like the rest; empty-callable safe.
+	// screens' go_to). Last and defaulted like the rest; a schedules screen
+	// refuses to be built without it (std::invalid_argument), since go_to
+	// would otherwise do nothing.
 	std::function<void(const std::string&)> navigate{};
 };

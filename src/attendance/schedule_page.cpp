@@ -215,31 +215,6 @@ namespace attendance
 			                   static_cast<unsigned>(month.month()));
 		}
 
-		// At risk's fold, or a month's (any valid month: what the browser
-		// reports names one drawn, and nothing else is kept).
-		bool is_schedule_fold(std::string_view id)
-		{
-			if(id == at_risk_fold)
-			{
-				return true;
-			}
-			constexpr std::string_view head = "attendance-meetings-";
-			constexpr std::string_view tail = "-fold";
-			if(!id.starts_with(head) || !id.ends_with(tail))
-			{
-				return false;
-			}
-			const auto ym = id.substr(head.size(), id.size() - head.size() - tail.size());
-			if(ym.size() != 7 || ym[4] != '-' ||
-			   !std::ranges::all_of(ym.substr(0, 4), [](char c) { return c >= '0' && c <= '9'; }) ||
-			   !std::ranges::all_of(ym.substr(5), [](char c) { return c >= '0' && c <= '9'; }))
-			{
-				return false;
-			}
-			const int month = (ym[5] - '0') * 10 + (ym[6] - '0');
-			return month >= 1 && month <= 12;
-		}
-
 		// What section_drag.js's toggle listener reports, and how the fold was
 		// drawn, so its arrival open is not reported back.
 		void mark_fold(Wt::WContainerWidget* body, bool open)
@@ -341,7 +316,9 @@ namespace attendance
 	{
 		m_edit_open   = nullptr;
 		m_delete_open = nullptr;
-		const auto s  = m_db.find(m_id);
+		set_sub_tabs_drawn(false);
+		m_drawn_folds.clear();
+		const auto s = m_db.find(m_id);
 		if(s.has_value())
 		{
 			m_name = s->name;
@@ -432,6 +409,7 @@ namespace attendance
 		{
 			draw_actions(host, *s);
 		}
+		set_sub_tabs_drawn(true);
 		add_view_tabs(host, "Schedule views",
 		              {{"attendance-schedule-tab-students", "Students", schedule_path(m_id), m_mode == mode::page},
 		               {"attendance-schedule-tab-dates", "Dates", schedule_dates_path(m_id), m_mode == mode::dates}});
@@ -559,7 +537,8 @@ namespace attendance
 		// present. The hidden suffix only reserves the pills' slot.
 		const std::string fold_id{at_risk_fold};
 		const bool        open = fold_open(fold_id, at_risk_drawn_open(counts));
-		auto* const       fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, "At risk", open, ",");
+		m_drawn_folds.insert(fold_id);
+		auto* const fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, "At risk", open, ",");
 		mark_fold(fold, open);
 		auto* const title = ui::disclosure_summary(fold);
 		title->setHtmlTagName("h3");
@@ -833,11 +812,12 @@ namespace attendance
 		// A fold (goal 5): today's month open, and the next when the coming
 		// week reaches into it; a month whose meeting's Remove is asked in
 		// place (without JavaScript) open too, so the question's row shows.
-		const auto  fold_id = month_id(ym) + "-fold";
-		const bool  asked   = std::ranges::any_of(month, [this](const meeting& m) { return m.id == m_asking_remove; });
-		const bool  open    = asked || fold_open(fold_id, month_drawn_open(ym, today));
-		auto* const fold    = ui::add_disclosure(section, fold_id, std::string{fold_style}, name, open,
-		                                         " (" + count_of(month.size(), "meeting", "meetings") + ")");
+		const auto fold_id = month_id(ym) + "-fold";
+		const bool asked   = std::ranges::any_of(month, [this](const meeting& m) { return m.id == m_asking_remove; });
+		const bool open    = asked || fold_open(fold_id, month_drawn_open(ym, today));
+		m_drawn_folds.insert(fold_id);
+		auto* const fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, name, open,
+		                                      " (" + count_of(month.size(), "meeting", "meetings") + ")");
 		mark_fold(fold, open);
 		auto* const title = ui::disclosure_summary(fold);
 		title->setHtmlTagName("h4");
@@ -949,7 +929,7 @@ namespace attendance
 		// Nothing is written, so nothing is re-checked: this only says how
 		// the next redraw draws the fold. It wins over the default for the
 		// screen's life, even when the default would now differ.
-		if(is_schedule_fold(fold_id))
+		if(m_drawn_folds.contains(fold_id))
 		{
 			m_folds[fold_id] = open != 0;
 		}

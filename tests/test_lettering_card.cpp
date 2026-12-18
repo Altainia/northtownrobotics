@@ -271,6 +271,9 @@ TEST_CASE("Met is its own pill: solid, with a check the word carries", "[letteri
 	REQUIRE(check != std::string::npos);
 	CHECK(check < html.find("</span>", hidden));
 	CHECK(html.find("Met</span>") != std::string::npos);
+	// The check's own span holds the space, so plain text reads "✓ Met"
+	// while the accessible name (the hidden span left out) is "Met".
+	CHECK(html.find(R"(aria-hidden="true">✓ </span>Met)") != std::string::npos);
 
 	// No other standing carries the check.
 	Wt::WContainerWidget other;
