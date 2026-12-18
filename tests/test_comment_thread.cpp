@@ -2884,3 +2884,50 @@ TEST_CASE("an account that loses use_task_board between render and press cannot 
 	      "You no longer have access to the task board, so nothing was attached.");
 	CHECK(db.attachments_for(task_id).empty());
 }
+
+TEST_CASE("a copy's Activity links to its source", "[comment_thread][copy]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-copied"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     coach = users.create_user("cass", "Cass Reyes", auth::role::coach, auth::actor::system());
+	REQUIRE(coach.has_value());
+	const auto source = db.create_task(minimal_task("Pack the crate"), coach->user_id);
+	const auto copy =
+	  db.copy_task(tasks::copy_request{.source_id = source, .title = "Copy of Pack the crate"}, coach->user_id);
+	REQUIRE(copy.has_value());
+	const auto held  = auth::capabilities_for(auth::role::coach);
+	const auto label = ">#" + std::to_string(source) + "<";
+
+	SECTION("on the task page")
+	{
+		tasks::comment_thread thread{db, *copy, held, fixed_actor(held), coach->user_id, users, {}};
+		const auto            html = render(thread);
+		CHECK(html.find("copied this from") != std::string::npos);
+		const auto at = html.find("activity-task-link");
+		REQUIRE(at != std::string::npos);
+		const auto open = html.rfind('<', at);
+		const auto tag  = html.substr(open, html.find('>', at) - open + 1);
+		// The test environment has no deployment path: the address is relative.
+		CHECK(tag.find("tasks/" + std::to_string(source) + "\"") != std::string::npos);
+		CHECK(tag.find("target=") == std::string::npos);
+		CHECK(html.find(label) != std::string::npos);
+	}
+	SECTION("in the quick look, in a new tab")
+	{
+		tasks::comment_thread thread{db, *copy, held, fixed_actor(held), coach->user_id,        users,
+		                             {}, {},    {},   nullptr,           ui::own_links::new_tab};
+		const auto            html = render(thread);
+		const auto            at   = html.find("activity-task-link");
+		REQUIRE(at != std::string::npos);
+		const auto open = html.rfind('<', at);
+		const auto tag  = html.substr(open, html.find('>', at) - open + 1);
+		// The test environment has no deployment path: the address is relative.
+		CHECK(tag.find("tasks/" + std::to_string(source) + "\"") != std::string::npos);
+		CHECK(tag.find("target=\"_blank\"") != std::string::npos);
+		CHECK(html.find("#" + std::to_string(source)) != std::string::npos);
+	}
+}

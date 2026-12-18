@@ -1,7 +1,7 @@
 // The task page's header (layout overhaul, goal 3): the breadcrumb, the
 // title as the page's <h1>, the line under it, the Watch toggle and the "⋯"
-// menu with "Archive this task…" and its popup. Part of task_editor; see
-// task_editor.hpp for the page as a whole.
+// menu with Copy… and "Archive this task…" and their popups. Part of
+// task_editor; see task_editor.hpp for the page as a whole.
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -16,6 +16,7 @@
 #include "paths.hpp"
 #include "tasks/archive_form.hpp"
 #include "tasks/board_roster.hpp"
+#include "tasks/copy_task_form.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
@@ -109,41 +110,56 @@ namespace tasks
 		m_watch->clicked().connect(this, &task_editor::toggle_watch);
 		update_watch_button();
 
-		// The menu exists only for a viewer it has something for: archiving
-		// is its one item, and only archive_tasks offers it. A press
-		// re-derives the permission anyway (toggle_archive).
-		// A review task is archived only by its draft (Publish, Discard
-		// draft, Delete): no menu to offer.
-		if(!m_permissions.archive_tasks || m_review_locked)
+		// The menu exists only for a viewer it has something for: Copy…
+		// (create_tasks) and archiving (archive_tasks), each by its own
+		// permission. A press re-derives the permission anyway (the copy
+		// form's create, toggle_archive). A review task is archived only by
+		// its draft (Publish, Discard draft, Delete) and is never copied: no
+		// menu to offer.
+		if((!m_permissions.archive_tasks && !m_permissions.create_tasks) || m_review_locked)
 		{
 			return;
 		}
 
-		// With JavaScript, "⋯" and its menu. Without, the menu's one item
-		// stands in its place: an icon button cannot submit the page's form
+		// With JavaScript, "⋯" and its menu. Without, the menu's items stand
+		// in its place: an icon button cannot submit the page's form
 		// (add_icon_button makes it type="button", so it never posts a form
 		// it sits in), and a menu nobody can open hides the item for good.
 		actions
 		  ->addNew<ui::scripted_slot>([this](Wt::WContainerWidget* slot) { build_more_menu(slot); },
-		                              [this](Wt::WContainerWidget* slot) {
-			                              if(m_loaded_archived)
-			                              {
-				                              m_archive_text     = "Unarchive this task";
-				                              auto* const button = ui::add_button(
-				                                slot, m_archive_text, ui::button_kind::secondary, "archive-toggle");
-				                              button->clicked().connect(this, [this] { toggle_archive(false); });
-				                              m_archive = button;
-				                              return;
-			                              }
-			                              m_archive_text = "Archive this task…";
-			                              auto* const link =
-			                                slot->addNew<Wt::WAnchor>(ui::page_link(archive_task_path(m_task_id)));
-			                              ui::set_plain_text(link, m_archive_text);
-			                              link->setId("archive-toggle");
-			                              ui::style_as_button(link, ui::button_kind::secondary);
-			                              m_archive = link;
-		                              })
+		                              [this](Wt::WContainerWidget* slot) { build_more_plain(slot); })
 		  ->setStyleClass("task-more-slot");
+	}
+
+	void task_editor::build_more_plain(Wt::WContainerWidget* slot)
+	{
+		if(m_permissions.create_tasks)
+		{
+			// The copy page, /tasks/<id>/copy.
+			auto* const copy = slot->addNew<Wt::WAnchor>(ui::page_link(copy_task_path(m_task_id)));
+			ui::set_plain_text(copy, "Copy…");
+			copy->setId("task-copy");
+			ui::style_as_button(copy, ui::button_kind::secondary);
+			m_copy = copy;
+		}
+		if(!m_permissions.archive_tasks)
+		{
+			return;
+		}
+		if(m_loaded_archived)
+		{
+			m_archive_text     = "Unarchive this task";
+			auto* const button = ui::add_button(slot, m_archive_text, ui::button_kind::secondary, "archive-toggle");
+			button->clicked().connect(this, [this] { toggle_archive(false); });
+			m_archive = button;
+			return;
+		}
+		m_archive_text   = "Archive this task…";
+		auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(archive_task_path(m_task_id)));
+		ui::set_plain_text(link, m_archive_text);
+		link->setId("archive-toggle");
+		ui::style_as_button(link, ui::button_kind::secondary);
+		m_archive = link;
 	}
 
 	void task_editor::build_more_menu(Wt::WContainerWidget* parent)
@@ -160,22 +176,35 @@ namespace tasks
 		m_more_menu->setId("task-more-menu");
 		m_more_menu->hide();
 
-		auto* const item   = add_tag(m_more_menu, "li", "");
-		auto* const button = ui::add_menu_item(item, {}, "archive-toggle");
-		if(m_loaded_archived)
+		// Copy… first: it is offered on a live and an archived task alike.
+		if(m_permissions.create_tasks)
 		{
-			// Restoring loses nothing and needs no reason: it acts at once.
-			m_archive_text = "Unarchive this task";
-			button->clicked().connect(this, [this] { toggle_archive(false); });
+			auto* const item = add_tag(m_more_menu, "li", "");
+			auto* const copy = ui::add_menu_item(item, {}, "task-copy");
+			ui::set_plain_text(copy, "Copy…");
+			copy->clicked().connect(this, &task_editor::open_copy);
+			m_copy = copy;
 		}
-		else
+
+		if(m_permissions.archive_tasks)
 		{
-			// The popup, which asks for the optional reason.
-			m_archive_text = "Archive this task…";
-			button->clicked().connect(this, &task_editor::open_archive);
+			auto* const item   = add_tag(m_more_menu, "li", "");
+			auto* const button = ui::add_menu_item(item, {}, "archive-toggle");
+			if(m_loaded_archived)
+			{
+				// Restoring loses nothing and needs no reason: it acts at once.
+				m_archive_text = "Unarchive this task";
+				button->clicked().connect(this, [this] { toggle_archive(false); });
+			}
+			else
+			{
+				// The popup, which asks for the optional reason.
+				m_archive_text = "Archive this task…";
+				button->clicked().connect(this, &task_editor::open_archive);
+			}
+			ui::set_plain_text(button, m_archive_text);
+			m_archive = button;
 		}
-		ui::set_plain_text(button, m_archive_text);
-		m_archive = button;
 
 		// Escape closes the menu and returns focus to the "⋯", as a card's
 		// does on the board. On the wrapper: right after the click that
@@ -373,6 +402,75 @@ namespace tasks
 		{
 			first->setFocus();
 		}
+	}
+
+	void task_editor::open_copy()
+	{
+		if(m_copy_dialog == nullptr)
+		{
+			return;
+		}
+		close_more(false);
+
+		auto* const content = m_copy_dialog->content();
+		content->clear();
+		m_copy_form = nullptr;
+		// One new div, so everything below it is written as HTML.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_copy_status.attach(holder, "task-copy-summary", false);
+		// The form re-checks the sign-in and create_tasks at its press.
+		m_copy_form = holder->addNew<copy_task_form>(
+		  new_task_context{.db           = m_db,
+		                   .users        = m_users,
+		                   .capabilities = m_viewer_capabilities,
+		                   .check        = m_check,
+		                   .viewer_id    = m_viewer_id},
+		  m_task_id, copy_form_mode::popup, m_copy_status,
+		  [this](long long id, bool open, const std::string& title) { copied(id, open, title); });
+		m_copy_dialog->set_title("Copy this task");
+		m_copy_dialog->open();
+		// Focus returns to the "⋯" when the popup closes, however it closes:
+		// the menu item that opened it is hidden with the menu. After open(),
+		// which forgets any target named for an earlier use.
+		if(m_more != nullptr)
+		{
+			m_copy_dialog->return_focus_to(*m_more);
+		}
+		// The title, focused and wholly selected, so typing replaces it.
+		if(auto* const title = m_copy_form->title_control())
+		{
+			title->setFocus();
+			title->setSelection(0, title->text().value().size());
+		}
+	}
+
+	void task_editor::copied(long long id, bool open, const std::string& title)
+	{
+		if(open)
+		{
+			// The copy's own page; this editor may be retired with the page,
+			// so nothing of its own is touched after.
+			Wt::WApplication::instance()->setInternalPath(task_path(id), true);
+			return;
+		}
+		m_copy_dialog->close();
+		m_status.announce("Copied as “" + title + "”.");
+		// The quick look redraws its board, which shows the new card; this
+		// editor and its popup stay as they are.
+		if(const auto told = m_hooks.copied)
+		{
+			told(id);
+		}
+	}
+
+	copy_task_form* task_editor::copy_form_for_test() const
+	{
+		return m_copy_dialog != nullptr && m_copy_dialog->is_open() ? m_copy_form : nullptr;
+	}
+
+	bool task_editor::copy_dialog_open_for_test() const
+	{
+		return m_copy_dialog != nullptr && m_copy_dialog->is_open();
 	}
 
 	void task_editor::toggle_archive(bool archive)

@@ -15,6 +15,7 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/copy_task_form.hpp"
 #include "tasks/quick_look.hpp"
 #include "tasks/task_editor.hpp"
 #include "widgets/confirm_popup.hpp"
@@ -691,4 +692,34 @@ TEST_CASE("live: a checklist ticked elsewhere is drawn in the open quick look, w
 	CHECK(text_of(host.root, "checklist-" + std::to_string(checklist) + "-count") == "1 of 2");
 	CHECK(host.look->notes_drawn_for_test() == 0);
 	CHECK(toasts.said().empty());
+}
+
+TEST_CASE("Create copy in the quick look redraws the host and keeps the look open", "[quick_look][copy]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-copy"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Fix the intake"), 1);
+	const auto     count = db.list_tasks(true).size();
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	REQUIRE(editor->has_copy_control());
+	editor->open_copy_for_test();
+	REQUIRE(editor->copy_dialog_open_for_test());
+	REQUIRE(editor->copy_form_for_test() != nullptr);
+	editor->copy_form_for_test()->create_for_test(false);
+
+	CHECK(db.list_tasks(true).size() == count + 1);
+	CHECK(host.redraws == 1);
+	CHECK(host.dialog->is_open());
+	CHECK(host.look->editor() == editor);
+	CHECK_FALSE(editor->copy_dialog_open_for_test());
+	CHECK(toasts.shows("Copied as “Copy of Fix the intake”."));
 }

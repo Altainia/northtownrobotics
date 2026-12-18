@@ -17,6 +17,9 @@
 #include "tasks/copy_task_form.hpp"
 #include "tasks/new_task_form.hpp"
 #include "tasks/task_db.hpp"
+#include "tasks/task_editor.hpp"
+#include "tasks/tasks_routes.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 #include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
@@ -119,6 +122,28 @@ namespace
 
 		std::string summary() const { return status.summary()->text().toUTF8(); }
 	};
+
+	// The task page's editor for `viewer` holding `held`, in the app's root
+	// (so a popup's open and a toast reach the page).
+	tasks::task_editor* page_editor(Wt::WApplication& app, form_fixture& fx, long long id, auth::capability_set held,
+	                                long long viewer)
+	{
+		return app.root()->addNew<tasks::task_editor>(fx.db, id, tasks::permissions_for(held, fx.db.settings()), held,
+		                                              fixed_actor(held), viewer, fx.users);
+	}
+
+	// The opening tag of the element carrying `id`, attributes and all.
+	std::string tag_with_id(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open  = html.rfind('<', at);
+		const auto close = html.find('>', at);
+		return html.substr(open, close - open + 1);
+	}
 } // namespace
 
 TEST_CASE("the form offers only the parts the source has, with their words", "[copy_task_form]")
@@ -337,4 +362,127 @@ TEST_CASE("without scripts the page's switches read an untick", "[copy_task_form
 	CHECK_FALSE(fresh->spent());
 	CHECK(fresh->title_control()->attributeValue("autofocus") == "autofocus");
 	CHECK(toasts.shows("Copied as “Copy of Pack the crate”."));
+}
+
+TEST_CASE("the task page's menu offers Copy… to a coach and opens the popup over it",
+          "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	form_fixture                fx{"copy-menu-coach"};
+
+	auto* const editor = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::coach), fx.coach);
+	REQUIRE(editor->has_copy_control());
+	// The menu's items are drawn once it is open.
+	editor->press_more_for_test();
+	const auto html = render(*editor);
+	// Copy… first in the menu, before Archive this task….
+	REQUIRE(html.find("id=\"task-copy\"") != std::string::npos);
+	CHECK(html.find("id=\"task-copy\"") < html.find("id=\"archive-toggle\""));
+	CHECK(html.find("id=\"task-copy-dialog\"") != std::string::npos);
+	CHECK_FALSE(editor->copy_dialog_open_for_test());
+	CHECK(editor->copy_form_for_test() == nullptr);
+
+	editor->open_copy_for_test();
+	CHECK_FALSE(editor->more_menu_open_for_test());
+	CHECK(editor->copy_dialog_open_for_test());
+	// However it closes, the focus goes back to the "⋯": the item that opened
+	// it is hidden with the menu.
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(app.root()->findById("task-copy-dialog"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->focus_after_for_test() == "task-more");
+	REQUIRE(editor->copy_form_for_test() != nullptr);
+	CHECK(editor->copy_form_for_test()->title_control()->valueText().toUTF8() == "Copy of Pack the crate");
+	// The whole title is selected for retyping by the browser
+	// (WLineEdit::setSelection sends JavaScript; selectionStart() reads what
+	// the browser reports back), so task-copy.spec.ts checks it.
+	CHECK(render(*editor).find("Copy of") != std::string::npos);
+}
+
+TEST_CASE("an archived task's menu offers Copy…", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	form_fixture               fx{"copy-menu-archived"};
+	REQUIRE(fx.db.archive_task(fx.source, fx.db.find_task(fx.source)->version, fx.coach).has_value());
+
+	auto* const editor = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::coach), fx.coach);
+	CHECK(editor->has_copy_control());
+	editor->open_copy_for_test();
+	CHECK(editor->copy_dialog_open_for_test());
+}
+
+TEST_CASE("a review task and a member without create_tasks get no Copy…", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	form_fixture               fx{"copy-menu-none"};
+
+	// A student without the grant.
+	auto* const student = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::student), fx.sam);
+	CHECK_FALSE(student->has_copy_control());
+	CHECK(render(*student).find("task-copy") == std::string::npos);
+
+	// A review task, for a coach.
+	const auto review =
+	  fx.db.submit_review(tasks::review_of{"page", 12}, "Review: Draft of the FRC page", "", fx.coach, {fx.coach});
+	REQUIRE(review.has_value());
+	auto* const coach = page_editor(app, fx, review->id, auth::capabilities_for(auth::role::coach), fx.coach);
+	CHECK_FALSE(coach->has_copy_control());
+	CHECK(render(*coach).find("task-copy") == std::string::npos);
+}
+
+TEST_CASE("Create copy from the page closes the popup, says so and stays", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	form_fixture                fx{"copy-menu-create"};
+	const auto                  count = fx.task_count();
+	const auto                  path  = app.internalPath();
+
+	auto* const editor = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::coach), fx.coach);
+	editor->open_copy_for_test();
+	REQUIRE(editor->copy_form_for_test() != nullptr);
+	editor->copy_form_for_test()->create_for_test(false);
+	CHECK(fx.task_count() == count + 1);
+	CHECK_FALSE(editor->copy_dialog_open_for_test());
+	CHECK(toasts.shows("Copied as “Copy of Pack the crate”."));
+	CHECK(app.internalPath() == path);
+}
+
+TEST_CASE("Create copy and open from the page goes to the copy", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	form_fixture               fx{"copy-menu-open"};
+
+	auto* const editor = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::coach), fx.coach);
+	editor->open_copy_for_test();
+	REQUIRE(editor->copy_form_for_test() != nullptr);
+	editor->copy_form_for_test()->create_for_test(true);
+	long long copy_id = 0;
+	for(const auto& t: fx.db.list_tasks(true))
+	{
+		copy_id = std::max(copy_id, t.id);
+	}
+	REQUIRE(copy_id != fx.source);
+	CHECK(app.internalPath() == tasks::task_path(copy_id));
+}
+
+TEST_CASE("without scripts Copy… is a link to the copy page", "[copy_task_form][copy_menu]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	form_fixture     fx{"copy-menu-nojs"};
+
+	auto* const editor = page_editor(app, fx, fx.source, auth::capabilities_for(auth::role::coach), fx.coach);
+	CHECK(editor->has_copy_control());
+	const auto html = render(*editor);
+	const auto tag  = tag_with_id(html, "task-copy");
+	REQUIRE_FALSE(tag.empty());
+	CHECK(tag.find("tasks/" + std::to_string(fx.source) + "/copy\"") != std::string::npos);
+	CHECK(html.find("id=\"task-copy\"") < html.find("id=\"archive-toggle\""));
 }

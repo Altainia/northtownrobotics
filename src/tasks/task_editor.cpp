@@ -130,6 +130,12 @@ namespace tasks
 		{
 			m_dialog = addNew<ui::modal_dialog>("archive-dialog", "Archive this task?");
 		}
+		// The copy popup likewise (Copying a task, spec 2026-12-17 Part 2):
+		// for create_tasks, never on a review task, which offers no Copy….
+		if(m_permissions.create_tasks && !m_review_locked)
+		{
+			m_copy_dialog = addNew<ui::modal_dialog>("task-copy-dialog", "Copy this task");
+		}
 	}
 
 	void task_editor::live_update()
@@ -161,6 +167,7 @@ namespace tasks
 		m_more_wrap   = nullptr;
 		m_more_outside.disarm();
 		m_archive        = nullptr;
+		m_copy           = nullptr;
 		m_details_toggle = nullptr;
 		m_details_body   = nullptr;
 		m_status_select  = nullptr;

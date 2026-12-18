@@ -252,9 +252,11 @@ namespace tasks
 		// Delete's question: in m_confirm with JavaScript, else in place.
 		void ask_delete(long long comment_id, const Wt::WWidget& opener);
 
-		// "<who> <what> · <when>", the line every item starts with.
+		// "<who> <what> · <when>", the line every item starts with. With
+		// `linked_task`, `what` is followed by a link to that task, "#12"
+		// (a copy's "copied this from #12"), in a new tab in the popup.
 		void build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
-		                  const Wt::WDateTime& at);
+		                  const Wt::WDateTime& at, long long linked_task = 0);
 		void build_event_row(Wt::WContainerWidget* item, const task_event_entry& e,
 		                     const std::map<long long, std::string>& type_names);
 		void build_comment_row(Wt::WContainerWidget* item, const comment_entry& c);
