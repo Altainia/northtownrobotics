@@ -4,7 +4,9 @@ import { dirname, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const cssPath = resolve(here, '../../resources/css/northtown.css');
+// The compiled stylesheet, or another given as the first argument (a test of
+// this gate against an older build).
+const cssPath = process.argv[2] ?? resolve(here, '../../resources/css/northtown.css');
 
 // Every pair the stylesheet is required to declare. Without this list a pair
 // that vanished from the CSS would simply not be checked, and the gate would
@@ -161,9 +163,12 @@ function requiredRatio(name) {
 }
 
 // Sass emits an untouched colour as hex, but any colour ensure-contrast had to
-// adjust comes out as rgb() with fractional channels. Those adjusted colours are
-// precisely the ones that were failing and needed correcting, so a hex-only
-// parser is blind exactly where it matters most.
+// adjust comes out as rgb(). Those adjusted colours are precisely the ones that
+// were failing and needed correcting, so a hex-only parser is blind exactly
+// where it matters most. (They once had fractional channels, which a browser
+// rounds when it paints: a pair measured here at 4.5:1 drew at 4.48:1. The
+// loop below refuses a fractional channel, so what is measured is what is
+// drawn.)
 function parseColor(text) {
   const value = text.trim();
 
@@ -237,6 +242,18 @@ let checked = 0;
 for (const [name, pair] of declarations) {
   assert.ok(pair.fg, `pair '${name}' is missing --pair-${name}-fg`);
   assert.ok(pair.bg, `pair '${name}' is missing --pair-${name}-bg`);
+
+  // Whole channels only: a browser rounds a fraction, and the rounded colour
+  // is the one a reader sees (_contrast.scss's _round).
+  for (const [part, color] of [
+    ['fg', pair.fg],
+    ['bg', pair.bg],
+  ]) {
+    assert.ok(
+      parseColor(color).every(Number.isInteger),
+      `pair '${name}': --pair-${name}-${part} ${color} has a fractional channel, which a browser rounds`,
+    );
+  }
 
   const required = requiredRatio(name);
   const actual = ratio(pair.fg, pair.bg);

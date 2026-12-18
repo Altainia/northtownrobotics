@@ -47,9 +47,29 @@
   @return math.div(math.max($l1, $l2) + 0.05, math.min($l1, $l2) + 0.05);
 }
 
+// A colour as a browser draws it: each RGB channel rounded to a whole
+// number. A browser rounds fractional channels when it paints, so a colour
+// that passed with fractions could measure below the target once drawn
+// (timeline-ink once read 4.48:1 in axe). Alpha is kept.
+@function _round($color) {
+  @return rgb(
+    math.round(color.channel($color, "red",   $space: rgb)),
+    math.round(color.channel($color, "green", $space: rgb)),
+    math.round(color.channel($color, "blue",  $space: rgb)),
+    color.alpha($color)
+  );
+}
+
+// $color at lightness $l, as a browser draws it (_round).
+@function _at-lightness($color, $l) {
+  @return _round(color.change($color, $lightness: $l));
+}
+
 // Binary-searches for the minimum lightness change in $direction that achieves
-// $target-ratio against $against.  Returns the adjusted color, or the extreme
-// value (0% / 100%) if even that cannot meet the ratio.
+// $target-ratio against $against, judging each candidate as rounded
+// (_at-lightness), then keeps stepping until the rounded colour passes.
+// Returns the adjusted, rounded color, or the extreme value (0% / 100%) if
+// even that cannot meet the ratio.
 @function _adjust-lightness($color, $direction, $against, $target-ratio) {
   $l0: color.channel($color, "lightness", $space: hsl);
 
@@ -62,7 +82,7 @@
     $extreme-l: 100%;
   }
 
-  $extreme: color.change($color, $lightness: $extreme-l);
+  $extreme: _at-lightness($color, $extreme-l);
   @if _contrast($extreme, $against) < $target-ratio {
     @return $extreme; // best-effort: even full white/black can't reach the ratio
   }
@@ -71,7 +91,7 @@
   // Invariant: lo never passes, hi always passes (lighter); reversed for darker.
   @for $i from 1 through 20 {
     $mid:       math.div($lo + $hi, 2);
-    $candidate: color.change($color, $lightness: $mid);
+    $candidate: _at-lightness($color, $mid);
     @if _contrast($candidate, $against) >= $target-ratio {
       @if $direction == 'lighter' { $hi: $mid; }
       @else                       { $lo: $mid; }
@@ -84,14 +104,27 @@
   // After convergence: $hi is the minimum passing lightness (lighter),
   // $lo is the maximum passing lightness (darker).
   $final-l: $lo;
-  @if $direction == 'lighter' { $final-l: $hi; }
-  @return color.change($color, $lightness: $final-l);
+  $step: -0.1%;
+  @if $direction == 'lighter' {
+    $final-l: $hi;
+    $step: 0.1%;
+  }
+  // Rounding is not monotonic in lightness everywhere, so the bisection's
+  // answer is checked as drawn and stepped on toward the extreme (which
+  // passes, above) until it passes too.
+  $result: _at-lightness($color, $final-l);
+  @while _contrast($result, $against) < $target-ratio {
+    $final-l: math.clamp(0%, $final-l + $step, 100%);
+    $result: _at-lightness($color, $final-l);
+  }
+  @return $result;
 }
 
 // --- public API ---
 
 // Returns a (text-color, bg-color) list guaranteed to meet the WCAG 2.0
-// contrast ratio for the given size and weight.  Only lightness is modified;
+// contrast ratio for the given size and weight, as a browser draws it: a
+// colour it moves has whole RGB channels (_round).  Only lightness is modified;
 // hue and saturation are preserved.  Text color is adjusted first; background
 // is only adjusted if text-color adjustment alone is insufficient.
 // Which color is lighter/darker is preserved; when they start equal, text is
