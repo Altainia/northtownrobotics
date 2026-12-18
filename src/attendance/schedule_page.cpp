@@ -3,18 +3,28 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
+#include <array>
+#include <format>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <utility>
 
 #include "attendance/lettering.hpp"
+#include "attendance/student_record_view.hpp"
+#include "attendance/team_clock.hpp"
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/focus.hpp"
 #include "widgets/form_actions.hpp"
+#include "widgets/form_switch.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -30,8 +40,88 @@ namespace attendance
 		using ui::add_paragraph;
 		using ui::add_row;
 
-		constexpr std::string_view edit_title = "Edit name and threshold";
-		constexpr std::string_view delete_id  = "attendance-schedule-delete";
+		constexpr std::string_view edit_title         = "Edit name and threshold";
+		constexpr std::string_view delete_id          = "attendance-schedule-delete";
+		constexpr std::string_view remove_id          = "attendance-meeting-remove";
+		constexpr std::string_view pattern_title      = "Add meetings from a pattern";
+		constexpr std::string_view meeting_new_title  = "Add one meeting";
+		constexpr std::string_view meeting_edit_title = "Edit meeting";
+		constexpr std::string_view meetings_heading   = "attendance-meetings-heading";
+		constexpr std::string_view enter_a_time       = "Enter a time.";
+
+		// Monday first, as the form lists them; each with its id's ending.
+		constexpr std::array<std::pair<std::chrono::weekday, std::string_view>, 7> week{{
+		  {std::chrono::Monday, "mon"},
+		  {std::chrono::Tuesday, "tue"},
+		  {std::chrono::Wednesday, "wed"},
+		  {std::chrono::Thursday, "thu"},
+		  {std::chrono::Friday, "fri"},
+		  {std::chrono::Saturday, "sat"},
+		  {std::chrono::Sunday, "sun"},
+		}};
+
+		// "15:00", as a time field holds it.
+		std::string hh_mm(std::chrono::minutes at)
+		{
+			return std::format("{:02}:{:02}", at.count() / 60, at.count() % 60);
+		}
+
+		std::string count_of(std::size_t n, std::string_view one, std::string_view many)
+		{
+			return std::to_string(n) + " " + std::string{n == 1 ? one : many};
+		}
+
+		// A time field's text as minutes from midnight (seconds dropped).
+		std::optional<std::chrono::minutes> minutes_from(const std::string& text)
+		{
+			return parse_clock(text).transform(
+			  [](std::chrono::seconds at) { return std::chrono::floor<std::chrono::minutes>(at); });
+		}
+
+		std::string text_of(const form_field& field)
+		{
+			return field.control->valueText().toUTF8();
+		}
+
+		// A field drawn as a WLineEdit of `type` holding `value`.
+		form_field add_typed_field(Wt::WContainerWidget* parent, const std::string& id, const std::string& label,
+		                           const std::string& type, const std::string& value)
+		{
+			auto edit = std::make_unique<Wt::WLineEdit>();
+			edit->setAttributeValue("type", type);
+			edit->setValueText(Wt::WString::fromUTF8(value));
+			return add_form_field(parent, id, label, std::move(edit), false);
+		}
+
+		display::event_span span_of(const meeting& m)
+		{
+			return display::event_span{.start_day  = m.day,
+			                           .start_time = std::chrono::seconds{m.start},
+			                           .end_time   = std::chrono::seconds{m.end},
+			                           .end_day    = std::nullopt};
+		}
+
+		// "It runs 3:00 pm – 6:00 pm.", after the overlap's sentence.
+		std::string overlap_sentence(const meeting& other, const display::date_format& formats)
+		{
+			return schedule_refusal(schedule_error::overlaps) + " It runs " +
+			       display::clock(std::chrono::seconds{other.start}, formats) + " – " +
+			       display::clock(std::chrono::seconds{other.end}, formats) + ".";
+		}
+
+		std::string pattern_added_text(const pattern_added& a)
+		{
+			auto out = "Added " + count_of(static_cast<std::size_t>(a.added), "meeting", "meetings") + ".";
+			if(a.skipped == 1)
+			{
+				out += " 1 was skipped: it overlaps a meeting already in the schedule.";
+			}
+			else if(a.skipped > 1)
+			{
+				out += " " + std::to_string(a.skipped) + " were skipped: they overlap meetings already in the schedule.";
+			}
+			return out;
+		}
 
 		std::string percent_or(const std::optional<int>& value, std::string_view none)
 		{
@@ -47,9 +137,23 @@ namespace attendance
 		}
 	} // namespace
 
-	schedule_page::schedule_page(schedules_deps deps, const render_context& ctx, long long id, mode m):
+	schedule_page::schedule_page(schedules_deps deps, const render_context& ctx, long long id, mode m,
+	                             long long meeting_id):
 	  schedules_screen_base{std::move(deps), "attendance-schedule"}, m_id{id}, m_mode{m}
 	{
+		if(m == mode::meeting)
+		{
+			for(const auto& found: m_db.meetings_of(m_id))
+			{
+				if(found.id == meeting_id)
+				{
+					m_meeting = meeting_draft{.meeting_id = found.id,
+					                          .date       = iso_day(found.day),
+					                          .start      = hh_mm(found.start),
+					                          .end        = hh_mm(found.end)};
+				}
+			}
+		}
 		// Built once with the screen, whether or not this page runs scripts
 		// yet (a page load upgrades to Ajax after its first response): a
 		// <dialog> is not a tag Wt can create in an Ajax update.
@@ -97,11 +201,33 @@ namespace attendance
 			draw_edit_form(host, *s);
 			return;
 		}
+		if(m_mode != mode::page)
+		{
+			const auto title = m_mode == mode::pattern       ? pattern_title
+			                   : m_mode == mode::meeting_new ? meeting_new_title
+			                                                 : meeting_edit_title;
+			add_heading(host, "h3", title)->setId("attendance-meeting-form-heading");
+			if(!m_controls)
+			{
+				return;
+			}
+			auto* const form = host->addNew<Wt::WContainerWidget>();
+			if(m_mode == mode::pattern)
+			{
+				draw_pattern_form(form);
+			}
+			else
+			{
+				draw_meeting_form(form);
+			}
+			return;
+		}
 		if(m_controls)
 		{
 			draw_actions(host, *s);
 		}
 		draw_at_risk(host, *s);
+		draw_meetings(host);
 	}
 
 	std::string schedule_page::facts_text(const schedule_entry& s)
@@ -386,5 +512,740 @@ namespace attendance
 		m_controls = false;
 		rebuild();
 		report(schedule_refusal(schedule_error::not_found));
+	}
+	// ---- Meetings ----------------------------------------------------------
+
+	void schedule_page::draw_meetings(Wt::WContainerWidget* host)
+	{
+		m_pattern_open      = nullptr;
+		m_meeting_new_open  = nullptr;
+		auto* const section = host->addNew<Wt::WContainerWidget>();
+		section->setHtmlTagName("section");
+		section->setId("attendance-meetings");
+		section->setAttributeValue("aria-labelledby", std::string{meetings_heading});
+		auto* const heading = add_heading(section, "h3", "Meetings");
+		heading->setId(std::string{meetings_heading});
+		// A focus target once the last meeting of a month is removed.
+		heading->setAttributeValue("tabindex", "-1");
+
+		if(m_controls)
+		{
+			auto* const actions = section->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("attendance-meetings-actions");
+			const auto opener = [this, actions](std::string_view label, std::string_view id, std::string path,
+			                                    std::function<void()> open, Wt::WWidget*& out) {
+				auto* const slot = actions->addNew<ui::scripted_slot>(
+				  [label, id, open, &out](Wt::WContainerWidget* holder) {
+					  auto* const button = ui::add_button(holder, label, ui::button_kind::secondary, id);
+					  button->clicked().connect([open] { open(); });
+					  out = button;
+				  },
+				  [label, id, path, &out](Wt::WContainerWidget* holder) {
+					  auto* const link = holder->addNew<Wt::WAnchor>(ui::page_link(path));
+					  link->setId(std::string{id});
+					  ui::set_plain_text(link, label);
+					  ui::style_as_button(link, ui::button_kind::secondary);
+					  out = link;
+				  });
+				slot->setInline(true);
+			};
+			opener(
+			  "Add meetings from a pattern…", "attendance-pattern-open", pattern_path(m_id), [this] { open_pattern(); },
+			  m_pattern_open);
+			opener(
+			  "Add one meeting…", "attendance-meeting-new-open", meeting_new_path(m_id), [this] { open_meeting(0); },
+			  m_meeting_new_open);
+		}
+
+		const auto meetings = m_db.meetings_of(m_id);
+		if(meetings.empty())
+		{
+			add_paragraph(section, "There are no meetings yet.")->setId("attendance-meetings-empty");
+			return;
+		}
+		const auto* const zone = *team_zone();
+		const auto        this_year =
+		  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(zone->to_local(now_from(m_deps.now)))}
+		    .year();
+		// meetings_of is by day: each month's meetings are together.
+		std::vector<meeting> month;
+		for(const auto& m: meetings)
+		{
+			if(!month.empty() &&
+			   (month.front().day.year() != m.day.year() || month.front().day.month() != m.day.month()))
+			{
+				draw_month(section, month, zone, this_year);
+				month.clear();
+			}
+			month.push_back(m);
+		}
+		draw_month(section, month, zone, this_year);
+	}
+
+	void schedule_page::draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month,
+	                               const time_zone* zone, std::chrono::year this_year)
+	{
+		const auto first = month.front().day;
+		const auto name  = display::month_name(first.month()) + " " + std::to_string(static_cast<int>(first.year()));
+		add_heading(section, "h4", name)
+		  ->setId(std::format("attendance-meetings-{:04}-{:02}", static_cast<int>(first.year()),
+		                      static_cast<unsigned>(first.month())));
+		auto* const    rows = ui::add_scrolling_table(section, "Meetings in " + name, {"Meeting", "Length", "Actions"},
+		                                              "admin-table attendance-meetings-table");
+		const meeting* asking = nullptr;
+		for(const auto& m: month)
+		{
+			const auto  mid = std::to_string(m.id);
+			auto* const tr  = add_row(rows);
+			tr->setId("attendance-meeting-" + mid);
+			add_cell(tr, display::event_when(span_of(m), m_deps.formats, this_year));
+			const auto window = window_of(m, zone);
+			add_cell(tr, format_hours(std::chrono::duration_cast<std::chrono::seconds>(window.end - window.start)));
+			auto* const actions = ui::add_data_cell(tr, "attendance-meeting-actions");
+			if(!m_controls)
+			{
+				continue;
+			}
+			const auto  on   = "the meeting on " + display::short_date(m.day, m_deps.formats, true);
+			auto* const edit = actions->addNew<ui::scripted_slot>(
+			  [this, mid, on, id = m.id](Wt::WContainerWidget* holder) {
+				  auto* const button = ui::add_button(holder, "Edit", ui::button_kind::secondary,
+				                                      "attendance-meeting-" + mid + "-edit", ui::button_size::small);
+				  ui::set_button_label(button, "Edit", on);
+				  button->clicked().connect([this, id] { open_meeting(id); });
+			  },
+			  [this, mid, on, id = m.id](Wt::WContainerWidget* holder) {
+				  auto* const link = holder->addNew<Wt::WAnchor>(ui::page_link(meeting_path(m_id, id)));
+				  link->setId("attendance-meeting-" + mid + "-edit");
+				  ui::set_link_label(link, "Edit", on);
+				  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+			  });
+			edit->setInline(true);
+			auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive,
+			                                    "attendance-meeting-" + mid + "-remove", ui::button_size::small);
+			ui::set_button_label(remove, "Remove", on);
+			remove->clicked().connect([this, id = m.id] { remove_pressed(id); });
+			if(m.id == m_asking_remove)
+			{
+				asking = &m;
+			}
+		}
+		if(asking != nullptr)
+		{
+			auto question      = remove_question(*asking);
+			question.on_cancel = [this, id = asking->id] {
+				m_asking_remove = 0;
+				rebuild();
+				if(auto* const remove = findById("attendance-meeting-" + std::to_string(id) + "-remove"))
+				{
+					remove->setAttributeValue("autofocus", "autofocus");
+				}
+			};
+			ui::add_inline_confirmation(section, std::move(question), ui::inline_focus::safe);
+		}
+	}
+
+	void schedule_page::redraw_form()
+	{
+		if(!in_popup())
+		{
+			rebuild();
+			return;
+		}
+		auto* const content = m_dialog->content();
+		content->clear();
+		// A fresh div each time: the popup is refilled, never rebuilt.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
+		draw_pattern_form(holder);
+	}
+
+	void schedule_page::report_form(const std::string& sentence)
+	{
+		if(in_popup())
+		{
+			m_dialog_status.report(sentence);
+		}
+		else
+		{
+			report(sentence);
+		}
+	}
+
+	// The form's Cancel: a close request in the popup, a link back to the
+	// schedule on its page.
+	namespace
+	{
+		void add_cancel(Wt::WContainerWidget* actions, bool popup, const std::string& back)
+		{
+			if(popup)
+			{
+				auto* const cancel =
+				  ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attendance-schedule-cancel");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+				return;
+			}
+			auto* const cancel = actions->addNew<Wt::WAnchor>(ui::page_link(back));
+			cancel->setId("attendance-schedule-cancel");
+			ui::set_plain_text(cancel, "Cancel");
+			ui::style_as_button(cancel, ui::button_kind::secondary);
+		}
+	} // namespace
+
+	void schedule_page::draw_pattern_form(Wt::WContainerWidget* holder)
+	{
+		const bool counted = m_pending.has_value();
+		auto&      f       = m_pattern_fields;
+		f                  = pattern_fields{};
+
+		auto* const days = holder->addNew<Wt::WContainerWidget>();
+		days->setHtmlTagName("fieldset");
+		days->setId("attendance-pattern-days");
+		days->setStyleClass("field attendance-pattern-days");
+		days->setAttributeValue("aria-describedby", "attendance-pattern-days-error");
+		ui::add_tagged(days, "legend", "Days");
+		for(const auto& [day, slug]: week)
+		{
+			auto* const box = ui::add_switch(days, "attendance-pattern-day-" + std::string{slug},
+			                                 display::weekday_name(day), m_pattern.days.contains(day));
+			box->setDisabled(counted);
+			f.days.emplace_back(day, box);
+		}
+		f.days_error = days->addNew<Wt::WText>();
+		f.days_error->setTextFormat(Wt::TextFormat::Plain);
+		f.days_error->setId("attendance-pattern-days-error");
+		f.days_error->setInline(false);
+		f.days_error->setStyleClass("field-error");
+
+		f.start = add_typed_field(holder, "attendance-pattern-start", "Starts at", "time", m_pattern.start);
+		f.end   = add_typed_field(holder, "attendance-pattern-end", "Ends at", "time", m_pattern.end);
+		f.first = add_typed_field(holder, "attendance-pattern-first", "First date", "date", m_pattern.first);
+		f.last  = add_typed_field(holder, "attendance-pattern-last", "Last date", "date", m_pattern.last);
+
+		if(!counted)
+		{
+			auto* const actions = ui::add_form_actions(holder);
+			add_cancel(actions, in_popup(), schedule_path(m_id));
+			auto* const next = ui::add_button(actions, "Next", ui::button_kind::primary, "attendance-pattern-next");
+			next->clicked().connect([this] { pattern_next(); });
+			return;
+		}
+
+		for(const auto* const field: {&f.start, &f.end, &f.first, &f.last})
+		{
+			dynamic_cast<Wt::WLineEdit*>(field->control)->setReadOnly(true);
+		}
+		const auto& plan  = m_plan;
+		const auto  first = display::short_date(plan.to_add.front().day, m_deps.formats, true);
+		const auto  last  = display::short_date(plan.to_add.back().day, m_deps.formats, true);
+		auto        count = "This adds " + count_of(plan.to_add.size(), "meeting", "meetings") +
+		             (plan.to_add.size() == 1 ? ", on " + first : ", from " + first + " to " + last) + ".";
+		if(plan.skipped == 1)
+		{
+			count += " 1 date is skipped: it overlaps a meeting already in the schedule.";
+		}
+		else if(plan.skipped > 1)
+		{
+			count +=
+			  " " + std::to_string(plan.skipped) + " dates are skipped: they overlap meetings already in the schedule.";
+		}
+		// Before the actions, which it explains.
+		ui::add_paragraph(holder, count)->setId("attendance-pattern-count");
+
+		auto* const step_actions = ui::add_form_actions(holder);
+		auto* const back = ui::add_button(step_actions, "Back", ui::button_kind::secondary, "attendance-pattern-back");
+		back->clicked().connect([this] { pattern_back(); });
+		auto* const add = ui::add_button(step_actions, "Add " + count_of(plan.to_add.size(), "meeting", "meetings"),
+		                                 ui::button_kind::primary, "attendance-pattern-add");
+		add->clicked().connect([this] { pattern_add(); });
+	}
+
+	void schedule_page::capture_pattern()
+	{
+		if(m_pending.has_value() || m_pattern_fields.start.control == nullptr)
+		{
+			// Step 2's fields are read-only: the draft already holds them.
+			return;
+		}
+		m_pattern.days.clear();
+		for(const auto& [day, box]: m_pattern_fields.days)
+		{
+			if(box->isChecked())
+			{
+				m_pattern.days.insert(day);
+			}
+		}
+		m_pattern.start = text_of(m_pattern_fields.start);
+		m_pattern.end   = text_of(m_pattern_fields.end);
+		m_pattern.first = text_of(m_pattern_fields.first);
+		m_pattern.last  = text_of(m_pattern_fields.last);
+	}
+
+	void schedule_page::fill_pattern_for_test(weekday_set days, std::string start, std::string end,
+	                                          std::string first, std::string last)
+	{
+		for(const auto& [day, box]: m_pattern_fields.days)
+		{
+			box->setChecked(days.contains(day));
+		}
+		m_pattern_fields.start.control->setValueText(Wt::WString::fromUTF8(start));
+		m_pattern_fields.end.control->setValueText(Wt::WString::fromUTF8(end));
+		m_pattern_fields.first.control->setValueText(Wt::WString::fromUTF8(first));
+		m_pattern_fields.last.control->setValueText(Wt::WString::fromUTF8(last));
+	}
+
+	void schedule_page::open_pattern()
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		if(!m_db.find(m_id).has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		m_pattern = pattern_draft{};
+		m_pending.reset();
+		m_dialog->set_title(std::string{pattern_title});
+		redraw_form();
+		m_dialog->open();
+		m_pattern_fields.days.front().second->setFocus();
+	}
+
+	void schedule_page::pattern_next()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		capture_pattern();
+		auto& f = m_pattern_fields;
+		f.days_error->setText("");
+		for(const auto* const field: {&f.start, &f.end, &f.first, &f.last})
+		{
+			clear_field_error(*field);
+		}
+
+		const auto  start = minutes_from(m_pattern.start);
+		const auto  end   = minutes_from(m_pattern.end);
+		const auto  first = parse_iso_day(m_pattern.first);
+		const auto  last  = parse_iso_day(m_pattern.last);
+		std::string sentence;
+		const auto  refuse = [&sentence](const form_field& field, const std::string& why) {
+      set_field_error(field, why);
+      if(sentence.empty())
+      {
+        sentence = why;
+      }
+		};
+		if(!start)
+		{
+			refuse(f.start, std::string{enter_a_time});
+		}
+		if(!end)
+		{
+			refuse(f.end, std::string{enter_a_time});
+		}
+		if(!first)
+		{
+			refuse(f.first, schedule_refusal(schedule_error::bad_date));
+		}
+		if(!last)
+		{
+			refuse(f.last, schedule_refusal(schedule_error::bad_date));
+		}
+		if(!sentence.empty())
+		{
+			report_form(sentence);
+			return;
+		}
+
+		const pattern p{.days = m_pattern.days, .start = *start, .end = *end, .first = *first, .last = *last};
+		const auto    plan = plan_pattern(p, m_db.meetings_of(m_id));
+		if(!plan)
+		{
+			const auto why = schedule_refusal(plan.error());
+			switch(plan.error())
+			{
+			case schedule_error::no_days:
+				f.days_error->setText(Wt::WString::fromUTF8(why));
+				break;
+			case schedule_error::bad_times:
+				set_field_error(f.end, why);
+				break;
+			case schedule_error::dates_reversed:
+			case schedule_error::pattern_too_long:
+				set_field_error(f.last, why);
+				break;
+			default:
+				break;
+			}
+			report_form(why);
+			return;
+		}
+		m_pending = p;
+		m_plan    = *plan;
+		redraw_form();
+		if(schedules_scripted())
+		{
+			ui::focus_in_place({"attendance-pattern-add"});
+		}
+		else if(auto* const add = findById("attendance-pattern-add"))
+		{
+			add->setAttributeValue("autofocus", "autofocus");
+		}
+	}
+
+	void schedule_page::pattern_back()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		m_pending.reset();
+		redraw_form();
+		if(schedules_scripted())
+		{
+			ui::focus_in_place({"attendance-pattern-next"});
+		}
+		else if(auto* const next = findById("attendance-pattern-next"))
+		{
+			next->setAttributeValue("autofocus", "autofocus");
+		}
+	}
+
+	void schedule_page::pattern_add()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		if(!m_pending.has_value())
+		{
+			return;
+		}
+		const auto added = m_db.add_pattern(m_id, *m_pending);
+		if(!added)
+		{
+			if(added.error() == schedule_error::not_found)
+			{
+				schedule_gone(dialog);
+				return;
+			}
+			// Planned again under the lock and refused (another tab filled
+			// it, or took it past the limit): back to the first step.
+			m_pending.reset();
+			redraw_form();
+			report_form(schedule_refusal(added.error()));
+			return;
+		}
+		const auto text = pattern_added_text(*added);
+		m_pending.reset();
+		if(!in_popup())
+		{
+			go_to(schedule_path(m_id), text, "attendance-pattern-open", nullptr);
+			return;
+		}
+		rebuild();
+		if(m_pattern_open != nullptr)
+		{
+			m_dialog->return_focus_to(*m_pattern_open);
+		}
+		m_dialog->close();
+		announce(text);
+	}
+
+	void schedule_page::draw_meeting_form(Wt::WContainerWidget* holder)
+	{
+		auto& f = m_meeting_fields;
+		f.date  = add_typed_field(holder, "attendance-meeting-date", "Date", "date", m_meeting.date);
+		f.start = add_typed_field(holder, "attendance-meeting-start", "Starts at", "time", m_meeting.start);
+		f.end   = add_typed_field(holder, "attendance-meeting-end", "Ends at", "time", m_meeting.end);
+		auto* const actions = ui::add_form_actions(holder);
+		add_cancel(actions, in_popup(), schedule_path(m_id));
+		auto* const save =
+		  m_meeting.meeting_id == 0
+		    ? ui::add_button(actions, "Add meeting", ui::button_kind::primary, "attendance-meeting-add")
+		    : ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-meeting-save");
+		save->clicked().connect([this] { save_meeting(); });
+	}
+
+	void schedule_page::capture_meeting()
+	{
+		if(m_meeting_fields.date.control == nullptr)
+		{
+			return;
+		}
+		m_meeting.date  = text_of(m_meeting_fields.date);
+		m_meeting.start = text_of(m_meeting_fields.start);
+		m_meeting.end   = text_of(m_meeting_fields.end);
+	}
+
+	void schedule_page::fill_meeting_for_test(std::string date, std::string start, std::string end)
+	{
+		m_meeting_fields.date.control->setValueText(Wt::WString::fromUTF8(date));
+		m_meeting_fields.start.control->setValueText(Wt::WString::fromUTF8(start));
+		m_meeting_fields.end.control->setValueText(Wt::WString::fromUTF8(end));
+	}
+
+	void schedule_page::open_meeting(long long mid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		if(!m_db.find(m_id).has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		m_meeting = meeting_draft{};
+		if(mid != 0)
+		{
+			const auto meetings = m_db.meetings_of(m_id);
+			const auto found    = std::ranges::find(meetings, mid, &meeting::id);
+			if(found == meetings.end())
+			{
+				meeting_gone(nullptr);
+				return;
+			}
+			m_meeting = meeting_draft{
+			  .meeting_id = mid, .date = iso_day(found->day), .start = hh_mm(found->start), .end = hh_mm(found->end)};
+		}
+		m_dialog->set_title(std::string{mid == 0 ? meeting_new_title : meeting_edit_title});
+		auto* const content = m_dialog->content();
+		content->clear();
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
+		draw_meeting_form(holder);
+		m_dialog->open();
+		m_meeting_fields.date.control->setFocus();
+	}
+
+	void schedule_page::save_meeting()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		capture_meeting();
+		auto& f = m_meeting_fields;
+		for(const auto* const field: {&f.date, &f.start, &f.end})
+		{
+			clear_field_error(*field);
+		}
+		const auto  day   = parse_iso_day(m_meeting.date);
+		const auto  start = minutes_from(m_meeting.start);
+		const auto  end   = minutes_from(m_meeting.end);
+		std::string sentence;
+		const auto  refuse = [&sentence](const form_field& field, const std::string& why) {
+      set_field_error(field, why);
+      if(sentence.empty())
+      {
+        sentence = why;
+      }
+		};
+		if(!day)
+		{
+			refuse(f.date, schedule_refusal(schedule_error::bad_date));
+		}
+		if(!start)
+		{
+			refuse(f.start, std::string{enter_a_time});
+		}
+		if(!end)
+		{
+			refuse(f.end, std::string{enter_a_time});
+		}
+		if(!sentence.empty())
+		{
+			report_form(sentence);
+			return;
+		}
+		const meeting m{.id = m_meeting.meeting_id, .day = *day, .start = *start, .end = *end};
+		if(meeting_refusal(m).has_value())
+		{
+			refuse(f.end, schedule_refusal(schedule_error::bad_times));
+			report_form(sentence);
+			return;
+		}
+		const auto existing = m_db.meetings_of(m_id);
+		if(m.id != 0 && std::ranges::find(existing, m.id, &meeting::id) == existing.end())
+		{
+			meeting_gone(dialog);
+			return;
+		}
+		if(const auto other = first_overlap(m, existing, m.id))
+		{
+			refuse(f.start, overlap_sentence(*other, m_deps.formats));
+			report_form(sentence);
+			return;
+		}
+
+		const auto written =
+		  m.id == 0 ? m_db.add_meeting(m_id, m).transform([](long long) {}) : m_db.update_meeting(m_id, m);
+		if(!written)
+		{
+			switch(written.error())
+			{
+			case schedule_error::not_found:
+				schedule_gone(dialog);
+				return;
+			case schedule_error::meeting_gone:
+				meeting_gone(dialog);
+				return;
+			case schedule_error::overlaps:
+			{
+				// Another tab's meeting, added since the read above.
+				const auto other = first_overlap(m, m_db.meetings_of(m_id), m.id);
+				refuse(f.start,
+				       other ? overlap_sentence(*other, m_deps.formats) : schedule_refusal(schedule_error::overlaps));
+				break;
+			}
+			case schedule_error::bad_times:
+				refuse(f.end, schedule_refusal(schedule_error::bad_times));
+				break;
+			default:
+				sentence = schedule_refusal(written.error());
+				break;
+			}
+			report_form(sentence);
+			return;
+		}
+
+		const auto text     = m.id == 0 ? std::string{"Added the meeting."} : std::string{"Saved."};
+		const auto focus_id = m.id == 0 ? std::string{"attendance-meeting-new-open"}
+		                                : "attendance-meeting-" + std::to_string(m.id) + "-edit";
+		if(!in_popup())
+		{
+			go_to(schedule_path(m_id), text, focus_id, nullptr);
+			return;
+		}
+		rebuild();
+		if(auto* const target = findById(focus_id))
+		{
+			m_dialog->return_focus_to(*target);
+		}
+		m_dialog->close();
+		announce(text);
+	}
+
+	ui::confirmation schedule_page::remove_question(const meeting& m)
+	{
+		const auto* const zone = *team_zone();
+		const auto        this_year =
+		  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(zone->to_local(now_from(m_deps.now)))}
+		    .year();
+		return ui::confirmation{
+		  .question     = "Remove the meeting on " + display::event_when(span_of(m), m_deps.formats, this_year) + "?",
+		  .explanation  = "Every assigned student's figures are worked out again without it. Attendance entries are "
+		                  "not touched.",
+		  .safe_label   = "Cancel",
+		  .action_label = "Remove meeting",
+		  .action_kind  = ui::button_kind::destructive,
+		  .id           = std::string{remove_id},
+		  .must_type    = std::nullopt,
+		  .on_confirm   = [this, id = m.id](const std::string&) { remove_confirmed(id); },
+		  .on_cancel    = {},
+		  .details      = {}};
+	}
+
+	void schedule_page::remove_pressed(long long mid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		const auto meetings = m_db.meetings_of(m_id);
+		const auto found    = std::ranges::find(meetings, mid, &meeting::id);
+		if(found == meetings.end())
+		{
+			if(!m_db.find(m_id).has_value())
+			{
+				schedule_gone(nullptr);
+			}
+			else
+			{
+				meeting_gone(nullptr);
+			}
+			return;
+		}
+		auto* const opener = findById("attendance-meeting-" + std::to_string(mid) + "-remove");
+		if(!schedules_scripted() || opener == nullptr)
+		{
+			m_asking_remove = mid;
+			rebuild();
+			return;
+		}
+		m_confirm->ask(remove_question(*found), *opener);
+	}
+
+	void schedule_page::remove_confirmed(long long mid)
+	{
+		m_asking_remove = 0;
+		// Where the focus goes once the row has gone: the month's next row's
+		// Edit, else the section's heading; the summary when a refusal shows.
+		const auto focus_on = [this](const std::string& id) {
+			auto* target = id.empty() ? nullptr : findById(id);
+			if(target == nullptr)
+			{
+				target = findById(std::string{meetings_heading});
+			}
+			if(schedules_scripted())
+			{
+				m_confirm->focus_after(status(), target);
+			}
+			else if(target != nullptr)
+			{
+				target->setAttributeValue("autofocus", "autofocus");
+			}
+		};
+		if(!may_write(nullptr))
+		{
+			focus_on({});
+			return;
+		}
+		const auto  meetings = m_db.meetings_of(m_id);
+		std::string next;
+		if(const auto at = std::ranges::find(meetings, mid, &meeting::id); at != meetings.end())
+		{
+			const auto following = std::next(at);
+			if(following != meetings.end() && following->day.year() == at->day.year() &&
+			   following->day.month() == at->day.month())
+			{
+				next = "attendance-meeting-" + std::to_string(following->id) + "-edit";
+			}
+		}
+		const auto removed = m_db.remove_meeting(m_id, mid);
+		if(!removed)
+		{
+			if(removed.error() == schedule_error::not_found)
+			{
+				schedule_gone(nullptr);
+			}
+			else
+			{
+				rebuild();
+				report(schedule_refusal(removed.error()));
+			}
+			focus_on({});
+			return;
+		}
+		rebuild();
+		announce("Removed the meeting.");
+		focus_on(next);
+	}
+
+	void schedule_page::meeting_gone(ui::modal_dialog* dialog)
+	{
+		close_toward_summary(dialog);
+		rebuild();
+		report(schedule_refusal(schedule_error::meeting_gone));
 	}
 } // namespace attendance

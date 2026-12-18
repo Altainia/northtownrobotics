@@ -70,3 +70,43 @@
   background: v.role(pill-off-tint);
   color: v.role(pill-off);
 }
+
+// A schedule's meetings: the two ways to add them, then a table per month.
+.attendance-meetings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-block: v.$space-sm v.$space-md;
+}
+
+.attendance-meetings-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+// Edit and Remove side by side in their cell.
+.attendance-meeting-actions {
+  white-space: nowrap;
+
+  > * + * {
+    margin-inline-start: v.$space-xs;
+  }
+}
+
+// The pattern's days: a switch per weekday under the legend.
+.attendance-pattern-days {
+  display: grid;
+  gap: v.$space-xs;
+  border: 0;
+  margin: v.$space-md 0 0;
+  padding: 0;
+
+  legend {
+    font-weight: 600;
+    padding: 0;
+    margin-block-end: v.$space-xs;
+  }
+}
+
+#attendance-pattern-count {
+  margin-block: v.$space-md 0;
+}

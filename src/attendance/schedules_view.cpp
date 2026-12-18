@@ -6,6 +6,7 @@
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -363,11 +364,22 @@ namespace attendance
 			break;
 		case page::schedule:
 		case page::edit:
+		case page::pattern:
+		case page::meeting_new:
+		case page::meeting:
 		{
 			const auto found = schedules.find(which.schedule_id);
 			if(!found.has_value())
 			{
 				return nullptr;
+			}
+			if(which.what == page::meeting)
+			{
+				const auto meetings = schedules.meetings_of(which.schedule_id);
+				if(std::ranges::find(meetings, which.meeting_id, &meeting::id) == meetings.end())
+				{
+					return nullptr;
+				}
 			}
 			heading    = found->name;
 			heading_id = std::string{schedule_heading_id};
@@ -393,10 +405,18 @@ namespace attendance
 		case page::new_schedule:
 			return std::make_unique<new_schedule_screen>(std::move(deps));
 		case page::schedule:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::page);
 		case page::edit:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::edit);
+		case page::pattern:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id,
-			                                       which.what == page::edit ? schedule_page::mode::edit
-			                                                                : schedule_page::mode::page);
+			                                       schedule_page::mode::pattern);
+		case page::meeting_new:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id,
+			                                       schedule_page::mode::meeting_new);
+		case page::meeting:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::meeting,
+			                                       which.meeting_id);
 		default:
 			return nullptr;
 		}
