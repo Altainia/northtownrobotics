@@ -672,7 +672,10 @@ namespace admin
 		address->setAttributeValue("autocomplete", "off");
 		address->setAttributeValue("inputmode", "url");
 		address->setValueText(Wt::WString::fromUTF8(url));
-		m_url = add_form_field(part, "documents-url", "Address", std::move(address), true);
+		// Not marked "(required)": without scripts it is drawn beside the
+		// file's part, where it is not required, and deliver() says "Enter the
+		// link's address." when a link is saved without one.
+		m_url = add_form_field(part, "documents-url", "Address", std::move(address), false);
 		ui::add_paragraph(part, std::string{link_note}, "field-help")->setId("documents-url-note");
 		m_url.control->setAttributeValue("aria-describedby", "documents-url-note documents-url-error");
 	}

@@ -1726,3 +1726,46 @@ TEST_CASE("document links: without scripts the chosen radio decides, and the oth
 	CHECK(docs.front().url == "https://firstinspires.org/robotics/frc");
 	CHECK(documents_dir_empty(f));
 }
+
+namespace
+{
+	// The Address field's label and control, on the add page and a link's edit
+	// page: never "(required)", never the required attribute.
+	void check_address_not_required(bool ajax)
+	{
+		Wt::Test::WTestEnvironment environment;
+		environment.setAjax(ajax);
+		Wt::WApplication            app{environment};
+		test_support::toast_capture toasts;
+		documents_admin_fixture     f;
+		const auto                  trips = f.heading("Field trips");
+		const auto                  link  = add_link(f, trips, "Game manual", "https://www.firstinspires.org");
+
+		for(const auto& path:
+		    {"/admin/documents/new/" + std::to_string(trips), "/admin/documents/" + std::to_string(link)})
+		{
+			INFO(path);
+			auto       page = f.open(path);
+			const auto html = render(*page);
+			// The title's label is marked, so the marker is drawn on this form.
+			CHECK(has(html, "Title <span class=\"field-required\">(required)</span>"));
+			CHECK(has(html, ">Address<"));
+			CHECK_FALSE(has(html, "Address <span class=\"field-required\">"));
+			auto* const url = find_by_id<Wt::WFormWidget>(*page, "documents-url");
+			REQUIRE(url != nullptr);
+			CHECK(url->attributeValue("required").empty());
+		}
+	}
+} // namespace
+
+TEST_CASE("document links: the Address field is never marked required, with scripts",
+          "[documents_admin][document_links]")
+{
+	check_address_not_required(true);
+}
+
+TEST_CASE("document links: the Address field is never marked required, without scripts",
+          "[documents_admin][document_links]")
+{
+	check_address_not_required(false);
+}
