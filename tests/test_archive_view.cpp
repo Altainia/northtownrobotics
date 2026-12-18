@@ -324,6 +324,60 @@ TEST_CASE("typing filters in place and Enter writes the address", "[archive_view
 	CHECK(view.search_status_for_test().empty());
 }
 
+TEST_CASE("a query with no words keeps the archive as it was", "[archive_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"archive-search-no-words"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const archive_search_tasks t{db};
+	std::vector<long long>     board_order;
+	for(const auto& task: db.list_archived_tasks())
+	{
+		board_order.push_back(task.id);
+	}
+
+	tasks::archive_view view{db, users, live_actor(), "?"};
+	CHECK(view.listed_for_test() == board_order);
+	CHECK(view.search_status_for_test().empty());
+	CHECK(render(view).find("archive-found") == std::string::npos);
+	auto* const box = dynamic_cast<Wt::WLineEdit*>(widget_with_id(&view, "archive-search"));
+	REQUIRE(box != nullptr);
+	CHECK(box->text().toUTF8() == "?");
+
+	view.search_typed_for_test("& -");
+	CHECK(view.listed_for_test() == board_order);
+	CHECK(view.search_status_for_test().empty());
+	CHECK(widget_with_id(&view, "archive-no-match") == nullptr);
+}
+
+TEST_CASE("typing that leaves the archive's query as it was redraws nothing", "[archive_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	temp_db                    file{"archive-search-unchanged"};
+	tasks::task_db             db{file.path()};
+	auth::user_db              users{file.path()};
+	const archive_search_tasks t{db};
+
+	tasks::archive_view view{db, users, live_actor(), ""};
+	view.search_typed_for_test("battery");
+	const auto id = "archived-task-" + std::to_string(t.charger);
+	// A mark on the drawn row: a redraw draws a new one without it.
+	const auto marked = [&] {
+		auto* const row = widget_with_id(&view, id);
+		return row != nullptr && row->objectName() == "drawn-before";
+	};
+	auto* const row = widget_with_id(&view, id);
+	REQUIRE(row != nullptr);
+	row->setObjectName("drawn-before");
+	view.search_typed_for_test("battery ");
+	CHECK(marked());
+	view.search_typed_for_test("batter");
+	CHECK_FALSE(marked());
+}
+
 TEST_CASE("without a query the list is unchanged", "[archive_view][search]")
 {
 	Wt::Test::WTestEnvironment env;

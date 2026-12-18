@@ -562,8 +562,15 @@ namespace tasks
 		{
 			return;
 		}
-		m_viewer_capabilities  = *held;
-		m_options.filter.query = search_query_text(m_search->text().toUTF8());
+		m_viewer_capabilities = *held;
+		auto query            = search_query_text(m_search->text().toUTF8());
+		// A space added or taken away changes nothing drawn: no rebuild,
+		// which would send the whole board again and close an open menu.
+		if(query == m_options.filter.query)
+		{
+			return;
+		}
+		m_options.filter.query = std::move(query);
 		m_query                = parse_query(m_options.filter.query);
 		rebuild();
 		relink_chips();
@@ -621,7 +628,9 @@ namespace tasks
 
 	void board_view::draw_search_marks(const std::vector<drawn_card>& drawn)
 	{
-		const bool searching = !m_options.filter.query.empty();
+		// A query with no words ("?", "&") filters nothing, so nothing is
+		// "found": the board reads as unsearched, the text kept in the box.
+		const bool searching = !m_query.empty();
 		for(const auto& [column, parts]: m_column_parts)
 		{
 			const bool none = !std::ranges::contains(drawn, column, &drawn_card::column);
@@ -812,9 +821,15 @@ namespace tasks
 
 	void board_view::draw_no_match(bool none)
 	{
-		const bool show  = m_options.filter != board_filter{} && none;
-		const auto words = m_options.filter.query.empty() ? std::string{"No tasks match these filters."}
-		                                                  : no_match_text(m_options.filter.query);
+		// A query with no words is no filter (draw_search_marks).
+		auto filters = m_options.filter;
+		if(m_query.empty())
+		{
+			filters.query.clear();
+		}
+		const bool show = filters != board_filter{} && none;
+		const auto words =
+		  filters.query.empty() ? std::string{"No tasks match these filters."} : no_match_text(filters.query);
 		if(show == m_no_match_shown && (!show || words == m_no_match_words))
 		{
 			return;

@@ -3311,6 +3311,88 @@ TEST_CASE("a query a browser would rewrite filters in place and leaves the query
 	CHECK(app.internalPath() == "/tasks/mine");
 }
 
+TEST_CASE("a query with no words is no search for what the reader sees", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-no-words"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	app.setInternalPath("/tasks");
+
+	SECTION("from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::all, std::nullopt, "?"});
+		CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+		CHECK(find_card_for(board.get(), t.spares) != nullptr);
+		CHECK(board->search_status_for_test().empty());
+		CHECK(column_empty_text(board.get(), tasks::status::review).empty());
+		CHECK(text_of(board.get()).find("No tasks match") == std::string::npos);
+		// The text stays in the box and the chips.
+		auto* const box = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+		REQUIRE(box != nullptr);
+		CHECK(box->text().toUTF8() == "?");
+		CHECK(board->chip_href_for_test("Mine") == app.bookmarkUrl("/tasks/mine/find/?"));
+	}
+	SECTION("typed")
+	{
+		const auto board = search_board(db, users);
+		board->search_typed_for_test("& -");
+		CHECK(find_card_for(board.get(), t.pit) != nullptr);
+		CHECK(board->search_status_for_test().empty());
+		CHECK(column_empty_text(board.get(), tasks::status::review).empty());
+		board->search_entered_for_test();
+		CHECK(app.internalPath() == "/tasks/find/& -");
+	}
+	SECTION("nothing under the other filters says the filters' sentence")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "?"});
+		const auto said  = text_of(board.get());
+		CHECK(said.find("No tasks match these filters.") != std::string::npos);
+		CHECK(said.find("No tasks match \xE2\x80\x9C") == std::string::npos);
+		CHECK(board->search_status_for_test().empty());
+	}
+	SECTION("with no other filter nothing is said at all")
+	{
+		temp_db        empty_file{"board-search-no-words-empty"};
+		tasks::task_db empty_db{empty_file.path()};
+		auth::user_db  empty_users{empty_file.path()};
+		const auto     board = search_board(empty_db, empty_users, {tasks::board_filter::all, std::nullopt, "?"});
+		CHECK(text_of(board.get()).find("No tasks match") == std::string::npos);
+	}
+}
+
+TEST_CASE("typing that leaves the query as it was redraws nothing", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-unchanged"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	const auto board = search_board(db, users);
+	board->search_typed_for_test("wheels");
+	// A mark on the drawn card: a rebuild draws a new one without it (an
+	// address alone could be reused by the new card).
+	const auto marked = [&] {
+		auto* const card = find_card_for(board.get(), t.wheels);
+		return card != nullptr && card->objectName() == "drawn-before";
+	};
+	auto* const card = find_card_for(board.get(), t.wheels);
+	REQUIRE(card != nullptr);
+	card->setObjectName("drawn-before");
+	board->search_typed_for_test("wheels ");
+	CHECK(marked());
+	board->search_typed_for_test("  wheels");
+	CHECK(marked());
+	board->search_typed_for_test("wheel");
+	CHECK_FALSE(marked());
+}
+
 TEST_CASE("a search under Mine or Unassigned keeps both filters", "[board_view][search]")
 {
 	Wt::Test::WTestEnvironment  env;

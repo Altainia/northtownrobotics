@@ -86,7 +86,9 @@ namespace tasks
 
 		const auto archived  = m_db.list_archived_tasks();
 		const auto query     = parse_query(m_query);
-		const bool searching = !m_query.empty();
+		// A query with no words ("?", "&") filters nothing, so nothing is
+		// "found": the archive reads as unsearched, the text kept in the box.
+		const bool searching = !query.empty();
 
 		if(archived.empty())
 		{
@@ -213,7 +215,13 @@ namespace tasks
 		{
 			return;
 		}
-		m_query = search_query_text(m_search->text().toUTF8());
+		auto query = search_query_text(m_search->text().toUTF8());
+		// A space added or taken away changes nothing drawn: no redraw.
+		if(query == m_query)
+		{
+			return;
+		}
+		m_query = std::move(query);
 		draw_list();
 	}
 
