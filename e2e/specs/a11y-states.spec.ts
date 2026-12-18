@@ -234,13 +234,21 @@ function highlightReader(what: string, scheme: Scheme): string {
   return `e2e-a11y-hl-${what}-${scheme}`;
 }
 
-// The document, then the parent, claimed and signed in on this page.
-async function highlightedForNewParent(page: Page, what: string, scheme: Scheme): Promise<SeededDocument> {
+// The document, then the parent, claimed and signed in on this page. With
+// `role` 'mentor', a Mentors document and a mentor (who holds the task board,
+// so /notifications): dated long ago too, it reaches only a mentor who has
+// never opened /documents, and no spec asserts a mentor's bell exactly.
+async function highlightedForNewParent(
+  page: Page,
+  what: string,
+  scheme: Scheme,
+  role: 'parent' | 'mentor' = 'parent',
+): Promise<SeededDocument> {
   const doc = seedDocument({
     heading: `E2E a11y highlights ${what} (${scheme})`,
     title: `E2E a11y highlighted form ${what} (${scheme})`,
     description: 'Sign and return before the trip.',
-    roles: ['parent'],
+    roles: [role],
     bytes: pdfBytes(`a11y highlight ${what} ${scheme}`),
     highlight: { since: LONG_AGO },
   });
@@ -248,7 +256,7 @@ async function highlightedForNewParent(page: Page, what: string, scheme: Scheme)
   const username = highlightReader(what, scheme);
   const claim = await asAdmin(page, async (admin) => {
     await deleteAccountIfPresent(admin, username);
-    return createAccount(admin, username, username, 'Parent');
+    return createAccount(admin, username, username, role === 'mentor' ? 'Mentor' : 'Parent');
   });
   await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
   await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
@@ -2188,6 +2196,53 @@ const states: PageState[] = [
       '#attendance-meetings details[open] table caption',
     ],
     undo: async (page, scheme) => removeLettering(page, 'past-month', scheme),
+  },
+  {
+    // A student's /notifications with the Attendance group: the lettering
+    // fixture's sign-in two days ago, never signed out, worded and linked as
+    // in the bell. The admin plants; the student claims and signs in here.
+    name: '/notifications with the Attendance group',
+    session: 'signed out',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const today = chicagoDay(new Date());
+      // A notice is the current school year's (1 August to 31 July).
+      const schoolYear = (day: string) => Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) >= 8 ? 0 : 1);
+      test.skip(schoolYear(daysBefore(today, 2)) !== schoolYear(today), 'two days ago was last school year');
+      const made = await asAdmin(page, (admin) => letteringSchedule(admin, 'notices', scheme));
+      expect(made.claim, `no claim link shown for ${made.username}`).toMatch(CLAIM_LINK);
+      await claimAccount(page, made.claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await signIn(page, { username: made.username, password: A11Y_BELL_STUDENT_PASSWORD });
+      await gotoSettled(page, '/notifications');
+      await expect(page.locator('#notifications-attendance-heading')).toHaveText('Attendance');
+    },
+    present: ['h2#notifications-attendance-heading', '#notifications-attendance a[id^="notifications-attendance-"]'],
+    undo: removeLetteringAsAdmin('notices'),
+  },
+  {
+    // A schedule whose one meeting has ended with the student there
+    // throughout: Met, the solid pill with its hidden check, in At risk's
+    // summary and, opened, in its table.
+    name: 'a schedule page with a Met student',
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const made = await letteringSchedule(page, 'met', scheme, { meetings: false, assign: false });
+      const day = daysBefore(chicagoDay(new Date()), 3);
+      await addMeeting(page, day, '15:00', '18:00');
+      await assignStudent(page, made.student, day);
+      await addOnDayPage(page, made.student, day, '14:50');
+      await addOnDayPage(page, made.student, day, '18:10');
+      await gotoSettled(page, `/attendance/schedules/${made.id}`);
+      await expect(page.locator('#attendance-at-risk-counts')).toContainText('1 Met');
+      await openScheduleFold(page, 'attendance-at-risk-fold');
+      await expect(page.locator(`#attendance-at-risk-${made.student} .lettering-standing-met`)).toBeVisible();
+    },
+    present: [
+      '#attendance-at-risk-counts .lettering-standing-met',
+      '#attendance-at-risk table .lettering-standing-met .lettering-standing-check[aria-hidden="true"]',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'met', scheme),
   },
   {
     // Add meetings from a pattern, past Next: the weekday switches and the
@@ -8197,6 +8252,21 @@ const states: PageState[] = [
     ],
     undo: (page, scheme) => removeHighlightReader(page, 'bell', scheme),
     cleanup: (scheme) => removeHighlightDocument('bell', scheme),
+  },
+  {
+    // A mentor's /notifications with the Documents group: the highlight
+    // notice the bell holds, an h2 group of its own before any task's.
+    name: '/notifications with the Documents group',
+    session: 'signed out',
+    lane: 'site',
+    reach: async (page, scheme) => {
+      await highlightedForNewParent(page, 'notifications', scheme, 'mentor');
+      await gotoSettled(page, '/notifications');
+      await expect(page.locator('#notifications-documents-heading')).toHaveText('Documents');
+    },
+    present: ['h2#notifications-documents-heading', '#notifications-documents a#notifications-documents-row'],
+    undo: (page, scheme) => removeHighlightReader(page, 'notifications', scheme),
+    cleanup: (scheme) => removeHighlightDocument('notifications', scheme),
   },
   {
     // A document lifted by its grip from the keyboard (documents_drag.js):

@@ -993,9 +993,16 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
   that would overlap a meeting already there); students are assigned with the date they are
   measured from. A student's credit for a meeting is the time their visits overlap it, so a late
   arrival or early departure counts for part of it, and a forgotten sign-out counts 0 until a coach
-  corrects it. Each schedule's page lists its students by risk ("Can't reach", "Close", "On track",
-  "Met") with what each has so far, the best they can still reach and what they need of the
-  meetings left. A coach sees each schedule's card, with a chart and the recent meetings (each with
+  corrects it. A schedule's page has two tabs. **Students** (the default) opens with **At risk**,
+  a fold whose summary counts each standing present and which is drawn open only when someone is
+  Close: every assigned student with what each has so far, the best they can still reach, what they
+  need of the meetings left and their standing, then the students table and Assign. **Dates**
+  (`/attendance/schedules/<id>/dates`) holds the meetings a month at a time, the current month (and
+  the next, when the coming week reaches it) drawn open, with today's meeting marked "Today" or a
+  "Today — no meeting" row in its place. The standings say only whether a student met the
+  attendance requirement, never whether they lettered, since a letter weighs more than attendance:
+  No meetings, Can't reach, Close, On track, **Met** (already banked enough, before the schedule
+  ends too; a solid green pill) and, once it has ended, **Not met**. A coach sees each schedule's card, with a chart and the recent meetings (each with
   **Correct…**), on the student's record; the student finds the same figures, with no standing,
   only by opening **Lettering requirements** at the foot of their own record, closed on every visit.
   Nothing is mailed or put in the bell. **The release that adds schedules is the attendance

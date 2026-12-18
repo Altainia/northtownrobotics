@@ -3923,6 +3923,16 @@ with the terminal's builders. What it deliberately does, and does not do:
   navigation, so two coaches editing one schedule see each other's changes only then; every press
   re-reads the schedule under the write lock first (a meeting or student removed since is refused,
   and a pattern's count is planned again).
+- **A fold's state lasts only for the page view.** At risk and each month on a schedule's Dates tab
+  are drawn open or closed by their rule (At risk open when someone is Close; the current month,
+  and the next when the coming week reaches it), and a fold the person opens or closes stays so
+  through the presses that redraw the tab, until they navigate away. It is never stored: a reload or
+  a new visit draws each by its rule again, so a coach who closed At risk finds it open next time
+  while someone is still Close.
+- **Met can be reached before a schedule ends.** Met means the student's credit has already reached
+  the threshold of the whole schedule, the meetings still to come included, so missing every one
+  of those cannot undo it (adding meetings to the schedule can); a student can read Met with weeks of meetings to go. Not met appears only once
+  every meeting has ended. Neither says whether the student lettered: the site never does.
 - **The chart's hidden labels need a screen-reader check before release** (NVDA and VoiceOver):
   the bars, the threshold and the running line are drawn on the server with each bar's words
   visually hidden (an ended meeting's ending ", running N%", the line's value after it), and only

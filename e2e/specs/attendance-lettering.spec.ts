@@ -6,6 +6,7 @@ import { letteringAdminClaimLinkFile, letteringAdminCredentials } from '../playw
 import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+import { expectTabKeepsPlace } from '../scroll-watch';
 import { expectToast, toast } from '../toasts';
 import {
   addMeeting,
@@ -772,6 +773,258 @@ test('a signed-out visitor, a student and a mentor get the 404 for every schedul
       ...opened.map((c) => () => c.close()),
       () => removeLettering(page, made),
       () => deleteAccountIfPresent(page, mentorName),
+      () => context.close(),
+    );
+  }
+});
+
+// ---- Tabs, folds, Met and the forms' Save (spec 2026-12-18-schedule-tabs) ----
+
+test('a schedule tab keeps the page in place, and Back returns to Students', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    const id = await newSchedule(page, name);
+    // From a scrolled page, as the board's and the admin bar's tabs are tested.
+    await page.setViewportSize({ width: 1024, height: 360 });
+    await gotoSettled(page, `/attendance/schedules/${id}`);
+    await expect(page.locator('#attendance-schedule-tab-students')).toHaveAttribute('aria-current', 'page');
+    await expectTabKeepsPlace(page, '#attendance-schedule-tab-dates', new RegExp(`/attendance/schedules/${id}/dates$`));
+    await expect(page.locator('#attendance-schedule-tab-students')).not.toHaveAttribute('aria-current', /.*/);
+    await expect(page.locator('#attendance-meetings-empty')).toBeVisible();
+
+    // Back is the Students tab again.
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/attendance/schedules/${id}$`));
+    await expect(page.locator('#attendance-schedule-tab-students')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#attendance-at-risk-empty')).toBeVisible();
+    await expect(page.locator('#attendance-meetings')).toHaveCount(0);
+  } finally {
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
+  }
+});
+
+test('At risk opens for a Close student, and Met is reached before the schedule ends', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const stamp = Date.now().toString(36);
+  const name = `E2E lettering ${stamp}`;
+  const username = `e2e-lettering-met-${stamp}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    // 3:00–6:00 pm three and two days ago and in five days, the student
+    // assigned from the first: 0 of 9 h so far, Can't reach.
+    await createAccount(page, username, `Lettering Met ${stamp}`, 'Student');
+    const uid = (await accountId(page, username)) ?? '';
+    expect(uid).toMatch(/^\d+$/);
+    const id = await newSchedule(page, name);
+    const today = chicagoDay(new Date());
+    const days = { first: daysBefore(today, 3), second: daysBefore(today, 2), toCome: daysBefore(today, -5) };
+    for (const day of [days.first, days.second, days.toCome]) {
+      await addMeeting(page, day, '15:00', '18:00');
+    }
+    await assignStudent(page, uid, days.first);
+    await gotoSettled(page, `/attendance/schedules/${id}`);
+    const fold = page.locator('#attendance-at-risk-fold > details');
+    // Nobody is Close: drawn closed, the count in its summary.
+    await expect(fold).not.toHaveAttribute('open', /.*/);
+    await expect(page.locator('#attendance-at-risk-counts')).toHaveText("1 Can't reach");
+
+    // 3 h on the first day and 1 h 20 min on the second: 4 h 20 min, with 3 h
+    // to come of 80% of 9 h. Reachable only with more than 90% of what is
+    // left: Close, so At risk is drawn open.
+    for (const [day, time] of [
+      [days.first, '14:50'],
+      [days.first, '18:00'],
+      [days.second, '15:00'],
+      [days.second, '16:20'],
+    ]) {
+      await addOnDayPage(page, uid, day, time);
+    }
+    await gotoSettled(page, `/attendance/schedules/${id}`);
+    await expect(fold).toHaveAttribute('open', /.*/);
+    await expect(page.locator('#attendance-at-risk-counts')).toHaveText('1 Close');
+    await expect(page.locator(`#attendance-at-risk-${uid} .lettering-standing`)).toHaveText(/^Close — needs \d+% of what's left$/);
+
+    // The threshold is a number field with its new label; 40% of 9 h is
+    // already banked, so the student has Met it with a meeting still to come.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await clickSettled(page, '#attendance-schedule-edit-open');
+    const dialog = page.locator('dialog#attendance-schedule-dialog');
+    await expect(dialog).toBeVisible();
+    const threshold = page.getByRole('spinbutton', { name: 'Attendance required (% of scheduled time)' });
+    await expect(threshold).toHaveAttribute('id', 'attendance-schedule-threshold');
+    await expect(threshold).toHaveAttribute('type', 'number');
+    await expect(threshold).toHaveAttribute('min', '1');
+    await expect(threshold).toHaveAttribute('max', '100');
+    await expect(threshold).toHaveAttribute('step', '1');
+    await expect(threshold).toHaveValue('80');
+    await threshold.fill('40');
+    await clickSettled(page, '#attendance-schedule-save');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#attendance-schedule-facts')).toContainText('Needs 40% of scheduled time');
+
+    // Nobody is Close again: closed, and Met in the summary.
+    await expect(fold).not.toHaveAttribute('open', /.*/);
+    await expect(page.locator('#attendance-at-risk-counts')).toHaveText(/^✓\s*1 Met$/);
+    await openScheduleFold(page, 'attendance-at-risk-fold');
+    // A solid pill, "✓ Met": the check is decoration, hidden from the
+    // accessibility tree, and the word carries the standing.
+    const pill = page.locator(`#attendance-at-risk-${uid} .lettering-standing`);
+    await expect(pill).toHaveClass(/\blettering-standing-met\b/);
+    await expect(pill).toBeVisible();
+    await expect(pill).toHaveText(/^✓\s*Met$/);
+    const check = pill.locator('.lettering-standing-check');
+    await expect(check).toHaveText('✓');
+    await expect(check).toHaveAttribute('aria-hidden', 'true');
+    await expect(pill.locator('xpath=..')).toHaveAccessibleName('Met');
+  } finally {
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => deleteAccountIfPresent(page, username),
+      () => context.close(),
+    );
+  }
+});
+
+test('a fold opened or closed stays so while a meeting in another month is removed', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    const id = await newSchedule(page, name);
+    const today = chicagoDay(new Date());
+    const past = daysBefore(today, 45);
+    const later = daysBefore(today, -40);
+    for (const day of [past, today, later]) {
+      await addMeeting(page, day, '15:00', '18:00');
+    }
+    await gotoSettled(page, `/attendance/schedules/${id}/dates`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    const foldOf = (day: string) => page.locator(`#attendance-meetings-${day.slice(0, 7)}-fold > details`);
+
+    // Today's meeting: its row tinted and a visible "Today" before its date.
+    const todayRow = page.locator('#attendance-meetings tr.attendance-meeting-today');
+    await expect(todayRow).toHaveCount(1);
+    await expect(todayRow.locator('.attendance-today-tag')).toBeVisible();
+    await expect(todayRow.locator('.attendance-today-tag')).toHaveText('Today');
+
+    // The past month drawn closed, the current open: the person opens the
+    // one and closes the other.
+    await expect(foldOf(past)).not.toHaveAttribute('open', /.*/);
+    await expect(foldOf(today)).toHaveAttribute('open', /.*/);
+    await openScheduleFold(page, `attendance-meetings-${past.slice(0, 7)}-fold`);
+    await page.locator(`#attendance-meetings-${today.slice(0, 7)}-fold > details > summary`).click();
+    await expect(foldOf(today)).not.toHaveAttribute('open', /.*/);
+
+    // A meeting in a third month, removed: the tab is drawn again, and each
+    // fold the person set stays as they left it.
+    await openScheduleFold(page, `attendance-meetings-${later.slice(0, 7)}-fold`);
+    const laterRow = foldOf(later).locator('tbody tr').first();
+    const mid = ((await laterRow.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
+    expect(mid).toMatch(/^\d+$/);
+    await clickSettled(page, `#attendance-meeting-${mid}-remove`);
+    const confirm = page.locator('dialog#attendance-schedule-confirm');
+    await expect(confirm).toBeVisible();
+    await clickSettled(page, '#attendance-meeting-remove-action');
+    await expect(confirm).toBeHidden();
+    await expectToast(page, 'Removed the meeting.');
+    await expect(page.locator(`#attendance-meeting-${mid}`)).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/attendance/schedules/${id}/dates$`));
+    await expect(foldOf(past)).toHaveAttribute('open', /.*/);
+    await expect(foldOf(today)).not.toHaveAttribute('open', /.*/);
+
+    // Never stored: a new visit draws each as before.
+    await gotoSettled(page, `/attendance/schedules/${id}/dates`);
+    await expect(foldOf(past)).not.toHaveAttribute('open', /.*/);
+    await expect(foldOf(today)).toHaveAttribute('open', /.*/);
+  } finally {
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => context.close(),
+    );
+  }
+});
+
+test("each schedule form's Save is disabled until a change, and again once it is undone", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const stamp = Date.now().toString(36);
+  const name = `E2E lettering ${stamp}`;
+  const username = `e2e-lettering-save-${stamp}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    await createAccount(page, username, `Lettering Save ${stamp}`, 'Student');
+    const uid = (await accountId(page, username)) ?? '';
+    expect(uid).toMatch(/^\d+$/);
+    const dialog = page.locator('dialog#attendance-schedule-dialog');
+    const closeClean = async () => {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    };
+
+    // New schedule: Create schedule.
+    await gotoSettled(page, '/attendance/schedules');
+    await clickSettled(page, '#attendance-schedule-new-open');
+    await expect(dialog).toBeVisible();
+    const create = page.locator('#attendance-schedule-create');
+    await expect(create).toBeDisabled();
+    await page.locator('#attendance-schedule-name').fill(name);
+    await expect(create).toBeEnabled();
+    await page.locator('#attendance-schedule-name').fill('');
+    await expect(create).toBeDisabled();
+    await page.locator('#attendance-schedule-name').fill(name);
+    await clickSettled(page, '#attendance-schedule-create');
+    await expect(page.locator('#attendance-schedule-heading')).toHaveText(name);
+    const id = new URL(page.url()).pathname.match(/^\/attendance\/schedules\/(\d+)$/)?.[1] ?? '';
+    expect(id).toMatch(/^\d+$/);
+
+    // Edit name and threshold: Save.
+    await clickSettled(page, '#attendance-schedule-edit-open');
+    await expect(dialog).toBeVisible();
+    const save = page.locator('#attendance-schedule-save');
+    await expect(save).toBeDisabled();
+    await page.locator('#attendance-schedule-threshold').fill('75');
+    await expect(save).toBeEnabled();
+    await page.locator('#attendance-schedule-threshold').fill('80');
+    await expect(save).toBeDisabled();
+    await closeClean();
+
+    // A meeting's Edit: Save.
+    const today = chicagoDay(new Date());
+    await addMeeting(page, today, '15:00', '18:00');
+    const mid =
+      ((await page.locator('#attendance-meetings table tbody tr[id^="attendance-meeting-"]').first().getAttribute('id')) ?? '').match(
+        /^attendance-meeting-(\d+)$/,
+      )?.[1] ?? '';
+    expect(mid).toMatch(/^\d+$/);
+    await clickSettled(page, `#attendance-meeting-${mid}-edit`);
+    await expect(dialog).toBeVisible();
+    const meetingSave = page.locator('#attendance-meeting-save');
+    await expect(meetingSave).toBeDisabled();
+    await page.locator('#attendance-meeting-start').fill('15:30');
+    await expect(meetingSave).toBeEnabled();
+    await page.locator('#attendance-meeting-start').fill('15:00');
+    await expect(meetingSave).toBeDisabled();
+    await closeClean();
+
+    // A student's Change…: Save.
+    await assignStudent(page, uid, '2027-02-01');
+    await clickSettled(page, `#attendance-assigned-${uid}-change`);
+    await expect(dialog).toBeVisible();
+    const changeSave = page.locator('#attendance-assigned-save');
+    await expect(changeSave).toBeDisabled();
+    await page.locator('#attendance-assigned-from').fill('2027-03-01');
+    await expect(changeSave).toBeEnabled();
+    await page.locator('#attendance-assigned-from').fill('2027-02-01');
+    await expect(changeSave).toBeDisabled();
+    await closeClean();
+  } finally {
+    await cleanUp(
+      () => deleteScheduleIfPresent(page, name),
+      () => deleteAccountIfPresent(page, username),
       () => context.close(),
     );
   }
