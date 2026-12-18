@@ -113,6 +113,19 @@ namespace tasks
 		drag
 	};
 
+	// The board's search box. Without JavaScript, Enter in it submits the
+	// page's form through the form's first submit button (the header's mail
+	// or bell toggle, never the board's own), so the box tells the board
+	// what every post brings: `posted` gets the posted text as Wt reads it,
+	// before the pressed button's handler runs.
+	class search_box: public Wt::WLineEdit
+	{
+	public:
+		using Wt::WLineEdit::WLineEdit;
+		std::function<void(const std::string&)> posted;
+		void                                    setFormData(const FormData& form_data) override;
+	};
+
 	// The board updates in place on a tick (ui::live_screen; spec
 	// 2026-12-15-dynamic-updates-design.md, "The board, updating in place").
 	class board_view: public Wt::WContainerWidget, public ui::live_screen
@@ -195,8 +208,8 @@ namespace tasks
 		std::map<long long, std::string> m_checklist_text;
 		// The search box, its spoken count (#board-search-status), and the
 		// filter chips, relinked as the query is typed so each keeps it.
-		Wt::WLineEdit* m_search{nullptr};
-		Wt::WText*     m_search_status{nullptr};
+		search_box* m_search{nullptr};
+		Wt::WText*  m_search_status{nullptr};
 		struct filter_chip
 		{
 			enum board_filter::who who;
@@ -204,7 +217,8 @@ namespace tasks
 			Wt::WAnchor*           link{nullptr};
 		};
 		std::vector<filter_chip> m_chips;
-		// The last no-JavaScript Search's redirect (a test seam's answer).
+		// The last no-JavaScript redirect, Search's or Apply's (a test seam's
+		// answer).
 		std::string m_redirected;
 		// A keystroke in the box: the board filtered in place, the chips
 		// relinked; Enter or leaving the box: the address follows; without
@@ -212,6 +226,12 @@ namespace tasks
 		void search_typed();
 		void write_address();
 		void search_submitted();
+		// Without scripts: a redirect to `to` with `typed`, the posted box
+		// text, as its query (Search, Apply and search_posted).
+		void redirect_plain(board_filter to, const std::string& typed);
+		// Without scripts, a post whose box text differs from the search
+		// drawn: a redirect to it (Enter, which presses some other button).
+		void search_posted(const std::string& typed);
 		// The filter as an address may hold it: the query left out when a
 		// browser would rewrite it (tasks::query_is_addressable).
 		board_filter addressable_filter() const;

@@ -360,9 +360,17 @@ namespace tasks
 		switch(f.who)
 		{
 		case board_filter::mine:
-			return std::ranges::contains(task.assignee_ids, m_viewer_id);
+			if(!std::ranges::contains(task.assignee_ids, m_viewer_id))
+			{
+				return false;
+			}
+			break;
 		case board_filter::unassigned:
-			return task.assignee_ids.empty();
+			if(!task.assignee_ids.empty())
+			{
+				return false;
+			}
+			break;
 		case board_filter::all:
 			break;
 		}
@@ -484,9 +492,9 @@ namespace tasks
 			{
 				// A form post: a redirect, so the address bar (and a
 				// bookmark of it) names the filter the board now shows.
-				// Absolute: bookmarkUrl is relative to this page, and from
-				// /tasks/mine it would resolve to /tasks/tasks/... (the 404).
-				app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
+				// It takes the posted search too: Wt posts every field
+				// with any press.
+				redirect_plain(to, m_search->text().toUTF8());
 			}
 		};
 		auto* const go = ui::add_button(type_box, "Apply", ui::button_kind::secondary, "board-type-apply");
@@ -497,7 +505,7 @@ namespace tasks
 		auto* const search_label = find->addNew<Wt::WLabel>();
 		ui::set_plain_text(search_label, "Search tasks");
 		search_label->setStyleClass("visually-hidden");
-		m_search = find->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(current.query));
+		m_search = find->addNew<search_box>(Wt::WString::fromUTF8(current.query));
 		m_search->setId("board-search");
 		m_search->setAttributeValue("type", "search");
 		m_search->setAttributeValue("autocomplete", "off");
@@ -508,6 +516,7 @@ namespace tasks
 		// keystroke: each write is a history entry (Wt has no replace).
 		m_search->enterPressed().connect(this, [this] { write_address(); });
 		m_search->blurred().connect(this, [this] { write_address(); });
+		m_search->posted = [this](const std::string& typed) { search_posted(typed); };
 		// Without JavaScript, a Search that goes to the address; nothing with
 		// it, since typing already filtered.
 		find
@@ -582,13 +591,40 @@ namespace tasks
 		{
 			return;
 		}
-		auto to  = m_options.filter;
-		to.query = search_query_text(m_search->text().toUTF8());
+		redirect_plain(m_options.filter, m_search->text().toUTF8());
+	}
+
+	void search_box::setFormData(const FormData& form_data)
+	{
+		Wt::WLineEdit::setFormData(form_data);
+		// The posted words themselves: Wt keeps the text the server set when
+		// it has not been drawn since, and this compares what was sent.
+		if(posted && !form_data.values.empty() && !Wt::WApplication::instance()->environment().ajax())
+		{
+			posted(form_data.values.front());
+		}
+	}
+
+	void board_view::search_posted(const std::string& typed)
+	{
+		// No sign-in re-check here: this runs while Wt reads the post, where
+		// retiring the screen is not safe, and a redirect to the board's own
+		// address is routed (and re-checked) like any other request.
+		if(search_query_text(typed) != m_options.filter.query)
+		{
+			redirect_plain(m_options.filter, typed);
+		}
+	}
+
+	void board_view::redirect_plain(board_filter to, const std::string& typed)
+	{
+		to.query = search_query_text(typed);
 		if(!query_is_addressable(to.query))
 		{
 			to.query.clear();
 		}
-		// Absolute: bookmarkUrl is relative to this page (the timeline's rule).
+		// Absolute: bookmarkUrl is relative to this page, and from
+		// /tasks/mine it would resolve to /tasks/tasks/... (the 404).
 		auto* const app = Wt::WApplication::instance();
 		m_redirected    = app->makeAbsoluteUrl(ui::bookmark_url(board_path(to)));
 		app->redirect(m_redirected);
@@ -1658,6 +1694,7 @@ namespace tasks
 			}
 		}
 	}
+
 	void board_view::search_typed_for_test(const std::string& typed)
 	{
 		m_search->setText(Wt::WString::fromUTF8(typed));

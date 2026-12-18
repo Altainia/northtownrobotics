@@ -3311,6 +3311,57 @@ TEST_CASE("a query a browser would rewrite filters in place and leaves the query
 	CHECK(app.internalPath() == "/tasks/mine");
 }
 
+TEST_CASE("a search under Mine or Unassigned keeps both filters", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-chips"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+	auto                        mine_match = minimal_task("Mount the wheels");
+	mine_match.assignee_ids                = {1};
+	const auto mounted                     = db.create_task(mine_match, 1);
+	auto       mine_other                  = minimal_task("Sweep the shop");
+	mine_other.assignee_ids                = {1};
+	const auto swept                       = db.create_task(mine_other, 1);
+
+	SECTION("Mine, from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "wheels"});
+		CHECK(find_card_for(board.get(), mounted) != nullptr);
+		CHECK(find_card_for(board.get(), swept) == nullptr);
+		CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Mine, typed")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, ""});
+		board->search_typed_for_test("sweep");
+		CHECK(find_card_for(board.get(), swept) != nullptr);
+		CHECK(find_card_for(board.get(), mounted) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Unassigned, from the address")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::unassigned, std::nullopt, "wheels"});
+		CHECK(find_card_for(board.get(), t.wheels) != nullptr);
+		CHECK(find_card_for(board.get(), t.spares) == nullptr);
+		CHECK(find_card_for(board.get(), mounted) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+	SECTION("Unassigned, typed")
+	{
+		const auto board = search_board(db, users, {tasks::board_filter::unassigned, std::nullopt, ""});
+		board->search_typed_for_test("paint");
+		CHECK(find_card_for(board.get(), t.pit) != nullptr);
+		CHECK(find_card_for(board.get(), t.wheels) == nullptr);
+		CHECK(find_card_for(board.get(), swept) == nullptr);
+		CHECK(board->search_status_for_test() == "1 task found.");
+	}
+}
+
 TEST_CASE("live: a tick filters by the typed query and leaves the box alone", "[board_view][search]")
 {
 	live_board         b{"board-live-search"};
@@ -3377,5 +3428,60 @@ TEST_CASE("without scripts Search posts to the address", "[board_view][search]")
 	// A query the browser would rewrite goes to the board without it.
 	box->setText("a/./b");
 	go->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks")));
+}
+
+TEST_CASE("without scripts Enter, pressing any button, takes the posted search to the address",
+          "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-plain-enter"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	// Enter submits the page's form through its first submit button (the
+	// header's mail or bell toggle): the box sees the post as it is read.
+	const auto  board = search_board(db, users, {tasks::board_filter::mine, std::nullopt, "wheels"});
+	auto* const box   = dynamic_cast<tasks::search_box*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+
+	// The words as drawn: no press of anything else is taken over.
+	const Wt::Http::ParameterValues same{"  wheels "};
+	box->setFormData({same, {}});
+	CHECK(board->redirected_for_test().empty());
+
+	const Wt::Http::ParameterValues typed{" zip  ties"};
+	box->setFormData({typed, {}});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks/mine/find/zip ties")));
+}
+
+TEST_CASE("without scripts Apply takes the posted search with it", "[board_view][search]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	temp_db                     file{"board-search-plain-apply"};
+	tasks::task_db              db{file.path()};
+	auth::user_db               users{file.path()};
+	const search_tasks          t{db};
+
+	// Enter in the box may press Apply (the form's first submit button), and
+	// Wt posts every field with any press: the typed words go with it.
+	const auto  board = search_board(db, users);
+	auto* const box   = dynamic_cast<Wt::WLineEdit*>(widget_with_id(board.get(), "board-search"));
+	REQUIRE(box != nullptr);
+	box->setText(" zip  ties");
+	auto* const apply = button_with_id(*board, "board-type-apply");
+	REQUIRE(apply != nullptr);
+	apply->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks/find/zip ties")));
+
+	box->setText("a/../b");
+	apply->clicked().emit(Wt::WMouseEvent{});
 	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks")));
 }

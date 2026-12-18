@@ -10,7 +10,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { openNewTaskPopup } from '../task-board';
+import { addAssignee, openNewTaskPopup } from '../task-board';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast, expectToastContaining } from '../toasts';
 
@@ -72,9 +72,18 @@ function uniqueWord(): string {
 
 // A task made through the New task popup, then, on its page, a description
 // and a checklist "Kit" holding `item`, when asked. Answers its id.
-async function makeTask(page: Page, title: string, more: { description?: string; item?: string } = {}) {
+// With `mine`, assigned to the search coach (whose display name is its
+// username), for a test on /tasks/mine.
+async function makeTask(
+  page: Page,
+  title: string,
+  more: { description?: string; item?: string; mine?: boolean } = {},
+) {
   await gotoSettled(page, '/tasks');
   await openNewTaskPopup(page);
+  if (more.mine) {
+    await addAssignee(page, searchCoachCredentials.username, '#task-assignees');
+  }
   await submitForm(page, [['#task-title', title]], '#task-create');
   await expect(page.locator('#board-dialog')).toBeHidden();
   await expectToast(page, 'Created.');
@@ -195,10 +204,10 @@ test.describe('searching the board', () => {
     await expect(page.locator('#board-search-status')).toHaveText('0 tasks found.');
   });
 
-  test('a query with ?, # and / survives a reload', async ({ page, context }) => {
+  test('a query with ?, #, /, %, \\, a quote and é survives a reload', async ({ page, context }) => {
     test.setTimeout(90_000);
     const word = uniqueWord();
-    const text = `${word} O?Brien #3 a/b 100%`;
+    const text = `${word} O?Brien #3 a/b 100% back\\slash "q" café`;
     await makeTask(page, text);
 
     await openBoard(page);
@@ -229,11 +238,21 @@ test.describe('searching the board', () => {
   });
 
   test('Mine keeps the search', async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(150_000);
     const word = uniqueWord();
+    // Under Mine only the first shows: the second is not assigned, and the
+    // third (assigned, without the word) must not show for the search.
+    const mineTitle = `Mount ${word} wheels`;
+    const othersTitle = `Fit ${word} bumpers`;
+    const other = uniqueWord();
+    const unmatchedTitle = `Sweep the shop ${other}`;
+    await makeTask(page, mineTitle, { mine: true });
+    await makeTask(page, othersTitle);
+    await makeTask(page, unmatchedTitle, { mine: true });
+
     await openBoard(page);
     await page.locator('#board-search').pressSequentially(word);
-    await expect(page.locator('#board-search-status')).toHaveText('0 tasks found.');
+    await expect(page.locator('#board-search-status')).toHaveText('2 tasks found.');
     const mine = page.locator('.board-filter-chips a', { hasText: 'Mine' });
     await expect.poll(async () => new URL((await mine.getAttribute('href'))!, page.url()).pathname).toBe(
       `/tasks/mine/find/${word}`,
@@ -242,6 +261,15 @@ test.describe('searching the board', () => {
     await expect(page).toHaveURL(new RegExp(`/tasks/mine/find/${word}$`));
     await expect(page.locator('#board-search')).toHaveValue(word);
     await expect(mine).toHaveAttribute('aria-current', 'page');
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page).first()).toContainText(mineTitle);
+    await expect(page.locator('#board-search-status')).toHaveText('1 task found.');
+
+    // Typed on Mine, the search still keeps to Mine.
+    await page.locator('#board-search').fill('');
+    await page.locator('#board-search').pressSequentially(other);
+    await expect(cards(page)).toHaveCount(1);
+    await expect(cards(page).first()).toContainText(unmatchedTitle);
   });
 
   test('without scripts Search posts and redirects', async ({ browser }) => {
@@ -267,6 +295,17 @@ test.describe('searching the board', () => {
       await expect(cards(plain)).toHaveCount(1);
       await expect(cards(plain).first()).toContainText(title);
       await expect(plain.locator('#board-search-status')).toHaveText('1 task found.');
+
+      // Enter in the box submits the page's form through its first submit
+      // button, whichever that is: the typed words still go to the address.
+      await plain.locator('#board-search').fill(`${word} ties`);
+      await plain.locator('#board-search').press('Enter');
+      await expect(plain).toHaveURL(new RegExp(`/tasks/find/${word}%20ties$`));
+      await expect(plain.locator('#board-search')).toHaveValue(`${word} ties`);
+      // The toggle Enter pressed is left as it was drawn.
+      await expect(plain.locator('#mail-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(cards(plain)).toHaveCount(1);
+      await expect(cards(plain).first()).toContainText(title);
     } finally {
       await context.close();
     }
