@@ -1,6 +1,7 @@
 #include "attendance/lettering.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <map>
 #include <tuple>
@@ -273,6 +274,28 @@ namespace attendance
 	bool is_behind(standing s)
 	{
 		return s == standing::close || s == standing::cant_reach || s == standing::not_met;
+	}
+
+	std::vector<std::pair<standing, int>> standing_counts(const std::vector<standing>& standings)
+	{
+		constexpr std::array order{standing::close,    standing::cant_reach, standing::not_met,
+		                           standing::on_track, standing::met,        standing::no_meetings};
+
+		std::vector<std::pair<standing, int>> out;
+		for(const auto s: order)
+		{
+			const auto n = static_cast<int>(std::ranges::count(standings, s));
+			if(n > 0)
+			{
+				out.emplace_back(s, n);
+			}
+		}
+		return out;
+	}
+
+	bool at_risk_drawn_open(const std::vector<std::pair<standing, int>>& counts)
+	{
+		return std::ranges::any_of(counts, [](const auto& c) { return c.first == standing::close && c.second > 0; });
 	}
 
 	std::string standing_text(standing s, const figures& f, int threshold)

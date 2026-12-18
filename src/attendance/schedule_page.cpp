@@ -26,6 +26,7 @@
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
@@ -45,6 +46,8 @@ namespace attendance
 		using ui::add_row;
 
 		constexpr std::string_view edit_title         = "Edit name and threshold";
+		constexpr std::string_view meeting_form_id    = "attendance-meeting-form";
+		constexpr std::string_view change_form_id     = "attendance-assigned-form";
 		constexpr std::string_view delete_id          = "attendance-schedule-delete";
 		constexpr std::string_view remove_id          = "attendance-meeting-remove";
 		constexpr std::string_view pattern_title      = "Add meetings from a pattern";
@@ -162,6 +165,19 @@ namespace attendance
 			}
 			return " " + std::to_string(n) + " dates " + (done ? "were" : "are") +
 			       " skipped: their start times do not exist those days (the clocks go forward).";
+		}
+
+		// A pattern refused: nothing_to_add says why there is nothing (the
+		// clocks' gap, overlaps, or both), from the dates tallied again.
+		std::string pattern_refusal(schedule_error e, const pattern& p, const std::vector<meeting>& existing,
+		                            const time_zone* zone)
+		{
+			if(e != schedule_error::nothing_to_add)
+			{
+				return schedule_refusal(e);
+			}
+			const auto tally = tally_pattern(p, existing, zone);
+			return nothing_to_add_sentence(tally.skipped, tally.no_time);
 		}
 
 		std::string pattern_added_text(const pattern_added& a)
@@ -402,8 +418,9 @@ namespace attendance
 		cancel->setId("attendance-schedule-cancel");
 		ui::set_plain_text(cancel, "Cancel");
 		ui::style_as_button(cancel, ui::button_kind::secondary);
-		auto* const save    = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
-		const auto  pressed = [this] { save_pressed(); };
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
+		follow_schedule_form(save, "Save");
+		const auto pressed = [this] { save_pressed(); };
 		save->clicked().connect(pressed);
 		m_fields.name->enterPressed().connect(pressed);
 		m_fields.threshold->enterPressed().connect(pressed);
@@ -460,8 +477,9 @@ namespace attendance
 		  ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attendance-schedule-cancel");
 		cancel->setAttributeValue("type", "button");
 		cancel->setAttributeValue("data-dialog-action", "request-close");
-		auto* const save    = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
-		const auto  pressed = [this] { save_pressed(); };
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
+		follow_schedule_form(save, "Save");
+		const auto pressed = [this] { save_pressed(); };
 		save->clicked().connect(pressed);
 		m_fields.name->enterPressed().connect(pressed);
 		m_fields.threshold->enterPressed().connect(pressed);
@@ -965,10 +983,12 @@ namespace attendance
 		const pattern p{.days = m_pattern.days, .start = *start, .end = *end, .first = *first, .last = *last};
 		// The team's zone, as Add plans it under the lock, so the count is
 		// what Add adds.
-		const auto plan = plan_pattern(p, m_db.meetings_of(m_id), team_zone().value_or(nullptr));
+		const auto existing = m_db.meetings_of(m_id);
+		const auto zone     = team_zone().value_or(nullptr);
+		const auto plan     = plan_pattern(p, existing, zone);
 		if(!plan)
 		{
-			const auto why = schedule_refusal(plan.error());
+			const auto why = pattern_refusal(plan.error(), p, existing, zone);
 			switch(plan.error())
 			{
 			case schedule_error::no_days:
@@ -1040,9 +1060,11 @@ namespace attendance
 			}
 			// Planned again under the lock and refused (another tab filled
 			// it, or took it past the limit): back to the first step.
+			const auto why =
+			  pattern_refusal(added.error(), *m_pending, m_db.meetings_of(m_id), team_zone().value_or(nullptr));
 			m_pending.reset();
 			redraw_form(&schedule_page::draw_pattern_form);
-			report_form(schedule_refusal(added.error()));
+			report_form(why);
 			return;
 		}
 		const auto text = pattern_added_text(*added);
@@ -1073,6 +1095,13 @@ namespace attendance
 		  m_meeting.meeting_id == 0
 		    ? ui::add_button(actions, "Add meeting", ui::button_kind::primary, "attendance-meeting-add")
 		    : ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-meeting-save");
+		if(m_meeting.meeting_id != 0)
+		{
+			// A meeting's edit: Save while something differs from the
+			// meeting as it was opened. Add meeting has nothing to compare.
+			ui::track_dirty(holder, std::string{meeting_form_id});
+			ui::follow_dirty(save, std::string{meeting_form_id}, "Save", "attendance-meeting-date");
+		}
 		save->clicked().connect([this] { save_meeting(); });
 	}
 
@@ -1670,6 +1699,8 @@ namespace attendance
 		auto* const actions = ui::add_form_actions(holder);
 		add_cancel(actions, in_popup(), schedule_path(m_id));
 		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-assigned-save");
+		ui::track_dirty(holder, std::string{change_form_id});
+		ui::follow_dirty(save, std::string{change_form_id}, "Save", "attendance-assigned-from");
 		save->clicked().connect([this] { save_change(); });
 	}
 

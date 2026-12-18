@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "attendance/team_clock.hpp"
@@ -134,6 +135,12 @@ namespace attendance
 	std::string_view standing_slug(standing s);
 	// The schedules list's Behind: Close, Can't reach and Not met.
 	bool is_behind(standing s);
+	// How many of each standing, in the order Close, Can't reach, Not met, On
+	// track, Met, No meetings, a standing with none left out.
+	std::vector<std::pair<standing, int>> standing_counts(const std::vector<standing>& standings);
+	// The at-risk fold is drawn open when anyone is Close: the one standing
+	// a coach can still act on.
+	bool at_risk_drawn_open(const std::vector<std::pair<standing, int>>& counts);
 	// The coach's pill: the label, and for Close " — needs N% of what's left".
 	std::string standing_text(standing s, const figures& f, int threshold);
 	// The at-risk column: "N%", "More than is left" (over 100), "Nothing

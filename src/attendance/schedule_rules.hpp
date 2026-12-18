@@ -45,6 +45,16 @@ namespace attendance
 
 	std::string schedule_refusal(schedule_error e);
 
+	// A pattern that adds nothing: with no date in the clocks' gap,
+	// schedule_refusal(nothing_to_add); with every date in it, "No meetings
+	// to add: every date falls in the hour the clocks skip."; with both,
+	// a sentence naming both counts.
+	std::string nothing_to_add_sentence(int overlapping, int in_clock_gap);
+
+	// The Dates tab's month folds: today's month is drawn open, and the next
+	// month too when today and the six days after it reach into it.
+	bool month_drawn_open(std::chrono::year_month month, std::chrono::year_month_day today);
+
 	// Tabs, CR and LF read as spaces, the ends trimmed and every run of
 	// spaces one; then 1 to schedule_name_max code points.
 	std::expected<std::string, schedule_error> schedule_name_from(std::string_view typed);
@@ -106,6 +116,12 @@ namespace attendance
 	// max_pattern_days counting both ends), nothing_to_add (no date on the
 	// chosen days, or every one is skipped) and too_many_meetings (existing
 	// plus to_add over meetings_per_schedule_max).
+	// The pattern's dates sorted as plan_pattern sorts them (to_add, skipped,
+	// no_time), with none of its refusals: for saying why a plan that
+	// refused nothing_to_add has nothing.
+	pattern_plan tally_pattern(const pattern& p, const std::vector<meeting>& existing,
+	                           const time_zone* zone = nullptr);
+
 	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
 	                                                         const time_zone* zone = nullptr);
 } // namespace attendance

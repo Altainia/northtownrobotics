@@ -242,3 +242,52 @@ TEST_CASE("schedule rules: every refusal has its sentence", "[schedule_rules]")
 	CHECK(schedule_refusal(schedule_error::not_assigned) == "That student is no longer assigned to this schedule.");
 	CHECK(schedule_refusal(schedule_error::failed) == "The schedule could not be saved. Try again in a moment.");
 }
+
+TEST_CASE("schedule rules: the clock-gap sentence and the overlap sentence", "[schedule_rules]")
+{
+	using attendance::nothing_to_add_sentence;
+	CHECK(nothing_to_add_sentence(0, 0) == attendance::schedule_refusal(schedule_error::nothing_to_add));
+	CHECK(nothing_to_add_sentence(3, 0) == attendance::schedule_refusal(schedule_error::nothing_to_add));
+	CHECK(nothing_to_add_sentence(0, 3) == "No meetings to add: every date falls in the hour the clocks skip.");
+	CHECK(nothing_to_add_sentence(0, 1) == "No meetings to add: every date falls in the hour the clocks skip.");
+	CHECK(nothing_to_add_sentence(2, 1) ==
+	      "No meetings to add: 2 dates overlap a meeting already in the schedule and 1 falls in the hour the clocks "
+	      "skip.");
+	CHECK(nothing_to_add_sentence(1, 2) ==
+	      "No meetings to add: 1 date overlaps a meeting already in the schedule and 2 fall in the hour the clocks "
+	      "skip.");
+}
+
+TEST_CASE("schedule rules: tally_pattern counts what plan_pattern skips, even when nothing is left",
+          "[schedule_rules]")
+{
+	const auto* const chicago = std::chrono::locate_zone("America/Chicago");
+	// Sundays 02:00 to 02:30 from Mar 14 to Mar 20, 2027: the one Sunday is
+	// the spring change.
+	const pattern p{.days  = {std::chrono::Sunday},
+	                .start = 2h,
+	                .end   = 2h + 30min,
+	                .first = 2027y / March / 14,
+	                .last  = 2027y / March / 20};
+	const auto    planned = attendance::plan_pattern(p, {}, chicago);
+	REQUIRE_FALSE(planned.has_value());
+	CHECK(planned.error() == schedule_error::nothing_to_add);
+	const auto tally = attendance::tally_pattern(p, {}, chicago);
+	CHECK(tally.to_add.empty());
+	CHECK(tally.skipped == 0);
+	CHECK(tally.no_time == 1);
+}
+
+TEST_CASE("schedule rules: which months are drawn open", "[schedule_rules]")
+{
+	using attendance::month_drawn_open;
+	CHECK(month_drawn_open(2026y / December, 2026y / December / 18));
+	CHECK_FALSE(month_drawn_open(2027y / January, 2026y / December / 18));
+	CHECK_FALSE(month_drawn_open(2026y / November, 2026y / December / 18));
+	CHECK_FALSE(month_drawn_open(2027y / January, 2026y / December / 25));
+	CHECK(month_drawn_open(2027y / January, 2026y / December / 26));
+	CHECK_FALSE(month_drawn_open(2027y / February, 2026y / December / 26));
+	// Not a leap year: Feb 23 + 6 days is Mar 1.
+	CHECK(month_drawn_open(2027y / March, 2027y / February / 23));
+	CHECK_FALSE(month_drawn_open(2027y / March, 2027y / February / 22));
+}

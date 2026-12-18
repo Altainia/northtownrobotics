@@ -2,6 +2,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "attendance/lettering.hpp"
@@ -392,4 +393,18 @@ TEST_CASE("lettering: credit_for gives an open visit nothing before the meeting 
 	CHECK(attendance::credit_for(w, day, at(16h)).credited == 0s);
 	CHECK_FALSE(attendance::credit_for(w, day, at(16h)).needs_sign_out);
 	CHECK(attendance::credit_for(w, day, at(18h)).credited == 3h);
+}
+
+TEST_CASE("lettering: standing counts come Close first, zeros left out", "[lettering]")
+{
+	using pairs        = std::vector<std::pair<standing, int>>;
+	const auto counted = attendance::standing_counts(
+	  {standing::on_track, standing::close, standing::met, standing::close, standing::cant_reach});
+	CHECK(counted ==
+	      pairs{{standing::close, 2}, {standing::cant_reach, 1}, {standing::on_track, 1}, {standing::met, 1}});
+	CHECK(attendance::at_risk_drawn_open(counted));
+	CHECK_FALSE(attendance::at_risk_drawn_open(pairs{{standing::on_track, 3}, {standing::cant_reach, 1}}));
+	CHECK(attendance::standing_counts({}).empty());
+	CHECK(attendance::standing_counts({standing::no_meetings, standing::not_met, standing::not_met}) ==
+	      pairs{{standing::not_met, 2}, {standing::no_meetings, 1}});
 }

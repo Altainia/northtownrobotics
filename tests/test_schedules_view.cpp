@@ -116,6 +116,22 @@ namespace
 		}
 		return out;
 	}
+
+	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& attribute)
+	{
+		const auto html = render(root);
+		const auto at   = html.find(R"(id=")" + id + '"');
+		REQUIRE(at != std::string::npos);
+		const auto start = html.rfind('<', at);
+		const auto tag   = html.substr(start, html.find('>', at) - start);
+		const auto key   = tag.find(' ' + attribute + "=\"");
+		if(key == std::string::npos)
+		{
+			return {};
+		}
+		const auto value = key + attribute.size() + 3;
+		return tag.substr(value, tag.find('"', value) - value);
+	}
 } // namespace
 
 TEST_CASE("the list names each schedule with its span, students and how many are at risk", "[schedules_view]")
@@ -238,8 +254,12 @@ TEST_CASE("New schedule creates it and goes to its page", "[schedules_view]")
 	REQUIRE(dialog->is_open());
 	const auto form = render(*dialog);
 	CHECK(form.find(R"(for="attendance-schedule-name")") != std::string::npos);
-	CHECK(form.find("Share of scheduled time needed to letter (%)") != std::string::npos);
-	CHECK(form.find(R"(inputmode="numeric")") != std::string::npos);
+	CHECK(form.find("Attendance required (% of scheduled time)") != std::string::npos);
+	CHECK(form.find("needed to letter") == std::string::npos);
+	CHECK(attribute_of(*widget, "attendance-schedule-threshold", "type") == "number");
+	CHECK(attribute_of(*widget, "attendance-schedule-threshold", "min") == "1");
+	CHECK(attribute_of(*widget, "attendance-schedule-threshold", "max") == "100");
+	CHECK(attribute_of(*widget, "attendance-schedule-threshold", "step") == "1");
 	CHECK(f.value_of(*widget, "attendance-schedule-threshold") == "80");
 	CHECK(form.find(R"(id="attendance-schedule-cancel")") < form.find(R"(id="attendance-schedule-create")"));
 	CHECK(form.find(R"(data-dialog-action="request-close")") != std::string::npos);
@@ -781,22 +801,6 @@ namespace
 	attendance::weekday_set mon_wed_sat()
 	{
 		return {std::chrono::Monday, std::chrono::Wednesday, std::chrono::Saturday};
-	}
-
-	std::string attribute_of(Wt::WWidget& root, const std::string& id, const std::string& attribute)
-	{
-		const auto html = render(root);
-		const auto at   = html.find(R"(id=")" + id + '"');
-		REQUIRE(at != std::string::npos);
-		const auto start = html.rfind('<', at);
-		const auto tag   = html.substr(start, html.find('>', at) - start);
-		const auto key   = tag.find(' ' + attribute + "=\"");
-		if(key == std::string::npos)
-		{
-			return {};
-		}
-		const auto value = key + attribute.size() + 3;
-		return tag.substr(value, tag.find('"', value) - value);
 	}
 } // namespace
 
@@ -1579,4 +1583,83 @@ TEST_CASE("without scripts assign is a page and Remove asks in place", "[schedul
 		CHECK(f.schedules.assignments_of(id).empty());
 		CHECK(text_of(*widget, "attendance-students-empty") == "No students are assigned yet.");
 	}
+}
+
+namespace
+{
+	// The Save `save_id` follows a form (ui::follow_dirty), and that form is
+	// tracked (ui::track_dirty), as rendered.
+	void check_save_follows_form(Wt::WWidget& root, const std::string& save_id, const std::string& label)
+	{
+		const auto form_id = attribute_of(root, save_id, "data-dirty-for");
+		REQUIRE_FALSE(form_id.empty());
+		CHECK(attribute_of(root, form_id, "data-dirty-form") == "1");
+		CHECK(attribute_of(root, save_id, "data-clean-disabled") == "1");
+		CHECK(attribute_of(root, save_id, "data-dirty-label") == label);
+	}
+} // namespace
+
+TEST_CASE("every schedule form's Save follows its form", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	{
+		auto widget = f.open_list();
+		click(*widget, "attendance-schedule-new-open");
+		check_save_follows_form(*widget, "attendance-schedule-create", "Create schedule");
+	}
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto mid =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
+	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+
+	page.open_edit_for_test();
+	check_save_follows_form(*widget, "attendance-schedule-save", "Save");
+	page.open_meeting_edit_for_test(mid);
+	check_save_follows_form(*widget, "attendance-meeting-save", "Save");
+	page.open_change_for_test(f.r.ria);
+	check_save_follows_form(*widget, "attendance-assigned-save", "Save");
+}
+
+TEST_CASE("without scripts the schedule forms' Save follows the form too", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	{
+		auto widget = f.open(std::string{attendance::new_schedule_path});
+		REQUIRE(widget != nullptr);
+		check_save_follows_form(*widget, "attendance-schedule-create", "Create schedule");
+		CHECK(attribute_of(*widget, "attendance-schedule-threshold", "type") == "number");
+	}
+	const auto id     = *f.schedules.create("Build season", "80");
+	auto       widget = f.open(attendance::schedule_edit_path(id));
+	REQUIRE(widget != nullptr);
+	check_save_follows_form(*widget, "attendance-schedule-save", "Save");
+	CHECK(attribute_of(*widget, "attendance-schedule-threshold", "type") == "number");
+}
+
+TEST_CASE("a pattern whose every date the clocks skip says so", "[schedules_view][meetings]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = *f.schedules.create("Sundays", "80");
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	// 2027-03-14 in Chicago: 2:00 to 3:00 does not happen, and it is the
+	// only Sunday in the range.
+	page.open_pattern_for_test();
+	page.fill_pattern_for_test({std::chrono::Sunday}, "02:00", "02:30", "2027-03-14", "2027-03-20");
+	page.pattern_next_for_test();
+	CHECK(text_of(*widget, "attendance-schedule-dialog-summary") ==
+	      "No meetings to add: every date falls in the hour the clocks skip.");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-pattern-count") == nullptr);
+	CHECK(f.schedules.meetings_of(id).empty());
 }
