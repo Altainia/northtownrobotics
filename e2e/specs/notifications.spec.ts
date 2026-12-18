@@ -7,10 +7,10 @@ import {
   notificationsAdminCredentials,
   notificationsAdminStateFile,
 } from '../playwright.config';
-import { createAccount, deleteAccountIfPresent } from '../accounts';
+import { accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, markUnscripted, reloadSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, reloadSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast, expectToastContaining } from '../toasts';
 
 // Notifications one at a time (spec 2026-11-29-notifications-design.md): a
@@ -481,5 +481,96 @@ test.describe('notifications at /notifications', () => {
     const older = await page.goto('/notifications/before/42');
     expect(older?.status()).toBe(404);
     await expect(page.locator('main h1')).toHaveText('Page not found');
+  });
+});
+
+// ── The notices that are not task rows ─────────────────────────────────
+
+// The team's day, as the server reads it (the e2e server's zone).
+function chicagoDay(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+function dayBefore(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+// The school year a day falls in, by its first year (1 August to 31 July).
+function schoolYearOf(day: string): number {
+  const [y, m] = day.split('-').map(Number);
+  return m >= 8 ? y : y - 1;
+}
+
+test.describe('the Attendance notice on /notifications', () => {
+  let student: Student | undefined;
+  let coach: Student | undefined;
+
+  test.afterEach(async ({ browser }) => {
+    await removeStudent(browser, student);
+    await removeStudent(browser, coach);
+    student = undefined;
+    coach = undefined;
+  });
+
+  test('a forgotten sign-out heads the page until a coach corrects the day', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const today = chicagoDay(new Date());
+    const day = dayBefore(today);
+    test.skip(schoolYearOf(day) !== schoolYearOf(today), 'yesterday was last school year');
+
+    let studentId = '';
+    await asAdmin(browser, async (admin) => {
+      // A coach who may correct attendance, granted before signing in so the
+      // session holds it, and a student whose record they correct.
+      const coachName = `e2e-notif-coach-${randomUUID().slice(0, 8)}`;
+      const claim = await createAccount(admin, coachName, coachName, 'Coach');
+      await allowAttendanceEditing(admin, coachName);
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      coach = { username: coachName, context, page, stateFile: '' };
+      await claimAccount(page, claim, STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await signIn(page, { username: coachName, password: STUDENT_PASSWORD });
+
+      student = await newStudent(browser, admin, 'attendance');
+      studentId = (await accountId(admin, student.username)) ?? '';
+    });
+    expect(studentId).toMatch(/^\d+$/);
+
+    // Yesterday: an arrival the coach adds, with no departure.
+    const corrector = coach!.page;
+    const dialog = corrector.locator('dialog#correct-dialog');
+    await gotoSettled(corrector, `/attendance/student/${studentId}`);
+    await clickSettled(corrector, '#add-missing-day');
+    await expect(dialog).toHaveAttribute('open', /.*/);
+    await setForm(corrector, [['#correct-date', day]]);
+    await expect(corrector.locator('#correct-add-time')).toBeVisible();
+    await submitForm(corrector, [['#correct-add-time', '15:00']], '#correct-add');
+    await expect(dialog).not.toHaveAttribute('open', /.*/);
+    await expect(corrector.locator(`#day-hours-${day}`)).toHaveText('Unknown');
+
+    // The student's /notifications starts with it, worded and linked as in
+    // the bell, and reading the page marks nothing.
+    const page = student!.page;
+    await gotoSettled(page, '/notifications');
+    await expect(page.locator('#notifications-attendance-heading')).toHaveText('Attendance');
+    const link = page.locator(`#notifications-attendance-${day}`);
+    await expect(link).toHaveText(/^You didn't sign out on \w+day, \w+ \d+\. Ask a coach to add your departure time\.$/);
+    await expect(link).toHaveAttribute('href', `/attendance/student/${studentId}/days#day-${day}`);
+    await expect(page.locator('#notifications-empty')).toHaveCount(0);
+    await reloadSettled(page);
+    await expect(link).toBeVisible();
+
+    // The coach adds the departure: the day is resolved, and the notice goes.
+    await clickSettled(corrector, `#correct-${day}`);
+    await expect(dialog).toHaveAttribute('open', /.*/);
+    await submitForm(corrector, [['#correct-add-time', '18:00']], '#correct-add');
+    await expect(dialog).not.toHaveAttribute('open', /.*/);
+    await expect(corrector.locator(`#day-hours-${day}`)).toHaveText('3 h');
+
+    await gotoSettled(page, '/notifications');
+    await expect(page.locator('main h1')).toHaveText('Notifications');
+    await expect(link).toHaveCount(0);
+    await expect(page.locator('#notifications-attendance-heading')).toHaveCount(0);
   });
 });

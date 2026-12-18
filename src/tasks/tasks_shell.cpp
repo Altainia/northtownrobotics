@@ -433,7 +433,8 @@ namespace tasks
 		// caller applies is all the gating this page needs, and every list is
 		// the viewer's own. A mark updates the bell's count and list in place.
 		page->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users, ctx.formats,
-		                                 ui::make_actor_check(ctx), follow_marks_of(ctx), before.value_or(0));
+		                                 ui::make_actor_check(ctx), follow_marks_of(ctx), before.value_or(0),
+		                                 ctx.attendance_notices, ctx.unseen_documents);
 		return page;
 	}
 } // namespace tasks

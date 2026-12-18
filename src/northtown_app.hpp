@@ -159,6 +159,11 @@ private:
 	};
 	std::optional<document_counts> m_document_counts;
 	const document_counts&         document_counts_now();
+	// The bell's Attendance and Documents sources, and /notifications' too
+	// (render_context): each answers nothing (empty, 0) once the session is
+	// no longer `owner_id`'s, and marks nothing.
+	std::vector<attendance_notice> attendance_notices_for(long long owner_id);
+	std::size_t                    unseen_documents_for(long long owner_id);
 	// refresh_badge after a write that changed nothing the counts above hold
 	// (or that set them itself): the counts are kept.
 	void refresh_header_keeping_counts();

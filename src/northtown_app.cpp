@@ -938,6 +938,22 @@ void northtown_app::recompute_formats()
 	m_formats = display::resolve(m_session.prefs.order, m_session.prefs.clock_24h, m_accept_language);
 }
 
+std::vector<attendance_notice> northtown_app::attendance_notices_for(long long owner_id)
+{
+	return attendance::bell_notices(
+	  *m_attendance, m_session, owner_id,
+	  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()), m_formats);
+}
+
+std::size_t northtown_app::unseen_documents_for(long long owner_id)
+{
+	if(!m_session.logged_in || m_session.user_id != owner_id)
+	{
+		return 0;
+	}
+	return document_counts_now().unseen;
+}
+
 bool northtown_app::bell_is_this_members() const
 {
 	return tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
@@ -1119,23 +1135,13 @@ void northtown_app::populate_member_area()
 		// m_formats is read at each refresh, not captured, so a Dates and
 		// times save (which refreshes the badge) redraws the sentences in the
 		// new order.
-		auto attendance = [this, owner_id] {
-			return attendance::bell_notices(
-			  *m_attendance, m_session, owner_id,
-			  std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now()), m_formats);
-		};
+		auto attendance = [this, owner_id] { return attendance_notices_for(owner_id); };
 		// The document notice's source: how many documents highlighted now,
 		// with this member's own role ticked, reached them since they last
 		// opened /documents. Re-checks, every refresh, that the session is
 		// still this member (0 otherwise), and reads the role from the
 		// session at that moment, so a role change counts at the next refresh.
-		auto documents = [this, owner_id]() -> std::size_t {
-			if(!m_session.logged_in || m_session.user_id != owner_id)
-			{
-				return 0;
-			}
-			return document_counts_now().unseen;
-		};
+		auto documents       = [this, owner_id] { return unseen_documents_for(owner_id); };
 		m_notification_badge = area->addNew<tasks::notification_badge>(
 		  *m_tasks, m_session.user_id, *m_users, ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }),
 		  std::move(attendance), std::move(documents), task_board);
@@ -1266,7 +1272,11 @@ render_context northtown_app::make_render_context()
 	  // marking its message read) asks for one more. A member
 	  // with no badge has nothing to refresh.
 	  .refresh_notifications = [this] { refresh_badge(); },
-	  .formats               = m_formats,
+	  // The bell's own sources, for this member as the context is made: a
+	  // later sign-out or switch of account answers none.
+	  .attendance_notices = [this, owner_id = m_session.user_id] { return attendance_notices_for(owner_id); },
+	  .unseen_documents   = [this, owner_id = m_session.user_id] { return unseen_documents_for(owner_id); },
+	  .formats            = m_formats,
 	  // The Dates and times save. members_section has already
 	  // put the new choice in m_session.prefs. The bell is
 	  // redrawn here; the screen is not re-dispatched, because

@@ -1,8 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
@@ -19,6 +21,7 @@
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/live_screen.hpp"
 
 // Forward-declared, not included: src/tasks reaches this header through
@@ -158,6 +161,16 @@ struct render_context
 	// calling, and a context with no badge (a test, a signed-out visitor)
 	// passes a no-op.
 	std::function<void()> refresh_notifications;
+
+	// The bell's two sources that are not task notifications, for
+	// /notifications to draw at its top (notifications_view): this
+	// student's forgotten sign-outs, worded and linked as in the bell, and
+	// how many highlighted documents reached this member since they last
+	// opened /documents. The very functions the bell calls
+	// (northtown_app::attendance_notices_for / unseen_documents_for), each a
+	// read that marks nothing. Empty-callable safe: none.
+	std::function<std::vector<attendance_notice>()> attendance_notices{};
+	std::function<std::size_t()>                    unseen_documents{};
 
 	// How this viewer reads dates and times: the member's Dates and times
 	// setting over the browser's Accept-Language, or for a signed-out
