@@ -30,8 +30,9 @@
 // A meeting's wall times go through the team's zone when it is set: one the
 // spring daylight-saving change makes zero seconds long (both times inside the
 // skipped hour) is refused `bad_times`, and a pattern skips that date and
-// counts it with the dates it skipped for overlapping. While the zone is
-// unset nothing can be checked, and every schedules screen refuses anyway.
+// counts it apart from the dates it skipped for overlapping (no_time). While
+// the zone is unset nothing can be checked, and every schedules screen
+// refuses anyway.
 namespace attendance
 {
 	struct schedule_entry
@@ -60,11 +61,12 @@ namespace attendance
 	};
 
 	// What a pattern actually added under the lock, and how many of its dates
-	// it skipped (overlapping a meeting, or empty at the spring change).
+	// it skipped: overlapping a meeting, and apart, empty at the spring change.
 	struct pattern_added
 	{
 		int added{0};
 		int skipped{0};
+		int no_time{0};
 	};
 
 	// An assign refused: not_a_student names the first account that is not a

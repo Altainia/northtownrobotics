@@ -1,5 +1,6 @@
 #include "attendance/schedule_rules.hpp"
 
+#include "auth/display_name_rules.hpp"
 #include "text.hpp"
 
 namespace attendance
@@ -70,7 +71,9 @@ namespace attendance
 		{
 			collapsed.pop_back();
 		}
-		if(collapsed.empty())
+		// Nothing a reader would see (zero-width, bidi or control characters
+		// alone, or Unicode spaces) is as blank as nothing typed.
+		if(auth::draws_no_text(collapsed))
 		{
 			return std::unexpected(schedule_error::blank_name);
 		}
@@ -155,7 +158,18 @@ namespace attendance
 		return std::nullopt;
 	}
 
-	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing)
+	bool collapses(const meeting& m, const time_zone* zone)
+	{
+		if(zone == nullptr)
+		{
+			return false;
+		}
+		const auto w = window_of(m, zone);
+		return w.end <= w.start;
+	}
+
+	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
+	                                                         const time_zone* zone)
 	{
 		using std::chrono::days;
 		using std::chrono::sys_days;
@@ -189,6 +203,11 @@ namespace attendance
 				continue;
 			}
 			const meeting m{0, std::chrono::year_month_day{d}, p.start, p.end};
+			if(collapses(m, zone))
+			{
+				++plan.no_time;
+				continue;
+			}
 			if(first_overlap(m, existing))
 			{
 				++plan.skipped;

@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+#include "text.hpp"
+
 // What a display name is (accounts names and task grant spec, "The name
 // rules"). Every path that sets one goes through these: My account, a coach's
 // override in Manage, the claim page, account creation and --create-admin
@@ -59,6 +61,31 @@ namespace auth
 		       (c >= 0xFFF9 && c <= 0xFFFB) || (c >= 0x13430 && c <= 0x1343F) || (c >= 0x1BCA0 && c <= 0x1BCA3) ||
 		       (c >= 0x1D173 && c <= 0x1D17A) || c == 0xE0001 || (c >= 0xE0020 && c <= 0xE007F) ||
 		       (c >= 0xE0100 && c <= 0xE01EF);
+	}
+
+	// Unicode Cc: C0, DEL and C1.
+	inline constexpr bool is_control(char32_t c)
+	{
+		return c <= 0x1F || (c >= 0x7F && c <= 0x9F);
+	}
+
+	// Text a reader would see as nothing: only whitespace (is_name_space),
+	// control characters and characters that draw nothing (draws_nothing),
+	// or empty. Bytes that are not valid UTF-8 are something. A checklist's
+	// name and items and a schedule's name are blank when this holds; a
+	// second loop over the tables is the copy that drifts.
+	inline constexpr bool draws_no_text(std::string_view text)
+	{
+		for(std::size_t at = 0; at < text.size();)
+		{
+			const auto unit = text::decode_utf8(text, at);
+			if(!unit.valid || !(is_name_space(unit.code) || is_control(unit.code) || draws_nothing(unit.code)))
+			{
+				return false;
+			}
+			at += unit.length;
+		}
+		return true;
 	}
 
 	// Counted in code points after normalizing.

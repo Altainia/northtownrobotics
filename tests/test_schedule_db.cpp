@@ -291,17 +291,30 @@ TEST_CASE("schedules: a meeting wholly inside the hour the spring change skips i
 	CHECK(f.schedules.update_meeting(s, at(ymd(2027, 3, 14), 2, 5, 2, 55, *across)).error() ==
 	      schedule_error::bad_times);
 
-	// A pattern skips the date, counted, and adds the rest.
+	// A pattern skips the date, counted apart from any overlap (the preview
+	// too), and adds the rest.
 	const auto          weekly = *f.schedules.create("Sundays", "80");
 	attendance::pattern p{.days  = {std::chrono::Sunday},
 	                      .start = 2h + 10min,
 	                      .end   = 2h + 40min,
 	                      .first = ymd(2027, 3, 7),
 	                      .last  = ymd(2027, 3, 21)};
-	const auto          added = f.schedules.add_pattern(weekly, p);
+	const auto          preview = attendance::plan_pattern(p, {}, *attendance::team_zone());
+	REQUIRE(preview.has_value());
+	CHECK(preview->to_add.size() == 2);
+	CHECK(preview->skipped == 0);
+	CHECK(preview->no_time == 1);
+	const auto added = f.schedules.add_pattern(weekly, p);
 	REQUIRE(added.has_value());
 	CHECK(added->added == 2);
-	CHECK(added->skipped == 1);
+	CHECK(added->skipped == 0);
+	CHECK(added->no_time == 1);
+
+	// Only that date in the pattern: nothing to add.
+	const auto lone = *f.schedules.create("One Sunday", "80");
+	p.first         = ymd(2027, 3, 14);
+	p.last          = ymd(2027, 3, 14);
+	CHECK(f.schedules.add_pattern(lone, p).error() == schedule_error::nothing_to_add);
 }
 
 TEST_CASE("schedules: a pattern re-plans under the lock and says what it skipped", "[schedule_db]")

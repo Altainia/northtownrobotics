@@ -116,6 +116,7 @@ TEST_CASE("checklist_rules: text that draws nothing is blank", "[checklist_rules
 	CHECK(tasks::checklist_item_from("\xE2\x80\x8B").error() == checklist_error::blank_item);
 	CHECK(tasks::checklist_item_from("\xC2\xA0").error() == checklist_error::blank_item);
 	CHECK(tasks::checklist_item_from("\xE3\x80\x80").error() == checklist_error::blank_item);
+	CHECK(tasks::checklist_item_from("\x01\x7F").error() == checklist_error::blank_item);
 	CHECK(tasks::checklist_item_from(" \xE2\x80\x8B\xC2\xA0\t\xE3\x80\x80\xEF\xBB\xBF ").error() ==
 	      checklist_error::blank_item);
 	CHECK(tasks::checklist_name_from("\xE2\x80\x8B\xC2\xA0").error() == checklist_error::blank_name);

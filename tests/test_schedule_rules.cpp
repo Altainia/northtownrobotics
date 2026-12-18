@@ -137,6 +137,54 @@ TEST_CASE("schedule rules: a pattern skips what overlaps and counts it", "[sched
 	}
 }
 
+TEST_CASE("schedule rules: a date whose start the spring change skips is counted apart", "[schedule_rules]")
+{
+	const auto* const chicago = locate_zone("America/Chicago");
+	// 2027-03-14 in Chicago: 2:00 to 3:00 does not happen. Sundays 2:10–2:40.
+	const pattern sundays{{Sunday}, 2h + 10min, 2h + 40min, 2027y / March / 7, 2027y / March / 21};
+	const auto    plan = attendance::plan_pattern(sundays, {}, chicago);
+	REQUIRE(plan.has_value());
+	CHECK(plan->to_add.size() == 2);
+	CHECK(plan->skipped == 0);
+	CHECK(plan->no_time == 1);
+	for(const auto& m: plan->to_add)
+	{
+		CHECK(m.day != 2027y / March / 14);
+	}
+	// Across the gap the date is a real (shorter) meeting, and is added.
+	const pattern across{{Sunday}, 1h + 30min, 3h + 30min, 2027y / March / 14, 2027y / March / 14};
+	const auto    kept = attendance::plan_pattern(across, {}, chicago);
+	REQUIRE(kept.has_value());
+	CHECK(kept->to_add.size() == 1);
+	CHECK(kept->no_time == 0);
+	// A gap date that would also overlap is counted once, as having no time.
+	const auto both =
+	  attendance::plan_pattern(sundays, {meeting_on(2027y / March / 14, 2h, 2h + 30min, 1)}, chicago);
+	REQUIRE(both.has_value());
+	CHECK(both->skipped == 0);
+	CHECK(both->no_time == 1);
+	// Every date empty: nothing to add.
+	const pattern lone{{Sunday}, 2h + 10min, 2h + 40min, 2027y / March / 14, 2027y / March / 14};
+	CHECK(attendance::plan_pattern(lone, {}, chicago) == std::unexpected(schedule_error::nothing_to_add));
+	// Without a zone nothing can be checked.
+	const auto unzoned = attendance::plan_pattern(sundays, {});
+	REQUIRE(unzoned.has_value());
+	CHECK(unzoned->to_add.size() == 3);
+	CHECK(unzoned->no_time == 0);
+}
+
+TEST_CASE("schedule rules: a name that draws nothing is blank", "[schedule_rules]")
+{
+	CHECK(attendance::schedule_name_from("\u200B") == std::unexpected(schedule_error::blank_name));
+	CHECK(attendance::schedule_name_from(" \u200B\u200D ") == std::unexpected(schedule_error::blank_name));
+	CHECK(attendance::schedule_name_from("\u202E\u2066") == std::unexpected(schedule_error::blank_name));
+	CHECK(attendance::schedule_name_from("\u00A0\u3000") == std::unexpected(schedule_error::blank_name));
+	CHECK(attendance::schedule_name_from("\x01\x7F") == std::unexpected(schedule_error::blank_name));
+	CHECK(attendance::schedule_name_from("\xEF\xBB\xBF") == std::unexpected(schedule_error::blank_name));
+	// Something drawn beside them is a name.
+	CHECK(attendance::schedule_name_from("Camp\u200B").has_value());
+}
+
 TEST_CASE("schedule rules: pattern refusals", "[schedule_rules]")
 {
 	const auto first = 2027y / January / 1;

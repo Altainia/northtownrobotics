@@ -13,10 +13,10 @@
 
 // Schedules (spec 2026-12-17-attendance-lettering-design.md): what a
 // schedule's name and threshold may be, when two meetings overlap, and the
-// planner that turns a weekly pattern into meetings. Pure: no Wt, no
-// database, and no zone. A meeting here is wall times on a local date; its
-// instants (and a meeting the spring change makes zero seconds long) are the
-// write's to check, through window_of.
+// planner that turns a weekly pattern into meetings. Pure: no Wt and no
+// database. A meeting here is wall times on a local date; its instants go
+// through window_of in the zone a caller hands in (the planner's, to find a
+// date the spring change empties), or are the write's to check.
 namespace attendance
 {
 	inline constexpr std::size_t schedule_name_max = 80, meetings_per_schedule_max = 1000;
@@ -85,17 +85,27 @@ namespace attendance
 		year_month_day       first{}, last{};
 	};
 
+	// A meeting the spring daylight-saving change makes no time at all: both
+	// its wall times inside the skipped hour, which window_of puts at the
+	// same transition instant (a start in the gap and an end after it is a
+	// real, shorter meeting). False without a zone: nothing to check.
+	bool collapses(const meeting& m, const time_zone* zone);
+
 	struct pattern_plan
 	{
 		std::vector<meeting> to_add;
-		int                  skipped{0};
+		int                  skipped{0}; // overlapping a meeting already there
+		int                  no_time{0}; // collapses in `zone`: the clocks went forward
 	};
 
 	// The pattern's meetings, oldest first, each with id 0. A date whose
-	// meeting overlaps one in `existing` is skipped and counted. Refuses
+	// meeting collapses in `zone` is skipped and counted in no_time (checked
+	// first, so such a date is never also an overlap); a date whose meeting
+	// overlaps one in `existing` is skipped and counted in skipped. Refuses
 	// no_days, bad_times, dates_reversed, pattern_too_long (more than
 	// max_pattern_days counting both ends), nothing_to_add (no date on the
-	// chosen days, or every one overlaps) and too_many_meetings (existing
+	// chosen days, or every one is skipped) and too_many_meetings (existing
 	// plus to_add over meetings_per_schedule_max).
-	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing);
+	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
+	                                                         const time_zone* zone = nullptr);
 } // namespace attendance

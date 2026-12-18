@@ -6,15 +6,6 @@
 
 namespace auth
 {
-	namespace
-	{
-		// Unicode Cc: C0, DEL and C1.
-		constexpr bool is_control(char32_t c)
-		{
-			return c <= 0x1F || (c >= 0x7F && c <= 0x9F);
-		}
-	} // namespace
-
 	std::string normalize_display_name(std::string_view text)
 	{
 		std::string out;

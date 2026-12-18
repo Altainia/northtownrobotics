@@ -106,18 +106,10 @@ namespace attendance
 			return std::nullopt;
 		}
 
-		// A meeting whose wall times are both inside the hour the spring
-		// change skips is no time at all: window_of puts both at the
-		// transition instant. Only checkable with the team's zone set.
-		bool collapses(const meeting& m)
+		// The team's zone, or null while it is unset (nothing can be checked).
+		const time_zone* zone_or_null()
 		{
-			const auto zone = team_zone();
-			if(!zone.has_value() || *zone == nullptr)
-			{
-				return false;
-			}
-			const auto w = window_of(m, *zone);
-			return w.end <= w.start;
+			return team_zone().value_or(nullptr);
 		}
 
 		std::optional<schedule_error> meeting_times_refusal(const meeting& m)
@@ -130,7 +122,7 @@ namespace attendance
 			{
 				return refused;
 			}
-			if(collapses(m))
+			if(collapses(m, zone_or_null()))
 			{
 				return schedule_error::bad_times;
 			}
@@ -380,38 +372,28 @@ namespace attendance
 	std::expected<pattern_added, schedule_error> schedule_db::add_pattern(long long schedule_id, const pattern& p)
 	{
 		using result = std::expected<pattern_added, schedule_error>;
-		return in_write(conn(), dbo(), result{std::unexpected(schedule_error::failed)}, "add_pattern",
-		                [&]() -> result {
-			                if(!read_schedule(dbo(), schedule_id).has_value())
-			                {
-				                return std::unexpected(schedule_error::not_found);
-			                }
-			                // Planned again over what is there now, whatever the
-			                // preview counted.
-			                const auto plan = plan_pattern(p, read_meetings(dbo(), schedule_id));
-			                if(!plan.has_value())
-			                {
-				                return std::unexpected(plan.error());
-			                }
-			                pattern_added added{.skipped = plan->skipped};
-			                for(const auto& m: plan->to_add)
-			                {
-				                // A date the spring change empties is skipped, not
-				                // the whole pattern refused: it is one date of many.
-				                if(collapses(m))
-				                {
-					                ++added.skipped;
-					                continue;
-				                }
-				                insert_meeting(dbo(), schedule_id, m);
-				                ++added.added;
-			                }
-			                if(added.added == 0)
-			                {
-				                return std::unexpected(schedule_error::nothing_to_add);
-			                }
-			                return added;
-		                });
+		return in_write(
+		  conn(), dbo(), result{std::unexpected(schedule_error::failed)}, "add_pattern", [&]() -> result {
+			  if(!read_schedule(dbo(), schedule_id).has_value())
+			  {
+				  return std::unexpected(schedule_error::not_found);
+			  }
+			  // Planned again over what is there now, whatever the
+			  // preview counted. A date the spring change empties is
+			  // skipped (no_time), not the whole pattern refused: it
+			  // is one date of many.
+			  const auto plan = plan_pattern(p, read_meetings(dbo(), schedule_id), zone_or_null());
+			  if(!plan.has_value())
+			  {
+				  return std::unexpected(plan.error());
+			  }
+			  for(const auto& m: plan->to_add)
+			  {
+				  insert_meeting(dbo(), schedule_id, m);
+			  }
+			  return pattern_added{
+			    .added = static_cast<int>(plan->to_add.size()), .skipped = plan->skipped, .no_time = plan->no_time};
+		  });
 	}
 
 	std::expected<void, schedule_error> schedule_db::update_meeting(long long schedule_id, const meeting& m)
