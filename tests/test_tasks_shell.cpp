@@ -391,6 +391,44 @@ TEST_CASE("the archive screen lists what has been archived")
 	CHECK(render(*widget).find("Retired jig") != std::string::npos);
 }
 
+TEST_CASE("/tasks/archive/find/<q> renders the archive")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive-find"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	for(const std::string path:
+	    {"/tasks/archive/find/wheels", "/tasks/archive/find/a/b", "/tasks/archive/find/O?Brien"})
+	{
+		CAPTURE(path);
+		const auto widget = tasks::render_tasks_screen(path, fx.context());
+		REQUIRE(widget != nullptr);
+		CHECK(render(*widget).find("archive-heading") != std::string::npos);
+	}
+}
+
+TEST_CASE("/tasks/archive/<anything else> is the 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive-404"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	for(const std::string path: {"/tasks/archive/", "/tasks/archive/x", "/tasks/archive/find",
+	                             "/tasks/archive/find/", "/tasks/archive/find/ x", "/tasks/archive/find/a  b"})
+	{
+		CAPTURE(path);
+		CHECK(tasks::render_tasks_screen(path, fx.context()) == nullptr);
+	}
+}
+
 // ── Board filters and /tasks/new (layout overhaul, goal 1) ─────────────────
 
 TEST_CASE("each board filter path renders the board")
@@ -410,6 +448,32 @@ TEST_CASE("each board filter path renders the board")
 		const auto widget = tasks::render_tasks_screen(path, fx.context());
 		REQUIRE(widget != nullptr);
 		CHECK(render(*widget).find("board-columns") != std::string::npos);
+	}
+}
+
+TEST_CASE("a board search path renders the board, and a misspelt one is the 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-board-find"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	for(const std::string path:
+	    {"/tasks/find/wheels", "/tasks/mine/find/zip ties", "/tasks/unassigned/type/3/find/a/b", "/tasks/find/#12"})
+	{
+		CAPTURE(path);
+		const auto widget = tasks::render_tasks_screen(path, fx.context());
+		REQUIRE(widget != nullptr);
+		CHECK(render(*widget).find("board-columns") != std::string::npos);
+	}
+	for(const std::string path:
+	    {"/tasks/find", "/tasks/find/", "/tasks/find/ x", "/tasks/find/x ", "/tasks/find/a  b", "/tasks/mine/find"})
+	{
+		CAPTURE(path);
+		CHECK(tasks::render_tasks_screen(path, fx.context()) == nullptr);
 	}
 }
 

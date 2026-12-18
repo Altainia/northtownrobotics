@@ -20,6 +20,14 @@ TEST_CASE("the board and its filters tick every five seconds", "[live]")
 	CHECK(ui::live_period_ms("/tasks/mine/type/3", true) == 5000);
 }
 
+TEST_CASE("the board's search ticks as the board; the archive's search does not", "[live]")
+{
+	CHECK(ui::live_period_ms("/tasks/find/wheels", true) == 5000);
+	CHECK(ui::live_period_ms("/tasks/mine/type/3/find/a b", true) == 5000);
+	CHECK(ui::live_period_ms("/tasks/archive/find/wheels", true) == 60000);
+	CHECK(ui::live_period_ms("/tasks/find/ x", true) == 60000);
+}
+
 TEST_CASE("the account list and its filters tick every five seconds", "[live]")
 {
 	CHECK(ui::live_period_ms("/admin/accounts", true) == 5000);

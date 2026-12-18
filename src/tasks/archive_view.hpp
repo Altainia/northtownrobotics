@@ -6,6 +6,7 @@
 
 #include "auth/user_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 
 namespace tasks
 {
@@ -29,12 +30,17 @@ namespace tasks
 	class archive_view: public Wt::WContainerWidget
 	{
 	public:
-		archive_view(task_db& db, auth::user_db& users);
+		// `check` is the sign-in re-check a press runs first, and `query` the
+		// search in the address (archive_query_from; "" for none).
+		archive_view(task_db& db, auth::user_db& users, ui::actor_check check, std::string query);
 
 	private:
 		task_db& m_db;
 		// The long-lived object, never render_context — see above.
-		auth::user_db& m_users;
+		auth::user_db&  m_users;
+		ui::actor_check m_check;
+		// search_query_text's spelling; "" for none.
+		std::string m_query;
 
 		// "a removed member" for an assignee id that no longer resolves,
 		// matching notifications_view's and comment_thread's own resolve_name

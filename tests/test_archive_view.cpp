@@ -11,6 +11,7 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "actor_check_fixture.hpp"
 #include "tasks/archive_view.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -55,7 +56,7 @@ TEST_CASE("nothing archived renders a real sentence, not an empty list", "[archi
 
 	db.create_task(minimal_task("Live task"), 1);
 
-	tasks::archive_view view{db, users};
+	tasks::archive_view view{db, users, live_actor(), ""};
 	const auto          html = render(view);
 
 	CHECK(html.find("No tasks have been archived.") != std::string::npos);
@@ -77,7 +78,7 @@ TEST_CASE("the archive lists archived tasks and only those", "[archive_view]")
 	const auto archived = db.create_task(minimal_task("Retired jig"), 1);
 	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
-	tasks::archive_view view{db, users};
+	tasks::archive_view view{db, users, live_actor(), ""};
 	const auto          html = render(view);
 
 	CHECK(html.find("Retired jig") != std::string::npos);
@@ -96,7 +97,7 @@ TEST_CASE("every archived task links to its own editor", "[archive_view]")
 	const auto archived = db.create_task(minimal_task("Retired jig"), 1);
 	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
-	tasks::archive_view       view{db, users};
+	tasks::archive_view       view{db, users, live_actor(), ""};
 	std::vector<Wt::WAnchor*> anchors;
 	collect<Wt::WAnchor>(&view, anchors);
 
@@ -125,7 +126,7 @@ TEST_CASE("an archived task names its assignees", "[archive_view]")
 	const auto archived = db.create_task(fields, 1);
 	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
-	tasks::archive_view view{db, users};
+	tasks::archive_view view{db, users, live_actor(), ""};
 
 	CHECK(render(view).find("Coach Rivera") != std::string::npos);
 }
@@ -147,7 +148,7 @@ TEST_CASE("an assignee whose account is gone is named as such, not dropped", "[a
 	const auto archived = db.create_task(fields, 1);
 	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
-	tasks::archive_view view{db, users};
+	tasks::archive_view view{db, users, live_actor(), ""};
 
 	CHECK(render(view).find("a removed member") != std::string::npos);
 }

@@ -97,6 +97,9 @@ TEST_CASE("every filter combination round-trips through its path")
 	  {{tasks::board_filter::all, 3}, "/tasks/type/3"},
 	  {{tasks::board_filter::mine, 3}, "/tasks/mine/type/3"},
 	  {{tasks::board_filter::unassigned, 12}, "/tasks/unassigned/type/12"},
+	  {{tasks::board_filter::all, std::nullopt, "wheels"}, "/tasks/find/wheels"},
+	  {{tasks::board_filter::mine, 3, "zip ties"}, "/tasks/mine/type/3/find/zip ties"},
+	  {{tasks::board_filter::unassigned, std::nullopt, "a/b"}, "/tasks/unassigned/find/a/b"},
 	};
 	for(const auto& [filter, path]: cases)
 	{
@@ -110,14 +113,71 @@ TEST_CASE("every filter combination round-trips through its path")
 
 TEST_CASE("a path that is not exactly a filter is not a board")
 {
-	for(const std::string_view path:
-	    {"/tasks/", "/tasks/all", "/tasks/mine/", "/tasks/type", "/tasks/type/", "/tasks/type/0", "/tasks/type/-1",
-	     "/tasks/type/3x", "/tasks/type/3/mine", "/tasks/mine/mine", "/tasks/mine/unassigned", "/tasks/Mine",
-	     "/tasks/42", "/tasks/new", "/tasks/timeline", "/tasks/type/99999999999999999999", "/tasksmine", "/members"})
+	for(const std::string_view path: {"/tasks/",
+	                                  "/tasks/all",
+	                                  "/tasks/mine/",
+	                                  "/tasks/type",
+	                                  "/tasks/type/",
+	                                  "/tasks/type/0",
+	                                  "/tasks/type/-1",
+	                                  "/tasks/type/3x",
+	                                  "/tasks/type/3/mine",
+	                                  "/tasks/mine/mine",
+	                                  "/tasks/mine/unassigned",
+	                                  "/tasks/Mine",
+	                                  "/tasks/42",
+	                                  "/tasks/new",
+	                                  "/tasks/timeline",
+	                                  "/tasks/type/99999999999999999999",
+	                                  "/tasksmine",
+	                                  "/members",
+	                                  "/tasks/find",
+	                                  "/tasks/find/",
+	                                  "/tasks/find/ x",
+	                                  "/tasks/find/x ",
+	                                  "/tasks/find/a  b",
+	                                  "/tasks/type/3/find/",
+	                                  "/tasks/mine/find",
+	                                  "/tasks/find/a\tb",
+	                                  "/tasks/archive/find/x"})
 	{
 		CAPTURE(path);
 		CHECK_FALSE(tasks::board_filter_from(path).has_value());
 	}
+	// The query is the rest of the path, so a type after it is part of it.
+	const auto rest = tasks::board_filter_from("/tasks/find/x/type/3");
+	REQUIRE(rest.has_value());
+	CHECK(rest->query == "x/type/3");
+	CHECK_FALSE(rest->type_id.has_value());
+	CHECK(tasks::task_id_from_path("/tasks/find/12") == 0);
+}
+
+TEST_CASE("a search query round-trips through the board and archive paths")
+{
+	for(const std::string q: {"O?Brien", "#12", "back\\slash", "“quoted”", "Ünion", "a/b/c"})
+	{
+		CAPTURE(q);
+		const auto parsed = tasks::board_filter_from(tasks::board_path({tasks::board_filter::all, std::nullopt, q}));
+		REQUIRE(parsed.has_value());
+		CHECK(parsed->query == q);
+		CHECK(tasks::archive_query_from(tasks::archive_path(q)) == q);
+	}
+}
+
+TEST_CASE("the archive's search has one spelling")
+{
+	CHECK(tasks::archive_path("") == "/tasks/archive");
+	CHECK(tasks::archive_path("wheels") == "/tasks/archive/find/wheels");
+	CHECK(tasks::archive_query_from("/tasks/archive") == std::optional<std::string>{""});
+	CHECK(tasks::archive_query_from("/tasks/archive/find/zip ties") == std::optional<std::string>{"zip ties"});
+	for(const std::string_view path: {"/tasks/archive/", "/tasks/archive/find", "/tasks/archive/find/",
+	                                  "/tasks/archive/find/ x", "/tasks/archive/find/x ", "/tasks/archive/find/a  b",
+	                                  "/tasks/archive/x", "/tasks/archivefind/x", "/tasks/find/x"})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(tasks::archive_query_from(path).has_value());
+	}
+	CHECK(tasks::find_screen("/tasks/archive/find/x") == nullptr);
 }
 
 TEST_CASE("/tasks/new names the column a new task starts in")

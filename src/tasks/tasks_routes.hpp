@@ -12,6 +12,7 @@
 
 #include "paths.hpp"
 #include "tasks/task.hpp"
+#include "tasks/task_search.hpp"
 
 namespace tasks
 {
@@ -233,14 +234,51 @@ namespace tasks
 		return id;
 	}
 
-	// What the board shows: whose tasks, and of which type. Filters are path
-	// segments, not query parameters or session state, so a filtered board
-	// is a URL — bookmarkable, shareable, and reachable without JavaScript
-	// (a link, not a script, changes it).
+	// The search segment: "/find/<q>", last in a board or Archive path. The
+	// query is the rest of the path, "/" and all (as Accounts' search), in
+	// search_query_text's one spelling: anything else after "/find/" (blank,
+	// padded, two spaces) is not a query, and routing's 404.
+	inline constexpr std::string_view find_segment = "/find/";
+
+	namespace detail
+	{
+		// Whether `rest` starts with the whole segment `segment` ("/mine"),
+		// which is then taken off it.
+		constexpr bool take_segment(std::string_view& rest, std::string_view segment)
+		{
+			if(rest == segment || (rest.starts_with(segment) && rest[segment.size()] == '/'))
+			{
+				rest.remove_prefix(segment.size());
+				return true;
+			}
+			return false;
+		}
+
+		// The query `segment` spells ("/find/<q>"), or nullopt.
+		inline std::optional<std::string> query_from_segment(std::string_view segment)
+		{
+			if(!segment.starts_with(find_segment))
+			{
+				return std::nullopt;
+			}
+			const auto query = segment.substr(find_segment.size());
+			if(query.empty() || search_query_text(query) != query)
+			{
+				return std::nullopt;
+			}
+			return std::string{query};
+		}
+	} // namespace detail
+
+	// What the board shows: whose tasks, of which type, and matching which
+	// search. Filters are path segments, not query parameters or session
+	// state, so a filtered board is a URL — bookmarkable, shareable, and
+	// reachable without JavaScript (a link, not a script, changes it).
 	//
-	// The segments come in one order — who, then type — so each filter has
-	// exactly one spelling: /tasks, /tasks/mine, /tasks/unassigned,
-	// /tasks/type/3, /tasks/mine/type/3, /tasks/unassigned/type/3.
+	// The segments come in one order — who, then type, then the search — so
+	// each filter has exactly one spelling: /tasks, /tasks/mine,
+	// /tasks/unassigned, /tasks/type/3, /tasks/mine/type/3,
+	// /tasks/unassigned/type/3, and any of them followed by /find/<q>.
 	struct board_filter
 	{
 		enum who
@@ -252,6 +290,8 @@ namespace tasks
 
 		who                      who{all};
 		std::optional<long long> type_id;
+		// search_query_text's spelling; empty for no search.
+		std::string query;
 
 		friend bool operator==(const board_filter&, const board_filter&) = default;
 	};
@@ -271,6 +311,10 @@ namespace tasks
 		{
 			path += "/type/" + std::to_string(*filter.type_id);
 		}
+		if(!filter.query.empty())
+		{
+			path += std::string{find_segment} + filter.query;
+		}
 		return path;
 	}
 
@@ -278,7 +322,7 @@ namespace tasks
 	// one of the spellings board_path produces — which routing turns into
 	// the site's 404. Optional rather than a bare board_filter (the plan's
 	// signature) because "/tasks/mine/extra" must be told apart from "/tasks".
-	constexpr std::optional<board_filter> board_filter_from(std::string_view path)
+	inline std::optional<board_filter> board_filter_from(std::string_view path)
 	{
 		if(path == paths::tasks_path)
 		{
@@ -288,44 +332,76 @@ namespace tasks
 		{
 			return std::nullopt;
 		}
-		auto         rest = path.substr(paths::tasks_prefix.size());
+		// From the prefix's own slash, so every segment below starts with one.
+		auto         rest = path.substr(paths::tasks_prefix.size() - 1);
 		board_filter filter;
-		if(rest == "mine" || rest.starts_with("mine/"))
+		if(detail::take_segment(rest, "/mine"))
 		{
 			filter.who = board_filter::mine;
-			rest.remove_prefix(4);
 		}
-		else if(rest == "unassigned" || rest.starts_with("unassigned/"))
+		else if(detail::take_segment(rest, "/unassigned"))
 		{
 			filter.who = board_filter::unassigned;
-			rest.remove_prefix(10);
 		}
-		else
+		constexpr std::string_view type_segment = "/type/";
+		if(rest.starts_with(type_segment))
 		{
-			// No who segment: the type must follow the prefix directly, so
-			// put back the slash the prefix consumed.
-			if(!rest.starts_with("type/"))
+			rest.remove_prefix(type_segment.size());
+			const auto end = std::min(rest.find('/'), rest.size());
+			const auto id  = detail::positive_id(rest.substr(0, end));
+			if(id == 0)
 			{
 				return std::nullopt;
 			}
-			rest = path.substr(paths::tasks_prefix.size() - 1);
+			filter.type_id = id;
+			rest.remove_prefix(end);
 		}
-		if(rest.empty())
+		if(rest.starts_with(find_segment))
 		{
+			auto query = detail::query_from_segment(rest);
+			if(!query.has_value())
+			{
+				return std::nullopt;
+			}
+			filter.query = std::move(*query);
 			return filter;
 		}
-		constexpr std::string_view type_segment = "/type/";
-		if(!rest.starts_with(type_segment))
+		// Anything left over ("/tasks/" included: its "/" is never empty) is
+		// not a spelling board_path makes.
+		if(!rest.empty())
 		{
 			return std::nullopt;
 		}
-		const auto id = detail::positive_id(rest.substr(type_segment.size()));
-		if(id == 0)
-		{
-			return std::nullopt;
-		}
-		filter.type_id = id;
 		return filter;
+	}
+
+	// The Archive, searched or not: "/tasks/archive" and
+	// "/tasks/archive/find/<q>", one spelling each.
+	inline constexpr std::string_view archive_root = "/tasks/archive";
+
+	inline std::string archive_path(std::string_view query)
+	{
+		std::string path{archive_root};
+		if(!query.empty())
+		{
+			path += std::string{find_segment} + std::string{query};
+		}
+		return path;
+	}
+
+	// "" for the Archive unsearched, the query for its search path, or
+	// nullopt (routing's 404) for anything else.
+	inline std::optional<std::string> archive_query_from(std::string_view path)
+	{
+		if(path == archive_root)
+		{
+			return std::string{};
+		}
+		if(!path.starts_with(archive_root))
+		{
+			return std::nullopt;
+		}
+		return detail::query_from_segment(path.substr(archive_root.size()));
 	}
 
 	// The timeline's view is its path, as the board's filter is:

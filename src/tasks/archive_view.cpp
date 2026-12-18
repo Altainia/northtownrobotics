@@ -6,6 +6,7 @@
 
 #include <format>
 #include <string>
+#include <utility>
 
 #include "text.hpp"
 #include "widgets/ui_text.hpp"
@@ -13,7 +14,8 @@
 
 namespace tasks
 {
-	archive_view::archive_view(task_db& db, auth::user_db& users): m_db{db}, m_users{users}
+	archive_view::archive_view(task_db& db, auth::user_db& users, ui::actor_check check, std::string query):
+	  m_db{db}, m_users{users}, m_check{std::move(check)}, m_query{std::move(query)}
 	{
 		setHtmlTagName("section");
 		setStyleClass("archive-view");
