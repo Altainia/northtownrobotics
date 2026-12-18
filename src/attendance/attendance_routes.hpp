@@ -29,6 +29,20 @@
 // table ("Show the table").
 //   /attendance/terminals                             (admin/terminals_view)
 //
+// Schedules and lettering (spec 2026-12-17-attendance-lettering-design.md),
+// view_attendance alone, anything else under them the 404:
+//   /attendance/schedules[/]                          the list
+//   /attendance/schedules/new                         New schedule (no JS)
+//   /attendance/schedules/<id>[/edit]                 a schedule, its form
+//   /attendance/schedules/<id>/meetings/new           Add meeting (no JS)
+//   /attendance/schedules/<id>/meetings/pattern       Add meetings by pattern
+//   /attendance/schedules/<id>/meetings/<mid>         one meeting (no JS)
+//   /attendance/schedules/<id>/students/assign        Assign students (no JS)
+//   /attendance/schedules/<id>/students/<uid>         one assignment (no JS)
+// Nothing is mounted under /attendance/schedules/, so the bare
+// /attendance/schedules reaches the application (unlike /attendance: see
+// table_root), and nothing may be.
+//
 // <from> and <to> are YYYY-MM-DD, both inclusive. Anything else under
 // /attendance is the site's ordinary 404.
 namespace attendance
@@ -76,6 +90,30 @@ namespace attendance
 		// the record's popup does the same). Without a date, it asks for
 		// one first ("Add a missing day").
 		correct_day,
+		// Anything under /attendance/schedules: which one is route::schedule.
+		schedules,
+	};
+
+	// Which schedules screen a /attendance/schedules path names. Ids are
+	// positive, digits only, with no leading zero.
+	struct schedule_route
+	{
+		enum class page
+		{
+			list,
+			new_schedule,
+			schedule,
+			edit,
+			meeting_new,
+			pattern,
+			meeting,
+			assign,
+			student,
+		};
+		page      what{page::list};
+		long long schedule_id{0}, meeting_id{0}, user_id{0};
+
+		bool operator==(const schedule_route&) const = default;
 	};
 
 	struct route
@@ -91,6 +129,8 @@ namespace attendance
 		// correct_day only: the day, or nullopt for the form that asks for
 		// one.
 		std::optional<year_month_day> day;
+		// schedules only.
+		std::optional<schedule_route> schedule;
 	};
 
 	// What `path` names, by its shape alone. Who may see it is decide()'s.
@@ -130,7 +170,20 @@ namespace attendance
 	// school year at that day.
 	std::string day_page_path(long long student_id, std::optional<year_month_day> day);
 
-	// The coach table and Team by day: view_attendance (coach, admin).
+	// The schedules list's own link. Bare, unlike table_root: nothing is
+	// mounted beneath it, so Wt's httpd hands it to the application.
+	inline constexpr std::string_view schedules_root    = "/attendance/schedules";
+	inline constexpr std::string_view new_schedule_path = "/attendance/schedules/new";
+	std::string                       schedule_path(long long id);                      // .../<id>
+	std::string                       schedule_edit_path(long long id);                 // .../<id>/edit
+	std::string                       meeting_new_path(long long id);                   // .../<id>/meetings/new
+	std::string                       pattern_path(long long id);                       // .../<id>/meetings/pattern
+	std::string                       meeting_path(long long id, long long meeting_id); // .../<id>/meetings/<mid>
+	std::string                       assign_path(long long id);                        // .../<id>/students/assign
+	std::string                       assigned_path(long long id, long long user_id);   // .../<id>/students/<uid>
+
+	// The coach table, Team by day and every schedules screen:
+	// view_attendance (coach, admin).
 	bool may_view_team(const auth::session_data& session);
 	// One record: view_attendance, or the student whose record it is. A
 	// mentor or parent sees none, their own id included (spec §1).

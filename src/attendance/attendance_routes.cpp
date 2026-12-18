@@ -71,6 +71,84 @@ namespace attendance
 			return value;
 		}
 
+		// A schedule's, meeting's or student's id: id_from, and no leading
+		// zero either, so each id has one spelling ("012" names nothing).
+		long long strict_id_from(std::string_view digits)
+		{
+			if(digits.starts_with('0'))
+			{
+				return 0;
+			}
+			return id_from(digits);
+		}
+
+		constexpr std::string_view schedules_segment = "schedules";
+		constexpr std::string_view meetings_segment  = "meetings";
+		constexpr std::string_view students_segment  = "students";
+
+		// The parts after "schedules", exactly the shapes the path builders
+		// print; anything else nullopt (the 404).
+		std::optional<schedule_route> schedule_route_from(const std::vector<std::string_view>& parts)
+		{
+			using page = schedule_route::page;
+			if(parts.empty())
+			{
+				return schedule_route{.what = page::list};
+			}
+			if(parts.size() == 1 && parts[0] == "new")
+			{
+				return schedule_route{.what = page::new_schedule};
+			}
+			const auto id = strict_id_from(parts[0]);
+			if(id <= 0)
+			{
+				return std::nullopt;
+			}
+			if(parts.size() == 1)
+			{
+				return schedule_route{.what = page::schedule, .schedule_id = id};
+			}
+			if(parts.size() == 2 && parts[1] == "edit")
+			{
+				return schedule_route{.what = page::edit, .schedule_id = id};
+			}
+			if(parts.size() != 3)
+			{
+				return std::nullopt;
+			}
+			if(parts[1] == meetings_segment)
+			{
+				if(parts[2] == "new")
+				{
+					return schedule_route{.what = page::meeting_new, .schedule_id = id};
+				}
+				if(parts[2] == "pattern")
+				{
+					return schedule_route{.what = page::pattern, .schedule_id = id};
+				}
+				const auto meeting = strict_id_from(parts[2]);
+				if(meeting <= 0)
+				{
+					return std::nullopt;
+				}
+				return schedule_route{.what = page::meeting, .schedule_id = id, .meeting_id = meeting};
+			}
+			if(parts[1] == students_segment)
+			{
+				if(parts[2] == "assign")
+				{
+					return schedule_route{.what = page::assign, .schedule_id = id};
+				}
+				const auto user = strict_id_from(parts[2]);
+				if(user <= 0)
+				{
+					return std::nullopt;
+				}
+				return schedule_route{.what = page::student, .schedule_id = id, .user_id = user};
+			}
+			return std::nullopt;
+		}
+
 		std::string with_range(std::string base, const std::optional<range_text>& range)
 		{
 			if(range.has_value())
@@ -140,6 +218,15 @@ namespace attendance
 				return route{.kind = screen_kind::own_record, .days_open = true};
 			}
 			return {};
+		}
+		if(parts[0] == schedules_segment)
+		{
+			auto schedule = schedule_route_from({parts.begin() + 1, parts.end()});
+			if(!schedule.has_value())
+			{
+				return {};
+			}
+			return route{.kind = screen_kind::schedules, .schedule = schedule};
 		}
 		if(parts[0] == "terminals")
 		{
@@ -257,6 +344,41 @@ namespace attendance
 		return record_path(student_id, range) + "/" + std::string{days_segment};
 	}
 
+	std::string schedule_path(long long id)
+	{
+		return std::string{schedules_root} + "/" + std::to_string(id);
+	}
+
+	std::string schedule_edit_path(long long id)
+	{
+		return schedule_path(id) + "/edit";
+	}
+
+	std::string meeting_new_path(long long id)
+	{
+		return schedule_path(id) + "/" + std::string{meetings_segment} + "/new";
+	}
+
+	std::string pattern_path(long long id)
+	{
+		return schedule_path(id) + "/" + std::string{meetings_segment} + "/pattern";
+	}
+
+	std::string meeting_path(long long id, long long meeting_id)
+	{
+		return schedule_path(id) + "/" + std::string{meetings_segment} + "/" + std::to_string(meeting_id);
+	}
+
+	std::string assign_path(long long id)
+	{
+		return schedule_path(id) + "/" + std::string{students_segment} + "/assign";
+	}
+
+	std::string assigned_path(long long id, long long user_id)
+	{
+		return schedule_path(id) + "/" + std::string{students_segment} + "/" + std::to_string(user_id);
+	}
+
 	std::string day_page_path(long long student_id, std::optional<year_month_day> day)
 	{
 		auto path = record_path(student_id) + "/" + std::string{day_segment};
@@ -297,6 +419,7 @@ namespace attendance
 		{
 		case screen_kind::table:
 		case screen_kind::by_day:
+		case screen_kind::schedules:
 			return decision{.what = may_view_team(session) ? kind::render : kind::not_found};
 		case screen_kind::record:
 			return decision{.what = may_view_record(session, r.student_id) ? kind::render : kind::not_found};

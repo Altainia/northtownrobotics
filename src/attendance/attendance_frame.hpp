@@ -12,10 +12,10 @@
 #include "auth/user_db.hpp"
 #include "widgets/status_region.hpp"
 
-// What the three attendance screens share (attendance spec §5): the frame
-// with the page's one <h1>, the tabs between the coach table and Team by day,
-// the date-range form, the sentence shown while the team's time zone is not
-// configured, and how hours, times and names are written.
+// What the attendance screens share (attendance spec §5): the frame with the
+// page's one <h1>, the tabs between the coach table, Team by day and
+// Schedules, the date-range form, the sentence shown while the team's time
+// zone is not configured, and how hours, times and names are written.
 namespace attendance
 {
 	// "Now", injectable so a test can stand at a fixed instant. Empty is the
@@ -45,7 +45,7 @@ namespace attendance
 	std::string person_name(auth::user_db& users, long long user_id);
 
 	// The frame every attendance screen is drawn in: "Attendance" as the
-	// page's <h1>, optionally the two tabs, then a status region and a body.
+	// page's <h1>, optionally the three tabs, then a status region and a body.
 	class attendance_frame: public Wt::WContainerWidget
 	{
 	public:
@@ -54,6 +54,7 @@ namespace attendance
 			none,
 			students,
 			by_day,
+			schedules,
 		};
 
 		// `range` is what the tabs carry forward. `status_id` names the
