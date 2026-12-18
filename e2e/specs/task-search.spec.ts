@@ -10,7 +10,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { addAssignee, openNewTaskPopup } from '../task-board';
+import { addAssignee, archiveTask, openNewTaskPopup } from '../task-board';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast, expectToastContaining } from '../toasts';
 
@@ -309,5 +309,57 @@ test.describe('searching the board', () => {
     } finally {
       await context.close();
     }
+  });
+});
+
+test.describe('searching the archive', () => {
+  test.use({ storageState: searchCoachStateFile });
+
+  test('the archive is searched best first, saying where each matched', async ({ page }) => {
+    test.setTimeout(150_000);
+    const word = uniqueWord();
+    const titled = `Charge the ${word} kit`;
+    const listed = `Pack the bag ${randomUUID().slice(0, 8)}`;
+    const titledId = await makeTask(page, titled);
+    const listedId = await makeTask(page, listed, { item: `spare ${word} batteries` });
+    // The title match archived first: only its score puts it first.
+    for (const id of [titledId, listedId]) {
+      await gotoSettled(page, `/tasks/${id}`);
+      await archiveTask(page);
+    }
+
+    await gotoSettled(page, '/tasks/archive');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await waitForDomQuiet(page);
+    const rows = page.locator('.archive-results li');
+    const expectResults = async (how: string) => {
+      await expect(rows, how).toHaveCount(2);
+      await expect(rows.nth(0), how).toContainText(titled);
+      await expect(rows.nth(1), how).toContainText(listed);
+      await expect(page.locator(`#archive-found-${titledId}`), how).toHaveText('Found in the title.');
+      await expect(page.locator(`#archive-found-${listedId}`), how).toHaveText('Found in a checklist.');
+      await expect(page.locator('#archive-search-status'), how).toHaveText('2 tasks found.');
+    };
+
+    await page.locator('#archive-search').pressSequentially(word);
+    await expectResults('typed');
+    // Not per keystroke: the address waits for Enter.
+    expect(new URL(page.url()).pathname).toBe('/tasks/archive');
+
+    await page.locator('#archive-search').press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/tasks/archive/find/${word}$`));
+    expect(page.url()).not.toContain('wtd=');
+    await page.reload();
+    await waitForDomQuiet(page);
+    await expect(page.locator('#archive-search')).toHaveValue(word);
+    await expectResults('after a reload');
+
+    // A word found nowhere says so with the query.
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await page.locator('#archive-search').press('End');
+    await page.locator('#archive-search').pressSequentially(' green');
+    await expect(rows).toHaveCount(0);
+    await expect(page.locator('#archive-no-match')).toHaveText(`No tasks match “${word} green”.`);
+    await expect(page.locator('#archive-search-status')).toHaveText('0 tasks found.');
   });
 });

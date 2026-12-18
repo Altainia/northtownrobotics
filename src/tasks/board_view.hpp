@@ -24,6 +24,7 @@
 #include "tasks/board_diff.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/quick_look.hpp"
+#include "tasks/search_box.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/task_search.hpp"
 #include "tasks/tasks_routes.hpp"
@@ -111,19 +112,6 @@ namespace tasks
 	{
 		menu,
 		drag
-	};
-
-	// The board's search box. Without JavaScript, Enter in it submits the
-	// page's form through the form's first submit button (the header's mail
-	// or bell toggle, never the board's own), so the box tells the board
-	// what every post brings: `posted` gets the posted text as Wt reads it,
-	// before the pressed button's handler runs.
-	class search_box: public Wt::WLineEdit
-	{
-	public:
-		using Wt::WLineEdit::WLineEdit;
-		std::function<void(const std::string&)> posted;
-		void                                    setFormData(const FormData& form_data) override;
 	};
 
 	// The board updates in place on a tick (ui::live_screen; spec

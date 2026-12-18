@@ -594,17 +594,6 @@ namespace tasks
 		redirect_plain(m_options.filter, m_search->text().toUTF8());
 	}
 
-	void search_box::setFormData(const FormData& form_data)
-	{
-		Wt::WLineEdit::setFormData(form_data);
-		// The posted words themselves: Wt keeps the text the server set when
-		// it has not been drawn since, and this compares what was sent.
-		if(posted && !form_data.values.empty() && !Wt::WApplication::instance()->environment().ajax())
-		{
-			posted(form_data.values.front());
-		}
-	}
-
 	void board_view::search_posted(const std::string& typed)
 	{
 		// No sign-in re-check here: this runs while Wt reads the post, where

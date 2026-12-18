@@ -208,6 +208,11 @@ namespace tasks
 		// finished) has no entry, and its card says nothing rather than
 		// guess; a task moved out of Done and back keeps the later time.
 		std::map<long long, Wt::WDateTime> finished_at();
+		// Task id -> when it was last archived: the occurred_at of its latest
+		// "archived" event, one query (as finished_at). The Archive's search
+		// sorts by it. A task never archived has no entry; one archived,
+		// unarchived and archived again keeps the later time.
+		std::map<long long, Wt::WDateTime> archived_at();
 
 		// The single settings row's current values — the all-permissive
 		// defaults if the row does not exist yet. Deliberately never writes:

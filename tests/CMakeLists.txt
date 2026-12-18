@@ -2531,7 +2531,8 @@ catch_discover_tests(test_unlisted_resource)
 # test_archive_view — the /tasks/archive screen: the archived rows and only
 # those, the empty-state sentence (rather than a <ul> a screen reader
 # announces as "list, 0 items"), each row's real <a> anchor to /tasks/<id>
-# carrying the task title as its own text, and the assignee names.
+# carrying the task title as its own text, and the assignee names; and its
+# search (#archive-search): matches only, best first, where each matched.
 #
 # auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
 # linked for the reason test_notifications_view's stanza gives: archive_view
@@ -2540,6 +2541,8 @@ catch_discover_tests(test_unlisted_resource)
 # behind it that branch is never actually exercised.
 add_executable(test_archive_view test_archive_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
+  # The search's no-JavaScript Search button.
+  ${CMAKE_SOURCE_DIR}/src/widgets/button.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
