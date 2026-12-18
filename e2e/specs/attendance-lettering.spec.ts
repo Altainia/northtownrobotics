@@ -2,11 +2,12 @@ import { test, expect, type Browser, type BrowserContext, type Page } from '@pla
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { letteringAdminClaimLinkFile, letteringAdminCredentials, serverDatabaseFile } from '../playwright.config';
+import { letteringAdminClaimLinkFile, letteringAdminCredentials } from '../playwright.config';
 import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { expectToast, toast } from '../toasts';
+import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
 
 // Lettering schedules (spec 2026-12-17-attendance-lettering-design.md), end to
 // end: the Schedules tab beside the coach table and Team by day, a schedule
@@ -46,66 +47,6 @@ async function adminPage(browser: Browser) {
   const context = await browser.newContext({ storageState: letteringAdminStateFile });
   const page = await context.newPage();
   return { context, page };
-}
-
-// "+ New schedule" from the list, through its popup; answers the new
-// schedule's id, read from the page it lands on.
-async function newSchedule(page: Page, name: string): Promise<string> {
-  await gotoSettled(page, '/attendance/schedules');
-  await clickSettled(page, '#attendance-schedule-new-open');
-  await expect(page.locator('dialog#attendance-schedule-dialog[open]')).toBeVisible();
-  await expect(page.locator('#attendance-schedule-name')).toBeFocused();
-  await expect(page.locator('#attendance-schedule-threshold')).toHaveValue('80');
-  await page.locator('#attendance-schedule-name').fill(name);
-  await clickSettled(page, '#attendance-schedule-create');
-  await expect(page.locator('#attendance-schedule-heading')).toHaveText(name);
-  const id = new URL(page.url()).pathname.match(/^\/attendance\/schedules\/(\d+)$/)?.[1] ?? '';
-  expect(id).toMatch(/^\d+$/);
-  return id;
-}
-
-// node:sqlite, loaded without its "SQLite is an experimental feature" warning
-// (document-fixtures.ts does the same).
-type Sqlite = typeof import('node:sqlite');
-function loadSqlite(): Sqlite {
-  const emitWarning = process.emitWarning;
-  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-    const text = typeof warning === 'string' ? warning : warning.message;
-    if (!text.includes('SQLite is an experimental feature')) {
-      (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
-    }
-  }) as typeof process.emitWarning;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('node:sqlite') as Sqlite;
-  } finally {
-    process.emitWarning = emitWarning;
-  }
-}
-
-// Removes the schedule called `name`, its meetings and its assignments, when
-// there is one. Straight from the server's database: nothing on the server
-// holds the schedules in memory, and the screens do not update in place, so a
-// page drawn after this reads the rows as they are. (A schedule's own Delete
-// schedule… is what the tests themselves press; this cleans up whatever a
-// failed test left, whatever state its page was left in.)
-async function deleteScheduleIfPresent(page: Page, name: string) {
-  const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile);
-  try {
-    db.exec('PRAGMA busy_timeout = 10000');
-    const rows = db.prepare('select id from attendance_schedule where name = ?').all(name) as { id: number }[];
-    for (const { id } of rows) {
-      db.prepare('delete from attendance_meeting where schedule_id = ?').run(id);
-      db.prepare('delete from attendance_schedule_student where schedule_id = ?').run(id);
-      db.prepare('delete from attendance_schedule where id = ?').run(id);
-    }
-  } finally {
-    db.close();
-  }
-  if (!page.isClosed()) {
-    await gotoSettled(page, '/attendance/schedules');
-    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
-  }
 }
 
 test.describe('fixture', () => {
@@ -387,22 +328,6 @@ async function addOnDayPage(page: Page, id: string, day: string, time: string) {
   await expectToast(page, 'Added.');
 }
 
-// One meeting through the schedule page's Add meeting… popup.
-async function addMeeting(page: Page, day: string, start: string, end: string) {
-  const dialog = page.locator('dialog#attendance-schedule-dialog');
-  await clickSettled(page, '#attendance-meeting-new-open');
-  await expect(dialog).toBeVisible();
-  await expect(page.locator('#attendance-meeting-date')).toBeFocused();
-  await setForm(page, [
-    ['#attendance-meeting-date', day],
-    ['#attendance-meeting-start', start],
-    ['#attendance-meeting-end', end],
-  ]);
-  await clickSettled(page, '#attendance-meeting-add');
-  await expect(dialog).toBeHidden();
-  await expectToast(page, 'Added the meeting.');
-}
-
 type PlantedLettering = {
   name: string;
   username: string;
@@ -433,16 +358,7 @@ async function plantLettering(page: Page, tag: string, made: { name?: string; us
     await addMeeting(page, day, '15:00', '18:00');
   }
 
-  const dialog = page.locator('dialog#attendance-schedule-dialog');
-  await clickSettled(page, '#attendance-assign-open');
-  await expect(dialog).toBeVisible();
-  await setForm(page, [
-    [`#attendance-assign-student-${studentId}`, { checked: true }],
-    ['#attendance-assign-from', days.absent],
-  ]);
-  await clickSettled(page, '#attendance-assign-save');
-  await expect(dialog).toBeHidden();
-  await expectToast(page, 'Assigned 1 student.');
+  await assignStudent(page, studentId, days.absent);
 
   for (const time of ['14:50', '16:00', '16:30']) {
     await addOnDayPage(page, studentId, days.forgotten, time);
