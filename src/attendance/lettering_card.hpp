@@ -1,11 +1,13 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
 
 #include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "attendance/lettering.hpp"
@@ -36,9 +38,11 @@ namespace attendance
 		bool               ended{false}, absent{false}, needs_sign_out{false};
 		bool               to_come{false}; // in progress included
 		std::optional<int> running;        // running_percent
-		// "Mon, Jan 4 · 3:00 pm – 6:00 pm: 1 h of 3 h, 33%" / "…: needs a
-		// sign-out, 1 h counted" / "…: absent" / "…: in progress" / "…: still
-		// to come"
+		// "Mon, Jan 4 · 3:00 pm – 6:00 pm: 1 h of 3 h, 33%, running 33%" /
+		// "…: needs a sign-out, 1 h counted, running 25%" / "…: absent,
+		// running 20%" / "…: in progress" / "…: still to come"; an ended
+		// meeting's ends with the running percentage after it, as the line
+		// draws it
 		std::string label;
 	};
 
@@ -54,6 +58,16 @@ namespace attendance
 		// Needs 80%."
 		std::string description;
 	};
+
+	// "80%"; `none` for no figure yet ("—" by default, "No meetings yet" in
+	// the at-risk table). Every percentage the card and the at-risk table
+	// show is spelled here.
+	std::string percent(std::optional<int> value, std::string_view none = "—");
+
+	// The coach's standing pill (standing_text in the colors of its
+	// standing): the card and the at-risk table draw the same one, so a coach
+	// comparing the two reads one rule.
+	Wt::WText* add_standing_pill(Wt::WContainerWidget* parent, standing s, const figures& f, int threshold);
 
 	lettering_chart build_lettering_chart(const std::vector<meeting_result>& results, int threshold,
 	                                      const display::date_format& formats, std::chrono::year this_year);

@@ -109,10 +109,12 @@ TEST_CASE("the chart has a bar per meeting, with what each one was", "[lettering
 	REQUIRE(chart.bars.size() == 5);
 	CHECK(chart.threshold == 80);
 
-	CHECK(ends_with(chart.bars[0].label, ": 3 h of 3 h, 100%"));
+	// Each ended meeting's text says the running percentage after it, as the
+	// line draws it (rounded down).
+	CHECK(ends_with(chart.bars[0].label, ": 3 h of 3 h, 100%, running 100%"));
 	CHECK(chart.bars[0].label.rfind("Mon, Nov 23 · 3:00 pm – 6:00 pm", 0) == 0);
-	CHECK(ends_with(chart.bars[1].label, ": needs a sign-out, 1 h counted"));
-	CHECK(ends_with(chart.bars[2].label, ": absent"));
+	CHECK(ends_with(chart.bars[1].label, ": needs a sign-out, 1 h counted, running 66%"));
+	CHECK(ends_with(chart.bars[2].label, ": absent, running 44%"));
 	CHECK(ends_with(chart.bars[3].label, ": in progress"));
 	CHECK(ends_with(chart.bars[4].label, ": still to come"));
 
@@ -197,7 +199,7 @@ TEST_CASE("the coach's card: headline, pill, figures, recent meetings, Show all"
 
 	// The legend in words.
 	for(const char* words: {"Time attended at each meeting", "Running percentage",
-	                        "Needs a sign-out (counts 0 until fixed)", "Still to come", "Needed: 80%"})
+	                        "Needs a sign-out (time after it counts 0 until fixed)", "Still to come", "Needed: 80%"})
 	{
 		INFO(words);
 		CHECK(html.find(words) != std::string::npos);
@@ -227,6 +229,28 @@ TEST_CASE("the student's card has no pill, no standing words and no Correct…",
 		CHECK(html.find(word) == std::string::npos);
 	}
 	CHECK(html.find("-correct-") == std::string::npos);
+}
+
+TEST_CASE("a percentage is one spelling, with a word for none", "[lettering_card]")
+{
+	CHECK(attendance::percent(80) == "80%");
+	CHECK(attendance::percent(0) == "0%");
+	CHECK(attendance::percent(std::nullopt) == "—");
+	CHECK(attendance::percent(std::nullopt, "No meetings yet") == "No meetings yet");
+	CHECK(attendance::percent(std::optional<int>{44}, "No meetings yet") == "44%");
+}
+
+TEST_CASE("the standing pill is one drawing for the card and the at-risk table", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	const auto                 f    = attendance::figures_of(three_meetings());
+	auto* const                pill = attendance::add_standing_pill(&root, attendance::standing::close, f, 80);
+	REQUIRE(pill != nullptr);
+	CHECK(pill->isInline());
+	CHECK(pill->styleClass().toUTF8() == "lettering-standing lettering-standing-close");
+	CHECK(pill->text().toUTF8() == attendance::standing_text(attendance::standing::close, f, 80));
 }
 
 TEST_CASE("an assignment from after the last meeting says so", "[lettering_card]")

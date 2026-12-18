@@ -22,13 +22,19 @@ namespace attendance
 		                           .end_day    = std::nullopt};
 	}
 
+	std::string percent(std::optional<int> value, std::string_view none)
+	{
+		return value.has_value() ? std::to_string(*value) + "%" : std::string{none};
+	}
+
+	Wt::WText* add_standing_pill(Wt::WContainerWidget* parent, standing s, const figures& f, int threshold)
+	{
+		return ui::add_text(parent, standing_text(s, f, threshold),
+		                    "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
+	}
+
 	namespace
 	{
-		std::string percent(int value)
-		{
-			return std::to_string(value) + "%";
-		}
-
 		std::string meetings_count(std::size_t n)
 		{
 			return n == 1 ? std::string{"1 meeting"} : std::to_string(n) + " meetings";
@@ -138,7 +144,7 @@ namespace attendance
 			figure("Scheduled so far", format_hours(f.scheduled_so_far), "scheduled");
 			figure("Credited", format_hours(f.credited), "credited");
 			figure("Still to come", format_hours(f.still_to_come), "to-come");
-			figure("Best possible", best.has_value() ? percent(*best) : std::string{"—"}, "best");
+			figure("Best possible", percent(best), "best");
 		}
 
 		void add_chart(Wt::WContainerWidget* card, const std::string& prefix, const lettering_chart& chart,
@@ -201,7 +207,8 @@ namespace attendance
 			const std::pair<const char*, std::string> keys[]{
 			  {"lettering-swatch lettering-swatch-bar", "Time attended at each meeting"},
 			  {"lettering-swatch lettering-swatch-running", "Running percentage"},
-			  {"lettering-swatch lettering-swatch-needs-sign-out", "Needs a sign-out (counts 0 until fixed)"},
+			  {"lettering-swatch lettering-swatch-needs-sign-out",
+			   "Needs a sign-out (time after it counts 0 until fixed)"},
 			  {"lettering-swatch lettering-swatch-to-come", "Still to come"},
 			  {"lettering-swatch lettering-swatch-threshold", needed},
 			};
@@ -270,6 +277,7 @@ namespace attendance
 			                .label = display::event_when(span_of(r.m), formats, this_year) + ": " + bar_words(r)});
 			if(const auto& at = out.bars.back().running; at.has_value())
 			{
+				out.bars.back().label += ", running " + percent(*at);
 				out.running_path += (out.running_path.empty() ? "M" : " L") + std::to_string(i) + ".5 " +
 				                    std::to_string(100 - std::clamp(*at, 0, 100));
 			}
@@ -328,10 +336,7 @@ namespace attendance
 		ui::add_paragraph(summary, headline, "lettering-headline")->setId(prefix + "-headline");
 		if(coach)
 		{
-			const auto  s    = standing_of(f, threshold);
-			auto* const pill = ui::add_text(summary, standing_text(s, f, threshold),
-			                                "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
-			pill->setId(prefix + "-standing");
+			add_standing_pill(summary, standing_of(f, threshold), f, threshold)->setId(prefix + "-standing");
 		}
 
 		add_figures(card, prefix, f);
