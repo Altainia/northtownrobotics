@@ -15,6 +15,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+// A schedule's name is a coach's own words, perhaps one long unbroken one:
+// its heading, and a card's, wrap rather than scroll the page sideways.
+#attendance-schedule-heading,
+.lettering-card > :is(h2, h3, h4):first-child {
+  overflow-wrap: anywhere;
+}
+
 // A schedule's page: Edit and Delete schedule under its facts.
 .attendance-schedule-actions {
   display: flex;
