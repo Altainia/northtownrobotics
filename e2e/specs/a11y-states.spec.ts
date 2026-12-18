@@ -2216,7 +2216,12 @@ const states: PageState[] = [
       await gotoSettled(page, '/notifications');
       await expect(page.locator('#notifications-attendance-heading')).toHaveText('Attendance');
     },
-    present: ['h2#notifications-attendance-heading', '#notifications-attendance a[id^="notifications-attendance-"]'],
+    present: [
+      'h2#notifications-attendance-heading',
+      // A notice's row: a link in the group's list, named by its day, never
+      // the group's heading.
+      '#notifications-attendance li > a[id^="notifications-attendance-"]:not([id$="-heading"])',
+    ],
     undo: removeLetteringAsAdmin('notices'),
   },
   {
@@ -8255,7 +8260,14 @@ const states: PageState[] = [
   },
   {
     // A mentor's /notifications with the Documents group: the highlight
-    // notice the bell holds, an h2 group of its own before any task's.
+    // notice the bell holds, an h2 group of its own before any task's. Why a
+    // Mentors document dated LONG_AGO (highlightedForNewParent): a document
+    // highlighted now would put a row in the bell of every Mentor on the
+    // shared server, whose bells other specs count exactly; dated long ago,
+    // it is "unseen" only for an account that has never opened /documents,
+    // which is this state's own new mentor (and any other spec's mentor that
+    // has never looked, whose bell no spec asserts exactly). A mentor rather
+    // than a parent, because a parent has no /notifications page.
     name: '/notifications with the Documents group',
     session: 'signed out',
     lane: 'site',
