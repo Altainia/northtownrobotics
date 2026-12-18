@@ -14,6 +14,24 @@ namespace tasks
 			return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
 		}
 
+		// Unicode spaces and the punctuation a phone types for an ASCII mark
+		// (smart quotes, dashes, the no-break space): a space, as their ASCII
+		// counterparts are. Everything else non-ASCII is a letter, as typed.
+		constexpr bool is_space_or_punctuation(char32_t code)
+		{
+			return code == 0x00A0 || code == 0x00AB || code == 0x00BB || code == 0x00B7 || code == 0x1680 ||
+			       (code >= 0x2000 && code <= 0x206F) || code == 0x3000;
+		}
+
+		// "es" is a plural ending only after s, x, z, ch, sh, or an o that
+		// leaves a stem of 4 or more (heroes, never "sho" from shoes);
+		// elsewhere (notes, times) only the "s" is.
+		bool takes_es(std::string_view stem)
+		{
+			return ends_with(stem, "s") || ends_with(stem, "x") || ends_with(stem, "z") || ends_with(stem, "ch") ||
+			       ends_with(stem, "sh") || (ends_with(stem, "o") && stem.size() >= 4);
+		}
+
 		void add_form(std::vector<std::string>& forms, std::string form)
 		{
 			if(form.size() < 3 || std::ranges::find(forms, form) != forms.end())
@@ -28,10 +46,25 @@ namespace tasks
 	{
 		std::string out;
 		out.reserve(text.size());
-		for(const char c: text)
+		std::size_t at = 0;
+		while(at < text.size())
 		{
-			const auto u = static_cast<unsigned char>(c);
-			if(u >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))
+			const char c = text[at];
+			if(static_cast<unsigned char>(c) >= 0x80)
+			{
+				const auto unit = text::decode_utf8(text, at);
+				if(unit.valid && is_space_or_punctuation(unit.code))
+				{
+					out += ' ';
+				}
+				else
+				{
+					out.append(text.substr(at, unit.length));
+				}
+				at += unit.length;
+				continue;
+			}
+			if((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))
 			{
 				out += c;
 			}
@@ -43,6 +76,7 @@ namespace tasks
 			{
 				out += ' ';
 			}
+			++at;
 		}
 		return out;
 	}
@@ -57,7 +91,10 @@ namespace tasks
 		}
 		else if(ends_with(word, "es"))
 		{
-			add_form(forms, std::string{word.substr(0, word.size() - 2)});
+			if(takes_es(word.substr(0, word.size() - 2)))
+			{
+				add_form(forms, std::string{word.substr(0, word.size() - 2)});
+			}
 			add_form(forms, std::string{word.substr(0, word.size() - 1)});
 		}
 		else if(ends_with(word, "s") && !ends_with(word, "ss"))

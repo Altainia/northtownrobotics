@@ -38,7 +38,9 @@ namespace tasks
 	}
 
 	// ASCII letters lower-cased, every other ASCII character that is not a
-	// letter or digit a space, every non-ASCII byte kept as typed.
+	// letter or digit a space, Unicode spaces and punctuation (U+00A0, U+00AB,
+	// U+00B7, U+00BB, U+1680, U+2000-U+206F, U+3000) a space each, and every
+	// other non-ASCII character (and any byte that is not UTF-8) kept as typed.
 	std::string search_text(std::string_view text);
 
 	// The word and its plural forms, the word first. A derived form shorter

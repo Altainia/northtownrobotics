@@ -133,3 +133,38 @@ TEST_CASE("search: forms of words ending in ies and es", "[task_search]")
 	CHECK(tasks::match_task(tasks::parse_query("ties"), "Zip tie", "", "").matched);
 	CHECK(tasks::word_forms("boxes") == Words{"boxes", "box", "boxe"});
 }
+
+TEST_CASE("search: es is taken off only after s, x, z, ch, sh or o", "[task_search]")
+{
+	CHECK(tasks::word_forms("batches") == Words{"batches", "batch", "batche"});
+	CHECK(tasks::word_forms("brushes") == Words{"brushes", "brush", "brushe"});
+	CHECK(tasks::word_forms("heroes") == Words{"heroes", "hero", "heroe"});
+	// Otherwise only the "s": "not" and "tim" are words of their own.
+	CHECK(tasks::word_forms("notes") == Words{"notes", "note"});
+	CHECK(tasks::word_forms("times") == Words{"times", "time"});
+	CHECK(tasks::word_forms("lines") == Words{"lines", "line"});
+	// After an o only when a stem of 4 or more is left: never "sho".
+	CHECK(tasks::word_forms("shoes") == Words{"shoes", "shoe"});
+	CHECK_FALSE(tasks::match_task(tasks::parse_query("notes"), "We cannot do it", "", "").matched);
+	CHECK_FALSE(tasks::match_task(tasks::parse_query("times"), "Tim's wiring", "", "").matched);
+	CHECK(tasks::match_task(tasks::parse_query("notes"), "Meeting note", "", "").matched);
+}
+
+TEST_CASE("search: Unicode spaces and punctuation are spaces, letters stay as typed", "[task_search]")
+{
+	// U+2019 right single quote, U+00A0 no-break space, U+201C / U+201D, U+2014.
+	CHECK(tasks::search_text("Driver\xE2\x80\x99s\xC2\xA0station") == "driver s station");
+	CHECK(tasks::search_text("\xE2\x80\x9C"
+	                         "fast\xE2\x80\x9D\xE2\x80\x94now") == " fast  now");
+	CHECK(tasks::search_text("\xC2\xAB"
+	                         "a\xC2\xBB\xC2\xB7"
+	                         "b") == " a  b");
+	CHECK(tasks::search_text("\xC3\x9Cnion") == "\xC3\x9Cnion");
+	CHECK(tasks::match_task(tasks::parse_query("driver\xE2\x80\x99s"), "Driver's station", "", "").matched);
+	CHECK(tasks::match_task(tasks::parse_query("drivers"), "Driver\xE2\x80\x99s station", "", "").matched);
+	CHECK(tasks::match_task(tasks::parse_query("O\xE2\x80\x99"
+	                                           "Brien"),
+	                        "Call O'Brien", "", "")
+	        .matched);
+	CHECK(tasks::parse_query("\xE2\x80\x94 \xE2\x80\x9C").empty());
+}
