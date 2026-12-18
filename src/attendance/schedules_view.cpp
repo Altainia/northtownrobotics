@@ -221,9 +221,9 @@ namespace attendance
 						for(const auto& row: risk_rows_for(m_db, m_deps.store, m_deps.users, summary.schedule, now, *zone))
 						{
 							// Behind: Close or Can't reach while meetings are to
-							// come, and Did not letter once none are, so an
-							// ended schedule still shows who fell short.
-							if(row.s == standing::close || row.s == standing::cant_reach || row.s == standing::did_not_letter)
+							// come, and Not met once none are, so an ended
+							// schedule still shows who fell short.
+							if(attendance::is_behind(row.s))
 							{
 								++at_risk;
 							}

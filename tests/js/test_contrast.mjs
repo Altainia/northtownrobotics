@@ -36,6 +36,8 @@ const LIGHT_PAIRS = [
   'pill-live',
   'pill-off',
   'pill-draft',
+  // A lettering standing of Met: white words on its solid green.
+  'standing-met',
   // The changes view's runs: removed words on their red tint, added on green.
   'diff-removed',
   'diff-added',

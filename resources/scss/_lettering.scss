@@ -40,11 +40,11 @@
 }
 
 // The coach's standing pill in the At risk table. The words carry the
-// standing; the fill repeats it (WCAG 1.4.1), each an existing measured pair
-// in both palettes: the Live pill's for On track, Met and Lettered, the
-// warning panel's for Close, the danger words on the raised fill (with a
-// danger edge, decoration) for Can't reach and Did not letter, and the Not on
-// site pill's for No meetings.
+// standing; the fill repeats it (WCAG 1.4.1), each a measured pair in both
+// palettes: the Live pill's for On track, Met's own solid green with white
+// words and a check (decoration, aria-hidden), the warning panel's for Close,
+// the danger words on the raised fill (with a danger edge, decoration) for
+// Can't reach and Not met, and the Not on site pill's for No meetings.
 .lettering-standing {
   display: inline-block;
   padding: 0.125rem v.$space-sm;
@@ -54,11 +54,18 @@
   line-height: 1.5;
 }
 
-.lettering-standing-on-track,
-.lettering-standing-met,
-.lettering-standing-lettered {
+.lettering-standing-on-track {
   background: v.role(pill-live-tint);
   color: v.role(pill-live);
+}
+
+.lettering-standing-met {
+  background: v.role(standing-met-surface);
+  color: v.role(standing-met-text);
+}
+
+.lettering-standing-check {
+  margin-inline-end: 0.25em;
 }
 
 .lettering-standing-close {
@@ -67,7 +74,7 @@
 }
 
 .lettering-standing-cant-reach,
-.lettering-standing-did-not-letter {
+.lettering-standing-not-met {
   background: v.role(raised);
   color: v.role(danger);
   box-shadow: inset 0 0 0 1px v.role(danger);

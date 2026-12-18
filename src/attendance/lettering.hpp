@@ -119,18 +119,21 @@ namespace attendance
 		cant_reach,
 		close,
 		on_track,
+		// Credit has reached the threshold: banked already while meetings
+		// are to come, or at the end. Attendance never says a student
+		// lettered, which weighs more than attendance.
 		met,
-		lettered,
-		did_not_letter,
+		// The schedule has ended short of the threshold.
+		not_met,
 	};
 
 	standing standing_of(const figures& f, int threshold);
-	// "No meetings", "Can't reach", "Close", "On track", "Met", "Lettered",
-	// "Did not letter".
+	// "No meetings", "Can't reach", "Close", "On track", "Met", "Not met".
 	std::string_view standing_label(standing s);
-	// "none", "cant-reach", "close", "on-track", "met", "lettered",
-	// "did-not-letter".
+	// "none", "cant-reach", "close", "on-track", "met", "not-met".
 	std::string_view standing_slug(standing s);
+	// The schedules list's Behind: Close, Can't reach and Not met.
+	bool is_behind(standing s);
 	// The coach's pill: the label, and for Close " — needs N% of what's left".
 	std::string standing_text(standing s, const figures& f, int threshold);
 	// The at-risk column: "N%", "More than is left" (over 100), "Nothing
@@ -149,8 +152,8 @@ namespace attendance
 		standing    s{standing::on_track};
 	};
 
-	// Worst first: Can't reach and Did not letter, then Close by needs
-	// (highest first), then On track, then Met and Lettered, then No
+	// Worst first: Can't reach and Not met, then Close by needs
+	// (highest first), then On track, then Met, then No
 	// meetings; ties by so far (lowest first, none yet last), then name.
 	void sort_worst_first(std::vector<risk_row>& rows, int threshold);
 } // namespace attendance

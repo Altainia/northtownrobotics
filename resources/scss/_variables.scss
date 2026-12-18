@@ -41,6 +41,11 @@ $pill-off-ink:    #4a4752;
 $pill-off-tint:   #ebe9ef;
 $pill-draft-ink:  #7a4300;
 $pill-draft-tint: #fde6c6;
+// A lettering standing of Met (_lettering.scss): a solid green pill with white
+// words and a check, so it reads apart from On track's pale green. The word
+// carries the standing; the fill and the check repeat it.
+$standing-met-ink:  #ffffff;
+$standing-met-fill: #1f6f3a;
 // The changes view (_changes.scss): removed words struck through on a red tint,
 // added words underlined on a green tint. The strike and the underline carry
 // the meaning, with a hidden "removed:" / "added:"; the colour only repeats it.
@@ -164,6 +169,8 @@ $dark-pill-off-ink:    #d4d1dc;
 $dark-pill-off-tint:   #34313d;
 $dark-pill-draft-ink:  #f3c98a;
 $dark-pill-draft-tint: #42300f;
+$dark-standing-met-ink:  #f4fbf6;
+$dark-standing-met-fill: #23683a;
 $dark-diff-removed-ink:  #ffb8b2;
 $dark-diff-removed-tint: #4a1c1a;
 $dark-diff-added-ink:    #a6e8b9;
@@ -359,6 +366,8 @@ $pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-in
 $pair-pill-live:      contrast.ensure-contrast($size-body, false, $pill-live-ink, $pill-live-tint);
 $pair-pill-off:       contrast.ensure-contrast($size-body, false, $pill-off-ink, $pill-off-tint);
 $pair-pill-draft:     contrast.ensure-contrast($size-body, false, $pill-draft-ink, $pill-draft-tint);
+// Met's solid pill: white words on green.
+$pair-standing-met:   contrast.ensure-contrast($size-body, false, $standing-met-ink, $standing-met-fill);
 // The changes view's runs, each its words on its own tint.
 $pair-diff-removed:   contrast.ensure-contrast($size-body, false, $diff-removed-ink, $diff-removed-tint);
 $pair-diff-added:     contrast.ensure-contrast($size-body, false, $diff-added-ink, $diff-added-tint);
@@ -507,6 +516,7 @@ $pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-hol
 $pair-dark-pill-live:      contrast.ensure-contrast($size-body, false, $dark-pill-live-ink, $dark-pill-live-tint);
 $pair-dark-pill-off:       contrast.ensure-contrast($size-body, false, $dark-pill-off-ink, $dark-pill-off-tint);
 $pair-dark-pill-draft:     contrast.ensure-contrast($size-body, false, $dark-pill-draft-ink, $dark-pill-draft-tint);
+$pair-dark-standing-met:   contrast.ensure-contrast($size-body, false, $dark-standing-met-ink, $dark-standing-met-fill);
 $pair-dark-diff-removed:   contrast.ensure-contrast($size-body, false, $dark-diff-removed-ink, $dark-diff-removed-tint);
 $pair-dark-diff-added:     contrast.ensure-contrast($size-body, false, $dark-diff-added-ink, $dark-diff-added-tint);
 $pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
@@ -637,6 +647,8 @@ $roles-light: (
   'pill-off-tint':   list.nth($pair-pill-off, 2),   // ...and its fill
   'pill-draft':      list.nth($pair-pill-draft, 1), // the "Draft" pill's text
   'pill-draft-tint': list.nth($pair-pill-draft, 2), // ...and its fill
+  'standing-met-text':    list.nth($pair-standing-met, 1), // a Met lettering pill's words and check
+  'standing-met-surface': list.nth($pair-standing-met, 2), // ...and its solid fill
   'diff-removed':     list.nth($pair-diff-removed, 2), // the changes view: a removed run's tint
   'diff-removed-ink': list.nth($pair-diff-removed, 1), // ...and its words
   'diff-added':       list.nth($pair-diff-added, 2),   // an added run's tint
@@ -726,6 +738,8 @@ $roles-dark: (
   'pill-off-tint':   list.nth($pair-dark-pill-off, 2),
   'pill-draft':      list.nth($pair-dark-pill-draft, 1),
   'pill-draft-tint': list.nth($pair-dark-pill-draft, 2),
+  'standing-met-text':    list.nth($pair-dark-standing-met, 1),
+  'standing-met-surface': list.nth($pair-dark-standing-met, 2),
   'diff-removed':     list.nth($pair-dark-diff-removed, 2),
   'diff-removed-ink': list.nth($pair-dark-diff-removed, 1),
   'diff-added':       list.nth($pair-dark-diff-added, 2),
@@ -838,6 +852,7 @@ $contrast-pairs: (
   'pill-live':         $pair-pill-live,
   'pill-off':          $pair-pill-off,
   'pill-draft':        $pair-pill-draft,
+  'standing-met':      $pair-standing-met,
   'diff-removed':      $pair-diff-removed,
   'diff-added':        $pair-diff-added,
   'timeline-today':    $pair-timeline-today,
@@ -919,6 +934,7 @@ $contrast-pairs: (
   'dark-pill-live':    $pair-dark-pill-live,
   'dark-pill-off':     $pair-dark-pill-off,
   'dark-pill-draft':   $pair-dark-pill-draft,
+  'dark-standing-met': $pair-dark-standing-met,
   'dark-diff-removed': $pair-dark-diff-removed,
   'dark-diff-added':   $pair-dark-diff-added,
   'dark-timeline-today': $pair-dark-timeline-today,

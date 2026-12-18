@@ -42,14 +42,13 @@ namespace attendance
 			switch(s)
 			{
 			case standing::cant_reach:
-			case standing::did_not_letter:
+			case standing::not_met:
 				return 0;
 			case standing::close:
 				return 1;
 			case standing::on_track:
 				return 2;
 			case standing::met:
-			case standing::lettered:
 				return 3;
 			case standing::no_meetings:
 				return 4;
@@ -214,7 +213,7 @@ namespace attendance
 		}
 		if(left == 0)
 		{
-			return 100 * credited >= goal ? standing::lettered : standing::did_not_letter;
+			return 100 * credited >= goal ? standing::met : standing::not_met;
 		}
 		if(100 * credited >= goal)
 		{
@@ -245,10 +244,8 @@ namespace attendance
 			return "On track";
 		case standing::met:
 			return "Met";
-		case standing::lettered:
-			return "Lettered";
-		case standing::did_not_letter:
-			return "Did not letter";
+		case standing::not_met:
+			return "Not met";
 		}
 		return "";
 	}
@@ -267,12 +264,15 @@ namespace attendance
 			return "on-track";
 		case standing::met:
 			return "met";
-		case standing::lettered:
-			return "lettered";
-		case standing::did_not_letter:
-			return "did-not-letter";
+		case standing::not_met:
+			return "not-met";
 		}
 		return "";
+	}
+
+	bool is_behind(standing s)
+	{
+		return s == standing::close || s == standing::cant_reach || s == standing::not_met;
 	}
 
 	std::string standing_text(standing s, const figures& f, int threshold)

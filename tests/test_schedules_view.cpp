@@ -12,6 +12,7 @@
 #include "admin_test_fixture.hpp"
 #include "attendance_record_fixture.hpp"
 #include "attendance/attendance_routes.hpp"
+#include "attendance/lettering.hpp"
 #include "attendance/schedule_db.hpp"
 #include "attendance/schedule_page.hpp"
 #include "attendance/schedules_view.hpp"
@@ -166,7 +167,7 @@ TEST_CASE("the list names each schedule with its span, students and how many are
 	CHECK(html.find(R"(id="attendance-schedule-new-open")") != std::string::npos);
 }
 
-TEST_CASE("the list's Behind column counts Did not letter once a schedule has ended", "[schedules_view]")
+TEST_CASE("the list's Behind column counts Not met once a schedule has ended", "[schedules_view]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -178,7 +179,7 @@ TEST_CASE("the list's Behind column counts Did not letter once a schedule has en
 	{
 		REQUIRE(f.schedules.add_meeting(ended, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
 	}
-	// Sam: 3 h of 6, and nothing left: Did not letter.
+	// Sam: 3 h of 6, and nothing left: Not met.
 	REQUIRE(f.schedules.assign(ended, {f.r.sam}, 2026y / November / 1) == 1);
 
 	auto       widget = f.open_list();
@@ -188,6 +189,25 @@ TEST_CASE("the list's Behind column counts Did not letter once a schedule has en
 	const auto row = cells_of(row_of(*widget, ended));
 	REQUIRE(row.size() == 5);
 	CHECK(row[4] == "1");
+}
+
+TEST_CASE("Behind counts Close, Can't reach and Not met", "[schedules_view]")
+{
+	using attendance::standing;
+	// One of each standing, as a list row's students would be: Behind is 3.
+	int behind = 0;
+	for(const auto s: {standing::close, standing::cant_reach, standing::not_met, standing::on_track, standing::met,
+	                   standing::no_meetings})
+	{
+		behind += attendance::is_behind(s) ? 1 : 0;
+	}
+	CHECK(behind == 3);
+	CHECK(attendance::is_behind(standing::close));
+	CHECK(attendance::is_behind(standing::cant_reach));
+	CHECK(attendance::is_behind(standing::not_met));
+	CHECK_FALSE(attendance::is_behind(standing::on_track));
+	CHECK_FALSE(attendance::is_behind(standing::met));
+	CHECK_FALSE(attendance::is_behind(standing::no_meetings));
 }
 
 TEST_CASE("with none, the list says so", "[schedules_view]")
@@ -503,7 +523,8 @@ TEST_CASE("the at-risk table puts the furthest behind first", "[schedules_view]"
 	CHECK(at_risk_row(html, f.r.ria).find("lettering-standing-close") != std::string::npos);
 	CHECK(at_risk_row(html, f.r.sam).find("attendance/student/" + std::to_string(f.r.sam) + '"') !=
 	      std::string::npos);
-	CHECK(cells_of(at_risk_row(html, amy))[4] == "Met");
+	// Met's check is drawn before its word, aria-hidden: the word carries it.
+	CHECK(cells_of(at_risk_row(html, amy))[4] == "✓Met");
 	CHECK(cells_of(at_risk_row(html, f.r.sam))[4] == "Can't reach");
 	CHECK(cells_of(at_risk_row(html, bo))[4] == "On track");
 

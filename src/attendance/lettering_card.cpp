@@ -29,8 +29,17 @@ namespace attendance
 
 	Wt::WText* add_standing_pill(Wt::WContainerWidget* parent, standing s, const figures& f, int threshold)
 	{
-		return ui::add_text(parent, standing_text(s, f, threshold),
-		                    "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
+		auto* const pill = ui::add_text(parent, standing_text(s, f, threshold),
+		                                "lettering-standing lettering-standing-" + std::string{standing_slug(s)});
+		if(s == standing::met)
+		{
+			// Met's check is decoration: the word carries the standing. Every
+			// part of this markup is a constant, so XHTML is safe here.
+			pill->setTextFormat(Wt::TextFormat::XHTML);
+			pill->setText(Wt::WString::fromUTF8(R"(<span class="lettering-standing-check" aria-hidden="true">✓</span>)" +
+			                                    std::string{standing_label(s)}));
+		}
+		return pill;
 	}
 
 	namespace
