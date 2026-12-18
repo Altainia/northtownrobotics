@@ -5,14 +5,17 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "auth/capability.hpp"
+#include "links.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "documents/highlight.hpp"
 #include "widgets/disclosure.hpp"
+#include "widgets/external_links.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/render_context.hpp"
@@ -31,7 +34,8 @@ namespace documents
 		// order, and the link's description), never colour alone, and shown
 		// on hover or focus.
 		void add_document(Wt::WContainerWidget* list, const document_entry& d, const auth::session_data& session,
-		                  const std::string& prefix, bool unseen, const std::string& under = {})
+		                  std::string_view site_url, const std::string& prefix, bool unseen,
+		                  const std::string& under = {})
 		{
 			const auto  id   = std::to_string(d.id);
 			auto* const item = list->addNew<Wt::WContainerWidget>();
@@ -54,17 +58,36 @@ namespace documents
 				words->setId(prefix + "-unseen-text-" + id);
 			}
 
-			// A download: the resource's own Content-Disposition makes the
-			// browser save it, so the link stays in this tab, unmarked. The
-			// empty download attribute (the server's name kept) makes the
-			// click a download from the start rather than a navigation the
-			// browser turns into one: Firefox, opening an image or a PDF
-			// itself, left the page's connection to Wt hanging otherwise.
-			auto* const link = line->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::document_prefix} + id));
-			link->setAttributeValue("download", "");
+			// A file is a download: the resource's own Content-Disposition
+			// makes the browser save it, so the link stays in this tab,
+			// unmarked. The empty download attribute (the server's name kept)
+			// makes the click a download from the start rather than a
+			// navigation the browser turns into one: Firefox, opening an image
+			// or a PDF itself, left the page's connection to Wt hanging
+			// otherwise. A link opens its address, marked and in a new tab when
+			// it leads off the site (ui::mark_external); an address that is not
+			// a web address (only a hand-edited row holds one) is drawn as its
+			// title alone, never an href.
+			Wt::WWebWidget* link = nullptr;
+			if(!d.is_link())
+			{
+				auto* const anchor = line->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::document_prefix} + id));
+				anchor->setAttributeValue("download", "");
+				ui::set_plain_text(anchor, d.title);
+				link = anchor;
+			}
+			else if(links::is_web_address(d.url))
+			{
+				auto* const anchor = line->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, d.url));
+				ui::mark_external(anchor, d.title, site_url);
+				link = anchor;
+			}
+			else
+			{
+				link = ui::add_text(line, d.title);
+			}
 			link->setId(prefix + "-link-" + id);
-			link->setStyleClass("document-title");
-			ui::set_plain_text(link, d.title);
+			link->addStyleClass("document-title");
 			if(unseen)
 			{
 				// Heard with the title when the link is reached by Tab or
@@ -77,7 +100,7 @@ namespace documents
 			{
 				ui::add_paragraph(item, d.description, "document-description")->setId(prefix + "-description-" + id);
 			}
-			ui::add_paragraph(item, type_and_size(d), "document-meta")->setId(prefix + "-meta-" + id);
+			ui::add_paragraph(item, meta_line(d), "document-meta")->setId(prefix + "-meta-" + id);
 			if(!under.empty())
 			{
 				ui::add_paragraph(item, "Under " + under, "document-under")->setId(prefix + "-under-" + id);
@@ -103,7 +126,7 @@ namespace documents
 		// documents most recently highlighted first, each with where it lives.
 		void add_highlighted(Wt::WContainerWidget* page, const std::vector<document_entry>& listed,
 		                     const std::map<long long, std::string>& heading_titles, const std::set<long long>& unseen,
-		                     const auth::session_data& session)
+		                     const auth::session_data& session, std::string_view site_url)
 		{
 			auto* const body  = ui::add_disclosure(page, "documents-highlighted", "documents-highlighted", "Highlighted",
 			                                       true, count_words(listed.size()));
@@ -124,7 +147,7 @@ namespace documents
 			for(const auto& d: listed)
 			{
 				const auto heading = heading_titles.find(d.heading_id);
-				add_document(list, d, session, "highlighted-document", unseen.contains(d.id),
+				add_document(list, d, session, site_url, "highlighted-document", unseen.contains(d.id),
 				             heading != heading_titles.end() ? heading->second : std::string{});
 			}
 		}
@@ -161,7 +184,7 @@ namespace documents
 			{
 				titles.emplace(h.id, h.title);
 			}
-			add_highlighted(this, highlights.listed, titles, highlights.unseen, session);
+			add_highlighted(this, highlights.listed, titles, highlights.unseen, session, ctx.site_url);
 		}
 
 		// Grouped by heading, in documents()'s order (heading position, then
@@ -208,7 +231,7 @@ namespace documents
 			list->setId("documents-list-" + id);
 			for(const auto& d: found->second)
 			{
-				add_document(list, d, session, "document", highlights.unseen.contains(d.id));
+				add_document(list, d, session, ctx.site_url, "document", highlights.unseen.contains(d.id));
 			}
 		}
 

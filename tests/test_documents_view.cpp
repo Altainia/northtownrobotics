@@ -1,9 +1,14 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "admin_test_fixture.hpp"
@@ -550,4 +555,193 @@ TEST_CASE("the Documents link is drawn again only when its count moved", "[docum
 	CHECK(link->hasStyleClass("member-link-highlighted"));
 	CHECK(link->attributeValue("aria-label").toUTF8() == "Documents, 3 highlighted");
 	CHECK_FALSE(documents::update_documents_link(link, drawn, 3));
+}
+
+// Document links (spec 2026-12-17-document-links-design.md): a link among the
+// files, its title opening the address in a new tab when it leads off the
+// site, its meta line the host it names, highlighted and counted as a file.
+namespace
+{
+	const std::string manual_address = "https://frc-manual.firstinspires.org/2027/manual.pdf";
+
+	long long add_link(documents::document_db& db, long long heading, const std::string& title,
+	                   documents::role_set roles, const std::string& url = manual_address)
+	{
+		const auto id = db.insert_link(
+		  documents::document_fields{
+		    .heading_id = heading, .title = title, .description = {}, .roles = roles, .url = url},
+		  1);
+		REQUIRE(id.has_value());
+		return *id;
+	}
+
+	// The opening tag of the element whose id is `id`.
+	std::string tag_of(const std::string& html, const std::string& id)
+	{
+		const auto start = at(html, "id=\"" + id + "\"");
+		const auto open  = html.rfind('<', start);
+		const auto close = html.find('>', start);
+		REQUIRE(open != std::string::npos);
+		REQUIRE(close != std::string::npos);
+		return html.substr(open, close - open);
+	}
+
+	void raw_exec(const std::string& path, const std::string& sql)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{session};
+		session.execute(sql);
+		t.commit();
+	}
+} // namespace
+
+TEST_CASE("document links: a parent sees a link among the files, opening in a new tab, with its host",
+          "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-link-parent"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h   = add_heading(db, "Game");
+	const auto a   = add_document(db, h, "Rules summary", role_bit(auth::role::parent));
+	const auto l   = add_link(db, h, "Game manual", role_bit(auth::role::parent));
+	const auto b   = add_document(db, h, "Field drawings", role_bit(auth::role::parent));
+	const auto key = std::to_string(l);
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+
+	const auto tag = tag_of(html, "document-link-" + key);
+	INFO(tag);
+	CHECK(tag.starts_with("<a "));
+	CHECK(tag.find("href=\"" + manual_address + "\"") != std::string::npos);
+	CHECK(tag.find("target=\"_blank\"") != std::string::npos);
+	CHECK(tag.find("rel=\"noopener noreferrer\"") != std::string::npos);
+	CHECK(tag.find("external-link") != std::string::npos);
+	CHECK(tag.find("document-title") != std::string::npos);
+	CHECK(tag.find("download") == std::string::npos);
+	{
+		const auto start = at(html, "id=\"document-link-" + key + "\"");
+		const auto end   = html.find("</a>", start);
+		REQUIRE(end != std::string::npos);
+		CHECK(html.substr(start, end - start).find("(opens in a new tab)") != std::string::npos);
+	}
+	CHECK(text_of(*view, "document-meta-" + key) == "frc-manual.firstinspires.org");
+
+	CHECK(at(html, "id=\"document-link-" + std::to_string(a) + "\"") < at(html, "id=\"document-link-" + key + "\""));
+	CHECK(at(html, "id=\"document-link-" + key + "\"") < at(html, "id=\"document-link-" + std::to_string(b) + "\""));
+	CHECK(text_of(*view, "documents-group-count-" + std::to_string(h)) == " (3 documents)");
+}
+
+TEST_CASE("document links: a role not ticked never sees the link", "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-link-student"};
+	fixture.sign_in_as(auth::role::student, "student", "A Student");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h = add_heading(db, "Game");
+	const auto l = add_link(db, h, "Game manual", role_bit(auth::role::parent));
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+	CHECK(html.find("id=\"document-link-" + std::to_string(l) + "\"") == std::string::npos);
+	CHECK(html.find("id=\"documents-group-" + std::to_string(h) + "\"") == std::string::npos);
+	CHECK(html.find("Game manual") == std::string::npos);
+}
+
+TEST_CASE("document links: a link to this site opens in the same tab, unmarked", "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-link-own"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h = add_heading(db, "Game");
+	const auto l =
+	  add_link(db, h, "Our robots", role_bit(auth::role::parent), "https://northtownrobotics.com/robots");
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  tag  = tag_of(render(*view), "document-link-" + std::to_string(l));
+	INFO(tag);
+	CHECK(tag.find("href=\"https://northtownrobotics.com/robots\"") != std::string::npos);
+	CHECK(tag.find("target=") == std::string::npos);
+	CHECK(tag.find("external-link") == std::string::npos);
+	CHECK(tag.find("download") == std::string::npos);
+}
+
+TEST_CASE("document links: a stored address that is not a web address is drawn unlinked",
+          "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"documents-view-link-bad"};
+	fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h = add_heading(db, "Game");
+	const auto l = add_link(db, h, "Game manual", role_bit(auth::role::parent));
+	raw_exec(fixture.db_path.string(),
+	         "update \"document\" set url = 'javascript:alert(1)' where id = " + std::to_string(l));
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+	const auto  tag  = tag_of(html, "document-link-" + std::to_string(l));
+	INFO(tag);
+	CHECK_FALSE(tag.starts_with("<a"));
+	CHECK(tag.find("href") == std::string::npos);
+	CHECK(html.find("javascript:") == std::string::npos);
+	CHECK(text_of(*view, "document-link-" + std::to_string(l)) == "Game manual");
+}
+
+TEST_CASE(
+  "document links: a highlighted link is listed in Highlighted with its dot, and counts for the link and the "
+  "bell",
+  "[documents][document_links]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture         fixture{"documents-view-link-highlight"};
+	const auto             parent = fixture.sign_in_as(auth::role::parent, "parent", "A Parent");
+	documents::document_db db{fixture.db_path.string()};
+
+	const auto h = add_heading(db, "Game");
+	const auto l = add_link(db, h, "Game manual", role_bit(auth::role::parent));
+	REQUIRE(db.mark_seen(parent, minutes_ago(10)));
+	highlight(db, l, 5);
+	const auto key = std::to_string(l);
+
+	const auto reads   = documents::read_documents(db, parent);
+	const auto view_of = documents::highlights_for(fixture.session, reads.documents, reads.roles, reads.seen_at,
+	                                               Wt::WDateTime::currentDateTime());
+	CHECK(view_of.counted == 1);
+	CHECK(view_of.unseen == std::set<long long>{l});
+	CHECK(documents::documents_link_for(view_of.counted).name == "Documents, 1 highlighted");
+
+	auto        ctx  = fixture.context();
+	auto* const view = app.root()->addNew<documents::documents_view>(ctx, db);
+	const auto  html = render(*view);
+	const auto  tag  = tag_of(html, "highlighted-document-link-" + key);
+	INFO(tag);
+	CHECK(tag.find("href=\"" + manual_address + "\"") != std::string::npos);
+	CHECK(tag.find("target=\"_blank\"") != std::string::npos);
+	CHECK(tag.find("external-link") != std::string::npos);
+	CHECK(tag.find("aria-describedby=\"highlighted-document-unseen-text-" + key + "\"") != std::string::npos);
+	CHECK(html.find("id=\"highlighted-document-unseen-" + key + "\"") != std::string::npos);
+	CHECK(text_of(*view, "documents-highlighted-count") == " (1 document)");
+	CHECK(text_of(*view, "highlighted-document-meta-" + key) == "frc-manual.firstinspires.org");
 }

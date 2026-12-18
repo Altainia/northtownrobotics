@@ -29,6 +29,9 @@ const members = freshMembers({ prefix: 'e2e-doc-', adminStateFile: documentsAdmi
 
 const PARENT_BYTES = pdfBytes('documents.spec parent');
 let parentDoc: SeededDocument | undefined;
+// A link (spec 2026-12-17-document-links-design.md) under parentDoc's heading.
+let parentLink: SeededDocument | undefined;
+const LINK_ADDRESS = 'https://frc-manual.firstinspires.org/2027/manual.pdf';
 let studentDoc: SeededDocument | undefined;
 let parent: { username: string; password: string } | undefined;
 let student: { username: string; password: string } | undefined;
@@ -80,6 +83,14 @@ test.beforeAll(async ({ browser }) => {
     roles: ['parent'],
     bytes: PARENT_BYTES,
     displayName: 'Permiso de excursión.pdf',
+  });
+  parentLink = seedDocument({
+    heading: '',
+    headingId: parentDoc.headingId,
+    title: `E2E game manual ${stamp}`,
+    roles: ['parent'],
+    bytes: Buffer.alloc(0),
+    url: LINK_ADDRESS,
   });
   studentDoc = seedDocument({
     heading: `E2E students' heading ${stamp}`,
@@ -205,6 +216,50 @@ for (const javaScriptEnabled of [true, false]) {
       }
     });
 
+    test('a parent sees the link among the files, opening in a new tab, with its host', async ({ browser }) => {
+      test.setTimeout(90_000);
+      const { context, page } = await signedIn(browser, parent!, javaScriptEnabled);
+      try {
+        await gotoSettled(page, '/documents');
+        await openGroup(page, parentDoc!.headingId);
+        const link = page.locator(`#document-link-${parentLink!.id}`);
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute('href', LINK_ADDRESS);
+        await expect(link).toHaveAttribute('target', '_blank');
+        await expect(page.locator(`#document-meta-${parentLink!.id}`)).toHaveText('frc-manual.firstinspires.org');
+      } finally {
+        await context.close();
+      }
+    });
+
+    test('/document/<link id> is the ordinary 404 for a parent and a coach', async ({ browser }) => {
+      test.setTimeout(90_000);
+      for (const who of [parent!, coach!]) {
+        const { context, page } = await signedIn(browser, who, javaScriptEnabled);
+        try {
+          const refused = await page.request.get(`/document/${parentLink!.id}`);
+          expect(refused.status(), who.username).toBe(404);
+          const none = await page.request.get('/document/999999999');
+          expect(none.status()).toBe(404);
+          expect(await refused.text(), who.username).toBe(await none.text());
+        } finally {
+          await context.close();
+        }
+      }
+    });
+
+    test('a student does not see the parents’ link', async ({ browser }) => {
+      test.setTimeout(90_000);
+      const { context, page } = await signedIn(browser, student!, javaScriptEnabled);
+      try {
+        await gotoSettled(page, '/documents');
+        await expect(page.locator('main h1')).toHaveText('Documents');
+        await expect(page.locator(`#document-link-${parentLink!.id}`)).toHaveCount(0);
+      } finally {
+        await context.close();
+      }
+    });
+
     test('signed in, an address under /documents/ is the ordinary 404 too', async ({ browser }) => {
       const { context, page } = await signedIn(browser, parent!, javaScriptEnabled);
       try {
@@ -222,6 +277,7 @@ for (const javaScriptEnabled of [true, false]) {
 
 test.afterAll(async ({ browser }) => {
   test.setTimeout(30_000 + members.count() * 8_000);
+  removeSeededDocument(parentLink);
   removeSeededDocument(parentDoc);
   removeSeededDocument(studentDoc);
   await members.deleteAll(browser);

@@ -404,3 +404,33 @@ TEST_CASE("document_highlight: a stored end is shown as the last day it runs thr
 	// No zone: UTC.
 	CHECK(documents::last_day_of(day_start(2027, 3, 15), nullptr) == year{2027} / 3 / 14);
 }
+
+// Document links (spec 2026-12-17-document-links-design.md): a link is a
+// document like any other to the highlight rules, which read no kind. This
+// guards against a later filter on the kind.
+TEST_CASE("document links: a link is counted, listed and unseen exactly as a file",
+          "[document_highlight][document_links]")
+{
+	auto file       = highlighted(1, "Travel form", parents, monday);
+	file.kind       = "pdf";
+	file.size_bytes = 42;
+	auto link       = highlighted(2, "Travel form", parents, monday);
+	link.kind       = std::string{documents::link_kind};
+	link.url        = "https://frc-manual.firstinspires.org/2027/manual.pdf";
+	link.size_bytes = 0;
+	REQUIRE(link.is_link());
+	REQUIRE_FALSE(file.is_link());
+
+	const std::vector docs{file, link};
+	const std::vector roles{reached(1, auth::role::parent, monday), reached(2, auth::role::parent, monday)};
+
+	const auto seen = documents::highlights_for(viewer(auth::role::parent), docs, roles, std::nullopt, wt(now));
+	std::set<long long> listed;
+	for(const auto& d: seen.listed)
+	{
+		listed.insert(d.id);
+	}
+	CHECK(listed == std::set<long long>{1, 2});
+	CHECK(seen.counted == 2);
+	CHECK(seen.unseen == std::set<long long>{1, 2});
+}

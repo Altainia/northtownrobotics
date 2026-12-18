@@ -72,6 +72,10 @@ function documentsDir(): string {
 // as its file; or, given `url`, a link (kind 'link', no file written).
 export function seedDocument(opts: {
   heading: string;
+  // An existing heading to put the document under, last, instead of making
+  // one; `heading` is then ignored. removeSeededDocument still takes the
+  // heading, so remove the documents sharing it together.
+  headingId?: number;
   title: string;
   roles: DocumentRole[];
   bytes: Buffer;
@@ -113,17 +117,29 @@ export function seedDocument(opts: {
   const seeded = withDatabase((db) => {
     db.exec('BEGIN IMMEDIATE');
     try {
-      const headingPosition = Number(
-        (db.prepare('select coalesce(max(position), 0) + 1 as p from document_heading').get() as { p: number }).p,
+      let headingId: number;
+      if (opts.headingId !== undefined) {
+        headingId = opts.headingId;
+      } else {
+        const headingPosition = Number(
+          (db.prepare('select coalesce(max(position), 0) + 1 as p from document_heading').get() as { p: number }).p,
+        );
+        const heading = db
+          .prepare('insert into document_heading (version, title, position) values (0, ?, ?)')
+          .run(opts.heading, headingPosition);
+        headingId = Number(heading.lastInsertRowid);
+      }
+      const position = Number(
+        (
+          db
+            .prepare('select coalesce(max(position), 0) + 1 as p from "document" where heading_id = ?')
+            .get(headingId) as { p: number }
+        ).p,
       );
-      const heading = db
-        .prepare('insert into document_heading (version, title, position) values (0, ?, ?)')
-        .run(opts.heading, headingPosition);
-      const headingId = Number(heading.lastInsertRowid);
       const row = db
         .prepare(
           'insert into "document" (version, heading_id, title, description, display_name, kind, size_bytes, roles, ' +
-            "position, uploaded_at, uploaded_by, url) values (0, ?, ?, ?, ?, ?, ?, ?, 1, '2026-12-07T12:00:00.000', 0, ?)",
+            "position, uploaded_at, uploaded_by, url) values (0, ?, ?, ?, ?, ?, ?, ?, ?, '2026-12-07T12:00:00.000', 0, ?)",
         )
         .run(
           headingId,
@@ -133,6 +149,7 @@ export function seedDocument(opts: {
           kind,
           isLink ? 0 : opts.bytes.length,
           roles,
+          position,
           // Always named: a fresh database's url column has no default.
           opts.url ?? '',
         );

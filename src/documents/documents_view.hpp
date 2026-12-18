@@ -18,10 +18,13 @@ namespace documents
 	// and "The member area"): one h1, "Documents" (#documents-heading); an h2
 	// per heading holding anything the viewer may open (documents::may_open),
 	// in the headings' order, and a list of those documents in theirs. Each is
-	// its title as a page link to /document/<id> (a download, never a new
-	// tab), its description when it has one, "<type label>, <size>", and, for
-	// an administer_site holder whose own role is not in the document's set,
-	// its "Visible to: …" line. With nothing to open, #documents-empty says so.
+	// its title (a file's a page link to /document/<id>, a download, never a
+	// new tab; a link's its address, through ui::mark_external, so a new tab
+	// when it leads off the site, or plain text when the stored address is
+	// not a web address), its description when it has one, meta_line ("<type
+	// label>, <size>", or a link's host), and, for an administer_site holder
+	// whose own role is not in the document's set, its "Visible to: …" line.
+	// With nothing to open, #documents-empty says so.
 	//
 	// Read once, at construction: a role or a set changed since shows at the
 	// next load, and the download itself re-checks on every request.
