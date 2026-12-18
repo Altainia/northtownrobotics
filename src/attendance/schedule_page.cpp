@@ -145,25 +145,15 @@ namespace attendance
 
 		if(m_asking_delete)
 		{
-			ui::confirmation question{.question = "Delete " + s.name + "?",
-			                          .explanation =
-			                            "Its meetings and assignments are removed. Attendance entries are not touched.",
-			                          .safe_label   = "Cancel",
-			                          .action_label = "Delete schedule",
-			                          .action_kind  = ui::button_kind::destructive,
-			                          .id           = std::string{delete_id},
-			                          .must_type    = std::nullopt,
-			                          .on_confirm   = [this](const std::string&) { delete_confirmed(); },
-			                          .on_cancel =
-			                            [this] {
-				                            m_asking_delete = false;
-				                            rebuild();
-				                            if(m_delete_open != nullptr)
-				                            {
-					                            m_delete_open->setAttributeValue("autofocus", "autofocus");
-				                            }
-			                            },
-			                          .details = {}};
+			auto question      = delete_question(s.name);
+			question.on_cancel = [this] {
+				m_asking_delete = false;
+				rebuild();
+				if(m_delete_open != nullptr)
+				{
+					m_delete_open->setAttributeValue("autofocus", "autofocus");
+				}
+			};
 			ui::add_inline_confirmation(host, std::move(question), ui::inline_focus::safe);
 		}
 	}
@@ -320,19 +310,22 @@ namespace attendance
 			rebuild();
 			return;
 		}
-		m_confirm->ask(
-		  ui::confirmation{.question = "Delete " + s->name + "?",
-		                   .explanation =
-		                     "Its meetings and assignments are removed. Attendance entries are not touched.",
-		                   .safe_label   = "Cancel",
-		                   .action_label = "Delete schedule",
-		                   .action_kind  = ui::button_kind::destructive,
-		                   .id           = std::string{delete_id},
-		                   .must_type    = std::nullopt,
-		                   .on_confirm   = [this](const std::string&) { delete_confirmed(); },
-		                   .on_cancel    = {},
-		                   .details      = {}},
-		  *m_delete_open);
+		m_confirm->ask(delete_question(s->name), *m_delete_open);
+	}
+
+	ui::confirmation schedule_page::delete_question(const std::string& name)
+	{
+		return ui::confirmation{.question = "Delete " + name + "?",
+		                        .explanation =
+		                          "Its meetings and assignments are removed. Attendance entries are not touched.",
+		                        .safe_label   = "Cancel",
+		                        .action_label = "Delete schedule",
+		                        .action_kind  = ui::button_kind::destructive,
+		                        .id           = std::string{delete_id},
+		                        .must_type    = std::nullopt,
+		                        .on_confirm   = [this](const std::string&) { delete_confirmed(); },
+		                        .on_cancel    = {},
+		                        .details      = {}};
 	}
 
 	void schedule_page::delete_for_test()
@@ -354,8 +347,16 @@ namespace attendance
 
 	void schedule_page::delete_confirmed()
 	{
+		// Every refusal below redraws the opener away while the question is
+		// still open: its close sends the focus to the summary (the heading
+		// when there is none). Nothing, when the question was asked in place.
+		const auto refused_focus = [this] {
+			m_asking_delete = false;
+			m_confirm->focus_after(status(), findById(std::string{schedule_heading_id}));
+		};
 		if(!may_write(nullptr))
 		{
+			refused_focus();
 			return;
 		}
 		const auto name    = m_db.find(m_id).transform([](const schedule_entry& s) { return s.name; });
@@ -366,11 +367,14 @@ namespace attendance
 			{
 				m_asking_delete = false;
 				schedule_gone(nullptr);
-				return;
 			}
-			m_asking_delete = false;
-			rebuild();
-			report(schedule_refusal(removed.error()));
+			else
+			{
+				m_asking_delete = false;
+				rebuild();
+				report(schedule_refusal(removed.error()));
+			}
+			refused_focus();
 			return;
 		}
 		go_to(std::string{schedules_root}, "Deleted “" + name.value_or(m_name) + "”.", schedules_heading_id, nullptr);

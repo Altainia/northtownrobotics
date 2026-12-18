@@ -7,12 +7,12 @@
 
 #include "attendance/schedules_screen.hpp"
 #include "attendance/schedules_view.hpp"
+#include "widgets/confirm_popup.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/status_region.hpp"
 
 namespace ui
 {
-	class confirm_popup;
 	class modal_dialog;
 } // namespace ui
 
@@ -63,6 +63,9 @@ namespace attendance
 		void save_pressed();
 		void delete_pressed();
 		void delete_confirmed();
+		// Delete schedule's question, the same words and ids in the popup
+		// and in place; on_confirm set, on_cancel the caller's.
+		ui::confirmation delete_question(const std::string& name);
 		// The schedule was deleted elsewhere: closes the popup toward the
 		// summary, redraws without controls and says so.
 		void schedule_gone(ui::modal_dialog* dialog);

@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -661,4 +662,59 @@ TEST_CASE("an unknown schedule id is the 404", "[schedules_view]")
 	CHECK(f.open(attendance::schedule_path(id + 1)) == nullptr);
 	CHECK(f.open(attendance::schedule_edit_path(id + 1)) == nullptr);
 	CHECK(f.open(attendance::schedule_edit_path(id)) != nullptr);
+}
+
+namespace
+{
+	// Asks Delete schedule, lets `meanwhile` change the world, answers Delete
+	// schedule, and answers the DOM id the closing question sent the focus
+	// to (read as the question closes, before the dialog spends it).
+	std::string focus_after_failed_delete(schedules_fixture& f, Wt::WWidget& widget,
+	                                      const std::function<void()>& meanwhile)
+	{
+		auto* const confirm = find_of_type<ui::confirm_popup>(widget);
+		auto* const dialog  = find_by_id<ui::modal_dialog>(widget, "attendance-schedule-confirm");
+		REQUIRE(confirm != nullptr);
+		REQUIRE(dialog != nullptr);
+		std::string focus;
+		dialog->closed().connect([&focus, dialog] { focus = dialog->focus_after_for_test(); });
+		page_of(widget).delete_for_test();
+		REQUIRE(confirm->is_asking("attendance-schedule-delete"));
+		meanwhile();
+		page_of(widget).confirm_for_test();
+		CHECK_FALSE(confirm->is_open());
+		(void)f;
+		return focus;
+	}
+} // namespace
+
+TEST_CASE("a delete refused under the question puts the focus on the summary", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+
+	SECTION("deleted in another tab")
+	{
+		const auto id     = *f.schedules.create("Build season", "80");
+		auto       widget = f.open(attendance::schedule_path(id));
+		REQUIRE(widget != nullptr);
+		const auto focus = focus_after_failed_delete(f, *widget, [&] { REQUIRE(f.schedules.remove(id)); });
+		CHECK(page_of(*widget).summary_text() == "That schedule no longer exists.");
+		CHECK(focus == "attendance-schedule-summary");
+		CHECK(app.internalPath() != attendance::schedules_root);
+	}
+	SECTION("view_attendance gone")
+	{
+		const auto id     = *f.schedules.create("Build season", "80");
+		auto       widget = f.open(attendance::schedule_path(id));
+		REQUIRE(widget != nullptr);
+		const auto focus = focus_after_failed_delete(f, *widget, [&] {
+			REQUIRE(f.r.fixture.users.change_role(f.r.coach, auth::role::student, auth::actor::user(f.r.root)) ==
+			        auth::admin_error::none);
+		});
+		CHECK(page_of(*widget).summary_text() == "You can no longer manage schedules.");
+		CHECK(focus == "attendance-schedule-summary");
+		CHECK(f.schedules.find(id).has_value());
+	}
 }
