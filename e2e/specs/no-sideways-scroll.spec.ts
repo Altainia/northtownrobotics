@@ -513,6 +513,7 @@ test.describe.serial('no page scrolls sideways', () => {
     '/attendance/schedules',
     '/attendance/schedules/new',
     `/attendance/schedules/${scheduleId}`,
+    `/attendance/schedules/${scheduleId}/dates`,
     `/attendance/schedules/${scheduleId}/edit`,
     `/attendance/schedules/${scheduleId}/meetings/pattern`,
     `/attendance/schedules/${scheduleId}/meetings/new`,

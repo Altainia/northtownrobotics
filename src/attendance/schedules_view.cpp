@@ -374,6 +374,7 @@ namespace attendance
 			heading_id = "attendance-schedule-new-heading";
 			break;
 		case page::schedule:
+		case page::dates:
 		case page::edit:
 		case page::pattern:
 		case page::meeting_new:
@@ -426,6 +427,8 @@ namespace attendance
 			return std::make_unique<new_schedule_screen>(std::move(deps));
 		case page::schedule:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::page);
+		case page::dates:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::dates);
 		case page::edit:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::edit);
 		case page::pattern:

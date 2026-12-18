@@ -265,7 +265,7 @@ namespace attendance
 			add_back_link(host);
 			return;
 		}
-		if(m_mode == mode::page)
+		if(in_popup())
 		{
 			add_paragraph(host, facts_text(*s))->setId("attendance-schedule-facts");
 		}
@@ -310,7 +310,7 @@ namespace attendance
 			}
 			return;
 		}
-		if(m_mode != mode::page)
+		if(!in_popup())
 		{
 			const auto title = m_mode == mode::pattern       ? pattern_title
 			                   : m_mode == mode::meeting_new ? meeting_new_title
@@ -345,9 +345,28 @@ namespace attendance
 		{
 			draw_actions(host, *s);
 		}
-		draw_at_risk(host, *s);
+		add_view_tabs(host, "Schedule views",
+		              {{"attendance-schedule-tab-students", "Students", schedule_path(m_id), m_mode == mode::page},
+		               {"attendance-schedule-tab-dates", "Dates", schedule_dates_path(m_id), m_mode == mode::dates}});
+		if(m_mode == mode::dates)
+		{
+			draw_dates_tab(host);
+		}
+		else
+		{
+			draw_students_tab(host, *s);
+		}
+	}
+
+	void schedule_page::draw_students_tab(Wt::WContainerWidget* host, const schedule_entry& s)
+	{
+		draw_at_risk(host, s);
+		draw_students(host, s);
+	}
+
+	void schedule_page::draw_dates_tab(Wt::WContainerWidget* host)
+	{
 		draw_meetings(host);
-		draw_students(host, *s);
 	}
 
 	std::string schedule_page::facts_text(const schedule_entry& s)
@@ -489,7 +508,7 @@ namespace attendance
 
 	void schedule_page::save_pressed()
 	{
-		auto* const dialog = m_mode == mode::page ? m_dialog : nullptr;
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
 		if(!may_write(dialog))
 		{
 			return;
@@ -849,7 +868,7 @@ namespace attendance
 		if(!counted)
 		{
 			auto* const actions = ui::add_form_actions(holder);
-			add_cancel(actions, in_popup(), schedule_path(m_id));
+			add_cancel(actions, in_popup(), schedule_dates_path(m_id));
 			auto* const next = ui::add_button(actions, "Next", ui::button_kind::primary, "attendance-pattern-next");
 			next->clicked().connect([this] { pattern_next(); });
 			return;
@@ -1071,7 +1090,7 @@ namespace attendance
 		m_pending.reset();
 		if(!in_popup())
 		{
-			go_to(schedule_path(m_id), text, "attendance-pattern-open", nullptr);
+			go_to(schedule_dates_path(m_id), text, "attendance-pattern-open", nullptr);
 			return;
 		}
 		rebuild();
@@ -1090,7 +1109,7 @@ namespace attendance
 		f.start = add_typed_field(holder, "attendance-meeting-start", "Starts at", "time", m_meeting.start);
 		f.end   = add_typed_field(holder, "attendance-meeting-end", "Ends at", "time", m_meeting.end);
 		auto* const actions = ui::add_form_actions(holder);
-		add_cancel(actions, in_popup(), schedule_path(m_id));
+		add_cancel(actions, in_popup(), schedule_dates_path(m_id));
 		auto* const save =
 		  m_meeting.meeting_id == 0
 		    ? ui::add_button(actions, "Add meeting", ui::button_kind::primary, "attendance-meeting-add")
@@ -1243,7 +1262,7 @@ namespace attendance
 		                                : "attendance-meeting-" + std::to_string(m.id) + "-edit";
 		if(!in_popup())
 		{
-			go_to(schedule_path(m_id), text, focus_id, nullptr);
+			go_to(schedule_dates_path(m_id), text, focus_id, nullptr);
 			return;
 		}
 		rebuild();

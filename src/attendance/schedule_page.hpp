@@ -27,11 +27,14 @@ namespace attendance
 {
 	// A schedule's page, /attendance/schedules/<id> (spec
 	// 2026-12-17-attendance-lettering-design.md, "The screens"): its name,
-	// threshold and span, "Edit name and threshold…", "Delete schedule…", the
-	// At risk table and the Meetings (by month, with Edit and Remove; "Add
-	// meetings from a pattern…", two steps: Next shows the count, Add adds;
-	// "Add one meeting…") and the Students (each with their from date,
-	// Change… and Remove; "Assign students…"). /attendance/schedules/<id>/
+	// threshold and span, "Edit name and threshold…", "Delete schedule…", then
+	// two tabs (spec 2026-12-18-schedule-tabs-design.md, goal 3): Students,
+	// the default, holds the At risk table and the Students (each with their
+	// from date, Change… and Remove; "Assign students…"); Dates,
+	// /attendance/schedules/<id>/dates, holds the Meetings (by month, with
+	// Edit and Remove; "Add meetings from a pattern…", two steps: Next shows
+	// the count, Add adds; "Add one meeting…"). A meeting's press returns to
+	// Dates, a student's to Students. /attendance/schedules/<id>/
 	// edit, .../meetings/pattern, .../meetings/new, .../meetings/<mid>,
 	// .../students/assign and .../students/<uid> are the same screen in
 	// another mode: that form as a page, for a browser without JavaScript.
@@ -44,7 +47,7 @@ namespace attendance
 	class schedule_page: public schedules_screen_base
 	{
 	public:
-		// page: the schedule; edit: its name and threshold; pattern,
+		// page: the schedule's Students tab; dates: its Dates tab; edit: its name and threshold; pattern,
 		// meeting_new and meeting: the pattern, Add one meeting and a
 		// meeting's Edit as pages; assign and student: Assign students and a
 		// student's Change… as pages (`item` names the meeting or the
@@ -52,6 +55,7 @@ namespace attendance
 		enum class mode
 		{
 			page,
+			dates,
 			edit,
 			pattern,
 			meeting_new,
@@ -100,9 +104,13 @@ namespace attendance
 		void remove_student_for_test(long long uid) { unassign_pressed(uid); }
 
 	private:
-		void        draw(Wt::WContainerWidget* host) override;
-		void        draw_actions(Wt::WContainerWidget* host, const schedule_entry& s);
-		void        draw_edit_form(Wt::WContainerWidget* host, const schedule_entry& s);
+		void draw(Wt::WContainerWidget* host) override;
+		void draw_actions(Wt::WContainerWidget* host, const schedule_entry& s);
+		void draw_edit_form(Wt::WContainerWidget* host, const schedule_entry& s);
+		// The Students tab (At risk, then the Students) and the Dates tab
+		// (the Meetings), each drawn whole by its own method.
+		void        draw_students_tab(Wt::WContainerWidget* host, const schedule_entry& s);
+		void        draw_dates_tab(Wt::WContainerWidget* host);
 		void        draw_at_risk(Wt::WContainerWidget* host, const schedule_entry& s);
 		std::string facts_text(const schedule_entry& s);
 
@@ -138,7 +146,8 @@ namespace attendance
 		void focus_after_question(const std::string& id, std::string_view fallback);
 		// The meeting being edited was removed elsewhere.
 		void meeting_gone(ui::modal_dialog* dialog);
-		bool in_popup() const { return m_mode == mode::page; }
+		// The schedule's own page, on either tab: its forms are popups.
+		bool in_popup() const { return m_mode == mode::page || m_mode == mode::dates; }
 		// The popup's body emptied and a fresh holder in it, with the popup's
 		// summary.
 		Wt::WContainerWidget* refill_popup();

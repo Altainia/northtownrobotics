@@ -6,6 +6,8 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "attendance/attendance_routes.hpp"
 #include "attendance/team_clock.hpp"
@@ -43,6 +45,20 @@ namespace attendance
 	// username when that is blank, and auth::removed_member_name for an
 	// account that no longer exists.
 	std::string person_name(auth::user_db& users, long long user_id);
+
+	// One tab of a row of view tabs: its id, words, path, and whether it is
+	// the page showing.
+	struct view_tab
+	{
+		std::string id, label, path;
+		bool        current{false};
+	};
+
+	// A row of view tabs (a <nav> named `aria_label`, drawn as the admin
+	// bar's tabs): each a page link a plain click follows in place, the
+	// current one aria-current="page". The frame's Students, Team by day and
+	// Schedules, and a schedule's Students and Dates.
+	void add_view_tabs(Wt::WContainerWidget* parent, std::string_view aria_label, const std::vector<view_tab>& tabs);
 
 	// The frame every attendance screen is drawn in: "Attendance" as the
 	// page's <h1>, optionally the three tabs, then a status region and a body.

@@ -33,7 +33,8 @@
 // view_attendance alone, anything else under them the 404:
 //   /attendance/schedules[/]                          the list
 //   /attendance/schedules/new                         New schedule (no JS)
-//   /attendance/schedules/<id>[/edit]                 a schedule, its form
+//   /attendance/schedules/<id>[/edit]                 a schedule (Students), its form
+//   /attendance/schedules/<id>/dates                  a schedule's Dates tab
 //   /attendance/schedules/<id>/meetings/new           Add meeting (no JS)
 //   /attendance/schedules/<id>/meetings/pattern       Add meetings by pattern
 //   /attendance/schedules/<id>/meetings/<mid>         one meeting (no JS)
@@ -103,6 +104,7 @@ namespace attendance
 			list,
 			new_schedule,
 			schedule,
+			dates,
 			edit,
 			meeting_new,
 			pattern,
@@ -176,6 +178,7 @@ namespace attendance
 	inline constexpr std::string_view new_schedule_path = "/attendance/schedules/new";
 	std::string                       schedule_path(long long id);                      // .../<id>
 	std::string                       schedule_edit_path(long long id);                 // .../<id>/edit
+	std::string                       schedule_dates_path(long long id);                // .../<id>/dates
 	std::string                       meeting_new_path(long long id);                   // .../<id>/meetings/new
 	std::string                       pattern_path(long long id);                       // .../<id>/meetings/pattern
 	std::string                       meeting_path(long long id, long long meeting_id); // .../<id>/meetings/<mid>

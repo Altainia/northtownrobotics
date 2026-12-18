@@ -1,5 +1,6 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WWidget.h>
 
@@ -8,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 
 #include "admin_test_fixture.hpp"
 #include "attendance_record_fixture.hpp"
@@ -399,7 +401,7 @@ TEST_CASE("the screen shows the no-zone sentence while the zone is unset", "[sch
 	{
 		zone_unset_in_scope unset;
 		for(const auto& path: {std::string{attendance::schedules_root}, std::string{attendance::new_schedule_path},
-		                       attendance::schedule_path(id)})
+		                       attendance::schedule_path(id), attendance::schedule_dates_path(id)})
 		{
 			INFO(path);
 			auto widget = f.open(path);
@@ -615,6 +617,89 @@ TEST_CASE("Edit changes the name and threshold, and the figures follow", "[sched
 	CHECK(f.schedules.find(id)->threshold == 60);
 }
 
+TEST_CASE("a schedule's page is two tabs, Students and Dates", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h}));
+
+	const auto check_tabs = [&](Wt::WWidget& root, const std::string& current, const std::string& other) {
+		const auto html = render(root);
+		const auto nav  = html.find(R"(aria-label="Schedule views")");
+		REQUIRE(nav != std::string::npos);
+		// The heading, the facts, Edit and Delete stay above the tabs.
+		for(const std::string above: {"attendance-schedule-heading", "attendance-schedule-facts",
+		                              "attendance-schedule-edit-open", "attendance-schedule-delete-open"})
+		{
+			INFO(above);
+			const auto at = html.find(R"(id=")" + above + '"');
+			REQUIRE(at != std::string::npos);
+			CHECK(at < nav);
+		}
+		auto* const students = find_by_id<Wt::WAnchor>(root, "attendance-schedule-tab-students");
+		auto* const dates    = find_by_id<Wt::WAnchor>(root, "attendance-schedule-tab-dates");
+		REQUIRE(students != nullptr);
+		REQUIRE(dates != nullptr);
+		CHECK(students->link().type() == Wt::LinkType::Url);
+		CHECK(students->attributeValue("data-in-session").toUTF8() == attendance::schedule_path(id));
+		CHECK(dates->attributeValue("data-in-session").toUTF8() == attendance::schedule_dates_path(id));
+		CHECK(students->text().toUTF8() == "Students");
+		CHECK(dates->text().toUTF8() == "Dates");
+		CHECK(attribute_of(root, "attendance-schedule-tab-" + current, "aria-current") == "page");
+		CHECK(attribute_of(root, "attendance-schedule-tab-" + other, "aria-current").empty());
+		// The attendance frame's own tabs are still there, Schedules current.
+		CHECK(attribute_of(root, "attendance-tab-schedules", "aria-current") == "page");
+	};
+
+	{
+		auto widget = f.open(attendance::schedule_path(id));
+		REQUIRE(widget != nullptr);
+		check_tabs(*widget, "students", "dates");
+		const auto html = render(*widget);
+		const auto risk = html.find(R"(id="attendance-at-risk")");
+		const auto list = html.find(R"(id="attendance-students")");
+		REQUIRE(risk != std::string::npos);
+		REQUIRE(list != std::string::npos);
+		CHECK(risk < list);
+		CHECK(html.find(R"(id="attendance-meetings")") == std::string::npos);
+	}
+	{
+		auto widget = f.open(attendance::schedule_dates_path(id));
+		REQUIRE(widget != nullptr);
+		check_tabs(*widget, "dates", "students");
+		const auto html = render(*widget);
+		CHECK(html.find(R"(id="attendance-meetings")") != std::string::npos);
+		CHECK(html.find(R"(id="attendance-at-risk")") == std::string::npos);
+		CHECK(html.find(R"(id="attendance-students")") == std::string::npos);
+	}
+}
+
+TEST_CASE("Edit name and threshold returns to the tab it was opened on", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id = *f.schedules.create("Build season", "80");
+	for(const auto& [path, shown, hidden]:
+	    {std::tuple{attendance::schedule_dates_path(id), "attendance-meetings", "attendance-students"},
+	     std::tuple{attendance::schedule_path(id), "attendance-students", "attendance-meetings"}})
+	{
+		INFO(path);
+		f.navigated.reset();
+		auto widget = f.open(path);
+		REQUIRE(widget != nullptr);
+		page_of(*widget).open_edit_for_test();
+		type_into(*widget, "attendance-schedule-threshold", "70");
+		click(*widget, "attendance-schedule-save");
+		CHECK_FALSE(f.navigated.has_value());
+		CHECK(find_by_id<Wt::WWidget>(*widget, shown) != nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, hidden) == nullptr);
+	}
+	CHECK(f.schedules.find(id)->threshold == 70);
+}
+
 TEST_CASE("Delete schedule asks first in the spec's words", "[schedules_view]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -811,7 +896,7 @@ TEST_CASE("the spec's pattern adds 46 meetings after showing the count", "[sched
 	test_support::toast_capture toasts;
 	schedules_fixture           f;
 	const auto                  id     = *f.schedules.create("Build season", "80");
-	auto                        widget = f.open(attendance::schedule_path(id));
+	auto                        widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 
@@ -863,7 +948,7 @@ TEST_CASE("a pattern added after another tab's meeting skips it and says so", "[
 	test_support::toast_capture toasts;
 	schedules_fixture           f;
 	const auto                  id     = *f.schedules.create("Build season", "80");
-	auto                        widget = f.open(attendance::schedule_path(id));
+	auto                        widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 
@@ -889,7 +974,7 @@ TEST_CASE("the count says which dates a pattern skips", "[schedules_view][meetin
 	{
 		REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 16h, .end = 17h}));
 	}
-	auto widget = f.open(attendance::schedule_path(id));
+	auto widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 	page.open_pattern_for_test();
@@ -914,7 +999,7 @@ TEST_CASE("a date the clocks skip is counted apart at Next and at Add", "[schedu
 	test_support::toast_capture toasts;
 	schedules_fixture           f;
 	const auto                  id     = *f.schedules.create("Sundays", "80");
-	auto                        widget = f.open(attendance::schedule_path(id));
+	auto                        widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 	// 2027-03-14 in Chicago: 2:00 to 3:00 does not happen.
@@ -937,7 +1022,7 @@ TEST_CASE("pattern refusals land on their fields", "[schedules_view][meetings]")
 	Wt::WApplication           app{environment};
 	schedules_fixture          f;
 	const auto                 id     = *f.schedules.create("Build season", "80");
-	auto                       widget = f.open(attendance::schedule_path(id));
+	auto                       widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 	page.open_pattern_for_test();
@@ -973,7 +1058,7 @@ TEST_CASE("one meeting is refused when it overlaps, naming the other", "[schedul
 	schedules_fixture           f;
 	const auto                  id = *f.schedules.create("Build season", "80");
 	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h}));
-	auto widget = f.open(attendance::schedule_path(id));
+	auto widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 
@@ -1008,7 +1093,7 @@ TEST_CASE("meetings are listed by month with their length", "[schedules_view][me
 	f.r.now       = local(2027y / January / 1, 12h);
 	const auto id = *f.schedules.create("Build season", "80");
 	{
-		auto       widget = f.open(attendance::schedule_path(id));
+		auto       widget = f.open(attendance::schedule_dates_path(id));
 		const auto html   = render(*widget);
 		CHECK(html.find(R"(id="attendance-meetings")") != std::string::npos);
 		CHECK(text_of(*widget, "attendance-meetings-empty") == "There are no meetings yet.");
@@ -1018,7 +1103,7 @@ TEST_CASE("meetings are listed by month with their length", "[schedules_view][me
 	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
 	const auto feb = *f.schedules.add_meeting(
 	  id, attendance::meeting{.day = 2027y / February / 1, .start = 18h, .end = 19h + 30min});
-	auto       widget = f.open(attendance::schedule_path(id));
+	auto       widget = f.open(attendance::schedule_dates_path(id));
 	const auto html   = render(*widget);
 	CHECK(html.find(R"(id="attendance-meetings-2027-01")") != std::string::npos);
 	CHECK(text_of(*widget, "attendance-meetings-2027-01") == "January 2027");
@@ -1050,7 +1135,7 @@ TEST_CASE("edit and remove a meeting", "[schedules_view][meetings]")
 	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
 	const auto b =
 	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 6, .start = 15h, .end = 18h});
-	auto widget = f.open(attendance::schedule_path(id));
+	auto widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 
@@ -1061,6 +1146,9 @@ TEST_CASE("edit and remove a meeting", "[schedules_view][meetings]")
 	page.fill_meeting_for_test("2027-01-05", "16:00", "18:00");
 	page.save_meeting_for_test();
 	CHECK(toasts.said() == "Saved.");
+	// Still on the Dates tab, which the popup was opened on.
+	CHECK_FALSE(f.navigated.has_value());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-meetings") != nullptr);
 	{
 		const auto meetings = f.schedules.meetings_of(id);
 		REQUIRE(meetings.size() == 2);
@@ -1100,7 +1188,7 @@ TEST_CASE("a meeting removed in another tab answers the next press", "[schedules
 	const auto                 id = *f.schedules.create("Build season", "80");
 	const auto                 a =
 	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
-	auto widget = f.open(attendance::schedule_path(id));
+	auto widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 	page.open_meeting_edit_for_test(a);
@@ -1144,7 +1232,7 @@ TEST_CASE("without scripts the pattern is a page in two steps", "[schedules_view
 	schedules_fixture f;
 	const auto        id = *f.schedules.create("Build season", "80");
 	{
-		auto       widget = f.open(attendance::schedule_path(id));
+		auto       widget = f.open(attendance::schedule_dates_path(id));
 		const auto html   = render(*widget);
 		for(const std::string open: {"attendance-pattern-open", "attendance-meeting-new-open"})
 		{
@@ -1167,7 +1255,7 @@ TEST_CASE("without scripts the pattern is a page in two steps", "[schedules_view
 	CHECK(f.schedules.meetings_of(id).empty());
 	page.pattern_add_for_test();
 	CHECK(f.schedules.meetings_of(id).size() == 46);
-	CHECK(app.internalPath() == attendance::schedule_path(id));
+	CHECK(app.internalPath() == attendance::schedule_dates_path(id));
 	REQUIRE(f.carried.has_value());
 	CHECK(f.carried->text == "Added 46 meetings.");
 	CHECK(f.carried->focus_id == "attendance-pattern-open");
@@ -1189,7 +1277,7 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 		page.fill_meeting_for_test("2027-01-04", "15:00", "18:00");
 		page.save_meeting_for_test();
 		REQUIRE(f.schedules.meetings_of(id).size() == 1);
-		CHECK(app.internalPath() == attendance::schedule_path(id));
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
 		REQUIRE(f.carried.has_value());
 		CHECK(f.carried->text == "Added the meeting.");
 	}
@@ -1205,9 +1293,10 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 		CHECK(f.schedules.meetings_of(id).front().start == 16h);
 		CHECK(f.carried->text == "Saved.");
 		CHECK(f.carried->focus_id == "attendance-meeting-" + std::to_string(mid) + "-edit");
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
 	}
 	{
-		auto  widget = f.open(attendance::schedule_path(id));
+		auto  widget = f.open(attendance::schedule_dates_path(id));
 		auto& page   = page_of(*widget);
 		page.remove_meeting_for_test(mid);
 		const auto html   = render(*widget);
@@ -1650,7 +1739,7 @@ TEST_CASE("a pattern whose every date the clocks skip says so", "[schedules_view
 	Wt::WApplication           app{environment};
 	schedules_fixture          f;
 	const auto                 id     = *f.schedules.create("Sundays", "80");
-	auto                       widget = f.open(attendance::schedule_path(id));
+	auto                       widget = f.open(attendance::schedule_dates_path(id));
 	REQUIRE(widget != nullptr);
 	auto& page = page_of(*widget);
 	// 2027-03-14 in Chicago: 2:00 to 3:00 does not happen, and it is the

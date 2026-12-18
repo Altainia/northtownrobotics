@@ -7,7 +7,7 @@ import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAcc
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { expectToast, toast } from '../toasts';
-import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
+import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule, scheduleTab } from '../schedules';
 
 // Lettering schedules (spec 2026-12-17-attendance-lettering-design.md), end to
 // end: the Schedules tab beside the coach table and Team by day, a schedule
@@ -173,7 +173,13 @@ test('a pattern shows its count, then adds; one meeting overlapping is refused',
   const name = `E2E lettering ${Date.now().toString(36)}`;
   const { context, page } = await adminPage(browser);
   try {
-    await newSchedule(page, name);
+    const id = await newSchedule(page, name);
+    // Created on the Students tab; the meetings are the Dates tab's.
+    await expect(page.locator('#attendance-schedule-tab-students')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#attendance-meetings')).toHaveCount(0);
+    await scheduleTab(page, 'dates');
+    await expect(page).toHaveURL(new RegExp(`/attendance/schedules/${id}/dates$`));
+    await expect(page.locator('#attendance-at-risk')).toHaveCount(0);
     await expect(page.locator('#attendance-meetings-empty')).toHaveText('There are no meetings yet.');
 
     // Mon, Wed and Sat, 3:00–6:00 pm, Jan 4 to Apr 20: the count first.
@@ -237,7 +243,7 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
   try {
     const id = await newSchedule(page, name);
     const plain = await plainContext.newPage();
-    await gotoSettled(plain, `/attendance/schedules/${id}`);
+    await gotoSettled(plain, `/attendance/schedules/${id}/dates`);
     await plain.locator('#attendance-pattern-open').click();
     await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/meetings/pattern$`));
     await submitForm(
@@ -258,7 +264,7 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
     await plain.locator('#attendance-pattern-add').click();
     // Answered with a 302 in this session (northtown_app::navigate_now): its id
     // rides along, as a redirect without cookies needs, as on the Documents tab.
-    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}(\\?wtd=[^&]+)?$`));
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/dates(\\?wtd=[^&]+)?$`));
     await expect(toast(plain, 'Added 4 meetings.')).toBeVisible();
     await expect(plain.locator('#attendance-pattern-open')).toHaveAttribute('autofocus', /.*/);
     await expect(plain.locator('#attendance-meetings-2027-05')).toHaveText('May 2027');
@@ -574,6 +580,7 @@ test('without scripts every schedule action is a post or a page', async ({ brows
     expect(uid).toMatch(/^\d+$/);
     const plain = await plainContext.newPage();
     const landed = (id: string) => new RegExp(`/attendance/schedules/${id}(\\?wtd=[^&]+)?$`);
+    const onDates = (id: string) => new RegExp(`/attendance/schedules/${id}/dates(\\?wtd=[^&]+)?$`);
 
     // New schedule is a page.
     await gotoSettled(plain, '/attendance/schedules');
@@ -585,6 +592,11 @@ test('without scripts every schedule action is a post or a page', async ({ brows
     expect(id).toMatch(/^\d+$/);
     await expect(plain).toHaveURL(landed(id));
     await expect(toast(plain, `Created “${name}”.`)).toBeVisible();
+
+    // The Dates tab, a page link.
+    await plain.locator('#attendance-schedule-tab-dates').click();
+    await expect(plain).toHaveURL(onDates(id));
+    await expect(plain.locator('#attendance-schedule-tab-dates')).toHaveAttribute('aria-current', 'page');
 
     // A pattern in two steps.
     await plain.locator('#attendance-pattern-open').click();
@@ -604,7 +616,7 @@ test('without scripts every schedule action is a post or a page', async ({ brows
       'This adds 2 meetings, from Jun 3, 2027 to Jun 10, 2027.',
     );
     await plain.locator('#attendance-pattern-add').click();
-    await expect(plain).toHaveURL(landed(id));
+    await expect(plain).toHaveURL(onDates(id));
     await expect(toast(plain, 'Added 2 meetings.')).toBeVisible();
 
     // One meeting, on its own page.
@@ -619,9 +631,24 @@ test('without scripts every schedule action is a post or a page', async ({ brows
       ],
       '#attendance-meeting-add',
     );
-    await expect(plain).toHaveURL(landed(id));
+    await expect(plain).toHaveURL(onDates(id));
     await expect(toast(plain, 'Added the meeting.')).toBeVisible();
     await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(3);
+
+    // Remove a meeting: asked in place, safe first, then removed.
+    const firstMeeting = plain.locator('#attendance-meetings table tbody tr').first();
+    const mid = ((await firstMeeting.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
+    expect(mid).toMatch(/^\d+$/);
+    await plain.locator(`#attendance-meeting-${mid}-remove`).click();
+    await expect(plain.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
+    await plain.locator('#attendance-meeting-remove-action').click();
+    await expect(plain).toHaveURL(onDates(id));
+    await expect(toast(plain, 'Removed the meeting.')).toBeVisible();
+    await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(2);
+
+    // Back to the Students tab.
+    await plain.locator('#attendance-schedule-tab-students').click();
+    await expect(plain).toHaveURL(landed(id));
 
     // Assign students… is a page.
     await plain.locator('#attendance-assign-open').click();
@@ -645,17 +672,6 @@ test('without scripts every schedule action is a post or a page', async ({ brows
     await expect(plain).toHaveURL(landed(id));
     await expect(toast(plain, 'Saved.')).toBeVisible();
     await expect(plain.locator(`#attendance-assigned-${uid}`)).toContainText('Jun 5, 2027');
-
-    // Remove a meeting: asked in place, safe first, then removed.
-    const firstMeeting = plain.locator('#attendance-meetings table tbody tr').first();
-    const mid = ((await firstMeeting.getAttribute('id')) ?? '').match(/^attendance-meeting-(\d+)$/)?.[1] ?? '';
-    expect(mid).toMatch(/^\d+$/);
-    await plain.locator(`#attendance-meeting-${mid}-remove`).click();
-    await expect(plain.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
-    await plain.locator('#attendance-meeting-remove-action').click();
-    await expect(plain).toHaveURL(landed(id));
-    await expect(toast(plain, 'Removed the meeting.')).toBeVisible();
-    await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(2);
 
     // Remove a student: asked in place too.
     await plain.locator(`#attendance-assigned-${uid}-remove`).click();
@@ -695,7 +711,7 @@ test('a signed-out visitor, a student and a mentor get the 404 for every schedul
   try {
     const planted = await plantLettering(page, tag, made);
     const sid = planted.scheduleId;
-    await gotoSettled(page, `/attendance/schedules/${sid}`);
+    await gotoSettled(page, `/attendance/schedules/${sid}/dates`);
     const mid =
       ((await page.locator('#attendance-meetings table tbody tr').first().getAttribute('id')) ?? '').match(
         /^attendance-meeting-(\d+)$/,
@@ -707,6 +723,7 @@ test('a signed-out visitor, a student and a mentor get the 404 for every schedul
       '/attendance/schedules',
       '/attendance/schedules/new',
       `/attendance/schedules/${sid}`,
+      `/attendance/schedules/${sid}/dates`,
       `/attendance/schedules/${sid}/edit`,
       `/attendance/schedules/${sid}/meetings/new`,
       `/attendance/schedules/${sid}/meetings/pattern`,

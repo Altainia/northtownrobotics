@@ -1088,7 +1088,11 @@ async function letteringSchedule(
   page: Page,
   what: string,
   scheme: Scheme,
-  { meetings = true, assign = true }: { meetings?: boolean; assign?: boolean } = {},
+  {
+    meetings = true,
+    assign = true,
+    tab = 'students',
+  }: { meetings?: boolean; assign?: boolean; tab?: 'students' | 'dates' } = {},
 ): Promise<LetteringFixture> {
   const name = letteringName(what, scheme);
   const username = letteringStudent(what, scheme);
@@ -1120,7 +1124,7 @@ async function letteringSchedule(
   // A direct load of the schedule, never the internal-path change Create
   // landed on: a scan after one reports the false `region` on the skip link
   // ("a student's own record" says why).
-  await gotoSettled(page, `/attendance/schedules/${id}`);
+  await gotoSettled(page, `/attendance/schedules/${id}${tab === 'dates' ? '/dates' : ''}`);
   return { id, name, student, username, meeting, meetingDay: meetings ? days.first : '', claim };
 }
 
@@ -2117,9 +2121,9 @@ const states: PageState[] = [
     ],
   },
   {
-    // A schedule with meetings and an assigned student: the at-risk table and
-    // its standing pill, a month of meetings and the Students table, each
-    // drawn only once there is something in it.
+    // A schedule with meetings and an assigned student, its Students tab: the
+    // at-risk table and its standing pill, and the Students table, each drawn
+    // only once there is something in it.
     name: 'a schedule page',
     session: 'admin',
     lane: 'attendance',
@@ -2129,12 +2133,29 @@ const states: PageState[] = [
     },
     present: [
       '#attendance-schedule-heading',
+      '#attendance-schedule-tab-students[aria-current="page"]',
       '#attendance-at-risk table caption',
       '.lettering-standing',
-      '#attendance-meetings h4',
       '#attendance-students table caption',
     ],
     undo: async (page, scheme) => removeLettering(page, 'page', scheme),
+  },
+  {
+    // The same schedule's Dates tab: a month of meetings.
+    name: "a schedule's Dates tab",
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      await letteringSchedule(page, 'dates', scheme, { assign: false, tab: 'dates' });
+      await expect(page.locator('#attendance-meetings h4').first()).toBeVisible();
+    },
+    present: [
+      '#attendance-schedule-heading',
+      '#attendance-schedule-tab-dates[aria-current="page"]',
+      '#attendance-pattern-open',
+      '#attendance-meetings h4',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'dates', scheme),
   },
   {
     // Add meetings from a pattern, past Next: the weekday switches and the
@@ -2143,7 +2164,7 @@ const states: PageState[] = [
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
-      await letteringSchedule(page, 'pattern', scheme, { meetings: false, assign: false });
+      await letteringSchedule(page, 'pattern', scheme, { meetings: false, assign: false, tab: 'dates' });
       await openSchedulePopup(page, '#attendance-pattern-open');
       const today = chicagoDay(new Date());
       await setForm(page, [
@@ -2172,7 +2193,7 @@ const states: PageState[] = [
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
-      await letteringSchedule(page, 'pattern-refused', scheme, { meetings: false, assign: false });
+      await letteringSchedule(page, 'pattern-refused', scheme, { meetings: false, assign: false, tab: 'dates' });
       await openSchedulePopup(page, '#attendance-pattern-open');
       await clickSettled(page, '#attendance-pattern-next');
       await expect(page.locator('#attendance-schedule-dialog-summary')).not.toBeEmpty();
@@ -2187,7 +2208,7 @@ const states: PageState[] = [
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
-      const made = await letteringSchedule(page, 'overlap', scheme, { assign: false });
+      const made = await letteringSchedule(page, 'overlap', scheme, { assign: false, tab: 'dates' });
       await openSchedulePopup(page, '#attendance-meeting-new-open');
       await setForm(page, [
         ['#attendance-meeting-date', made.meetingDay],
@@ -2207,7 +2228,7 @@ const states: PageState[] = [
     session: 'admin',
     lane: 'attendance',
     reach: async (page, scheme) => {
-      const made = await letteringSchedule(page, 'meeting-remove', scheme, { assign: false });
+      const made = await letteringSchedule(page, 'meeting-remove', scheme, { assign: false, tab: 'dates' });
       await askScheduleQuestion(page, `#attendance-meeting-${made.meeting}-remove`);
       await expect(page.locator('#attendance-meeting-remove-safe')).toBeFocused();
     },
@@ -2336,8 +2357,8 @@ const states: PageState[] = [
     undo: removeLetteringAsAdmin('own'),
   },
   {
-    // The schedule page without JavaScript: every popup's opener a link to
-    // its page, Delete schedule… a post.
+    // The schedule page without JavaScript, its Students tab: every popup's
+    // opener a link to its page, Delete schedule… a post.
     name: 'a schedule page without scripts',
     session: 'admin',
     lane: 'attendance',
@@ -2347,14 +2368,30 @@ const states: PageState[] = [
       await gotoSettled(page, `/attendance/schedules/${made.id}`);
       await expect(page.locator('#attendance-schedule-heading')).toHaveText(made.name);
     },
-    present: [
-      '#attendance-pattern-open',
-      '#attendance-schedule-delete-open',
-      '#attendance-meeting-new-open',
-      '#attendance-assign-open',
-      '#attendance-students table caption',
-    ],
+    present: ['#attendance-schedule-delete-open', '#attendance-assign-open', '#attendance-students table caption'],
     undo: removeLetteringAsAdmin('plain'),
+  },
+  {
+    // Its Dates tab without JavaScript: the meetings' openers links to their
+    // pages.
+    name: "a schedule's Dates tab without scripts",
+    session: 'admin',
+    lane: 'attendance',
+    scripted: false,
+    reach: async (page, scheme) => {
+      const made = await asAdmin(page, (admin) =>
+        letteringSchedule(admin, 'plain-dates', scheme, { assign: false }),
+      );
+      await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
+      await expect(page.locator('#attendance-schedule-heading')).toHaveText(made.name);
+    },
+    present: [
+      '#attendance-schedule-tab-dates[aria-current="page"]',
+      '#attendance-pattern-open',
+      '#attendance-meeting-new-open',
+      '#attendance-meetings h4',
+    ],
+    undo: removeLetteringAsAdmin('plain-dates'),
   },
   {
     // The pattern's page after Next, without JavaScript: the count, and Add.
@@ -2416,7 +2453,7 @@ const states: PageState[] = [
       const made = await asAdmin(page, (admin) =>
         letteringSchedule(admin, 'plain-meeting-remove', scheme, { assign: false }),
       );
-      await gotoSettled(page, `/attendance/schedules/${made.id}`);
+      await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
       await page.locator(`#attendance-meeting-${made.meeting}-remove`).click();
       await expect(page.locator('#attendance-meeting-remove-safe')).toHaveAttribute('autofocus', /.*/);
     },

@@ -417,6 +417,7 @@ TEST_CASE("schedule routes parse and print", "[attendance_routes]")
 	CHECK(attendance::new_schedule_path == "/attendance/schedules/new");
 	CHECK(attendance::schedule_path(12) == "/attendance/schedules/12");
 	CHECK(attendance::schedule_edit_path(12) == "/attendance/schedules/12/edit");
+	CHECK(attendance::schedule_dates_path(12) == "/attendance/schedules/12/dates");
 	CHECK(attendance::meeting_new_path(12) == "/attendance/schedules/12/meetings/new");
 	CHECK(attendance::pattern_path(12) == "/attendance/schedules/12/meetings/pattern");
 	CHECK(attendance::meeting_path(12, 7) == "/attendance/schedules/12/meetings/7");
@@ -428,6 +429,8 @@ TEST_CASE("schedule routes parse and print", "[attendance_routes]")
 	CHECK(schedule_of(std::string{attendance::new_schedule_path}) == schedule_route{.what = page::new_schedule});
 	CHECK(schedule_of(attendance::schedule_path(12)) == schedule_route{.what = page::schedule, .schedule_id = 12});
 	CHECK(schedule_of(attendance::schedule_edit_path(12)) == schedule_route{.what = page::edit, .schedule_id = 12});
+	CHECK(schedule_of(attendance::schedule_dates_path(12)) ==
+	      schedule_route{.what = page::dates, .schedule_id = 12});
 	CHECK(schedule_of(attendance::meeting_new_path(12)) ==
 	      schedule_route{.what = page::meeting_new, .schedule_id = 12});
 	CHECK(schedule_of(attendance::pattern_path(12)) == schedule_route{.what = page::pattern, .schedule_id = 12});
@@ -441,6 +444,7 @@ TEST_CASE("schedule routes parse and print", "[attendance_routes]")
 	    {"/attendance/schedules/012", "/attendance/schedules/0", "/attendance/schedules/12/meetings",
 	     "/attendance/schedules/12/students", "/attendance/schedules/12/x", "/attendance/schedules/12/meetings/7/x",
 	     "/attendance/schedules/x", "/attendance/schedules/new/x", "/attendance/schedules/12/edit/x",
+	     "/attendance/schedules/12/dates/x", "/attendance/schedules/12/Dates",
 	     "/attendance/schedules/12/meetings/07", "/attendance/schedules/12/students/0",
 	     "/attendance/schedules/12/students/assign/x", "/attendance/schedules//", "/attendance/schedulesx",
 	     "/attendance/schedules/-1"})
@@ -457,6 +461,7 @@ TEST_CASE("schedules are for view_attendance alone", "[attendance_routes]")
 	                          std::string{attendance::new_schedule_path},
 	                          attendance::schedule_path(5),
 	                          attendance::schedule_edit_path(5),
+	                          attendance::schedule_dates_path(5),
 	                          attendance::meeting_new_path(5),
 	                          attendance::pattern_path(5),
 	                          attendance::meeting_path(5, 5),
