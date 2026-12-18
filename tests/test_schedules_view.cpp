@@ -309,7 +309,7 @@ TEST_CASE("without scripts New schedule is its own page", "[schedules_view]")
 	const auto all = f.schedules.schedules();
 	REQUIRE(all.size() == 1);
 	CHECK(all[0].schedule.threshold == 75);
-	CHECK(attendance::schedules_redirect_for_test() == attendance::schedule_path(all[0].schedule.id));
+	CHECK(app.internalPath() == attendance::schedule_path(all[0].schedule.id));
 	REQUIRE(f.carried.has_value());
 	CHECK(f.carried->text == "Created “Camp”.");
 	CHECK(f.carried->focus_id == "attendance-schedule-heading");
@@ -609,7 +609,7 @@ TEST_CASE("without scripts the delete question is in place, safe first", "[sched
 
 	click(*widget, "attendance-schedule-delete-action");
 	CHECK_FALSE(f.schedules.find(id).has_value());
-	CHECK(attendance::schedules_redirect_for_test() == attendance::schedules_root);
+	CHECK(app.internalPath() == attendance::schedules_root);
 	REQUIRE(f.carried.has_value());
 	CHECK(f.carried->text == "Deleted “Build season”.");
 }
@@ -628,7 +628,7 @@ TEST_CASE("without scripts Edit is its own page", "[schedules_view]")
 	type_into(*widget, "attendance-schedule-threshold", "70%");
 	click(*widget, "attendance-schedule-save");
 	CHECK(f.schedules.find(id)->threshold == 70);
-	CHECK(attendance::schedules_redirect_for_test() == attendance::schedule_path(id));
+	CHECK(app.internalPath() == attendance::schedule_path(id));
 	REQUIRE(f.carried.has_value());
 	CHECK(f.carried->text == "Saved.");
 	CHECK(f.carried->focus_id == "attendance-schedule-heading");
@@ -1059,7 +1059,7 @@ TEST_CASE("without scripts the pattern is a page in two steps", "[schedules_view
 	CHECK(f.schedules.meetings_of(id).empty());
 	page.pattern_add_for_test();
 	CHECK(f.schedules.meetings_of(id).size() == 46);
-	CHECK(attendance::schedules_redirect_for_test() == attendance::schedule_path(id));
+	CHECK(app.internalPath() == attendance::schedule_path(id));
 	REQUIRE(f.carried.has_value());
 	CHECK(f.carried->text == "Added 46 meetings.");
 	CHECK(f.carried->focus_id == "attendance-pattern-open");
@@ -1081,7 +1081,7 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 		page.fill_meeting_for_test("2027-01-04", "15:00", "18:00");
 		page.save_meeting_for_test();
 		REQUIRE(f.schedules.meetings_of(id).size() == 1);
-		CHECK(attendance::schedules_redirect_for_test() == attendance::schedule_path(id));
+		CHECK(app.internalPath() == attendance::schedule_path(id));
 		REQUIRE(f.carried.has_value());
 		CHECK(f.carried->text == "Added the meeting.");
 	}

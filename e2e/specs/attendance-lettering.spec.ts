@@ -272,7 +272,7 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
     const plain = await plainContext.newPage();
     await gotoSettled(plain, `/attendance/schedules/${id}`);
     await plain.locator('#attendance-pattern-open').click();
-    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/meetings/pattern(\\?|$)`));
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/meetings/pattern$`));
     await submitForm(
       plain,
       [
@@ -289,8 +289,11 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
     );
     await expect(plain.locator('#attendance-pattern-start')).toHaveAttribute('readonly', /.*/);
     await plain.locator('#attendance-pattern-add').click();
-    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}(\\?|$)`));
+    // Answered with a 302 in this session (northtown_app::navigate_now): its id
+    // rides along, as a redirect without cookies needs, as on the Documents tab.
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}(\\?wtd=[^&]+)?$`));
     await expect(toast(plain, 'Added 4 meetings.')).toBeVisible();
+    await expect(plain.locator('#attendance-pattern-open')).toHaveAttribute('autofocus', /.*/);
     await expect(plain.locator('#attendance-meetings-2027-05')).toHaveText('May 2027');
     await expect(plain.locator('#attendance-meetings table tbody tr')).toHaveCount(4);
   } finally {

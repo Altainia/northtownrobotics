@@ -13,17 +13,6 @@
 
 namespace attendance
 {
-	namespace
-	{
-		// The path go_to last redirected to, for a test (Wt keeps no record).
-		thread_local std::string last_redirect;
-	} // namespace
-
-	std::string schedules_redirect_for_test()
-	{
-		return std::exchange(last_redirect, {});
-	}
-
 	bool schedules_scripted()
 	{
 		return Wt::WApplication::instance()->environment().ajax();
@@ -123,20 +112,13 @@ namespace attendance
 		{
 			dialog->close();
 		}
+		// As northtown_app::navigate_now: marked new but not rendered, so a
+		// post without JavaScript is answered with a 302 to `path`, in this
+		// session, which keeps the carried notice (setInternalPath(path, true)
+		// records it as rendered too, and the address stayed on the form's).
+		// The emit draws the page at `path` in place of this screen.
 		auto* const app = Wt::WApplication::instance();
-		if(schedules_scripted())
-		{
-			// Emits internalPathChanged: the page at `path` is drawn in place
-			// of this screen.
-			app->setInternalPath(path, true);
-			return;
-		}
-		// Without JavaScript a post is answered in place, under the address it
-		// was posted to: a redirect instead, so the address names the page it
-		// shows, and the page drawn there says the carried notice. url(),
-		// not bookmarkUrl: a session kept in the address (?wtd=) must reach
-		// that page, which is the session holding the notice.
-		last_redirect = path;
-		app->redirect(app->url(path));
+		app->setInternalPath(path, false);
+		app->internalPathChanged().emit(app->internalPath());
 	}
 } // namespace attendance

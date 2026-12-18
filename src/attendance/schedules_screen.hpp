@@ -31,10 +31,6 @@ namespace attendance
 	// Whether this session runs scripts now.
 	bool schedules_scripted();
 
-	// The path a schedules screen last redirected to without JavaScript
-	// (go_to), emptied by the call; for tests.
-	std::string schedules_redirect_for_test();
-
 	// What every schedules screen keeps from the render_context, which is a
 	// stack local that dies when the render returns.
 	struct schedules_deps
@@ -80,8 +76,8 @@ namespace attendance
 
 		// Says `text` on the page at `path` (carried across the navigation,
 		// since a toast raised before a path change is dropped with it) with
-		// the focus on `focus_id`, closes the popup when open, and goes there:
-		// the internal path with JavaScript, a redirect without.
+		// the focus on `focus_id`, closes the popup when open, and goes there
+		// (without JavaScript, the post is answered with a 302 to `path`).
 		void go_to(const std::string& path, const std::string& text, std::string_view focus_id,
 		           ui::modal_dialog* dialog);
 
